@@ -1,14 +1,11 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { Play } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
-import { useFetch } from '@/hooks/useFetch';
-import api from '@/lib/api';
-import { formatError } from '@/lib/constants';
-import { noRunnerToRun, RunnerChoice, type RegisterRunner } from '@/components/deployments/RegisterDeploymentModal';
+import { RunnerChoice, useRunnerChoice } from '@/components/pipeline/RunnerChoice';
 
 /**
  * Run pipeline for a REGISTERED pipeline that no runner is linked to: choose
@@ -26,19 +23,8 @@ export function RunWithRunnerModal({ pipelineId, pipelineLabel, onRun, onClose, 
   running?: boolean;
 }) {
   const uid = useId();
-  const [picked, setPicked] = useState<string | null>(null);
-  const info = useFetch(
-    async (signal) => (await api.getRegisterRunners(pipelineId, { signal })).data ?? null,
-    [pipelineId],
-  );
-  const facts = info.data;
-  const loading = info.loading && !facts;
-  const runners: RegisterRunner[] = facts?.available ? facts.runners : [];
-  const usable = runners.filter((r) => r.health === 'healthy');
-  const runner = usable.find((r) => r.id === picked) ?? (usable.length === 1 ? usable[0] : null);
-  const needsPick = usable.length > 1 && !runner;
-  const nothingToRunWith = noRunnerToRun(facts);
-  const error = info.error && !facts ? formatError(info.error, 'Could not load the pipeline runners') : null;
+  const choice = useRunnerChoice(pipelineId);
+  const { runner } = choice;
 
   return (
     <Modal
@@ -50,7 +36,7 @@ export function RunWithRunnerModal({ pipelineId, pipelineLabel, onRun, onClose, 
           <Button variant="secondary" onClick={onClose} disabled={running}>Cancel</Button>
           <Button
             onClick={() => onRun(runner?.id ?? null)}
-            disabled={running || loading || needsPick || nothingToRunWith}
+            disabled={running || choice.loading || choice.needsPick || choice.noneUsable}
             className="inline-flex items-center gap-2"
           >
             <Play className="w-4 h-4" aria-hidden="true" />
@@ -59,21 +45,8 @@ export function RunWithRunnerModal({ pipelineId, pipelineLabel, onRun, onClose, 
         </div>
       )}
     >
-      <div className="space-y-3 text-sm" data-testid="run-with-runner">
-        <RunnerChoice
-          mode="run"
-          uid={uid}
-          loading={loading}
-          error={error}
-          onRetry={info.refetch}
-          facts={facts}
-          runners={runners}
-          usable={usable}
-          runner={runner}
-          pipelineLabel={pipelineLabel}
-          onPick={setPicked}
-          disabled={running}
-        />
+      <div className="space-y-3 text-sm">
+        <RunnerChoice mode="run" uid={uid} state={choice} pipelineLabel={pipelineLabel} disabled={running} />
       </div>
     </Modal>
   );

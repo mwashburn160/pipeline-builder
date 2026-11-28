@@ -77,7 +77,6 @@ export function PipelineNamesModal({ initial, missing, onConfirm, onCancel }: {
       <form
         className="space-y-4 text-sm"
         onSubmit={(e) => { e.preventDefault(); confirm(); }}
-        data-testid="pipeline-names"
       >
         <p className="text-fg-muted">
           The generated configuration has no {which}. Registering, deploying and running the pipeline through a
@@ -105,7 +104,8 @@ export function PipelineNamesModal({ initial, missing, onConfirm, onCancel }: {
           />
         </div>
         {error && <ErrorAlert message={error} />}
-        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+        {/* Enter in either field confirms. */}
+        <button type="submit" hidden />
       </form>
     </Modal>
   );

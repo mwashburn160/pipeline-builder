@@ -1271,7 +1271,7 @@ export interface RegisterRunnersDto {
   registered: boolean;
   /** Any pipeline event was ever ingested for it — false and not registered: never deployed. */
   hasEvents: boolean;
-  /** The runner it is linked to now (null when none). */
+  /** The runner it is linked to now — only while the link status is `linked` (null otherwise). */
   linkedRunnerId: string | null;
 }
 

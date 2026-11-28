@@ -23,8 +23,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { OWNER, SYSADMIN, fakeJwt, ok, signedInPage, stubBackend, type Backend, type StubUser } from './support/backend';
-import { PIPELINE } from './support/fixtures/deploys';
-import { deploy, stubDeployablePipeline } from './support/fixtures/deploys';
+import { PIPELINE, deploy, stubDeployablePipeline } from './support/fixtures/deploys';
 import { listOf, pluginRow } from './support/fixtures/plugins';
 import { INBOX_NOW, stubInbox } from './support/fixtures/inbox';
 import { OWNER_WITH_TEAM, stubMembers } from './support/fixtures/members';

@@ -160,6 +160,12 @@ describe('GET /:pipelineId/register-runners (the Register deployment dialog)', (
     expect(JSON.stringify(out.body)).not.toContain(URL_A);
   });
 
+  it('a runner whose probe missed (not_found) is not reported as linked', async () => {
+    const own = add({ label: 'default' });
+    deps.store.registry.set(PIPE, { orgId: ORG, pipelineName: 'p', region: null, runnerId: own.id, linkStatus: 'not_found' });
+    expect(data(await list())).toMatchObject({ linkedRunnerId: null });
+  });
+
   it('says why no runner can link it when runners are unavailable, and flags a never-deployed pipeline', async () => {
     add({ label: 'default' });
     deps.availability.available = false;

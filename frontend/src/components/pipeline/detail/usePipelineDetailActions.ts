@@ -21,6 +21,9 @@ import { formatError } from '@/lib/constants';
 import { MfaRequiredError } from '@/lib/api/errors';
 import type { PipelineWithRegistration } from './pipeline-detail-model';
 
+/** Why the Register deployment dialog is open on the pipeline page. */
+export type RegisterMode = 'register' | 'register-and-run';
+
 /** How long after a write the execution list is re-read (see below). */
 const REFETCH_DELAY_MS = 2500;
 
@@ -40,6 +43,13 @@ export function usePipelineDetailActions({ id, pipeline, runnerLink, can, loadEx
   // event is asynchronous, so we refetch after a short delay to let the
   // pipeline-events Lambda persist the run before we re-query.
   const [cancelTarget, setCancelTarget] = useState<string | null>(null);
+  const [showDelete, setShowDelete] = useState(false);
+  // The Register deployment dialog on this page: `register` (the banner's
+  // action) or `register-and-run` (Run pipeline on an unregistered pipeline).
+  const [registerMode, setRegisterMode] = useState<RegisterMode | null>(null);
+  // Run pipeline on a registered pipeline no runner is linked to: choose the runner to run with.
+  const [showRunWith, setShowRunWith] = useState(false);
+  const [actionError, setActionError] = useState<ReactNode>(null);
 
   // Each action reports into the page's shared `actionError` banner, and is
   // bound to the pipeline it started for: an id switch mid-flight drops it.
@@ -114,8 +124,7 @@ export function usePipelineDetailActions({ id, pipeline, runnerLink, can, loadEx
     if (!id) return;
     setActionError(null);
     if (registration && !registration.registered && can('pipeline_registry:write')) {
-      setRunAfterRegister(true);
-      setShowRegister(true);
+      setRegisterMode('register-and-run');
       return;
     }
     if (registration?.registered && link && link.status !== 'checking' && !(link.status === 'linked' && link.runner)) {
@@ -152,15 +161,6 @@ export function usePipelineDetailActions({ id, pipeline, runnerLink, can, loadEx
     await runCancel(id, cancelTarget);
     setCancelTarget(null);
   }, [id, cancelTarget, runCancel]);
-
-  const [showDelete, setShowDelete] = useState(false);
-  // Register deployment opens here (not on the Deployments page) for a pipeline with no registration.
-  const [showRegister, setShowRegister] = useState(false);
-  // Run pipeline on an unregistered pipeline: register it with a runner, then run.
-  const [runAfterRegister, setRunAfterRegister] = useState(false);
-  // Run pipeline on a registered pipeline no runner is linked to: choose the runner to run with.
-  const [showRunWith, setShowRunWith] = useState(false);
-  const [actionError, setActionError] = useState<ReactNode>(null);
 
   const deletion = useMutation({
     fn: async (pipelineId: string) => {
@@ -204,10 +204,8 @@ export function usePipelineDetailActions({ id, pipeline, runnerLink, can, loadEx
     setShowDelete,
     deleting,
     confirmDelete,
-    showRegister,
-    setShowRegister,
-    runAfterRegister,
-    setRunAfterRegister,
+    registerMode,
+    setRegisterMode,
     showRunWith,
     setShowRunWith,
   };
