@@ -367,9 +367,9 @@ services:
   # Infrastructure
   # ---------------------------------------------------------------------------
   ask-agent:
-    image: 'ghcr.io/mwashburn160/ask-agent:6.3.6@sha256:2d8a8dd3f16b939ca7cc6bb968faa1552816cc841bcd15e6df5d6b27bdde709c'
+    image: 'ghcr.io/mwashburn160/ask-agent:6.3.7@sha256:ae06e728b0427d421074c0d07db5774dfd8c4704e0a786ce55d68f9108282cd7'
     labels:
-      version: "6.3.6"
+      version: "6.3.7"
       track: stable
     container_name: ask-agent
     restart: always
@@ -916,9 +916,9 @@ services:
   # Application Services
   # ---------------------------------------------------------------------------
   frontend:
-    image: 'ghcr.io/mwashburn160/frontend:6.5.0@sha256:40d09b18666f21f03bd2e48ba50a2cdc7360bd25291f85b02617dd89417c03ca'
+    image: 'ghcr.io/mwashburn160/frontend:6.6.0@sha256:635a1e6052cbc812b6a5e10defc35d394fb97711238d918ad83cb192158faf8d'
     labels:
-      version: "6.5.0"
+      version: "6.6.0"
       track: stable
     container_name: frontend
     restart: always
@@ -960,9 +960,9 @@ services:
     deploy: *deploy-medium
 
   platform:
-    image: 'ghcr.io/mwashburn160/platform:7.4.6@sha256:a2c6bb7a667239351616e217f82843df61f8713458a7318ffa7ace06ea2aa39c'
+    image: 'ghcr.io/mwashburn160/platform:7.4.7@sha256:b3391984bc4811db66543ef36bc2549c562a7a26408ba1608bfb69bf2f7d73f7'
     labels:
-      version: "7.4.6"
+      version: "7.4.7"
       track: stable
     container_name: platform
     restart: always
@@ -1135,9 +1135,9 @@ services:
     deploy: *api-deploy
 
   plugin:
-    image: 'ghcr.io/mwashburn160/plugin:6.3.4@sha256:520a06d7e1b5e79dc0c28461118335b07f35108ca7e64fa3dfb0085d07e9dfc4'
+    image: 'ghcr.io/mwashburn160/plugin:6.4.0@sha256:c35044fe3b715735b3715ada2aff31dd96495eea7cf590ffbcbaacd97aaa7d8a'
     labels:
-      version: "6.3.4"
+      version: "6.4.0"
       track: stable
     container_name: plugin
     restart: always
@@ -1463,9 +1463,9 @@ services:
           memory: 256M
 
   pipeline:
-    image: 'ghcr.io/mwashburn160/pipeline:7.3.6@sha256:e67763607deeca458232f98bc51f8bd6d95578b54ce0eac74ed4d1a17bcec1e0'
+    image: 'ghcr.io/mwashburn160/pipeline:7.3.7@sha256:807526205905c5005c49ea9ebc9cd9d2dce13979433fe52fa98201bde78e5385'
     labels:
-      version: "7.3.6"
+      version: "7.3.7"
       track: stable
     container_name: pipeline
     restart: always
@@ -1523,9 +1523,9 @@ services:
     deploy: *api-deploy
 
   message:
-    image: 'ghcr.io/mwashburn160/message:6.3.6@sha256:90359ef5169367fe8603217bf6f331693cdf364f9d53c777b57def2c24ac1609'
+    image: 'ghcr.io/mwashburn160/message:6.3.7@sha256:ddc020d4bc46e24c67726a8144ca55a83f9b996b02a26fc0de4e0e3a63f25e8c'
     labels:
-      version: "6.3.6"
+      version: "6.3.7"
       track: stable
     container_name: message
     restart: always
@@ -1594,9 +1594,9 @@ services:
     deploy: *api-deploy-small
 
   reporting:
-    image: 'ghcr.io/mwashburn160/reporting:6.4.6@sha256:28f8ab1bb08a7f8a831b8118bbda302254841228087d22d3d4f3b424212daec6'
+    image: 'ghcr.io/mwashburn160/reporting:6.4.7@sha256:ce0ed83624d3c78a0aa6f7f9cb4713f034ba1d635589ed9aa6a1593238277a7b'
     labels:
-      version: "6.4.6"
+      version: "6.4.7"
       track: stable
     container_name: reporting
     restart: always
@@ -1660,9 +1660,9 @@ services:
     # form on the release that first publishes ops-center. Until then
     # `docker compose pull` cannot fetch it — build it locally
     # (`pnpm --filter ops-center docker:build`) and tag it as below.
-    image: 'ghcr.io/mwashburn160/ops-center:0.2.27@sha256:f8c6ecbe4d1c2565bb6194d03788ee8262b497180bb3926626979066c0860a7f'
+    image: 'ghcr.io/mwashburn160/ops-center:0.2.28@sha256:d0b2300d280a4175db66366214827de4b87e322929aee12b6f8564b347f0ea32'
     labels:
-      version: "0.2.27"
+      version: "0.2.28"
       track: stable
     container_name: ops-center
     restart: always
@@ -1767,9 +1767,9 @@ services:
     deploy: *api-deploy-small
 
   compliance:
-    image: 'ghcr.io/mwashburn160/compliance:6.3.6@sha256:ac5bc3e015d25724b2833094e60ba0706565dce21da9c88d67f4d3022efb411a'
+    image: 'ghcr.io/mwashburn160/compliance:6.3.7@sha256:06a1ac533b757e6667d581be67b07e114d8040f06e1bf656bd38978a51942850'
     labels:
-      version: "6.3.6"
+      version: "6.3.7"
       track: stable
     container_name: compliance
     restart: always
@@ -1801,9 +1801,9 @@ services:
     deploy: *deploy-medium
 
   quota:
-    image: 'ghcr.io/mwashburn160/quota:6.3.6@sha256:b6b659707e5ef98f6a23353c2c51e0068d6a34c9bad47084178c4578a9c349b1'
+    image: 'ghcr.io/mwashburn160/quota:6.3.7@sha256:6dec281ec950428986b48e3a83d9c67f2f5da61c75006a0fba5011bf17a5a259'
     labels:
-      version: "6.3.6"
+      version: "6.3.7"
       track: stable
     container_name: quota
     restart: always
@@ -1887,9 +1887,9 @@ services:
   # the Basic-auth password — image-registry verifies the JWT and issues
   # a registry-scoped Bearer token.
   image-registry:
-    image: 'ghcr.io/mwashburn160/image-registry:6.4.6@sha256:68f1dff34c2e5b6055f224030571f77fe3b05e81fa7e24d28c7c6361b38bdb7c'
+    image: 'ghcr.io/mwashburn160/image-registry:6.4.7@sha256:5be88d330295ee970b38f3904cbc5061e0c7a53ae9b0377b635010381c8a0322'
     labels:
-      version: "6.4.6"
+      version: "6.4.7"
       track: stable
     container_name: image-registry
     restart: always
@@ -1973,9 +1973,9 @@ services:
           memory: 256M
 
   billing:
-    image: 'ghcr.io/mwashburn160/billing:6.3.6@sha256:c947a0de0bea2a2b22311dcb13c1c5134f7d7a5c443c1e3b2e78cce18e270836'
+    image: 'ghcr.io/mwashburn160/billing:6.3.7@sha256:519e07180554ce5aa021fd61d664bac88eee3a28378e8862c5e0b7a2159af907'
     labels:
-      version: "6.3.6"
+      version: "6.3.7"
       track: stable
     container_name: billing
     restart: always
