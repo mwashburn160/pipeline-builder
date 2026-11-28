@@ -144,7 +144,8 @@ export default function CreatePipelineModal({
   };
 
   const handleSubmit = async () => {
-    const props = await resolveProps();
+    // From Git: a configuration without a project or organization asks for them first.
+    const props = activeTab === 'ai' ? (await aiRef.current?.getPropsForCreate() ?? null) : await resolveProps();
     if (!props) return;
     // Description/keywords live on each authoring tab (they are pipeline-record
     // fields, not part of `props`), so read them from whichever tab is active.
