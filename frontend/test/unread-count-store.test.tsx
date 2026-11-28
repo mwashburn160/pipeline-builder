@@ -11,7 +11,6 @@
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { renderHook, render, screen, act } from '@testing-library/react';
-import type { ReactNode } from 'react';
 
 const getUnreadCount = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({

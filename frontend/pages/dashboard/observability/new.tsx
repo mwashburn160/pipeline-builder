@@ -5,7 +5,6 @@ import { useState, useId } from 'react';
 import { useRouter } from 'next/router';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { AccessDenied } from '@/components/ui/AccessDenied';
-import { useToast } from '@/components/ui/Toast';
 import { LoadingPage } from '@/components/ui/Loading';
 import { DashboardLayout } from '@/components/ui/DashboardLayout';
 import { Button } from '@/components/ui/Button';
@@ -31,7 +30,6 @@ export default function NewDashboardPage() {
   const { accessDenied, isReady, isAuthenticated, can } = useAuthGuard();
   const canWrite = can('dashboards:write');
   const router = useRouter();
-  const toast = useToast();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [visibility, setVisibility] = useState<'private' | 'org' | 'public'>('private');

@@ -32,7 +32,7 @@ export function CurrentTierPanel({
   const isUnlimited = tier === 'unlimited';
   const isSelectable = (TIER_KEYS as readonly PlanTier[]).includes(tier);
   const changing = pendingTier != null && pendingTier !== tier;
-  const pendingPreset = changing ? TIER_PRESETS[pendingTier!] : null;
+  const pendingPreset = changing ? TIER_PRESETS[pendingTier] : null;
 
   return (
     <Card className="mb-8">

@@ -89,8 +89,8 @@ export function triageBody(draft: { action: ExposureTriageBody['action']; reason
 export function pluginWarningsToast(warnings: ReadonlyArray<{ severity?: string; message: string; stepKey?: string }> | undefined): { type: 'info' | 'warning'; message: string } | null {
   if (!warnings || warnings.length === 0) return null;
   const sorted = sortBySeverity(warnings.map((w) => ({ ...w, code: '' })));
-  const loudest = asVulnSeverity(sorted[0]!.severity);
-  const first = sorted[0]!;
+  const loudest = asVulnSeverity(sorted[0].severity);
+  const first = sorted[0];
   const n = warnings.length;
   return {
     type: loudest === 'info' ? 'info' : 'warning',

@@ -8,7 +8,6 @@ import { Shield, ShieldCheck, CheckCircle, AlertTriangle, XCircle, Clock, Filter
 import api from '@/lib/api';
 import { queryTags } from '@/lib/api-cache';
 import { Pagination } from '@/components/ui/Pagination';
-import { StatusPill } from '@/components/ui/StatusPill';
 import { Button } from '@/components/ui/Button';
 import { TabBar } from '@/components/ui/TabBar';
 import { RetryError } from '@/components/ui/RetryError';

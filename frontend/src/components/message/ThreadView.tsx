@@ -16,7 +16,7 @@ import { useFetch } from '@/hooks/useFetch';
 import { useMutation } from '@/hooks/useMutation';
 import type { Message, MessageAttachment, SupportCaseSummary } from '@/types';
 import { scrollBehavior } from '@/lib/motion';
-import { SYSTEM_ORG_ID, formatError } from '@/lib/constants';
+import { SYSTEM_ORG_ID } from '@/lib/constants';
 import { LoadingSpinner } from '@/components/ui/Loading';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { READ_ONLY_REASON } from '@/components/ui/ReadOnlyNotice';
@@ -280,7 +280,7 @@ export function ThreadView({ rootMessage, currentOrgId, currentUserId, resolveOr
       const result = isSupportThread
         ? await api.replyToSupportCase(rootMessage.id, content, ids.length ? ids : undefined, idem)
         : await api.replyToMessage(rootMessage.id, content, ids.length ? ids : undefined, idem);
-      const row = result?.data as ThreadItem | undefined;
+      const row = result?.data;
       if (row && rootMessage.messageType === 'announcement' && row.threadId !== rootMessage.id) {
         // An answer to a broadcast opens its own support conversation (the server
         // never threads it under the announcement): drop the bubble, go there.
@@ -387,7 +387,7 @@ export function ThreadView({ rootMessage, currentOrgId, currentUserId, resolveOr
     fn: async (files: File[]) => {
       for (const file of files) {
         const res = isSupportThread ? await api.uploadSupportAttachment(file) : await api.uploadAttachment(file);
-        if (res.data?.attachment) setReplyAttachments((cur) => [...cur, res.data!.attachment]);
+        if (res.data?.attachment) setReplyAttachments((cur) => [...cur, res.data.attachment]);
       }
     },
     scopeKey: rootMessage.id,

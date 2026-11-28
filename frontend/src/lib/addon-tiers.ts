@@ -18,7 +18,7 @@ import type { Bundle } from '@/types';
 /** The purchasable tiers a pack is sold on, lowest first (`unlimited` is never sold). */
 export function sellableTiers(bundle: Bundle): TierKey[] {
   return (bundle.availableForTiers ?? [])
-    .filter((t): t is TierKey => TIER_KEYS.includes(t as TierKey))
+    .filter((t): t is TierKey => TIER_KEYS.includes(t))
     .sort((a, b) => TIER_META[a].sort - TIER_META[b].sort);
 }
 

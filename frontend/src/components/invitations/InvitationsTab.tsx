@@ -11,11 +11,9 @@ import { LoadingPage } from '@/components/ui/Loading';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { TabbedLayout as DashboardLayout } from '@/components/ui/TabbedPage';
 import { RoleBanner } from '@/components/ui/RoleBanner';
-import { Badge } from '@/components/ui/Badge';
 import { DeleteConfirmModal } from '@/components/ui/DeleteConfirmModal';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
-import { Checkbox } from '@/components/ui/Checkbox';
 import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import { FilterSelect } from '@/components/ui/FilterSelect';
@@ -23,7 +21,6 @@ import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { ModalFooter } from '@/components/ui/ModalFooter';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Pagination } from '@/components/ui/Pagination';
-import { RelativeTime } from '@/components/ui/RelativeTime';
 import { useRowSelection, allSelected } from '@/components/dashboard/BulkActionBar';
 import { BulkSelectionBanner, BulkResultSummary } from '@/components/dashboard/BulkSelectionBanner';
 import { useToast } from '@/components/ui/Toast';
@@ -41,7 +38,7 @@ import { hasPermission } from '@/lib/auth-helpers';
 export default function InvitationsTab() {
   const uid = useId();
   // The read gate (`invitations:manage`) comes from the nav entry via page-access.
-  const { accessDenied, user, isReady, isAuthenticated, isSuperAdmin, isOrgAdminUser, isAdmin, isReadOnly, can } = useAuthGuard();
+  const { accessDenied, user, isReady, isAuthenticated, isSuperAdmin, isReadOnly, can } = useAuthGuard();
   const toast = useToast();
   // Role admins/owners (via bundle) and custom-group members granted it.
   // `can()` is read-only-aware: it gates the WRITE controls. The READS (the
@@ -96,7 +93,7 @@ export default function InvitationsTab() {
       });
       const data = response.data;
       return {
-        items: (data?.invitations || []) as InvitationListItem[],
+        items: (data?.invitations || []),
         pagination: data?.pagination,
       };
     },

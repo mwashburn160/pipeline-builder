@@ -14,7 +14,7 @@
  *  jsdom), a name-tagged `Error` in any environment that lacks it. */
 export function abortError(message = 'The operation was aborted'): Error {
   if (typeof DOMException !== 'undefined') {
-    return new DOMException(message, 'AbortError') as unknown as Error;
+    return new DOMException(message, 'AbortError');
   }
   const err = new Error(message);
   err.name = 'AbortError';

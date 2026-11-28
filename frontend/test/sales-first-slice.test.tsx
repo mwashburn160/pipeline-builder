@@ -18,7 +18,7 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 
 const getPlanPreview = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({ __esModule: true, default: { getPlanPreview: (...a: unknown[]) => getPlanPreview(...a) } }));

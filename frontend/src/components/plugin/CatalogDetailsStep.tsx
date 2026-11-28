@@ -1,12 +1,10 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState } from 'react';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { LoadingSpinner } from '@/components/ui/Loading';
 import api from '@/lib/api';
 import { useFetch } from '@/hooks/useFetch';
-import { isAbortError } from '@/lib/abort';
 import { formatError } from '@/lib/constants';
 import type { PluginCatalogEdits, PluginInspectResult } from '@/types';
 import { CatalogFieldEditor } from './CatalogFieldEditor';

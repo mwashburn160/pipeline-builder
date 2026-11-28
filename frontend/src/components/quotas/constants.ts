@@ -1,7 +1,6 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { quotaLabelPlural } from '@pipeline-builder/api-core/quota-catalog';
 import { DEFAULT_TIER_LIMITS } from '@pipeline-builder/api-core/tier-limits';
 import { ALL_TIER_KEYS, TIER_META, TIER_KEYS as SHARED_TIER_KEYS } from '@/lib/tiers';
 import type { PlanTier, DisplayedQuotaType } from '@/types';

@@ -1,18 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { localDay } from '@/lib/local-day';
 import Link from 'next/link';
-import { RefreshCw, Download, Timer, Lock } from 'lucide-react';
+import { RefreshCw, Download, Timer } from 'lucide-react';
 import { usePolling } from '@/hooks/usePolling';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { Tooltip } from '@/components/ui/Tooltip';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { FilterSelect } from '@/components/ui/FilterSelect';
-import { FEATURE_METADATA } from '@/lib/feature-flags';
 import { downloadCsv } from '@/lib/csv-export';
-import type { DoraLevel, DoraTrendPoint } from '@/lib/api/domains/reporting';
-import { StatCard } from '@/components/ui/StatCard';
-import { CFR_ELEVATED_PCT, SPARKLINE_MIN_BAR_PCT, SPARKLINE_ZERO_BAR_PCT } from './constants';
 
 // ─── Formatting ─────────────────────────────────────────
 

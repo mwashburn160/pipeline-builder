@@ -114,7 +114,7 @@ export function MessageAttachments({ messageId, attachments }: { messageId: stri
     return () => { ignore = true; };
   }, [messageId, provided]);
 
-  const items = provided ? attachments! : fetched;
+  const items = provided ? attachments : fetched;
   if (items.length === 0) return null;
 
   return (

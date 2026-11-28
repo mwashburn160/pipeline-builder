@@ -198,7 +198,7 @@ export default function TriagePage() {
 
         <div className="space-y-3">
           {groups.map(g => {
-            const meta = CATEGORY_LABELS[g.category] ?? CATEGORY_LABELS.other!;
+            const meta = CATEGORY_LABELS[g.category] ?? CATEGORY_LABELS.other;
             const isOpen = expanded.has(g.category);
             return (
               <div key={g.category} className={`border rounded-lg ${meta.color}`}>

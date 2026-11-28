@@ -1,18 +1,10 @@
 'use client';
 
 import { useState, useEffect, lazy, Suspense } from 'react';
-import Link from 'next/link';
-import { Shield, ShieldCheck, CheckCircle, AlertTriangle, XCircle, Activity, Clock, BookOpen, ShieldOff, Scan, Sparkles, FileText, Filter, Bell, ChevronDown, History, SlidersHorizontal } from 'lucide-react';
-import { Pagination } from '@/components/ui/Pagination';
-import { StatusPill } from '@/components/ui/StatusPill';
-import { Button } from '@/components/ui/Button';
+import { Shield, CheckCircle, Activity, Clock, BookOpen, ShieldOff, Scan, Sparkles, FileText, Bell, SlidersHorizontal } from 'lucide-react';
 import { TabBar } from '@/components/ui/TabBar';
 import { LoadingSpinner } from '@/components/ui/Loading';
-import { FilterSelect } from '@/components/ui/FilterSelect';
-import { PostureHeadline } from '@/components/ui/PostureHeadline';
-import { formatRelativeTime } from '@/lib/relative-time';
-import type { ComplianceAuditEntry, ComplianceRule } from '@/types/compliance';
-import { formatDateTime } from '@/lib/format';
+import type { ComplianceRule } from '@/types/compliance';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import { ComplianceOverview } from './ComplianceOverview';
 

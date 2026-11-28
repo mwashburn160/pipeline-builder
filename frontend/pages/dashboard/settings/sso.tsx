@@ -56,7 +56,7 @@ export default function OrgSsoSettingsPage() {
   const canLoad = isReady && !!orgId && ssoGate.entitled;
 
   const idp = useFetch(
-    async (signal) => (canLoad ? (await api.getOwnOrgIdpConfig(orgId!, { signal })).data?.config ?? null : null),
+    async (signal) => (canLoad ? (await api.getOwnOrgIdpConfig(orgId, { signal })).data?.config ?? null : null),
     [canLoad, orgId],
   );
   // The editors write back what they saved, so the page tracks the current

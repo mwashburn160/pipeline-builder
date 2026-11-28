@@ -12,7 +12,7 @@ import { Card } from '@/components/ui/Card';
 import { RetryError } from '@/components/ui/RetryError';
 import { FilterSelect } from '@/components/ui/FilterSelect';
 import { QUOTA_WARNING_THRESHOLD } from '@/lib/constants';
-import type { OrgQuotaResponse, QuotaType, PlanTier, DisplayedQuotaType, User } from '@/types';
+import type { OrgQuotaResponse, PlanTier, DisplayedQuotaType, User } from '@/types';
 import type { AtRiskDimension } from '@/lib/api/domains/admin';
 import { QUOTA_TYPE_LABEL } from '@/lib/quota-pressure';
 import { formatQuotaValue } from '@/lib/quota-helpers';
@@ -57,7 +57,6 @@ export function QuotasAdmin({
   atRisk,
   atRiskThreshold = QUOTA_WARNING_THRESHOLD,
   setAtRiskThreshold,
-  user,
   setSearchFilter,
   handleSelectOrg,
   handleReset,

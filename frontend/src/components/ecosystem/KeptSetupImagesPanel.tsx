@@ -49,7 +49,7 @@ export function KeptSetupImagesPanel({ can }: { can: (permission: Permission) =>
     try {
       const res = await api.promoteKeptSetupImage(img.id);
       if (!res.success || !res.data) throw new Error(res.message || 'Promotion failed');
-      setOutcomes((o) => ({ ...o, [img.id]: { ok: true, result: res.data! } }));
+      setOutcomes((o) => ({ ...o, [img.id]: { ok: true, result: res.data } }));
       toast.success(`Promoted ${res.data.plugin.name}@${res.data.plugin.version}`);
       void read.refetch();
     } catch (err) {

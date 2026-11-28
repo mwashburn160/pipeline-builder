@@ -54,7 +54,7 @@ function packNoun(name: string): string {
 function packUnit(bundle: Bundle): { unit: string; step: number } | null {
   const entries = Object.entries(bundle.grants ?? {});
   if (entries.length !== 1) return null;
-  const [dimension, amount] = entries[0]!;
+  const [dimension, amount] = entries[0];
   const spec = quotaPackUnit(dimension);
   if (!spec || typeof amount !== 'number') return null;
   const step = amount / spec.per;
@@ -170,7 +170,7 @@ function PackQuantityEntry({ bundle, qty, interval, disabled, requestAddonChange
           disabled={disabled || atCap}
           onClick={addOnePack}
           aria-label={`Add one more ${scale ? `${show(1)} ${scale.unit}` : packNoun(bundle.name).replace(/s$/, '')}`}
-          title={atCap ? `Capped at ${amt(max!)}` : undefined}
+          title={atCap ? `Capped at ${amt(max)}` : undefined}
         >
           {scale ? `+${show(1)} ${scale.unit}` : '+1'}
         </Button>
@@ -182,7 +182,7 @@ function PackQuantityEntry({ bundle, qty, interval, disabled, requestAddonChange
         {offStep
           ? `Enter a multiple of ${amt(1)}`
           : overMax
-            ? `Capped at ${amt(max!)}`
+            ? `Capped at ${amt(max)}`
             : `${amt(qty)} → ${amt(target)}${delta !== 0 ? ` (${delta > 0 ? '+' : '-'}${amt(Math.abs(delta))})` : ''} · ${total}`}
       </p>
       {tiers && <p className="mt-0.5 text-xs text-fg-muted">Volume discount — {tiers}</p>}

@@ -20,7 +20,7 @@ export function ProposalDetails({ p }: { p: Proposal }) {
   if (isDiffProposal(p)) return <ProposalDiffView diff={proposalDiff(p)} />;
 
   if (p.kind === 'plugin') {
-    const c = (p.config ?? {}) as Record<string, unknown>;
+    const c = (p.config ?? {});
     const cmds = [...(Array.isArray(c.installCommands) ? c.installCommands : []), ...(Array.isArray(c.commands) ? c.commands : [])];
     const items: DescriptionItem[] = [
       { label: 'Name', value: String(c.name ?? '—') },
@@ -39,7 +39,7 @@ export function ProposalDetails({ p }: { p: Proposal }) {
   }
 
   if (p.kind === 'template') {
-    const t = (p.template ?? {}) as Record<string, unknown>;
+    const t = (p.template ?? {});
     const inputs = (Array.isArray(t.inputs) ? t.inputs : []) as Array<{ name?: string }>;
     const items: DescriptionItem[] = [
       { label: 'Name', value: String(t.name ?? '—') },
@@ -54,8 +54,8 @@ export function ProposalDetails({ p }: { p: Proposal }) {
     );
   }
 
-  const pr = (p.props ?? {}) as Record<string, unknown>;
-  const varNames = pr.vars && typeof pr.vars === 'object' ? Object.keys(pr.vars as object) : [];
+  const pr = (p.props ?? {});
+  const varNames = pr.vars && typeof pr.vars === 'object' ? Object.keys(pr.vars) : [];
   const items: DescriptionItem[] = [
     { label: 'Project', value: String(pr.project ?? '—') },
     { label: 'Organization', value: String(pr.organization ?? '—') },

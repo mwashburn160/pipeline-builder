@@ -296,7 +296,7 @@ export function TotpSection({ readOnly }: { readOnly: boolean }) {
           {lockedOut && (
             <Callout variant="warning" title="Temporarily locked">
               Too many incorrect codes were entered. Codes are refused until{' '}
-              <RelativeTime value={status.lockedUntil!} />.
+              <RelativeTime value={status.lockedUntil} />.
             </Callout>
           )}
 

@@ -12,7 +12,7 @@ import { LoadingPage } from '@/components/ui/Loading';
 import { useToast } from '@/components/ui/Toast';
 import { overallHealthColor } from '@/lib/quota-helpers';
 import { DISPLAYED_QUOTA_TYPES } from '@/types';
-import type { OrgQuotaResponse, QuotaType, PlanTier, DisplayedQuotaType } from '@/types';
+import type { OrgQuotaResponse, PlanTier, DisplayedQuotaType } from '@/types';
 import { QUOTA_KEYS, buildTierPresets } from '@/components/quotas/constants';
 import { QuotasReadOnly, type AtRiskDimension } from '@/components/quotas/QuotasReadOnly';
 import { QuotasAdmin } from '@/components/quotas/QuotasAdmin';
@@ -132,7 +132,7 @@ export default function QuotasTab() {
   const fallbackQ = useFetch(async (): Promise<PickerOrg[] | null> => {
     if (!isFleetOperator || !orgsQ.error) return null;
     const res = await api.getAllOrgQuotas();
-    return ((res.data?.organizations || []) as OrgQuotaResponse[]).map((o) => ({ id: o.orgId, name: o.name, slug: o.slug }));
+    return ((res.data?.organizations || [])).map((o) => ({ id: o.orgId, name: o.name, slug: o.slug }));
   }, [isFleetOperator, !!orgsQ.error]);
   const platformOrgs: PickerOrg[] = useMemo(() => {
     if (orgsQ.error) return fallbackQ.data ?? [];

@@ -50,7 +50,7 @@ export function useRepositoryList() {
       // Backend returns repository names as plain strings under the
       // `repositories` field; lift them into `RegistryRepository` shape.
       const repositories: RegistryRepository[] = repositoriesRaw.map((r) =>
-        typeof r === 'string' ? { name: r } : (r as RegistryRepository),
+        typeof r === 'string' ? { name: r } : (r),
       );
       const next = res.data?.next;
       setState((s) => ({

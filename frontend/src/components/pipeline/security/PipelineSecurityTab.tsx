@@ -150,7 +150,7 @@ function ExposureRow({ exposure, canWrite, onTriage }: {
   canWrite: boolean;
   onTriage: (action: ExposureTriageBody['action']) => void;
 }) {
-  const badge = TRIAGE_BADGE[exposure.triageState] ?? { color: 'gray' as BadgeColor, label: exposure.triageState };
+  const badge = TRIAGE_BADGE[exposure.triageState] ?? { color: 'gray', label: exposure.triageState };
   const closed = !!exposure.fixedAt;
   const lock = canWrite ? undefined : 'Requires pipelines:write';
   const kev = exposure.topFindings.filter((f) => f.kev === true).length;

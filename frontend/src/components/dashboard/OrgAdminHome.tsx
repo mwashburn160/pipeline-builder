@@ -43,7 +43,7 @@ import { fmtNum } from '@/lib/format';
 import { pct as quotaPct, statusInfo } from '@/lib/quota-helpers';
 import { complianceActionLabel } from '@/lib/compliance-styles';
 import { POOLING_TITLE } from '@/components/quotas/constants';
-import type { OrgQuotaResponse, DisplayedQuotaType, Subscription } from '@/types';
+import type { DisplayedQuotaType } from '@/types';
 import type { ComplianceAuditEntry } from '@/types/compliance';
 
 /** Stable empty list, so `blockedEntries` doesn't re-memo on every render. */

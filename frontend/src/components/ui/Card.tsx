@@ -30,7 +30,7 @@ type CardProps<E extends ElementType> =
  * element pass through.
  */
 export function Card<E extends ElementType = 'div'>({ as, className = '', children, ...props }: CardProps<E>) {
-  const Tag = (as ?? 'div') as ElementType;
+  const Tag = (as ?? 'div');
   return (
     <Tag className={['card', className].filter(Boolean).join(' ')} {...props}>
       {children}

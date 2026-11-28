@@ -27,7 +27,6 @@ import { buildListSummary } from '@/lib/list-summary';
 import api from '@/lib/api';
 import { queries } from '@/lib/api-cache';
 import type { PipelineDeployment } from '@/lib/api/domains/pipelines';
-import type { Pipeline } from '@/types';
 import { RegisterDeploymentModal, type PipelineConfig } from '@/components/deployments/RegisterDeploymentModal';
 import { useOpenOnCreateQuery } from '@/hooks/useOpenOnCreateQuery';
 
@@ -100,7 +99,7 @@ const SORT_ACCESSORS: Record<string, (r: DeploymentRow) => string | number> = {
  */
 export default function DeploymentsPage() {
   // Page gate (pipelines:read) comes from page-access.ts via the nav entry.
-  const { accessDenied, user, isReady, isSuperAdmin, isOrgAdminUser, isAdmin, can } = useAuthGuard();
+  const { accessDenied, user, isReady, isSuperAdmin, can } = useAuthGuard();
   const toast = useToast();
   // The registry's own capability, not `pipelines:write` — the API gates these
   // writes on it so the CI synth can register with a key that edits nothing else.

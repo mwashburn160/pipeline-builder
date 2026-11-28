@@ -100,12 +100,12 @@ export const queries = {
   }),
 
   listOrganizations: (params?: OrgParams): Query<Awaited<ReturnType<typeof api.listOrganizations>>> => ({
-    key: `${PREFIX.organizations}${stable(params as Record<string, unknown> | undefined)}`,
+    key: `${PREFIX.organizations}${stable(params)}`,
     run: (signal) => api.listOrganizations(params, { signal }),
   }),
 
   orgMembers: (orgId: string, params?: MemberParams): Query<Awaited<ReturnType<typeof api.getOrganizationMembers>>> => ({
-    key: `${PREFIX.orgMembers}${orgId}?${stable(params as Record<string, unknown> | undefined)}`,
+    key: `${PREFIX.orgMembers}${orgId}?${stable(params)}`,
     run: (signal) => api.getOrganizationMembers(orgId, params, { signal }),
   }),
 
@@ -119,7 +119,7 @@ export const queries = {
   }),
 
   executionCount: (params?: ExecCountParams): Query<Awaited<ReturnType<typeof api.getExecutionCount>>> => ({
-    key: `${PREFIX.executionCount}${stable(params as Record<string, unknown> | undefined)}`,
+    key: `${PREFIX.executionCount}${stable(params)}`,
     run: (signal) => api.getExecutionCount(params, { signal }),
   }),
 

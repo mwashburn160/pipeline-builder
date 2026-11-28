@@ -42,7 +42,7 @@ export function registryApi(core: ApiCore) {
      */
     listImages: async (params?: { limit?: number; cursor?: string; nonEmpty?: boolean }) => {
       return core.request<ApiResponse<{ repositories: RegistryRepository[]; next?: string }>>(
-        `/api/images${buildQuery(params as Record<string, unknown> | undefined)}`,
+        `/api/images${buildQuery(params)}`,
       );
     },
 

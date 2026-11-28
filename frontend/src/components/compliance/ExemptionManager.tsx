@@ -27,7 +27,6 @@ import { formatDate } from '@/lib/format';
 import { formatError } from '@/lib/constants';
 import { localDay, localDayEndIso } from '@/lib/local-day';
 import { LoadingSpinner } from '@/components/ui/Loading';
-import { StatusPill } from '@/components/ui/StatusPill';
 
 interface ExemptionManagerProps {
   /** No `compliance:write`: no approve / reject / extend / delete. Requesting

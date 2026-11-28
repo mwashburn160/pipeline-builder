@@ -58,13 +58,13 @@ export function MfaPromptPreference({ nudge, readOnly, onChanged }: MfaPromptPre
         <Callout variant="neutral">
           {declined ? (
             <>
-              You asked on {formatDateLong(nudge.declinedAt!)} not to be reminded again, so the
+              You asked on {formatDateLong(nudge.declinedAt)} not to be reminded again, so the
               banner stays hidden. Your account is still protected by a password alone — adding a
               passkey above is what changes that.
             </>
           ) : (
             <>
-              Reminders are paused until <strong>{formatDateLong(nudge.snoozedUntil!)}</strong>.
+              Reminders are paused until <strong>{formatDateLong(nudge.snoozedUntil)}</strong>.
               Adding a passkey or an authenticator app above ends them for good.
             </>
           )}

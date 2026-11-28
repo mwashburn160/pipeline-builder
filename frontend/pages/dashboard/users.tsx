@@ -83,7 +83,7 @@ export default function UsersPage() {
       });
       const data = response.data;
       return {
-        items: (data?.users || []) as UserListItem[],
+        items: (data?.users || []),
         pagination: data?.pagination,
       };
     },

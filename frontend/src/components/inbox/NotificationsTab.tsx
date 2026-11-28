@@ -117,7 +117,7 @@ export default function NotificationsTab() {
   // Gated on reports:read (the execution-count source requires it). Both reads
   // go through the shared cache (the home page and Executions ask for the same).
   const joinEnabled = active && canReadReports;
-  const owned = useQuery(joinEnabled ? queries.allPipelines(OWNED_FIELDS, { ownerId: ownerId! }) : null);
+  const owned = useQuery(joinEnabled ? queries.allPipelines(OWNED_FIELDS, { ownerId: ownerId }) : null);
   const counts = useQuery(joinEnabled ? queries.executionCount() : null);
 
   // Compliance exemptions awaiting review (admins only).

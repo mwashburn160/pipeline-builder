@@ -74,7 +74,7 @@ export function DeployedPipelinesPanel({ canWrite = false }: { canWrite?: boolea
       const res = await api.listPipelineRegistry({ limit: REGISTRY_PAGE, offset: rows.length });
       if (res.success && res.data) {
         const seen = new Set(rows.map((r) => r.id));
-        setRows((prev) => [...prev, ...res.data!.registry.filter((r) => !seen.has(r.id))]);
+        setRows((prev) => [...prev, ...res.data.registry.filter((r) => !seen.has(r.id))]);
         setTotal(res.data.pagination?.total ?? total);
       } else {
         setError('Failed to load more of the registry');

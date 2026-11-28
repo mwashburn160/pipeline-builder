@@ -57,17 +57,17 @@ const SURFACE_CLIENTS: Record<OrgSettingSurface, SurfaceClient> = {
   reporting: {
     label: 'incident reporting',
     read: async () => ({ ...(await api.getIncidentSettings()) }),
-    apply: async (body, opts) => { await api.putReportingSettings(body as Parameters<typeof api.putReportingSettings>[0], opts); },
+    apply: async (body, opts) => { await api.putReportingSettings(body, opts); },
   },
   complianceNotifications: {
     label: 'compliance notifications',
     read: async () => ({ ...(await api.getComplianceNotificationPreference()).data?.preference }),
-    apply: async (body, opts) => { await api.updateComplianceNotificationPreference(body as Parameters<typeof api.updateComplianceNotificationPreference>[0], opts); },
+    apply: async (body, opts) => { await api.updateComplianceNotificationPreference(body, opts); },
   },
   pluginSecurityNotifications: {
     label: 'plugin security notifications',
     read: async () => ({ ...(await api.getPluginSecurityNotifications()).data?.preferences }),
-    apply: async (body, opts) => { await api.updatePluginSecurityNotifications(body as Parameters<typeof api.updatePluginSecurityNotifications>[0], opts); },
+    apply: async (body, opts) => { await api.updatePluginSecurityNotifications(body, opts); },
   },
 };
 
@@ -90,7 +90,7 @@ export async function readOrgSettings(keys: readonly OrgSettingKey[]): Promise<O
   const out: OrgSettingPatch = {};
   for (const spec of specs) {
     const value = bySurface.get(spec.surface)?.[spec.field];
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') out[spec.key] = value as OrgSettingValue;
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') out[spec.key] = value;
   }
   return out;
 }

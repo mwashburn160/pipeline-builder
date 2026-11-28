@@ -4,7 +4,7 @@
 /** Per-org identity-provider configuration: what an administrator registers at
  *  their IdP, what a metadata document yields, and what a test connection reports. */
 
-import type { IdpProtocol, IdpProvider, RoleGrant, SamlAttributeMapping } from '@pipeline-builder/api-core';
+import type { IdpProtocol, IdpProvider, SamlAttributeMapping } from '@pipeline-builder/api-core';
 
 /**
  * Everything an administrator registers AT their identity provider, computed by

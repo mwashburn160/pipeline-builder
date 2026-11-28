@@ -58,7 +58,7 @@ const DELETED_VIEWS = ['active', 'deleted'] as const;
 const PUBLIC_LISTING_STATES: ReadonlySet<ListingState> = new Set<ListingState>(['listed', 'unmaintained']);
 
 export default function PluginsPage() {
-  const { accessDenied, user, isReady, isAuthenticated, isSuperAdmin, isOrgAdminUser, isAdmin, can } = useAuthGuard();
+  const { accessDenied, user, isReady, isAuthenticated, isSuperAdmin, can } = useAuthGuard();
   const toast = useToast();
   const canViewPublic = isSuperAdmin;
   // Fine-grained RBAC: write controls (create/upload/edit/delete/bulk/select)
