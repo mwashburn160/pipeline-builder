@@ -18,7 +18,7 @@ import { formatError } from '@/lib/constants';
 import api from '@/lib/api';
 import { queries } from '@/lib/api-cache';
 import { useQuery } from '@/hooks/useQuery';
-import type { Pipeline, BuilderProps, TemplateInput, TemplateVisibility } from '@/types';
+import type { Pipeline, BuilderProps, TemplateVisibility } from '@/types';
 import { VisibilitySelect, visibilityHint } from '@/components/ui/VisibilitySelect';
 import { useUnmountedRef } from '@/hooks/useUnmountedRef';
 import { useAutoCloseTimer } from '@/hooks/useAutoCloseTimer';

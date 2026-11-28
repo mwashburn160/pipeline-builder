@@ -99,7 +99,7 @@ export function initWebVitals(route: string, opts: TelemetryOptions): void {
   configureTelemetry(opts);
   if (vitalsStarted || typeof window === 'undefined') return;
   vitalsStarted = true;
-  const report = (m: Metric) => enqueue({ kind: 'vital', metric: m.name as VitalName, value: m.value, rating: m.rating, route });
+  const report = (m: Metric) => enqueue({ kind: 'vital', metric: m.name, value: m.value, rating: m.rating, route });
   onLCP(report);
   onINP(report);
   onCLS(report);

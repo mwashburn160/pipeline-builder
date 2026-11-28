@@ -57,7 +57,7 @@ const LIST_FIELDS = PIPELINE_LIST_FIELDS.join(',');
 const DELETED_VIEWS = ['active', 'deleted'] as const;
 
 export default function PipelinesPage() {
-  const { accessDenied, user, isReady, isAuthenticated, isSuperAdmin, isOrgAdminUser, isAdmin, can } = useAuthGuard();
+  const { accessDenied, user, isReady, isAuthenticated, isSuperAdmin, can } = useAuthGuard();
   const toast = useToast();
   const canViewPublic = isSuperAdmin;
   // Fine-grained RBAC: write controls (create/edit/delete/bulk/select) unlock

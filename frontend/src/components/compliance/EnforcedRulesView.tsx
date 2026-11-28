@@ -1,7 +1,6 @@
 'use client';
 
 import { RULE_TARGET_IDS, RULE_TARGET_LABELS } from '@/lib/compliance-styles';
-import { Badge } from '@/components/ui/Badge';
 import { useState } from 'react';
 import { Shield } from 'lucide-react';
 import { TextEmptyState } from '@/components/ui/EmptyState';

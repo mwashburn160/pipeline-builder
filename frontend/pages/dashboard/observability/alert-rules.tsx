@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState, useId } from 'react';
+import { useState, useId } from 'react';
 import Link from 'next/link';
 import { Plus, Trash2, Edit2, Activity, FileCode } from 'lucide-react';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
@@ -59,7 +59,6 @@ export default function AlertRulesPage() {
   // write controls gated on `observability:write`.
   const { accessDenied, isReady, isAuthenticated, can, isSuperAdmin } = useAuthGuard();
   const canWrite = can('observability:write');
-  const toast = useToast();
   const ready = isReady && isAuthenticated;
   const [editing, setEditing] = useState<AlertRule | null>(null);
   const [createOpen, setCreateOpen] = useState(false);

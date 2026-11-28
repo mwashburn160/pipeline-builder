@@ -441,7 +441,7 @@ export function pipelinesApi(core: ApiCore) {
       return core.request<ApiResponse<{
         registry: PipelineDeployment[];
         pagination: { total: number; limit: number; offset: number; hasMore: boolean };
-      }>>(`/api/pipelines/registry${buildQuery(params as Record<string, unknown> | undefined)}`, { signal: opts?.signal });
+      }>>(`/api/pipelines/registry${buildQuery(params)}`, { signal: opts?.signal });
     },
 
     /**

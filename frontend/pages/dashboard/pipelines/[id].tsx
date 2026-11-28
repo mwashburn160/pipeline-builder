@@ -63,7 +63,6 @@ export default function PipelineDetailPage() {
 }
 
 function PipelineDetail({ id }: { id: string }) {
-  const router = useRouter();
   const { accessDenied, isReady, user, isSuperAdmin, can } = useAuthGuard();
   // The pipeline's link to its runner (every run goes through one): the
   // Deployment card's "Runs via", Find runner again, and the pause / unhealthy banners.

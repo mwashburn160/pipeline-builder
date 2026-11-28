@@ -18,7 +18,7 @@ import { mockAuthGuard, mockRouter, pageToast } from './helpers/pageMocks';
 import { SYSTEM_ORG_ID } from '../src/lib/constants';
 import { clearQueryCache } from '../src/lib/query-cache';
 
-const authGuard = mockAuthGuard();
+mockAuthGuard();
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
 jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule());

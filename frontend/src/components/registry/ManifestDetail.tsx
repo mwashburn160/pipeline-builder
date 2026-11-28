@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { CopyButton } from '@/components/ui/CopyButton';
@@ -9,7 +9,6 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { TabBar } from '@/components/ui/TabBar';
 import { WarningAlert } from '@/components/ui/WarningAlert';
-import { api } from '@/lib/api';
 import { formatError } from '@/lib/constants';
 import { scanTagsForDigest } from '@/lib/registry-scan';
 import { redactString, redactDetails } from '@/lib/redact';

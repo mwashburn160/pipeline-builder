@@ -312,9 +312,9 @@ export function MessageList({ messages, onSelect, selectedId, currentOrgId, reso
                     {casesByThread?.[msg.id] && (
                       <span
                         className="text-2xs uppercase tracking-wide font-semibold px-1.5 py-0.5 rounded bg-surface-muted text-fg-muted"
-                        title={caseTitle(casesByThread[msg.id]!)}
+                        title={caseTitle(casesByThread[msg.id])}
                       >
-                        {`#${casesByThread[msg.id]!.displayNumber} ${caseStatusLabel(casesByThread[msg.id]!.status)}`}
+                        {`#${casesByThread[msg.id].displayNumber} ${caseStatusLabel(casesByThread[msg.id].status)}`}
                       </span>
                     )}
                     {/* The dot is the visual cue; the sr-only text carries it for

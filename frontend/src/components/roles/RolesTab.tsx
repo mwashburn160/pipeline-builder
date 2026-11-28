@@ -1,4 +1,3 @@
-import type { BadgeColor } from '@/components/ui/Badge';
 import { useState, useId } from 'react';
 import { ShieldCheck, ShieldAlert, Users, UserPlus, UserMinus, Crown, AlertTriangle, Plus, Pencil, Trash2, KeyRound } from 'lucide-react';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
@@ -23,14 +22,12 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Input } from '@/components/ui/Input';
 import { FormField } from '@/components/ui/FormField';
-import { Checkbox } from '@/components/ui/Checkbox';
-import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { Pagination } from '@/components/ui/Pagination';
 import { RetryError } from '@/components/ui/RetryError';
 import { ModalFooter } from '@/components/ui/ModalFooter';
-import { ORG_ASSIGNABLE_CATEGORIES, PERMISSION_CATALOG, permissionLabel } from '@pipeline-builder/api-core/permissions';
+import { PERMISSION_CATALOG, permissionLabel } from '@pipeline-builder/api-core/permissions';
 import api from '@/lib/api';
-import type { OrganizationRole, RoleGrant } from '@/types';
+import type { OrganizationRole } from '@/types';
 import { formatError } from '@/lib/constants';
 import { ROLE_GRANT_META } from '@/lib/org-roles';
 
@@ -58,7 +55,7 @@ function summarizePermissions(perms: string[]): { category: string; count: numbe
 export default function RolesTab() {
   const uid = useId();
   // The read gate (`roles:manage`) comes from the nav entry via page-access.
-  const { accessDenied, user, isReady, isSuperAdmin, isOrgAdminUser, isAdmin, can } = useAuthGuard();
+  const { accessDenied, user, isReady, isSuperAdmin, can } = useAuthGuard();
   // Capability to manage Roles — role admins/owners (via their bundle) and
   // custom-role members granted `roles:manage`. False during a read-only
   // impersonation, which still READS the roles (the page gate allowed it).

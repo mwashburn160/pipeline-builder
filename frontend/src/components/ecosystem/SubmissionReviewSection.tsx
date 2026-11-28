@@ -1,7 +1,6 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { ReactNode } from 'react';
 import { AlertTriangle, Download, UserX } from 'lucide-react';
 import { SubmissionGateList, HeuristicFindingsList } from '@/components/plugin-submissions/SubmissionChecks';
 import { Badge } from '@/components/ui/Badge';

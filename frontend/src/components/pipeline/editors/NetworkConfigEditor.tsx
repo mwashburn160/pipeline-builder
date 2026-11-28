@@ -23,6 +23,73 @@ interface NetworkConfigEditorProps {
   disabled?: boolean;
 }
 
+/** The CDK subnet types a VPC's subnets can be selected by. */
+const SUBNET_TYPES = [
+  { value: 'PRIVATE_WITH_EGRESS', label: 'Private with Egress' },
+  { value: 'PRIVATE_WITH_NAT', label: 'Private with NAT' },
+  { value: 'PRIVATE_ISOLATED', label: 'Private Isolated' },
+  { value: 'PUBLIC', label: 'Public' },
+] as const;
+
+/** One mode's fields edit the shared network config through `update`. */
+interface FieldsProps {
+  network: FormNetworkConfig;
+  update: (fields: Partial<FormNetworkConfig>) => void;
+  disabled?: boolean;
+}
+
+/** The VPC ID (Subnet IDs and VPC-by-ID modes). */
+function VpcIdField({ network, update, disabled }: FieldsProps) {
+  const id = useId();
+  return (
+    <div>
+      <label className="label" htmlFor={id}>VPC ID *</label>
+      <Input id={id} type="text" value={network.vpcId} onChange={(e) => update({ vpcId: e.target.value })} placeholder="vpc-..." disabled={disabled} />
+    </div>
+  );
+}
+
+/** Which of the VPC's subnets to use (VPC-by-ID and tag-lookup modes). */
+function SubnetSelectionFields({ network, update, disabled }: FieldsProps) {
+  const uid = useId();
+  return (
+    <>
+      <div>
+        <label className="label" htmlFor={`${uid}-subnet-type`}>Subnet type</label>
+        <Select id={`${uid}-subnet-type`} value={network.subnetType} onChange={(e) => update({ subnetType: e.target.value })} disabled={disabled}>
+          {SUBNET_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </Select>
+      </div>
+      <StringArrayEditor
+        label="Availability zones"
+        value={network.availabilityZones}
+        onChange={(availabilityZones) => update({ availabilityZones })}
+        placeholder="us-east-1a"
+        disabled={disabled}
+        addLabel="+ Add AZ"
+      />
+      <div>
+        <label className="label" htmlFor={`${uid}-subnet-group-name`}>Subnet group name</label>
+        <Input id={`${uid}-subnet-group-name`} type="text" value={network.subnetGroupName} onChange={(e) => update({ subnetGroupName: e.target.value })} disabled={disabled} />
+      </div>
+    </>
+  );
+}
+
+/** Security group IDs (every mode). */
+function SecurityGroupsField({ network, update, disabled }: FieldsProps) {
+  return (
+    <StringArrayEditor
+      label="Security group IDs"
+      value={network.securityGroupIds}
+      onChange={(securityGroupIds) => update({ securityGroupIds })}
+      placeholder="sg-..."
+      disabled={disabled}
+      addLabel="+ Add Security Group"
+    />
+  );
+}
+
 /**
  * Editor for VPC/network configuration used by synth, defaults, and step sections.
  *
@@ -34,7 +101,8 @@ export default function NetworkConfigEditor({
   networkType, network, onTypeChange, onNetworkChange, disabled,
 }: NetworkConfigEditorProps) {
   const uid = useId();
-  const update = (fields: Partial<FormNetworkConfig>) => onNetworkChange({ ...network, ...fields });
+  const update = (changes: Partial<FormNetworkConfig>) => onNetworkChange({ ...network, ...changes });
+  const fields: FieldsProps = { network, update, disabled };
 
   // Row keys for the free-text tag rows; never serialized — the tags written
   // back through `update` carry only key/value.
@@ -68,17 +136,7 @@ export default function NetworkConfigEditor({
 
       {networkType === 'subnetIds' && (
         <div className="space-y-3 pl-4 border-l-2 border-default">
-          <div>
-            <label className="label" htmlFor={`${uid}-vpc-id`}>VPC ID *</label>
-            <Input
-              id={`${uid}-vpc-id`}
-              type="text"
-              value={network.vpcId}
-              onChange={(e) => update({ vpcId: e.target.value })}
-              placeholder="vpc-..."
-              disabled={disabled}
-            />
-          </div>
+          <VpcIdField {...fields} />
           <StringArrayEditor
             label="Subnet IDs *"
             value={network.subnetIds}
@@ -87,70 +145,15 @@ export default function NetworkConfigEditor({
             disabled={disabled}
             addLabel="+ Add Subnet"
           />
-          <StringArrayEditor
-            label="Security group IDs"
-            value={network.securityGroupIds}
-            onChange={(securityGroupIds) => update({ securityGroupIds })}
-            placeholder="sg-..."
-            disabled={disabled}
-            addLabel="+ Add Security Group"
-          />
+          <SecurityGroupsField {...fields} />
         </div>
       )}
 
       {networkType === 'vpcId' && (
         <div className="space-y-3 pl-4 border-l-2 border-default">
-          <div>
-            <label className="label" htmlFor={`${uid}-vpc-id-2`}>VPC ID *</label>
-            <Input
-              id={`${uid}-vpc-id-2`}
-              type="text"
-              value={network.vpcId}
-              onChange={(e) => update({ vpcId: e.target.value })}
-              placeholder="vpc-..."
-              disabled={disabled}
-            />
-          </div>
-          <div>
-            <label className="label" htmlFor={`${uid}-subnet-type`}>Subnet type</label>
-            <Select
-              id={`${uid}-subnet-type`}
-              value={network.subnetType}
-              onChange={(e) => update({ subnetType: e.target.value })}
-              disabled={disabled}
-            >
-              <option value="PRIVATE_WITH_EGRESS">Private with Egress</option>
-              <option value="PRIVATE_WITH_NAT">Private with NAT</option>
-              <option value="PRIVATE_ISOLATED">Private Isolated</option>
-              <option value="PUBLIC">Public</option>
-            </Select>
-          </div>
-          <StringArrayEditor
-            label="Availability zones"
-            value={network.availabilityZones}
-            onChange={(availabilityZones) => update({ availabilityZones })}
-            placeholder="us-east-1a"
-            disabled={disabled}
-            addLabel="+ Add AZ"
-          />
-          <div>
-            <label className="label" htmlFor={`${uid}-subnet-group-name`}>Subnet group name</label>
-            <Input
-              id={`${uid}-subnet-group-name`}
-              type="text"
-              value={network.subnetGroupName}
-              onChange={(e) => update({ subnetGroupName: e.target.value })}
-              disabled={disabled}
-            />
-          </div>
-          <StringArrayEditor
-            label="Security group IDs"
-            value={network.securityGroupIds}
-            onChange={(securityGroupIds) => update({ securityGroupIds })}
-            placeholder="sg-..."
-            disabled={disabled}
-            addLabel="+ Add Security Group"
-          />
+          <VpcIdField {...fields} />
+          <SubnetSelectionFields {...fields} />
+          <SecurityGroupsField {...fields} />
         </div>
       )}
 
@@ -218,46 +221,8 @@ export default function NetworkConfigEditor({
               disabled={disabled}
             />
           </div>
-          <div>
-            <label className="label" htmlFor={`${uid}-subnet-type-2`}>Subnet type</label>
-            <Select
-              id={`${uid}-subnet-type-2`}
-              value={network.subnetType}
-              onChange={(e) => update({ subnetType: e.target.value })}
-              disabled={disabled}
-            >
-              <option value="PRIVATE_WITH_EGRESS">Private with Egress</option>
-              <option value="PRIVATE_WITH_NAT">Private with NAT</option>
-              <option value="PRIVATE_ISOLATED">Private Isolated</option>
-              <option value="PUBLIC">Public</option>
-            </Select>
-          </div>
-          <StringArrayEditor
-            label="Availability zones"
-            value={network.availabilityZones}
-            onChange={(availabilityZones) => update({ availabilityZones })}
-            placeholder="us-east-1a"
-            disabled={disabled}
-            addLabel="+ Add AZ"
-          />
-          <div>
-            <label className="label" htmlFor={`${uid}-subnet-group-name-2`}>Subnet group name</label>
-            <Input
-              id={`${uid}-subnet-group-name-2`}
-              type="text"
-              value={network.subnetGroupName}
-              onChange={(e) => update({ subnetGroupName: e.target.value })}
-              disabled={disabled}
-            />
-          </div>
-          <StringArrayEditor
-            label="Security group IDs"
-            value={network.securityGroupIds}
-            onChange={(securityGroupIds) => update({ securityGroupIds })}
-            placeholder="sg-..."
-            disabled={disabled}
-            addLabel="+ Add Security Group"
-          />
+          <SubnetSelectionFields {...fields} />
+          <SecurityGroupsField {...fields} />
         </div>
       )}
     </div>

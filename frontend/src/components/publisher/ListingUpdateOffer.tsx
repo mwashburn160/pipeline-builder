@@ -40,7 +40,7 @@ export function ListingUpdateOffer({ offer, edits, onEditsChange, disabled = fal
   const chosen = (field: PluginCatalogField) => Object.prototype.hasOwnProperty.call(edits, field);
 
   const set = (field: PluginCatalogField, value: unknown) => {
-    onEditsChange({ ...edits, [field]: value } as PluginCatalogEdits);
+    onEditsChange({ ...edits, [field]: value });
   };
   const keep = (field: PluginCatalogField) => {
     const next = { ...edits };

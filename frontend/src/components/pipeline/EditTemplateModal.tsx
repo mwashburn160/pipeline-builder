@@ -18,7 +18,7 @@ import { ConcurrencyConflictAlert } from '@/components/ui/ConcurrencyConflictAle
 import { SuccessAlert } from '@/components/ui/SuccessAlert';
 import api from '@/lib/api';
 import { expectedUpdatedAtOf, isConcurrencyConflict } from '@/lib/api/concurrency';
-import { PipelineTemplate, BuilderProps, TemplateInput, TemplateVisibility } from '@/types';
+import { PipelineTemplate, BuilderProps, TemplateVisibility } from '@/types';
 import { VisibilitySelect, visibilityHint } from '@/components/ui/VisibilitySelect';
 import FormBuilderTab, { FormBuilderTabRef } from './FormBuilderTab';
 import { JsonPreviewPanel } from './JsonPreviewPanel';

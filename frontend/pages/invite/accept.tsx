@@ -80,7 +80,7 @@ export default function AcceptInvitePage({ siteUrl = DEFAULT_SITE_URL }: Partial
     api.getInvitationByToken(t)
       .then((res) => {
         if (res.success && res.data?.invitation) {
-          setInvite(res.data.invitation as InvitePreview);
+          setInvite(res.data.invitation);
         } else {
           setLoadError(res.message || 'This invitation could not be found.');
         }

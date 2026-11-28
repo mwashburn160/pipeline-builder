@@ -199,7 +199,7 @@ export default function RuleEditor({ rule, onSave, onCancel }: RuleEditorProps) 
           // The version this edit was based on: a concurrent edit is a 412, not an overwrite.
           expectedUpdatedAt: expectedUpdatedAtOf(baseRule),
         };
-        const res = await api.updateComplianceRule(rule!.id, data);
+        const res = await api.updateComplianceRule(rule.id, data);
         if (!res.success || !res.data) throw new Error('Failed to update rule');
         return res.data.rule;
       } else {
@@ -459,7 +459,7 @@ export default function RuleEditor({ rule, onSave, onCancel }: RuleEditorProps) 
                   <option value="all">ALL conditions (AND)</option>
                   <option value="any">ANY condition (OR)</option>
                 </Select>
-                <Button variant="primary" size="xs" onClick={() => addCondition({ field: '', operator: 'eq' as RuleOperator, value: '' })}>
+                <Button variant="primary" size="xs" onClick={() => addCondition({ field: '', operator: 'eq', value: '' })}>
                   <Plus className="h-3 w-3" /> Add Condition
                 </Button>
               </div>

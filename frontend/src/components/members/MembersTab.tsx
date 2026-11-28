@@ -10,7 +10,6 @@ import { useAuth } from '@/hooks/useAuth';
 import { useFetch } from '@/hooks/useFetch';
 import { useOrgHierarchy } from '@/hooks/useOrgHierarchy';
 import { useListPage } from '@/hooks/useListPage';
-import { useFormState } from '@/hooks/useFormState';
 import { useDelete } from '@/hooks/useDelete';
 import { useMemberRoles } from '@/hooks/useMemberRoles';
 import { useMemberTeams } from '@/hooks/useMemberTeams';
@@ -62,7 +61,7 @@ const CREATE_TEAM_REASON_ID = 'create-team-blocked-reason';
  */
 export default function MembersTab({ view = 'members' }: { view?: 'members' | 'teams' }) {
   // The read gate (`members:manage`) is the tab's own (`src/lib/tabbed-pages.ts`).
-  const { accessDenied, user, isReady, isAuthenticated, isSuperAdmin, isOrgAdminUser, isAdmin, isReadOnly, can } = useAuthGuard();
+  const { accessDenied, user, isReady, isAuthenticated, isSuperAdmin, isAdmin, isReadOnly, can } = useAuthGuard();
   // Capability to manage members — role admins/owners hold it via their bundle,
   // and so do custom-role members granted `members:manage`. `can()` is
   // read-only-aware (false under read-only impersonation) — use it for the WRITE
@@ -84,7 +83,7 @@ export default function MembersTab({ view = 'members' }: { view?: 'members' | 't
   // open the drawer to VIEW a team's settings (the drawer locks every write).
   const canManageTeamSettings = hasPermission(user, 'org_settings:write')
     || hasPermission(user, 'org_impersonation:write') || hasPermission(user, 'org_idp:write');
-  const { refreshUser, switchOrganization } = useAuth();
+  const { refreshUser } = useAuth();
   const toast = useToast();
   const router = useRouter();
   const orgId = user?.organizationId;

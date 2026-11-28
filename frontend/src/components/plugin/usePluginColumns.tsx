@@ -8,8 +8,8 @@ import { AccessCell } from '@/components/ui/AccessCell';
 import { Badge } from '@/components/ui/Badge';
 import { Checkbox } from '@/components/ui/Checkbox';
 import type { Column } from '@/components/ui/DataTable';
+import { recordColumns } from '@/components/ui/recordColumns';
 import { IconButton } from '@/components/ui/IconButton';
-import { RelativeTime } from '@/components/ui/RelativeTime';
 import type { PluginSummary } from '@/lib/api/domains/plugins';
 import { CATEGORY_DISPLAY_NAMES, type PluginCatalogCategory } from '@/lib/plugin-categories';
 import { pluginUsageKey, shadowingMessage } from '@/lib/plugin-installs';
@@ -251,37 +251,7 @@ export function usePluginColumns({
         </div>
       ),
     },
-    {
-      id: 'createdBy',
-      header: 'Created by',
-      hidden: true,
-      cellClassName: 'text-sm text-fg-muted',
-      sortValue: (p) => p.createdBy,
-      render: (p) => <>{p.createdBy}</>,
-    },
-    {
-      id: 'createdAt',
-      header: 'Created',
-      hidden: true,
-      cellClassName: 'text-sm text-fg-muted',
-      sortValue: (p) => p.createdAt,
-      render: (p) => <RelativeTime value={p.createdAt} />,
-    },
-    {
-      id: 'updatedAt',
-      header: 'Updated',
-      hidden: true,
-      cellClassName: 'text-sm text-fg-muted',
-      sortValue: (p) => p.updatedAt,
-      render: (p) => <RelativeTime value={p.updatedAt} />,
-    },
-    {
-      id: 'keywords',
-      header: 'Keywords',
-      hidden: true,
-      cellClassName: 'text-sm text-fg-muted',
-      render: (p) => <>{(p.keywords || []).join(', ')}</>,
-    },
+    ...recordColumns<PluginSummary>(),
     {
       id: 'actions',
       header: 'Actions',

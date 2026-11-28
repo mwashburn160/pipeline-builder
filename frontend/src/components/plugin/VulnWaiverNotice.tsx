@@ -46,7 +46,7 @@ export function VulnWaiverNotice({ pluginName, orgId, className = '' }: {
   );
   if (!enabled) return null;
   const systemOrgId = data?.data?.systemOrgId;
-  if (!systemOrgId || orgId!.toLowerCase() !== systemOrgId.toLowerCase()) return null;
+  if (!systemOrgId || orgId.toLowerCase() !== systemOrgId.toLowerCase()) return null;
   const mine = (data?.data?.waivers ?? []).filter((w) => w.plugin === pluginName || w.allPlugins || w.plugin === '*');
   if (mine.length === 0) return null;
   return (

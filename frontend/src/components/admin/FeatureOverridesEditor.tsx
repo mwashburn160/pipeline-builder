@@ -128,7 +128,7 @@ export function FeatureOverridesEditor({
       <ErrorAlert message={error} className="mt-2 text-xs" />
       <div className="mt-2 flex items-center justify-between">
         <span className="text-xs text-fg-muted">
-          {savedAt && !dirty && 'Saved.'}
+          {savedAt !== null && !dirty && 'Saved.'}
         </span>
         <Button
           variant="secondary"

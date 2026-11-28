@@ -55,7 +55,7 @@ function parseRange(raw: unknown): RangeKey {
 /** Type-narrow the catalog `span` field — DB stores it as integer (1..12), but the panel components only accept the renderable subset. */
 function asSpan(n: number): 3 | 4 | 6 | 8 | 9 | 12 {
   const valid = [3, 4, 6, 8, 9, 12] as const;
-  return (valid.find(v => v === n) ?? 6) as 3 | 4 | 6 | 8 | 9 | 12;
+  return (valid.find(v => v === n) ?? 6);
 }
 
 /** URL-param filters that log-mode TablePanels forward to the audit-trail query.

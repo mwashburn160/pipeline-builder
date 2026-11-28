@@ -8,7 +8,7 @@
  * those flows open.
  */
 
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/router';
 import { useToast } from '@/components/ui/Toast';
 import type { useAuthGuard } from '@/hooks/useAuthGuard';
@@ -61,6 +61,19 @@ export function usePipelineDetailActions({ id, pipeline, runnerLink, can, loadEx
     setActionError(runnerErrorMessage(e) ?? message);
   };
 
+  // Re-read the executions a little after a run settles (ingestion is async).
+  // Pending re-reads are dropped when the page unmounts, so leaving the page
+  // never fires a request for it.
+  const refetchTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = refetchTimers.current;
+    return () => { timers.forEach(clearTimeout); timers.clear(); };
+  }, []);
+  const scheduleRefetch = useCallback(() => {
+    const t = setTimeout(() => { refetchTimers.current.delete(t); loadExecutions(); }, REFETCH_DELAY_MS);
+    refetchTimers.current.add(t);
+  }, [loadExecutions]);
+
   // Every run goes through the pipeline's runner: the write answers 202
   // `{ requestId, status: 'queued', runnerLabel }` and the page follows the
   // request until it starts / stops / fails / expires. The polls stop when the
@@ -74,7 +87,7 @@ export function usePipelineDetailActions({ id, pipeline, runnerLink, can, loadEx
       // The page could not READ the request any more — its outcome is unknown.
       const what = o.request.action === 'start' ? 'Re-run' : 'Stop';
       setActionError(`Could not follow the ${what} request: ${formatError(o.error, 'its status could not be read')}. It may still go ahead — check the Runs tab before trying again.`);
-      setTimeout(loadExecutions, REFETCH_DELAY_MS);
+      scheduleRefetch();
       return;
     }
     if (o.kind === 'finished') {
@@ -82,14 +95,14 @@ export function usePipelineDetailActions({ id, pipeline, runnerLink, can, loadEx
       const st = o.executionStatus.toLowerCase();
       if (st === 'succeeded') toast.success(`${what} succeeded`);
       else toast.warning(`${what} ${st}`);
-      setTimeout(loadExecutions, REFETCH_DELAY_MS);
+      scheduleRefetch();
       return;
     }
     toast.success(o.kind === 'started'
       ? `Started execution ${o.executionId ?? ''}`.trim()
       : 'Execution canceled');
-    setTimeout(loadExecutions, REFETCH_DELAY_MS);
-  }, [toast, loadExecutions]);
+    scheduleRefetch();
+  }, [toast, scheduleRefetch]);
   const runRequests = useRunRequestTracker(id, onRunRequestSettled);
   const { track: trackRunRequest } = runRequests;
   const startQueued = runRequests.active.some((r) => r.action === 'start' && r.phase === 'queued');

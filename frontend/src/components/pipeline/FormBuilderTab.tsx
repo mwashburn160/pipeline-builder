@@ -129,7 +129,7 @@ const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
           return 'JSON must be an object (the pipeline `props`).';
         }
         try {
-          const next = propsToFormState(props as Record<string, unknown>);
+          const next = propsToFormState(props);
           // description/keywords are pipeline-record fields, not part of `props` —
           // preserve whatever the user has in those inputs.
           dispatch({ type: 'REPLACE', value: { ...next, description: state.description, keywords: state.keywords } });

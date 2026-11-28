@@ -64,7 +64,7 @@ export function SamlMetadataImport({
         <SegmentedFilter
           options={[{ value: 'url', label: 'From URL' }, { value: 'xml', label: 'Paste / upload' }]}
           value={source}
-          onChange={(v) => setSource(v as Source)}
+          onChange={(v) => setSource(v)}
           ariaLabel="Metadata source"
         />
       </div>

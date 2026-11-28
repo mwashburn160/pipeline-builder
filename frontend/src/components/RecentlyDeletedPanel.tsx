@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { History, RotateCcw, Trash2 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { DeleteConfirmModal } from '@/components/ui/DeleteConfirmModal';
 import { Badge } from '@/components/ui/Badge';
 import { RelativeTime } from '@/components/ui/RelativeTime';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -23,7 +22,7 @@ import { formatDateMedium } from '@/lib/format';
 import { useMutation } from '@/hooks/useMutation';
 import type { DeletedPipelineDeploymentDto } from '@pipeline-builder/api-core/pipeline-runners';
 import { visibilityColor } from '@/components/ui/visibility-rungs';
-import type { Pipeline, Plugin, Message, PipelineTemplate, Visibility } from '@/types';
+import type { Pipeline, Plugin, Message, PipelineTemplate } from '@/types';
 import type { ComplianceRule, CompliancePolicy } from '@/types/compliance';
 import type { Dashboard, AlertRule, AlertDestination } from '@/types/observability';
 

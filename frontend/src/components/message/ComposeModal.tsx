@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { RecipientPicker, type MemberOption } from '@/components/message/RecipientPicker';
 import { aliasLocalPart } from '@/lib/support-label';
-import { DEFAULT_SUPPORT_ALIAS, SYSTEM_ORG_ID, formatError } from '@/lib/constants';
+import { DEFAULT_SUPPORT_ALIAS, SYSTEM_ORG_ID } from '@/lib/constants';
 import { formatBytes } from '@/lib/format';
 // The compose "To" field prefills the configured support alias (passed in via
 // the `supportAlias` prop, sourced from the server's SUPPORT_ALIASES). This

@@ -179,7 +179,7 @@ export default function ReportsPage() {
   // Effective max for the active tab: retention estimate, floored by any tighter
   // cap the backend reported.
   const baseMax = topTab === 'dora' ? retention.doraMaxRangeDays : retention.eventMaxRangeDays;
-  const effectiveMax = serverCap[topTab] != null ? Math.min(baseMax, serverCap[topTab] as number) : baseMax;
+  const effectiveMax = serverCap[topTab] != null ? Math.min(baseMax, serverCap[topTab]) : baseMax;
 
   // Clamp the requested range to the tab cap so no over-range request is issued.
   const { from: clampedFrom, clamped } = clampFrom(dateFrom, dateTo, effectiveMax);

@@ -50,7 +50,7 @@ export function getAttachmentImageUrl(cacheKey: string, fetchBlob: () => Promise
 
   // Evict the oldest entry when over the cap, revoking its URL to free memory.
   if (cache.size > MAX_ENTRIES) {
-    const oldestId = cache.keys().next().value as string | undefined;
+    const oldestId = cache.keys().next().value;
     if (oldestId !== undefined) {
       const evicted = cache.get(oldestId);
       cache.delete(oldestId);

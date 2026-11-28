@@ -4,7 +4,7 @@
 /** The org and the people in it: membership, roles, preferences, quota and the
  *  invitations that add to it. */
 
-import type { Criticality, EntityLink, Lifecycle, OwnerType, PlanTier, QuotaType, RoleGrant, TemplateInput, Visibility } from '@pipeline-builder/api-core';
+import type { PlanTier, QuotaType, RoleGrant } from '@pipeline-builder/api-core';
 import type { OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 
 /** The current user's preferences for the active organization (`/user/preferences`). */

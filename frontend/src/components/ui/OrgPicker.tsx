@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Building2, Check, X } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { useCombobox } from '@/hooks/useCombobox';
@@ -54,7 +54,7 @@ function useOrgSearch(query: string, active: boolean) {
   const res = useFetch(
     async (signal) => {
       const r = await api.listOrganizations({ ...(query ? { search: query } : {}), limit: SEARCH_PAGE }, { signal });
-      return (r.data?.organizations ?? []).map((o) => ({ id: o.id, name: o.name } as OrgRef));
+      return (r.data?.organizations ?? []).map((o) => ({ id: o.id, name: o.name }));
     },
     [query, active],
     { enabled: active, clearDataOnError: true },

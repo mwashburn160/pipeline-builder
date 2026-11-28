@@ -64,7 +64,7 @@ export function useInboxSelection(messages: Message[], resetKey: string): InboxS
         const tick = prev.has(anchor!);
         const [lo, hi] = from < to ? [from, to] : [to, from];
         for (let i = lo; i <= hi; i++) {
-          if (tick) next.add(list[i]!.id); else next.delete(list[i]!.id);
+          if (tick) next.add(list[i].id); else next.delete(list[i].id);
         }
         return next;
       }

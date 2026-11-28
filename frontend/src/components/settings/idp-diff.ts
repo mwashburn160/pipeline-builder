@@ -47,5 +47,5 @@ export function changedIdpFields(
     }
     if (!same((config as unknown as Record<string, unknown>)[key], value)) patch[key] = value;
   }
-  return patch as Partial<OrgIdpConfigCreate>;
+  return patch;
 }

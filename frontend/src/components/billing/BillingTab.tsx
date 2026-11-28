@@ -14,11 +14,9 @@ import { Card } from '@/components/ui/Card';
 import { FeatureDisabledCard } from '@/components/ui/FeatureDisabledCard';
 import { Button } from '@/components/ui/Button';
 import { TabBar } from '@/components/ui/TabBar';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { StepUpModal } from '@/components/admin/StepUpModal';
 import { RetryError } from '@/components/ui/RetryError';
 import { LoadingPage } from '@/components/ui/Loading';
-import { useToast } from '@/components/ui/Toast';
 import { CreditCard } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import type { Plan, Bundle, BillingInterval } from '@/types';
@@ -88,7 +86,6 @@ export default function BillingTab() {
   // `false`, not while the probe is still resolving.
   const billingEnabled = useBillingEnabledState();
   const billingProvider = useBillingProvider();
-  const toast = useToast();
   // Billing lives at the ROOT org (pooled-at-root): the subscription, tier,
   // quota pool and add-ons all belong to the account boundary. A team (child
   // org) admin manages members within their team but cannot change the plan or
@@ -104,7 +101,7 @@ export default function BillingTab() {
   //
   // Only when the tier is KNOWN and unsold: `tier` is optional on the
   // membership, and an absent one must not disable a real customer's controls.
-  const tierNotSold = !!activeOrg?.tier && !TIER_KEYS.includes(activeOrg.tier as TierKey);
+  const tierNotSold = !!activeOrg?.tier && !TIER_KEYS.includes(activeOrg.tier);
   // Plan/add-on changes unlock on the `billing:manage` capability (or org-admin
   // role, which holds it in its bundle) — so a custom-group member granted the
   // perm can manage billing. Still root-only: teams manage billing at the parent.

@@ -55,7 +55,7 @@ export function PluginStorageSection({ name, canWrite }: {
 }) {
   const { data: versions, loading } = useFetch<VersionFacts[]>(async () => {
     const res = await api.listPlugins({ name, fields: STORAGE_FIELDS, limit: '100' });
-    return (res.data?.plugins ?? []) as VersionFacts[];
+    return (res.data?.plugins ?? []);
   }, [name]);
   const { data: plan } = useFetch<StorageReclaimPlan | null>(async () => {
     try {

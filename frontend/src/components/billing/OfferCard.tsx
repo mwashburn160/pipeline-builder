@@ -12,7 +12,7 @@ import { useMutation } from '@/hooks/useMutation';
 import { formatError } from '@/lib/constants';
 import api from '@/lib/api';
 import { OfferBasketModal } from './OfferBasketModal';
-import type { AccountOffer, Bundle, BillingInterval } from '@/types';
+import type { Bundle, BillingInterval } from '@/types';
 
 /**
  * Where an expansion offer APPEARS.
@@ -84,7 +84,7 @@ export function OfferCard({ canRespond, subscriptionId, bundles, interval = 'mon
     && Boolean(bundles?.length)
     && canRespond;
 
-  const act = (verb: 'decline' | 'dismiss') => actM.run(verb, offer!.id);
+  const act = (verb: 'decline' | 'dismiss') => actM.run(verb, offer.id);
 
   const expires = offer.expiresAt ? new Date(offer.expiresAt) : null;
   return (

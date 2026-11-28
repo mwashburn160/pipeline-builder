@@ -70,7 +70,7 @@ export function DoraTab({ filters, enabled, canMark, markReadOnly = false, onSta
           at: new Date().toISOString(),
           environment: markEnvironment,
         });
-        await refetch();
+        refetch();
       } catch (e) {
         setMarkError(formatError(e, 'Failed to record deployment outcome'));
       }

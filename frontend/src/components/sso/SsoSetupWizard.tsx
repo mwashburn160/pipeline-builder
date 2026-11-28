@@ -14,7 +14,6 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { useToast } from '@/components/ui/Toast';
 import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
-import { formatError } from '@/lib/constants';
 import { showIdpSaveWarnings } from '@/lib/idp-save-warnings';
 import type { IdpProtocol, OrgIdpConfigDto, SsoTestReport } from '@/types';
 import { findPreset, presetsFor, type SsoProviderPreset } from './providers';

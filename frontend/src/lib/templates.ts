@@ -37,8 +37,8 @@ function lookupPath(scope: Scope, path: string[]): unknown {
 /** Resolve tokens against a scope. Returns the resolved value (string unless
  * a whole-field coercion filter returns a native type). */
 export function resolve(tokens: Token[], scope: Scope): unknown {
-  if (tokens.length === 1 && tokens[0]!.kind === 'expr' && tokens[0]!.coerce) {
-    const t = tokens[0]! as ExprToken;
+  if (tokens.length === 1 && tokens[0].kind === 'expr' && tokens[0].coerce) {
+    const t = tokens[0];
     return coerce(resolveOne(t, scope), t.coerce!);
   }
   const parts: string[] = [];
