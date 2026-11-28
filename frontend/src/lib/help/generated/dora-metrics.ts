@@ -1,6 +1,6 @@
 // GENERATED FROM docs/dora-metrics.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 9bd689a968c258df3acee1782f98d2cd58b4c9de3177b788a7955b07b38102f5
+// SOURCE-SHA256: f153e7af36a43a92fd455c8d2075c6c4113ed9e2641077c450c0c9b8bb445b1d
 // SPDX-License-Identifier: Apache-2.0
 import { Gauge } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -188,7 +188,7 @@ export const doraMetricsTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "A pipeline created in the dashboard (Generate from Git, manual create, a template) is a config until it is deployed. Its page says Not deployed yet with the deploy command. Run pipeline does not deploy: it starts an already-deployed CodePipeline through a pipeline runner. A page that says Deployed but not registered belongs to a pipeline that has reported before but whose registration was removed. It registers itself again on its next pipeline event."
+          "content": "A pipeline created in the dashboard (Generate from Git, manual create, a template) is a config until it is deployed. Registering, deploying and running it through a pipeline runner all need its project and organization, because they name its stack. So when a configuration generated from Git has either one blank, Create first asks for them in a Name the pipeline prompt. The project defaults to the repository's name and the organization to your organization's name; Cancel creates nothing. Its page says Not deployed yet with the deploy command. Run pipeline does not deploy: it starts an already-deployed CodePipeline through a pipeline runner. A page that says Deployed but not registered belongs to a pipeline that has reported before but whose registration was removed. It registers itself again on its next pipeline event."
         },
         {
           "type": "text",

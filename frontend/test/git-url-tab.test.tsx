@@ -11,13 +11,16 @@
  *    generated description/keywords reach `onSubmit`;
  *  - Create before generating says to generate first; a stream error shows;
  *  - an `initialUrl` + `autoGenerate` (the dashboard hero) starts on its own;
+ *  - a generated config with no project or organization asks for them on
+ *    Create (defaults: the repository's name, the org's name) before anything
+ *    is created — registering and the pipeline runner need both;
  *  - "Local model" is the default: routed via the Ask agent only when its model
  *    answers a live check, otherwise straight to the local (OpenAI-compatible)
  *    provider with no warning; a warning only when neither can serve.
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AnyFn } from './helpers/mock-fn';
 import { mockAuthGuard } from './helpers/pageMocks';
 import { apiFn, resetApiMock } from './helpers/apiMock';
@@ -30,6 +33,7 @@ jest.mock('@/hooks/useFeatureGate', () => ({
 }));
 
 import CreatePipelineModal from '@/components/pipeline/CreatePipelineModal';
+import { repoNameFromGitUrl } from '@/components/pipeline/PipelineNamesModal';
 
 const GENERATED = {
   project: 'web', organization: 'acme',
@@ -194,5 +198,87 @@ describe('GitUrlTab default provider: Local model, routed by a live check of the
     renderModal();
     await waitFor(() => expect(screen.getByLabelText('Provider')).toHaveValue('anthropic'));
     expect(screen.getByText(/Could not confirm the local model is available/)).toBeInTheDocument();
+  });
+
+});
+
+describe('GitUrlTab: a generated config without a project or organization asks for them on Create', () => {
+  const generateWith = async (props: Record<string, unknown>, url = 'https://github.com/acme/axum_rust.git') => {
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream([
+      { type: 'analyzed', data: { owner: 'acme', repo: 'axum_rust', provider: 'github', defaultBranch: 'main', projectType: 'rust', languages: { Rust: 100 }, frameworks: ['axum'], packageManager: 'cargo', hasDockerfile: true, hasCdkJson: false, description: '' } },
+      { type: 'done', data: { props, description: 'd', keywords: [] } },
+    ]));
+    const out = renderModal();
+    fireEvent.change(await screen.findByLabelText('Git repository URL'), { target: { value: url } });
+    const generate = screen.getByRole('button', { name: /Generate from URL/ });
+    await waitFor(() => expect(generate).toBeEnabled());
+    fireEvent.click(generate);
+    await screen.findByText('Ready to submit');
+    return out;
+  };
+
+  it('both blank: asks on Create with the repository and org names filled in, and creates with what was entered', async () => {
+    mockAuthGuard({ can: () => true, user: { id: 'u1', organizationId: 'org-1', organizationName: 'system' } });
+    const { onSubmit } = await generateWith({ ...GENERATED, project: '', organization: '' });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    const prompt = await screen.findByRole('dialog', { name: 'Name the pipeline' });
+    expect(prompt).toHaveTextContent('The generated configuration has no project name or organization.');
+    expect(screen.getByLabelText('Project name')).toHaveValue('axum_rust');
+    expect(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByLabelText('Organization')).toHaveValue('system');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'axum-api' } });
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ project: 'axum-api', organization: 'system' });
+    expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument();
+    // The review fields show what it was created with.
+    expect(screen.getByDisplayValue('axum-api')).toBeInTheDocument();
+  });
+
+  it('only the organization blank: asks for it, keeping the generated project', async () => {
+    mockAuthGuard({ can: () => true, user: { id: 'u1', organizationId: 'org-1', organizationName: 'system' } });
+    const { onSubmit } = await generateWith({ ...GENERATED, project: 'web', organization: '  ' });
+    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    expect(await screen.findByText(/The generated configuration has no organization\./)).toBeInTheDocument();
+    expect(screen.getByLabelText('Project name')).toHaveValue('web');
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ project: 'web', organization: 'system' }));
+  });
+
+  it('a name left empty is refused in the prompt; Cancel creates nothing', async () => {
+    mockAuthGuard({ can: () => true, user: { id: 'u1', organizationId: 'org-1' } });
+    const { onSubmit } = await generateWith({ ...GENERATED, project: '', organization: '' });
+    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    await screen.findByRole('dialog', { name: 'Name the pipeline' });
+    // No org name on the session: the field opens empty.
+    expect(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByLabelText('Organization')).toHaveValue('');
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('Enter both a project name and an organization.')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument());
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('both set: creates without asking', async () => {
+    const { onSubmit } = await generateWith(GENERATED);
+    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument();
+  });
+});
+
+describe('repoNameFromGitUrl (the default project name)', () => {
+  it.each([
+    ['https://github.com/acme/axum_rust', 'axum_rust'],
+    ['https://github.com/acme/axum_rust.git', 'axum_rust'],
+    ['https://gitlab.example.com/group/sub/app/', 'app'],
+    ['git@github.com:acme/web.git', 'web'],
+    ['https://github.com/acme/web?tab=readme#top', 'web'],
+    ['https://github.com', ''],
+    ['', ''],
+  ])('%s → %s', (url, name) => {
+    expect(repoNameFromGitUrl(url)).toBe(name);
   });
 });

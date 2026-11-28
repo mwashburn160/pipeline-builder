@@ -1,4 +1,4 @@
-import { useImperativeHandle, forwardRef, useId, useEffect, useEffectEvent } from 'react';
+import { useImperativeHandle, forwardRef, useId, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { GitBranch, Loader } from 'lucide-react';
 import type { BuilderProps } from '@/types';
 import { LoadingSpinner } from '@/components/ui/Loading';
@@ -17,6 +17,7 @@ import { aiKeySource, aiQuotaBlocked } from '@/lib/ai-quota';
 import { GeneratedConfigReview, GenerationProgress, stageProgress, useGeneratedProps } from '@/components/pipeline/GeneratedConfigReview';
 import { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
 import { routesViaAskAgent } from '@/lib/ai-constants';
+import { PipelineNamesModal, repoNameFromGitUrl, type PipelineNames } from '@/components/pipeline/PipelineNamesModal';
 
 /** Methods exposed to the parent modal via ref. */
 export interface GitUrlTabRef {
@@ -28,6 +29,13 @@ export interface GitUrlTabRef {
   getKeywords: () => string;
   /** The pipeline was created from this tab's draft (reports accepted / edited-then-accepted). */
   markAccepted: () => void;
+  /**
+   * The props to CREATE with. When the generated configuration has no project
+   * or no organization, asks for them first (defaults: the repository's name,
+   * the org's name) — registering, deploying and running it need both. Null
+   * when nothing was generated or the person cancelled.
+   */
+  getPropsForCreate: () => Promise<BuilderProps | null>;
 }
 
 /** Props for the GitUrlTab component. */
@@ -43,7 +51,16 @@ interface GitUrlTabProps {
 const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
   ({ disabled, initialUrl, autoGenerate }, ref) => {
     const uid = useId();
-    const { can } = useAuthGuard();
+    const { can, user } = useAuthGuard();
+    // The "Name the pipeline" prompt on Create, while it is open.
+    const [namesPrompt, setNamesPrompt] = useState<{ initial: PipelineNames; missing: Array<keyof PipelineNames> } | null>(null);
+    const namesAnswer = useRef<((names: PipelineNames | null) => void) | null>(null);
+    const answerNames = (names: PipelineNames | null) => {
+      setNamesPrompt(null);
+      const resolve = namesAnswer.current;
+      namesAnswer.current = null;
+      resolve?.(names);
+    };
     const {
       gitUrl, setGitUrl,
       repoToken, setRepoToken,
@@ -88,6 +105,33 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       getDescription: () => generatedDescription,
       getKeywords: () => generatedKeywords,
       markAccepted: () => draftOutcome.accepted(withOverrides()),
+      getPropsForCreate: async (): Promise<BuilderProps | null> => {
+        const props = withOverrides();
+        if (!props) {
+          setError('Generate a configuration first using the button below.');
+          return null;
+        }
+        const project = props.project?.trim() ?? '';
+        const organization = props.organization?.trim() ?? '';
+        const missing = [...(project ? [] : ['project' as const]), ...(organization ? [] : ['organization' as const])];
+        if (missing.length === 0) return props;
+        const names = await new Promise<PipelineNames | null>((resolve) => {
+          namesAnswer.current?.(null);
+          namesAnswer.current = resolve;
+          setNamesPrompt({
+            initial: {
+              project: project || analysis?.repo || repoNameFromGitUrl(gitUrl),
+              organization: organization || user?.organizationName || '',
+            },
+            missing,
+          });
+        });
+        if (!names) return null;
+        // Show what it was created with in the review's fields too.
+        setProjectOverride(names.project);
+        setOrganizationOverride(names.organization);
+        return { ...props, ...names };
+      },
     }));
 
     if (ai.loading) {
@@ -191,6 +235,14 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           {pluginStatus && <PluginStatusPanel status={pluginStatus} />}
         </GeneratedConfigReview>
         {generatedProps && <AIServedBy servedBy={servedBy} usage={usage} />}
+        {namesPrompt && (
+          <PipelineNamesModal
+            initial={namesPrompt.initial}
+            missing={namesPrompt.missing}
+            onConfirm={(names) => answerNames(names)}
+            onCancel={() => answerNames(null)}
+          />
+        )}
       </div>
     );
   },
