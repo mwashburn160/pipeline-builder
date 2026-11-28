@@ -156,35 +156,56 @@ test('the avatar menu holds Account, the help menu holds Help', async ({ page })
   await expect(page).toHaveURL(/\/dashboard\/api-catalog$/);
 });
 
+/**
+ * Open the palette with ⌘K, once: the shortcut TOGGLES, and the dialog is its
+ * own chunk that may still be loading after a handled press, so pressing again
+ * while it is not yet visible would close it.
+ */
+async function openPalette(page: Page) {
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette).toBeVisible();
+  return palette;
+}
+
 test('⌘K finds pages that moved off the rail', async ({ page }) => {
   await signedInPage(page, SYSADMIN);
   await page.goto('/dashboard');
   // The shortcut is bound once the shell has hydrated.
   await expect(rail(page).getByRole('link', { name: 'Members' })).toBeVisible();
   await page.waitForLoadState('networkidle');
-  const palette = page.getByRole('dialog', { name: 'Command palette' });
 
   // Quotas is now a tab of Usage & billing.
-  await page.keyboard.press('ControlOrMeta+k');
-  await expect(palette).toBeVisible();
+  let palette = await openPalette(page);
   await palette.getByRole('combobox').fill('quotas');
   await palette.getByRole('option', { name: 'Go to Quotas' }).click();
   await expect(page).toHaveURL(/\/dashboard\/usage\?tab=quotas$/);
   await expect(palette).toBeHidden();
   await expect(page.getByRole('tab', { name: 'Quotas' })).toHaveAttribute('aria-selected', 'true');
 
-  // Teams is a tab of Members; reached with the keyboard alone.
-  await page.keyboard.press('ControlOrMeta+k');
+  // Teams is a tab of Members; reached with the keyboard alone. The click
+  // above left the pointer resting where the palette's rows render, and a row
+  // appearing under it takes the selection on hover — so park it off the
+  // list first: this journey is the keyboard's.
+  await page.mouse.move(0, 0);
+  palette = await openPalette(page);
   await palette.getByRole('combobox').fill('teams');
-  const teams = palette.getByRole('option', { name: 'Go to Teams' });
-  await expect(teams).toBeVisible();
-  while (await teams.getAttribute('aria-selected') !== 'true') await page.keyboard.press('ArrowDown');
+  const options = palette.getByRole('option');
+  await expect(options).toHaveText(['Go to Teams', 'Search help for "teams"']);
+  const teams = options.filter({ hasText: 'Go to Teams' });
+  // A new query starts the selection on the first row.
+  await expect(teams).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(options.last()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowUp');
+  await expect(teams).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/dashboard\/members\?tab=teams$/);
+  await expect(palette).toBeHidden();
   await expect(page.getByRole('tab', { name: 'Teams' })).toHaveAttribute('aria-selected', 'true');
 
   // A Platform sub-group's name finds its pages.
-  await page.keyboard.press('ControlOrMeta+k');
+  palette = await openPalette(page);
   await palette.getByRole('combobox').fill('commerce');
   await expect(palette.getByRole('option', { name: 'Go to Discounts' })).toBeVisible();
   await expect(palette.getByRole('option', { name: 'Go to Registry' })).toHaveCount(0);

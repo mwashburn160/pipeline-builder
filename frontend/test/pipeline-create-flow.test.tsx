@@ -138,10 +138,11 @@ describe('CreatePipelineModal — compliance preview', () => {
 });
 
 describe('CreatePipelineModal — next step: deploy it', () => {
-  it('a created pipeline offers the deploy through a runner, with the CLI command as the alternative', () => {
+  it('a created pipeline offers the deploy through a runner, with the CLI command as the alternative', async () => {
     renderModal({ createdPipelineId: 'p-new', createSuccess: 'Pipeline created' });
     const next = screen.getByRole('region', { name: 'Next step: deploy' });
-    expect(next).toContainElement(screen.getByTestId('deploy-panel'));
+    // The deploy panel loads on demand (`next/dynamic`).
+    expect(next).toContainElement(await screen.findByTestId('deploy-panel'));
     expect(screen.getByTestId('deploy-panel')).toHaveTextContent('deploy-panel:p-new');
     expect(next).toHaveTextContent('pipeline-manager pipeline deploy --id p-new');
     expect(next).toHaveTextContent(/Or deploy it from a machine with AWS credentials/);

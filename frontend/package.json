@@ -17,6 +17,7 @@
     "test": "pnpm dlx projen test",
     "test:e2e": "pnpm dlx projen test:e2e",
     "test:e2e:screenshots": "pnpm dlx projen test:e2e:screenshots",
+    "test:lighthouse": "pnpm dlx projen test:lighthouse",
     "test:update": "pnpm dlx projen test:update",
     "test:watch": "pnpm dlx projen test:watch",
     "typecheck:tests": "pnpm dlx projen typecheck:tests",
@@ -35,6 +36,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@jest/globals": "30.5.2",
+    "@lhci/cli": "0.16.1",
     "@playwright/test": "1.64.1",
     "@stylistic/eslint-plugin": "^2",
     "@tailwindcss/postcss": "4.3.5",
@@ -58,6 +60,7 @@
     "jest-environment-jsdom": "30.5.2",
     "jest-junit": "^17",
     "postcss": "8.5.32",
+    "puppeteer-core": "25.17.0",
     "ts-jest": "29.4.15",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
@@ -65,7 +68,6 @@
     "@pipeline-builder/api-core": "workspace:*",
     "@pipeline-builder/pipeline-core": "workspace:*",
     "@simplewebauthn/browser": "14.0.0",
-    "framer-motion": "14.12.0",
     "lucide-react": "1.72.0",
     "next": "16.4.6",
     "react": "19.3.1",

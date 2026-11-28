@@ -45,7 +45,6 @@ jest.mock('@/lib/api', () => {
 const mockApi = jest.requireMock<Record<string, unknown>>('@/lib/api').api as Record<
   'listOAuthProviders' | 'discoverSso' | 'startSsoByEmail' | 'getSsoUrl', jest.Mock<AnyFn>
 >;
-jest.mock('framer-motion', () => require('./helpers/pageMocks').motionModule());
 jest.mock('@/lib/passkeys', () => ({
   __esModule: true,
   browserSupportsWebAuthn: () => true,
@@ -73,11 +72,7 @@ const IDP_OIDC_URL = '#idp-oidc-authorize';
 const IDP_SAML_URL = '#idp-saml-authorize';
 
 /** Type an identifier and tab away — blur runs the lookup at once, without
- *  waiting out the debounce.
- *
- *  The field is re-queried between the two events on purpose: the framer-motion
- *  stub above hands back a fresh component type on every render, so the whole
- *  card remounts and a node held across a render is detached. */
+ *  waiting out the debounce. */
 async function enterIdentifier(value: string) {
   const field = () => screen.getByLabelText('Email or username');
   fireEvent.change(field(), { target: { value } });

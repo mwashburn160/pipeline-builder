@@ -2,39 +2,35 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Timer } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
-import { TAP_TARGET } from '@/components/ui/responsive';
-import { Modal } from '@/components/ui/Modal';
+import dynamic from 'next/dynamic';
 import { useAuth } from '@/hooks/useAuth';
-import api from '@/lib/api';
+import api from '@/lib/api/session-client';
 import { activityTracker } from '@/lib/session/activity';
 
 /** How long before the idle deadline the warning shows. */
 export const IDLE_WARNING_MS = 2 * 60_000;
+
+/**
+ * The warning dialog's module. The guard is mounted on every page, `_app`
+ * included, but the dialog shows only to someone about to be signed out — so
+ * its code (and the shared Modal's) is not in the first-load JS. It is fetched
+ * once the deadline is within {@link PRELOAD_BEFORE_MS}, so the dialog is
+ * already loaded when the warning window opens.
+ */
+const loadWarning = () => import('./IdleWarningDialog');
+const IdleWarningDialog = dynamic(() => loadWarning().then((mod) => mod.IdleWarningDialog), {
+  ssr: false,
+  loading: () => null,
+});
+
+/** How long before the warning window the dialog's code is fetched. */
+const PRELOAD_BEFORE_MS = IDLE_WARNING_MS + 60_000;
 
 /** How often the guard re-reads the deadline (and the countdown ticks). */
 const TICK_MS = 1000;
 
 /** Least time between two activity reports, so a failing refresh is not retried every tick. */
 const REPORT_RETRY_MS = 15_000;
-
-/** `m:ss` for the visual countdown. */
-function clock(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
-/**
- * The spoken / written remaining time. Coarse on purpose — it is the
- * `aria-live` text, and a screen reader must not be handed a new sentence every
- * second: whole minutes while more than one is left, then 15-second steps.
- */
-function remainingWords(ms: number): string {
-  const seconds = Math.max(0, Math.ceil(ms / 1000));
-  if (seconds > 60) return `${Math.ceil(seconds / 60)} minutes`;
-  return `${Math.max(15, Math.ceil(seconds / 15) * 15)} seconds`;
-}
 
 /**
  * Signs an unattended interactive session out — in every tab — after its idle
@@ -58,7 +54,6 @@ function remainingWords(ms: number): string {
 export function IdleSessionGuard() {
   const { user, logout } = useAuth();
   const [remainingMs, setRemainingMs] = useState<number | null>(null);
-  const stayRef = useRef<HTMLButtonElement>(null);
   const lastReportRef = useRef(Number.NEGATIVE_INFINITY);
   const signingOutRef = useRef(false);
   const logoutRef = useRef(logout);
@@ -85,6 +80,7 @@ export function IdleSessionGuard() {
 
     const deadline = Math.max(lastActivity, idle.lastActiveAt) + timeoutMs;
     const left = deadline - now;
+    if (left <= PRELOAD_BEFORE_MS) loadWarning().catch(() => undefined);
     if (left <= 0) {
       setRemainingMs(null);
       // Once per session: the sign-out ends it (and this guard's run with it).
@@ -136,31 +132,5 @@ export function IdleSessionGuard() {
 
   if (!signedIn || remainingMs === null) return null;
 
-  return (
-    <Modal
-      title="Are you still there?"
-      titleIcon={<Timer className="h-5 w-5 text-warning shrink-0" aria-hidden="true" />}
-      // Escape, the close button and the backdrop are all a person answering:
-      // they count as "Stay signed in".
-      onClose={staySignedIn}
-      initialFocusRef={stayRef}
-    >
-      <div className="space-y-4">
-        <p className="text-sm text-fg" aria-live="polite" aria-atomic="true">
-          You&apos;ll be signed out in {remainingWords(remainingMs)} for inactivity.
-        </p>
-        <p className="text-3xl font-semibold tabular-nums text-center" role="timer" aria-label="Time left before sign-out">
-          {clock(remainingMs)}
-        </p>
-        <div className="flex flex-wrap justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={signOut} className={`max-sm:flex-1 ${TAP_TARGET}`}>
-            Sign out
-          </Button>
-          <Button ref={stayRef} type="button" variant="primary" onClick={staySignedIn} className={`max-sm:flex-1 ${TAP_TARGET}`}>
-            Stay signed in
-          </Button>
-        </div>
-      </div>
-    </Modal>
-  );
+  return <IdleWarningDialog remainingMs={remainingMs} onStay={staySignedIn} onSignOut={signOut} />;
 }

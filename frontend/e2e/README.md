@@ -120,3 +120,32 @@ The `frontend_e2e` job in `.github/workflows/test.yml` is generated from
 * It runs every project, journeys, axe and screenshots, across 2 shards
   (`--shard=n/2`) with 2 workers each, and retries once.
 * When a shard fails, it uploads that shard's report and diffs.
+
+## Lighthouse (`lighthouse/`)
+
+Lighthouse CI scores the production build of ten key pages: sign-in, the dashboard home,
+pipelines, a pipeline, plugins, inbox, members, usage, reports and settings. It runs on the
+desktop preset, behind this same stub platform.
+
+```sh
+cd frontend
+pnpm run compile            # next build
+pnpm run test:lighthouse    # lhci autorun -c lighthouse/lighthouserc.cjs
+```
+
+* `lighthouse/stub-server.ts` stages a private copy of the standalone build (served the way
+  the image serves it) and answers `/api/**` from `stubBackend` and the fixtures over HTTP.
+  Everything else is proxied to Next.
+* `lighthouse/sign-in.cjs` is the LHCI puppeteer script. It sets the `pb.session` marker
+  and the stub's session cookie before every page except sign-in, which is scored
+  signed out.
+* Each URL runs 3 times, and every assertion reads the median run: accessibility ≥ 0.95,
+  best-practices ≥ 0.9, and the LCP, TBT and CLS budgets in `lighthouserc.cjs`.
+* The browser is Playwright's Chromium, launched with `--force-prefers-reduced-motion`,
+  like the axe scans.
+* The reports are written to `lighthouse-reports/`: an HTML and a JSON report per run,
+  plus `manifest.json`. LHCI's raw results are written to `.lighthouseci/`. CI uploads
+  both as the `lighthouse-reports` artifact, whether or not the run passed.
+
+The `frontend_lighthouse` job in `test.yml` builds the frontend and runs the task in the
+same Playwright image as the e2e job.

@@ -12,16 +12,6 @@ import { ToastProvider, useToast } from '../src/components/ui/Toast';
 import { BulkActionBar } from '../src/components/dashboard/BulkActionBar';
 import { TOAST_OFFSET_CSS_VAR } from '../src/lib/constants';
 
-jest.mock('framer-motion', () => {
-  const React = jest.requireActual<typeof import('react')>('react');
-  return {
-    AnimatePresence: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
-    motion: new Proxy({}, {
-      get: (_t, tag: string) => ({ children, initial: _i, animate: _a, exit: _e, transition: _tr, ...rest }: Record<string, unknown>) =>
-        React.createElement(tag, rest, children as React.ReactNode),
-    }),
-  };
-});
 
 let fire: ReturnType<typeof useToast>;
 function Harness() {

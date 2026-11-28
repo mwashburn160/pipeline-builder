@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { formatError } from '@/lib/constants';
 import Link from 'next/link';
-import { m } from 'framer-motion';
 import {
   GitBranch, ArrowRight, Upload, Wand2, Puzzle, Activity, CheckCircle2,
   BarChart3, XCircle, Inbox,
@@ -26,6 +25,7 @@ import { SysadminHome } from '@/components/dashboard/SysadminHome';
 import { OrgAdminHome } from '@/components/dashboard/OrgAdminHome';
 import { dismissKey, isFreshAccount, shouldShowOnboarding, visitedPluginsKey } from '@/lib/onboarding';
 import { pluginWarningsToast } from '@/lib/pipeline-security';
+import { revealStyle } from '@/components/ui/RevealOnView';
 import { usableRunnerCount } from '@/lib/pipeline-runners';
 
 // The create wizard is large and only mounts once opened.
@@ -33,10 +33,15 @@ const CreatePipelineModal = dynamic(() => import('@/components/pipeline/CreatePi
 
 // ─── Helpers ────────────────────────────────────────────
 
-const stagger = {
-  container: { hidden: {}, show: { transition: { staggerChildren: 0.04 } } },
-  item: { hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0, transition: { duration: 0.2 } } },
-};
+/**
+ * The page's staggered entrance: each block that renders fades up 40ms after
+ * the one before it (CSS `.reveal`). Call `next()` once per block, in render
+ * order, only for the blocks that render.
+ */
+function staggerReveal() {
+  let n = 0;
+  return () => revealStyle({ duration: 0.2, delay: (n++) * 0.04 });
+}
 
 // ─── Page ───────────────────────────────────────────────
 
@@ -268,25 +273,26 @@ export default function DashboardPage() {
     setShowCreateModal(true);
   };
 
+  const nextReveal = staggerReveal();
   return (
     <DashboardLayout title="Dashboard" subtitle={`Welcome back, ${user.username}`}>
-      <m.div variants={stagger.container} initial="hidden" animate="show" className="page-section">
+      <div className="page-section">
 
         {/* Load-failure banner — distinguishes a 500 from a genuinely empty org so
             the stats strip below isn't misread as "brand-new account". */}
         {loadError && (
-          <m.div
-            variants={stagger.item}
-            className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger"
+          <div
+            style={nextReveal()}
+            className="reveal mb-4 flex items-center justify-between gap-3 rounded-lg border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger"
             role="alert"
           >
             <span>{loadError}</span>
             <button type="button" onClick={fetchData} className="underline hover:no-underline">Retry</button>
-          </m.div>
+          </div>
         )}
 
         {/* ─── Primary action: generate a pipeline from Git ─── */}
-        <Card as={m.div} variants={stagger.item} className="mb-4 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border-info-border">
+        <Card style={nextReveal()} className="reveal mb-4 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border-info-border">
           <div className="flex items-start gap-4">
             <div className="flex-shrink-0 w-12 h-12 rounded-lg bg-brand flex items-center justify-center">
               <GitBranch className="w-6 h-6 text-white" />
@@ -333,18 +339,18 @@ export default function DashboardPage() {
             Org-admin: health-focused (quotas, compliance, billing, team).
             Member-user: continues with personal activity + stats + timeline below. */}
         {isSuperAdmin && (
-          <m.div variants={stagger.item}>
+          <div className="reveal" style={nextReveal()}>
             <SysadminHome />
-          </m.div>
+          </div>
         )}
         {isOrgAdmin && (
-          <m.div variants={stagger.item}>
+          <div className="reveal" style={nextReveal()}>
             {showOwnerOnboarding ? (
               <NewOrgWelcome signals={onboardingSignals} onDismiss={dismissOnboarding} />
             ) : (
               <OrgAdminHome organizationId={user.organizationId} />
             )}
-          </m.div>
+          </div>
         )}
 
         {/* ─── Member-only stack: onboarding → action items → stats → timeline ─── */}
@@ -354,9 +360,9 @@ export default function DashboardPage() {
 
         {/* New-org onboarding (auto-hides once user has both pipelines and executions). */}
         {pipelineCount !== null && shouldShowOnboarding(onboardingSignals, onboardingDismissed) && (
-          <m.div variants={stagger.item}>
+          <div className="reveal" style={nextReveal()}>
             <NewOrgWelcome signals={onboardingSignals} onDismiss={dismissOnboarding} />
-          </m.div>
+          </div>
         )}
 
         {/* Personal action items FIRST — the user lands on what's theirs (recent
@@ -364,7 +370,7 @@ export default function DashboardPage() {
         <MyRecentActivity executions={executions} unreadCount={unreadMessageCount} />
 
         {/* Org-wide stats strip. */}
-        <m.div variants={stagger.item} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-4">
+        <div style={nextReveal()} className="reveal grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-4">
           {stats.map((s) => {
             const Icon = s.icon;
             return (
@@ -383,7 +389,7 @@ export default function DashboardPage() {
               </Card>
             );
           })}
-        </m.div>
+        </div>
 
         </>)}
 
@@ -392,7 +398,7 @@ export default function DashboardPage() {
             "is the platform busy"); org-admins still see it as a quick
             org-wide pipeline-health signal alongside their health cards. */}
         {!isSuperAdmin && timeline.length > 0 && (
-          <Card as={m.div} variants={stagger.item} className="mt-4">
+          <Card style={nextReveal()} className="reveal mt-4">
             <div className="flex items-center justify-between mb-4">
               <h3 className="h3">
                 <Activity className="w-4 h-4 inline mr-1.5 text-fg-subtle" />
@@ -457,7 +463,7 @@ export default function DashboardPage() {
             </div>
           </Card>
         )}
-      </m.div>
+      </div>
 
       {/* Create Pipeline Modal — mounted only while open (fresh state per open). */}
       {showCreateModal && (

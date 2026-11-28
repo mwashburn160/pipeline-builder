@@ -2675,6 +2675,10 @@ services:
       # absolute URLs rooted at / and the subpath mount 404s on every asset.
       GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s/grafana/"
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      # Grafana's own nonce-based CSP (its built-in template). The gateway sets
+      # no CSP on /grafana/: a location-level add_header drops the server-level
+      # fallback, and a second policy would only intersect with Grafana's.
+      GF_SECURITY_CONTENT_SECURITY_POLICY: "true"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
       # Offline install — no outbound call to grafana.com on boot.

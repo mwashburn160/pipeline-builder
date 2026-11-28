@@ -33,6 +33,8 @@ const mockApi = {
   onIdentityChange: () => () => undefined,
   onSessionExpired: jest.fn<AnyFn>(() => () => { /* unsubscribe */ }),
 };
+// The shell's hooks read the session client — the same object as `api`.
+jest.mock('@/lib/api/session-client', () => jest.requireMock('@/lib/api'));
 jest.mock('@/lib/api', () => {
   const errors = jest.requireActual<typeof import('../src/lib/api/errors')>('../src/lib/api/errors');
   return { __esModule: true, default: mockApi, ApiError: errors.ApiError };

@@ -5,7 +5,7 @@
  * The app's two typefaces, self-hosted by `next/font`.
  *
  * Not a Google Fonts `@import`: that is a render-blocking third-party request,
- * and the app's own CSP (`style-src 'self'`, `font-src 'self' data:`) blocks
+ * and the app's own CSP (`style-src 'self'`, `font-src 'self'`) blocks
  * both the stylesheet and the font files anyway.
  *
  * `next/font` downloads the faces at build time and serves them from

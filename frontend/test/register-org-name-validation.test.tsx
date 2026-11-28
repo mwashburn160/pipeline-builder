@@ -14,7 +14,6 @@ import RegisterPage from '../pages/auth/register';
 
 jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() => ({ isReady: true, query: {}, push: jest.fn() })));
 jest.mock('next/head', () => require('./helpers/pageMocks').headModule());
-jest.mock('framer-motion', () => require('./helpers/pageMocks').motionModule());
 
 const mockRegister = jest.fn<AnyFn>();
 jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() => ({

@@ -12,7 +12,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import api from '@/lib/api';
+import api from '@/lib/api/session-client';
 
 let count = 0;
 /** Bumped on every publish, so a fetch that started before a newer count

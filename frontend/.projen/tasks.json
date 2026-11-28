@@ -241,6 +241,16 @@
         }
       ]
     },
+    "test:lighthouse": {
+      "name": "test:lighthouse",
+      "description": "Lighthouse CI: key pages of the production build behind the e2e stub platform, scored against budgets",
+      "steps": [
+        {
+          "exec": "lhci autorun --config=lighthouse/lighthouserc.cjs",
+          "receiveArgs": true
+        }
+      ]
+    },
     "test:update": {
       "name": "test:update",
       "description": "Update jest snapshots",

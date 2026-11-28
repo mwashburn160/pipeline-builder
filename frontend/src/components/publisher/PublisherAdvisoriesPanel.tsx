@@ -21,7 +21,7 @@ import {
 } from '@/lib/advisories';
 import { formatError } from '@/lib/constants';
 import type { AdvisoryView } from '@/types/ecosystem';
-import { describePublishError } from './PublishRequestForm';
+import { describePublishError } from './publish-errors';
 
 /**
  * The publisher's security advisories. Readable with `plugins:read`

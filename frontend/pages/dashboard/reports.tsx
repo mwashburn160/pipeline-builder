@@ -2,7 +2,6 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { localDay, localDaysBack } from '@/lib/local-day';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { m } from 'framer-motion';
 import { LayoutDashboard, Truck, Trophy, ShieldAlert, FileText, type LucideIcon } from 'lucide-react';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { AccessDenied } from '@/components/ui/AccessDenied';
@@ -297,7 +296,7 @@ export default function ReportsPage() {
         </div>
       }
     >
-      <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }} className="page-section space-y-6">
+      <div className="org-switch-fade page-section space-y-6">
 
         <GroupedTabs
           items={tabItems}
@@ -401,7 +400,7 @@ export default function ReportsPage() {
 
         </div>
         </GroupedTabs>
-      </m.div>
+      </div>
     </DashboardLayout>
   );
 }

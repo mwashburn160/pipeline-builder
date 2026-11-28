@@ -52,7 +52,7 @@ import { TABBED_PAGES } from '../src/lib/tabbed-pages';
 import { Sidebar } from '../src/components/ui/Sidebar';
 import { AvatarMenu } from '../src/components/ui/AvatarMenu';
 import { HelpMenu } from '../src/components/ui/HelpMenu';
-import { CommandPalette } from '../src/components/ui/CommandPalette';
+import { CommandPaletteDialog } from '../src/components/ui/CommandPaletteDialog';
 
 /** A system-org superadmin: sees every row the nav has. */
 const mockViewer = {
@@ -355,8 +355,7 @@ describe('unread count', () => {
 
 describe('command palette', () => {
   const openPalette = () => {
-    render(<CommandPalette isSuperAdmin isAdmin isDark={false} onToggleDark={jest.fn<AnyFn>()} />);
-    fireEvent.keyDown(document, { key: 'k', metaKey: true });
+    render(<CommandPaletteDialog isSuperAdmin isAdmin isDark={false} onToggleDark={jest.fn<AnyFn>()} onClose={jest.fn<AnyFn>()} />);
     return screen.getByRole('listbox');
   };
 

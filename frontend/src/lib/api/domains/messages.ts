@@ -123,11 +123,6 @@ export function messagesApi(core: ApiCore) {
       return core.request<ApiResponse<{ message: Message }>>(`/api/messages/${encodeURIComponent(id)}`, { signal: opts?.signal });
     },
 
-    /** Get unread message count */
-    getUnreadCount: async () => {
-      return core.request<ApiResponse<{ count: number }>>('/api/messages/unread/count');
-    },
-
     /** Orgs the caller may start a conversation with: every org in their
      *  account (root + teams, own org included). Requires `messages:write`. */
     getRecipientOrgs: async () => {

@@ -1,15 +1,18 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import dynamic from 'next/dynamic';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { LoadingPage } from '@/components/ui/Loading';
-import { TabbedPage, usePageTabs } from '@/components/ui/TabbedPage';
+import { TabbedPage, TabbedPageLoading, usePageTabs } from '@/components/ui/TabbedPage';
 import NotificationsTab from '@/components/inbox/NotificationsTab';
-import MessagesTab from '@/components/message/MessagesTab';
-import AccessRequestsTab from '@/components/access-requests/AccessRequestsTab';
 import { hasPermission } from '@/lib/auth-helpers';
 import { INBOX_PATH } from '@/lib/tabbed-pages';
 import { MESSAGE_VIEW_KEY } from '@/hooks/useInboxQuery';
+
+// Inactive tabs load as their own chunks, on first render (the tab bar stays up meanwhile).
+const MessagesTab = dynamic(() => import('@/components/message/MessagesTab'), { loading: TabbedPageLoading });
+const AccessRequestsTab = dynamic(() => import('@/components/access-requests/AccessRequestsTab'), { loading: TabbedPageLoading });
 
 /** Query keys only the Messages tab reads (`useInboxQuery` and the thread deep link). */
 const MESSAGES_ONLY_KEYS = [MESSAGE_VIEW_KEY, 'message', 'read', 'priority', 'channel', 'from', 'org', 'removed', 'q'];

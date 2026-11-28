@@ -26,14 +26,6 @@ jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() =>
 
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
 
-// framer-motion's AnimatePresence keeps collapsed content out of the DOM;
-// reduce it to plain divs so assertions see the rendered body.
-jest.mock('framer-motion', () => ({
-  __esModule: true,
-  m: new Proxy({}, { get: () => ({ children, ...p }: { children?: ReactNode } & Record<string, unknown>) => <div {...p}>{children ?? null}</div> }),
-  AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  LazyMotion: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
 
 const search = () => screen.getByLabelText(/search the docs/i) as HTMLInputElement;
 

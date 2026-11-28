@@ -25,7 +25,7 @@
  * first. Reporting never throws into the app.
  */
 
-import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from 'web-vitals';
+import type { Metric } from 'web-vitals';
 
 /** Samples per request; a full batch is sent at once (the server caps at 50). */
 export const MAX_BATCH = 20;
@@ -94,17 +94,25 @@ export function flushTelemetry({ dropIfUnsent = false }: { dropIfUnsent?: boolea
  * Start reporting LCP, INP, CLS, FCP and TTFB for this page load, labelled with
  * `route` — the Next.js route pattern the document loaded on. Once per page
  * load; later calls only refresh the transport.
+ *
+ * `web-vitals` itself is fetched here, after hydration, rather than riding in
+ * the `_app` chunk every route loads first: the observers it registers read
+ * buffered performance entries, so LCP, FCP, TTFB and CLS are measured from the
+ * start of the load regardless. The returned promise settles once the
+ * observers are registered (a failed fetch reports nothing — never throws).
  */
-export function initWebVitals(route: string, opts: TelemetryOptions): void {
+export function initWebVitals(route: string, opts: TelemetryOptions): Promise<void> {
   configureTelemetry(opts);
-  if (vitalsStarted || typeof window === 'undefined') return;
+  if (vitalsStarted || typeof window === 'undefined') return Promise.resolve();
   vitalsStarted = true;
   const report = (m: Metric) => enqueue({ kind: 'vital', metric: m.name, value: m.value, rating: m.rating, route });
-  onLCP(report);
-  onINP(report);
-  onCLS(report);
-  onFCP(report);
-  onTTFB(report);
+  return import('web-vitals').then(({ onCLS, onFCP, onINP, onLCP, onTTFB }) => {
+    onLCP(report);
+    onINP(report);
+    onCLS(report);
+    onFCP(report);
+    onTTFB(report);
+  }, () => undefined);
 }
 
 /** Count one error caught by an {@link ErrorBoundaryName} boundary on `route` (a route pattern). */

@@ -36,7 +36,8 @@ import { useAutoCloseTimer } from '@/hooks/useAutoCloseTimer';
 import { useFetch } from '@/hooks/useFetch';
 import { LIBRARY_UPGRADE_LEVELS, LIBRARY_UPGRADE_LEVEL_LABELS } from '@/lib/plugin-remediation';
 import type { LibraryUpgradeLevel } from '@/types/plugin-remediation';
-import { ToolchainManagedNote, isManagedToolchainVersion } from './PluginLifecycleModal';
+import { ToolchainManagedNote } from './PluginLifecycleModal';
+import { isManagedToolchainVersion } from './plugin-lifecycle';
 
 /** Props for the EditPluginModal component. */
 interface EditPluginModalProps {

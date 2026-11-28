@@ -92,15 +92,14 @@ describe('step-up loads on demand without dropping the request', () => {
     expect(stepUpProps).toBeNull();
   });
 
-  it('holds a refusal fired before the chunk arrives and opens with its retry once it does', async () => {
+  it('opens the dialog for a refusal, with its retry', async () => {
     render(<DashboardLayout title="Home"><p>home</p></DashboardLayout>);
     const retry = jest.fn<AnyFn>().mockResolvedValue({ ok: true });
     act(() => {
       window.dispatchEvent(new CustomEvent('step-up-required', { detail: { code: 'STEP_UP_REQUIRED', message: 'Confirm it', retry } }));
     });
-    // The chunk resolves asynchronously — nothing is on screen yet — and the
-    // request must survive the wait.
-    expect(screen.queryByTestId('global-stepup')).toBeNull();
+    // `StepUpModal` loads its dialog on first render (mocked here); the request
+    // lives in the layout's state, so it reaches the dialog with its retry.
     expect(await screen.findByTestId('global-stepup')).toHaveTextContent(/Confirm it/);
     await act(async () => { await stepUpProps!.onConfirmed('fresh'); });
     expect(retry).toHaveBeenCalledWith('fresh');

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Callout } from '@/components/ui/Callout';
-import { REMEDIATION_OPERATOR_OFF_MESSAGE, REMEDIATION_OPERATOR_OFF_TITLE } from '@/lib/plugin-remediation';
+import { REMEDIATION_OPERATOR_OFF_MESSAGE, REMEDIATION_OPERATOR_OFF_TITLE } from '@/lib/remediation-basics';
 
 /**
  * The one notice every remediation surface shows while the deployment knob

@@ -7,11 +7,15 @@
  * approver) install approvals.
  */
 
-import { ApprovalsTab } from '@/components/plugin-installs/ApprovalsTab';
-import { PolicyTab } from '@/components/plugin-installs/PolicyTab';
-import { AdvisorySearchPanel } from '@/components/plugin/AdvisorySearchPanel';
-import { RemediationsPanel } from '@/components/plugin/RemediationsPanel';
+import dynamic from 'next/dynamic';
 import type { PluginsSection } from '@/lib/page-tabs/plugins';
+import { PanelLoading } from '@/components/ui/Loading';
+
+// Loaded on first render, as its own chunk.
+const ApprovalsTab = dynamic(() => import('@/components/plugin-installs/ApprovalsTab').then((mod) => mod.ApprovalsTab), { loading: PanelLoading });
+const PolicyTab = dynamic(() => import('@/components/plugin-installs/PolicyTab').then((mod) => mod.PolicyTab), { loading: PanelLoading });
+const AdvisorySearchPanel = dynamic(() => import('@/components/plugin/AdvisorySearchPanel').then((mod) => mod.AdvisorySearchPanel), { loading: PanelLoading });
+const RemediationsPanel = dynamic(() => import('@/components/plugin/RemediationsPanel').then((mod) => mod.RemediationsPanel), { loading: PanelLoading });
 
 /** Sub-tabs of Security, in order. Approvals is an approver's surface (`plugin_installs:manage`). */
 export const SECURITY_SECTIONS: readonly { id: PluginsSection; label: string }[] = [

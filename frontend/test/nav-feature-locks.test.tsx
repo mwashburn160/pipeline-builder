@@ -47,7 +47,7 @@ const push = jest.fn<AnyFn>();
 jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() => ({ push, query: {}, pathname: '/dashboard' })));
 
 import { Sidebar } from '../src/components/ui/Sidebar';
-import { CommandPalette } from '../src/components/ui/CommandPalette';
+import { CommandPaletteDialog } from '../src/components/ui/CommandPaletteDialog';
 
 const ssoAdmin = mockViewer as unknown as User;
 
@@ -97,10 +97,9 @@ describe('Sidebar — an entitlement locks a row, it never deletes it', () => {
   });
 });
 
-/** Opens ⌘K and returns its listbox. */
+/** Renders the open ⌘K palette and returns its listbox. */
 function openPalette() {
-  render(<CommandPalette isSuperAdmin={false} isAdmin={false} isDark={false} onToggleDark={jest.fn<AnyFn>()} />);
-  fireEvent.keyDown(document, { key: 'k', metaKey: true });
+  render(<CommandPaletteDialog isSuperAdmin={false} isAdmin={false} isDark={false} onToggleDark={jest.fn<AnyFn>()} onClose={jest.fn<AnyFn>()} />);
   return screen.getByRole('listbox');
 }
 

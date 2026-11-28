@@ -59,8 +59,8 @@ export function Modal({
 
   // Render into a portal on document.body so the `position: fixed` backdrop is
   // measured against the viewport, not a transformed/filtered ancestor. Inside
-  // the dashboard the content is wrapped in framer-motion (`transform`) and a
-  // `backdrop-blur` header, both of which create a containing block that would
+  // the dashboard the content animates in with a CSS `transform` and sits under
+  // a `backdrop-blur` header, both of which create a containing block that would
   // otherwise clamp the "fixed" overlay to the content column — rendering it as
   // dark side-bands instead of a full-screen backdrop. `mounted` guards SSR
   // (no `document` on the server).

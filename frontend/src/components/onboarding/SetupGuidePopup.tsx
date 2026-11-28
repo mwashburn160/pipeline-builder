@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import api from '@/lib/api';
 import { useFetch } from '@/hooks/useFetch';
-import { Modal } from '@/components/ui/Modal';
-import { Button } from '@/components/ui/Button';
-import { OrgSetupStep } from '@/components/onboarding/OrgSetupStep';
 import { isSystemOrgActive } from '@/lib/ecosystem-access';
 import { isEnrolmentPendingSession } from '@/lib/enrolment-session';
 import { isSetupGuideSnoozed, snoozeSetupGuide } from '@/lib/setup-guide';
 import type { User } from '@/types';
+
+/** The popup's body (the guide's steps and live progress): fetched only for the admin it is shown to. */
+const SetupGuideDialog = dynamic(() => import('./SetupGuideDialog').then((mod) => mod.SetupGuideDialog), {
+  ssr: false,
+  loading: () => null,
+});
 
 /**
  * Whether this session may be offered the popup at all, before any read.
@@ -77,15 +81,5 @@ export function SetupGuidePopup({ user }: { user: User | null }) {
     void api.updateSetupGuide(orgId, { dismissed: true }).catch(() => undefined);
   };
 
-  return (
-    <Modal title="Finish setting up your organization" onClose={later} maxWidth="max-w-lg" tall>
-      <OrgSetupStep
-        variant="modal"
-        status={{ orgId, user }}
-        doneLabel="Done — don't show again"
-        onDone={done}
-        secondaryAction={<Button variant="secondary" onClick={later} className="w-full sm:w-auto">Remind me later</Button>}
-      />
-    </Modal>
-  );
+  return <SetupGuideDialog orgId={orgId} user={user} onLater={later} onDone={done} />;
 }

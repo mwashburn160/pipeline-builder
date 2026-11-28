@@ -24,6 +24,8 @@ const getConfig = jest.fn<AnyFn>(async () => ({
   },
 }));
 const restoreSession = jest.fn<AnyFn>(async () => false);
+// The shell's hooks read the session client — the same object as `api`.
+jest.mock('@/lib/api/session-client', () => jest.requireMock('@/lib/api'));
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: {

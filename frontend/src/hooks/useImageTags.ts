@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import api from '@/lib/api/session-client';
 
 interface TagListState {
   tags: string[] | null;

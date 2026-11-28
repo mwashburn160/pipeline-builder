@@ -25,7 +25,6 @@ const mockRefreshUser = jest.fn<AnyFn>().mockResolvedValue(undefined);
 jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() => ({
   user: null, isInitialized: true, register: mockRegister, refreshUser: mockRefreshUser,
 })));
-jest.mock('framer-motion', () => require('./helpers/pageMocks').motionModule());
 
 jest.mock('@/lib/api', () => {
   const api = { getInvitationByToken: jest.fn<AnyFn>(), acceptInvitation: jest.fn<AnyFn>(), getOAuthUrl: jest.fn<AnyFn>() };

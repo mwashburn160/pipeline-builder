@@ -10,7 +10,8 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { PluginLifecycleModal, lifecycleActionsFor } from '../src/components/plugin/PluginLifecycleModal';
+import { PluginLifecycleModal } from '../src/components/plugin/PluginLifecycleModal';
+import { lifecycleActionsFor } from '../src/components/plugin/plugin-lifecycle';
 import { PluginLifecycleBadges } from '../src/components/plugin/PluginLifecycleBadges';
 import { PluginDetailModal } from '../src/components/plugin/PluginDetailModal';
 import type { PluginSummary } from '../src/lib/api/domains/plugins';

@@ -56,6 +56,13 @@ import { TypeScriptProject } from 'projen/lib/typescript';
 export const PLAYWRIGHT_VERSION = '1.64.1';
 const PLAYWRIGHT_IMAGE = `mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f`;
 
+/**
+ * `docker create` flags for the jobs in {@link PLAYWRIGHT_IMAGE}: `--ipc=host`
+ * gives Chromium a /dev/shm larger than Docker's 64 MB default (it crashes
+ * renderers on heavy pages without it), as Playwright's Docker docs require.
+ */
+const PLAYWRIGHT_CONTAINER_OPTIONS = '--ipc=host';
+
 /** The frontend e2e suite's CI shards (`playwright test --shard=<n>/<count>`). */
 const FRONTEND_E2E_SHARDS = 2;
 
@@ -208,6 +215,14 @@ export class Workflow extends Component {
         // Its own addJobs call (not folded into the map above) so it renders as a
         // separate block at the END of test.yml.
         testWorkflow.addJobs({ frontend_e2e: this.createFrontendE2eJob() });
+        testWorkflow.addJobs({ frontend_lighthouse: this.createFrontendLighthouseJob() });
+        // `container.options` is ONE string of `docker create` flags in GitHub's
+        // schema, but projen types it `string[]` and renders a YAML sequence —
+        // which makes the whole workflow file invalid (actionlint: "expected
+        // scalar node … found sequence node"), so no job in it would run.
+        for (const job of ['frontend_e2e', 'frontend_lighthouse']) {
+            testWorkflow.file!.addOverride(`jobs.${job}.container.options`, PLAYWRIGHT_CONTAINER_OPTIONS);
+        }
 
         // Nightly compose smoke. test.yml only VALIDATES docker-compose.yml
         // (`compose config`); nothing ever booted the stack and pointed the
@@ -325,7 +340,7 @@ export class Workflow extends Component {
         return {
             name: 'frontend e2e (playwright + axe + screenshots) ${{ matrix.shard }}/' + FRONTEND_E2E_SHARDS,
             runsOn: ['ubuntu-latest'],
-            container: { image: PLAYWRIGHT_IMAGE, options: ['--ipc=host'] },
+            container: { image: PLAYWRIGHT_IMAGE },
             timeoutMinutes: 30,
             strategy: { failFast: false, matrix: { domain: { shard: shards.map(String) } } },
             permissions: {
@@ -357,6 +372,54 @@ export class Workflow extends Component {
                         'name': 'playwright-report-${{ matrix.shard }}',
                         'path': 'frontend/playwright-report\nfrontend/test-results',
                         'retention-days': 7,
+                    },
+                },
+            ],
+        };
+    }
+
+    /**
+     * Frontend Lighthouse CI (`test:lighthouse`, frontend/lighthouse/): the
+     * PRODUCTION build of ten key pages behind the e2e stub platform, three
+     * runs each, asserting on the median run — accessibility ≥ 0.95,
+     * best-practices ≥ 0.9, and LCP / TBT / CLS budgets.
+     *
+     * Builds the frontend itself (`frontend:compile` = `next build`, after its
+     * workspace deps), so it runs whatever the affected set. In the same
+     * Playwright image as the e2e job: its Chromium is the browser Lighthouse
+     * drives, and `--ipc=host` gives Chromium a /dev/shm larger than Docker's
+     * 64 MB default. The reports upload whether or not the budgets held.
+     */
+    private createFrontendLighthouseJob() {
+        return {
+            name: 'frontend lighthouse (a11y + best practices + web vitals)',
+            runsOn: ['ubuntu-latest'],
+            container: { image: PLAYWRIGHT_IMAGE },
+            timeoutMinutes: 30,
+            permissions: {
+                contents: JobPermission.READ,
+                packages: JobPermission.READ,
+            },
+            steps: [
+                ...this.ciSetupSteps(),
+                {
+                    name: 'Build the frontend',
+                    run: 'pnpm nx run frontend:compile',
+                },
+                {
+                    name: 'Run Lighthouse CI',
+                    run: 'cd frontend && pnpm exec projen test:lighthouse',
+                },
+                {
+                    name: 'Upload Lighthouse reports',
+                    if: 'always()',
+                    uses: ACTIONS.uploadArtifact,
+                    with: {
+                        'name': 'lighthouse-reports',
+                        'path': 'frontend/lighthouse-reports\nfrontend/.lighthouseci',
+                        'include-hidden-files': true,
+                        'if-no-files-found': 'ignore',
+                        'retention-days': 14,
                     },
                 },
             ],

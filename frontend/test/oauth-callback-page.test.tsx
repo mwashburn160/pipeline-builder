@@ -23,7 +23,6 @@ const mockCompleteMfaLogin = jest.fn<AnyFn>().mockResolvedValue({ status: 'compl
 const mockCompleteRequiredPasswordChange = jest.fn<AnyFn>().mockResolvedValue({ status: 'complete' });
 jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() => ({ refreshUser: mockRefreshUser, completeMfaLogin: mockCompleteMfaLogin, completeRequiredPasswordChange: mockCompleteRequiredPasswordChange })));
 
-jest.mock('framer-motion', () => require('./helpers/pageMocks').motionModule());
 
 // Mocked by resolved path, so oauth-intent's relative `./api` import sees it too.
 jest.mock('@/lib/api', () => {
@@ -135,7 +134,6 @@ it('after MFA, a password below the org policy opens the new-password step inste
   fireEvent.change(await screen.findByLabelText(/authentication code/i), { target: { value: '123456' } });
   fireEvent.click(screen.getByRole('button', { name: /verify/i }));
 
-  // Re-queried each time: the framer-motion mock remounts the card on every render.
   const pw = () => screen.getByLabelText('New password');
   await screen.findByLabelText('New password');
   expect(screen.queryByLabelText(/authentication code/i)).not.toBeInTheDocument();

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import api from '@/lib/api/session-client';
 
 /**
  * Whether the billing SERVICE is enabled in this deployment (`BILLING_ENABLED`),

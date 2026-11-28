@@ -19,7 +19,7 @@ import api from '@/lib/api';
 import { ApiError } from '@/lib/api/errors';
 import { formatListingsQuota, isListingsQuotaFull } from '@/lib/ecosystem';
 import type { PublisherContext } from '@/types/ecosystem';
-import { describePublishError } from './PublishRequestForm';
+import { describePublishError } from './publish-errors';
 
 /** Light client check only — the server validates handles. */
 const HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;

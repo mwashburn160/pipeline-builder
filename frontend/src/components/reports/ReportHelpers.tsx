@@ -34,7 +34,7 @@ export function ReportEmpty({ text }: { text: string }) {
 }
 
 export function SectionHeading({ children }: { children: React.ReactNode }) {
-  return <h3 className="h3 tracking-tight mb-3">{children}</h3>;
+  return <h2 className="h3 tracking-tight mb-3">{children}</h2>;
 }
 
 interface StackedTimelineBarProps {

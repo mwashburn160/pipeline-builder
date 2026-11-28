@@ -42,6 +42,8 @@ class ApiError extends Error {
   statusCode: number;
   constructor(message: string, statusCode: number) { super(message); this.statusCode = statusCode; }
 }
+// The shell's hooks read the session client — the same object as `api`.
+jest.mock('@/lib/api/session-client', () => jest.requireMock('@/lib/api'));
 jest.mock('@/lib/api', () => ({ __esModule: true, default: mockApi, ApiError }));
 
 import { AuthProvider, useAuth } from '../src/hooks/useAuth';

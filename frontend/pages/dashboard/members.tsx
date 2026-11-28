@@ -1,15 +1,18 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import dynamic from 'next/dynamic';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { AccessDenied } from '@/components/ui/AccessDenied';
 import { LoadingPage } from '@/components/ui/Loading';
-import { TabbedPage, usePageTabs } from '@/components/ui/TabbedPage';
+import { TabbedPage, TabbedPageLoading, usePageTabs } from '@/components/ui/TabbedPage';
 import MembersTab from '@/components/members/MembersTab';
-import RolesTab from '@/components/roles/RolesTab';
-import InvitationsTab from '@/components/invitations/InvitationsTab';
 import { hasPermission } from '@/lib/auth-helpers';
 import { MEMBERS_PATH } from '@/lib/tabbed-pages';
+
+// Inactive tabs load as their own chunks, on first render (the tab bar stays up meanwhile).
+const RolesTab = dynamic(() => import('@/components/roles/RolesTab'), { loading: TabbedPageLoading });
+const InvitationsTab = dynamic(() => import('@/components/invitations/InvitationsTab'), { loading: TabbedPageLoading });
 
 /** `?email=` prefills the invitation composer; it means nothing on another tab. */
 const INVITATIONS_ONLY_KEYS = ['email'];

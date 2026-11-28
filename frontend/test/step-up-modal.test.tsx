@@ -16,7 +16,7 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
-import { StepUpModal } from '../src/components/admin/StepUpModal';
+import { StepUpDialog } from '../src/components/admin/StepUpDialog';
 import type { AuthFactors } from '../src/types';
 
 const stepUpVerify = jest.fn<AnyFn>();
@@ -40,11 +40,11 @@ const factors = (over: Partial<AuthFactors> = {}): AuthFactors => ({
 });
 
 /** Render and let the factor fetch settle. */
-async function renderModal(props: Partial<Parameters<typeof StepUpModal>[0]> = {}) {
+async function renderModal(props: Partial<Parameters<typeof StepUpDialog>[0]> = {}) {
   const onConfirmed = props.onConfirmed ?? jest.fn<AnyFn>();
   const onClose = props.onClose ?? jest.fn<AnyFn>();
   await act(async () => {
-    render(<StepUpModal action={props.action ?? 'X'} onConfirmed={onConfirmed} onClose={onClose} />);
+    render(<StepUpDialog action={props.action ?? 'X'} onConfirmed={onConfirmed} onClose={onClose} />);
   });
   return { onConfirmed, onClose };
 }

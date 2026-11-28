@@ -31,11 +31,11 @@ const pressQuestion = (target: Element | Document = document.body) =>
   fireEvent.keyDown(target, { key: '?', shiftKey: true });
 
 describe('keyboard shortcuts overlay', () => {
-  it('opens on `?` outside a field and lists the app-wide shortcuts', () => {
+  it('opens on `?` outside a field and lists the app-wide shortcuts', async () => {
     render(<KeyboardShortcuts />);
     expect(screen.queryByRole('dialog')).toBeNull();
     pressQuestion();
-    const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
     const text = dialog.textContent ?? '';
     expect(text).toMatch(/⌘K/);
     expect(text).toMatch(/Ctrl\+K/);
@@ -54,11 +54,11 @@ describe('keyboard shortcuts overlay', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('adds the current page\'s own shortcuts (registry console)', () => {
+  it('adds the current page\'s own shortcuts (registry console)', async () => {
     pathname = '/dashboard/registry';
     render(<KeyboardShortcuts />);
     pressQuestion();
-    const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(within(dialog).getByText('Registry')).toBeInTheDocument();
     expect(dialog.textContent).toMatch(/Move repository selection down/);
     expect(dialog.textContent).toMatch(/Delete the active tag/);
@@ -71,10 +71,10 @@ describe('keyboard shortcuts overlay', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('is reachable from the Help menu', () => {
+  it('is reachable from the Help menu', async () => {
     render(<><HelpMenu /><KeyboardShortcuts /></>);
     fireEvent.click(screen.getByRole('button', { name: 'Help and resources' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Keyboard shortcuts' }));
-    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
   });
 });

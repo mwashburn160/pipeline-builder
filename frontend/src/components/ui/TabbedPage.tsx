@@ -13,6 +13,7 @@
 import { createContext, useContext, type ComponentProps, type ReactNode } from 'react';
 import { DashboardLayout } from '@/components/ui/DashboardLayout';
 import { TabBar, tabPanelProps } from '@/components/ui/TabBar';
+import { PanelLoading } from '@/components/ui/Loading';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import { visibleTabs, type PageTab, type TabViewer } from '@/lib/tabbed-pages';
 
@@ -24,6 +25,15 @@ interface TabbedPageContextValue {
 }
 
 const TabbedPageContext = createContext<TabbedPageContextValue | null>(null);
+
+/**
+ * The placeholder for a tab body that loads on demand (`next/dynamic`'s
+ * `loading`): the tabbed page's title and tab bar, with a spinner where the
+ * body will be — so switching to a not-yet-loaded tab never blanks the page.
+ */
+export function TabbedPageLoading() {
+  return <TabbedLayout title=""><PanelLoading /></TabbedLayout>;
+}
 
 /**
  * `DashboardLayout` for a tab body. Inside a {@link TabbedPage} it shows the

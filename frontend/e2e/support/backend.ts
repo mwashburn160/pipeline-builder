@@ -19,6 +19,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Page, Request } from '@playwright/test';
 import { ALL_PERMISSIONS, ROLE_PERMISSIONS } from '../../../packages/api-core/src/types/permissions';
+import { failOnCspViolations } from './csp';
 
 export interface StubReply {
   status?: number;
@@ -147,6 +148,8 @@ export async function stubBackend(page: Page): Promise<Backend> {
   const unhandled = new Set<string>();
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
+  // Every journey fails on a CSP violation (see ./csp.ts).
+  await failOnCspViolations(page);
 
   const backend: Backend = {
     on(key, handler) {

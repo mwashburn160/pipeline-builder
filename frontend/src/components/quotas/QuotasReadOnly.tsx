@@ -100,10 +100,10 @@ export function QuotasReadOnly({
         {(atRisk.length > 0 || atRiskThreshold >= 100) && (
           <div className="mb-6 rounded-lg border border-warning-border bg-warning-bg p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <h3 className="text-sm font-semibold text-warning-strong inline-flex items-center gap-1.5">
+              <h2 className="text-sm font-semibold text-warning-strong inline-flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" aria-hidden="true" />
                 {atRiskThreshold >= 100 ? 'Limits you have used up' : 'Approaching your limits'}
-              </h3>
+              </h2>
               {/* The per-org endpoint takes the same `threshold` the sysadmin
                   view does — "show what I have already used up" is one step. */}
               {setAtRiskThreshold && (
@@ -144,7 +144,7 @@ export function QuotasReadOnly({
         {/* One pooling explanation, one wording — see `poolingExplanation`. */}
         {activeOrgIsTeam && (
           <div className="mb-6 rounded-lg border border-info-border bg-info-bg p-4">
-            <h3 className="text-sm font-semibold text-info-strong mb-1">{POOLING_TITLE}</h3>
+            <h2 className="text-sm font-semibold text-info-strong mb-1">{POOLING_TITLE}</h2>
             <p className="text-sm text-info-strong">
               This is a team. {poolingExplanation('team', orgData?.pool?.rootOrgName || undefined)}{' '}
               The limits are managed by an admin at the root organization.
@@ -153,7 +153,7 @@ export function QuotasReadOnly({
         )}
         {activeOrgHasTeams && !activeOrgIsTeam && (
           <div className="mb-6 rounded-lg border border-info-border bg-info-bg p-4">
-            <h3 className="text-sm font-semibold text-info-strong mb-1">{POOLING_TITLE}</h3>
+            <h2 className="text-sm font-semibold text-info-strong mb-1">{POOLING_TITLE}</h2>
             <p className="text-sm text-info-strong">
               {poolingExplanation('root', orgData?.name, orgData?.pool ? orgData.pool.orgCount - 1 : undefined)}
             </p>

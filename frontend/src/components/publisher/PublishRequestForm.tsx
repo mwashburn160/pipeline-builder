@@ -16,45 +16,13 @@ import { CatalogFieldEditor } from '@/components/plugin/CatalogFieldEditor';
 import { useFetch } from '@/hooks/useFetch';
 import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
-import { ApiError } from '@/lib/api/errors';
 import { formatError } from '@/lib/constants';
 import { applyCatalogEdits, formatListingsQuota } from '@/lib/ecosystem';
 import type { PluginCatalogEdits, PluginCatalogField, MetadataSource } from '@/types';
 import type { PublishDraft, PublishGate } from '@/types/ecosystem';
 import { ListingCardPreview } from './ListingCardPreview';
 import { ListingUpdateOffer } from './ListingUpdateOffer';
-
-/** A submit failure in words the publisher can act on (contract error codes). */
-export function describePublishError(err: unknown): { message: string; gates?: PublishGate[] } {
-  if (err instanceof ApiError) {
-    switch (err.code) {
-      case 'PUBLISH_GATE_FAILED':
-        return {
-          message: 'Some publishing checks failed. Fix them and submit again.',
-          gates: Array.isArray(err.details?.gates) ? err.details.gates as PublishGate[] : undefined,
-        };
-      case 'QUOTA_EXCEEDED':
-        // The server's sentence names the quota, the reset date and the upgrade
-        // page; retiring a listing is the one remedy specific to this form.
-        return { message: `${err.message} You can also retire a listing first.` };
-      case 'PUBLISHER_REQUIRED':
-        return { message: 'Create your publisher profile first (Profile tab).' };
-      case 'PUBLISHER_TERMS_REQUIRED':
-        return { message: 'Accept the current publisher terms first (Profile tab).' };
-      case 'PUBLISHER_ROOT_ORG_REQUIRED':
-        return { message: 'Publishing happens from your root organization, not a team.' };
-      case 'PUBLISHER_SUSPENDED':
-        return { message: 'Your publisher is suspended; new requests are refused.' };
-      case 'PLUGIN_PUBLISHING_DISABLED':
-        return { message: 'Publishing to the ecosystem is turned off on this instance.' };
-      case 'DUPLICATE_ENTRY':
-        return { message: err.message || 'An open request of this kind already exists.' };
-      default:
-        break;
-    }
-  }
-  return { message: formatError(err, 'The request could not be submitted') };
-}
+import { describePublishError } from './publish-errors';
 
 /**
  * Provenance for the offer fields the publisher ACCEPTED as detected (the draft's

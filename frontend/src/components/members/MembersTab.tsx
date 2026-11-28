@@ -1,3 +1,4 @@
+import dynamic from 'next/dynamic';
 import { useCallback, useState, useMemo } from 'react';
 import { useEventCallback } from '@/hooks/useLatest';
 import { useRouter } from 'next/router';
@@ -15,11 +16,9 @@ import { useMemberRoles } from '@/hooks/useMemberRoles';
 import { useMemberTeams } from '@/hooks/useMemberTeams';
 import { useMemberTeamsPanel } from '@/hooks/internal/useMemberTeamsPanel';
 import { OrgReauthDialog } from '@/components/ui/OrgReauthDialog';
-import { TeamMemberAccess } from '@/components/members/TeamMemberAccess';
-import { TeamsCard } from '@/components/teams/TeamsCard';
 import { useToast } from '@/components/ui/Toast';
 import { SearchInput } from '@/components/ui/SearchInput';
-import { LoadingPage } from '@/components/ui/Loading';
+import { LoadingPage, PanelLoading } from '@/components/ui/Loading';
 import { TabbedLayout as DashboardLayout } from '@/components/ui/TabbedPage';
 import { Callout } from '@/components/ui/Callout';
 import { Card } from '@/components/ui/Card';
@@ -33,8 +32,6 @@ import { Button } from '@/components/ui/Button';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { FilterSelect } from '@/components/ui/FilterSelect';
 import { ActionBar } from '@/components/ui/ActionBar';
-import { AddMemberModal } from '@/components/members/AddMemberModal';
-import { CreateOrgModal } from '@/components/members/CreateOrgModal';
 import { ManageTeamsModal } from '@/components/members/ManageTeamsModal';
 import { AddToTeamModal } from '@/components/members/AddToTeamModal';
 import { ManageRolesModal } from '@/components/members/ManageRolesModal';
@@ -42,7 +39,6 @@ import { buildMemberColumns } from '@/components/members/memberColumns';
 import { StepUpModal } from '@/components/admin/StepUpModal';
 import { MfaResetPanel } from '@/components/members/MfaResetPanel';
 import { POOLING_TITLE, poolingExplanation } from '@/components/quotas/constants';
-import { RequestMfaResetModal } from '@/components/members/RequestMfaResetModal';
 import api from '@/lib/api';
 import { invalidate, queryTags } from '@/lib/api-cache';
 import { tierAllowsTeams, seatRemedy } from '@pipeline-builder/api-core/tier-limits';
@@ -50,6 +46,13 @@ import { seatRemedyLabel, seatsAtCapacity } from '@/lib/tiers';
 import type { OrganizationMember } from '@/types';
 import { formatError } from '@/lib/constants';
 import { BILLING_HREF, INVITATIONS_HREF } from '@/lib/tabbed-pages';
+
+// Loaded on first render, as its own chunk.
+const TeamsCard = dynamic(() => import('@/components/teams/TeamsCard').then((mod) => mod.TeamsCard), { loading: PanelLoading });
+const TeamMemberAccess = dynamic(() => import('@/components/members/TeamMemberAccess').then((mod) => mod.TeamMemberAccess), { loading: PanelLoading });
+const AddMemberModal = dynamic(() => import('@/components/members/AddMemberModal').then((mod) => mod.AddMemberModal), { ssr: false, loading: () => null });
+const CreateOrgModal = dynamic(() => import('@/components/members/CreateOrgModal').then((mod) => mod.CreateOrgModal), { ssr: false, loading: () => null });
+const RequestMfaResetModal = dynamic(() => import('@/components/members/RequestMfaResetModal').then((mod) => mod.RequestMfaResetModal), { ssr: false, loading: () => null });
 
 /** Ties the disabled Create Team button to the sentence that says why. */
 const CREATE_TEAM_REASON_ID = 'create-team-blocked-reason';

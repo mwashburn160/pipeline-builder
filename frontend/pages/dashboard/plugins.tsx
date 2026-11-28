@@ -9,13 +9,12 @@ import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { AccessDenied } from '@/components/ui/AccessDenied';
 import { useFeatureGate } from '@/hooks/useFeatureGate';
 import { useDelete } from '@/hooks/useDelete';
-import { LoadingPage } from '@/components/ui/Loading';
+import { LoadingPage, PanelLoading } from '@/components/ui/Loading';
 import { DashboardLayout } from '@/components/ui/DashboardLayout';
 import { RoleBanner } from '@/components/ui/RoleBanner';
 import { DeleteConfirmModal } from '@/components/ui/DeleteConfirmModal';
 import { Button } from '@/components/ui/Button';
-import { PluginDetailModal } from '@/components/plugin/PluginDetailModal';
-import { PluginLifecycleModal, type PluginLifecycleAction } from '@/components/plugin/PluginLifecycleModal';
+import type { PluginLifecycleAction } from '@/components/plugin/plugin-lifecycle';
 import { usePluginColumns } from '@/components/plugin/usePluginColumns';
 import { BulkActionBar } from '@/components/dashboard/BulkActionBar';
 import api from '@/lib/api';
@@ -28,9 +27,6 @@ import { useGroupedUrlTab } from '@/hooks/useGroupedUrlTab';
 import { GroupedTabs, type GroupedTabItem } from '@/components/ui/GroupedTabs';
 import { PLUGINS_TABS, resolvePluginsTab, type PluginsSection, type PluginsTab } from '@/lib/page-tabs/plugins';
 import { settleTabLocation, SECTION_KEY } from '@/lib/page-tabs/grouped';
-import { CatalogTab } from '@/components/plugin-installs/CatalogTab';
-import { InstallsTab } from '@/components/plugin-installs/InstallsTab';
-import { OrgFailedBuildsPanel } from '@/components/plugin/OrgFailedBuildsPanel';
 import { PluginInUseModal, pluginInUseRefusal, type PluginInUseRefusal } from '@/components/plugin/PluginInUseModal';
 import { DeletePluginDialog, usePluginDeleteJobWatcher } from '@/components/plugin/DeletePluginDialog';
 import { TidyKeepBanner } from '@/components/plugin/PluginTidyControls';
@@ -42,6 +38,13 @@ import { usePluginLookups } from '@/components/plugin/tabs/usePluginLookups';
 import { isSystemOrgActive } from '@/lib/ecosystem-access';
 import { pluginPagePath } from '@/lib/public-directory/links';
 import type { ListingState } from '@/types/ecosystem';
+
+// Inactive tabs and on-demand dialogs load as their own chunks, on first render.
+const CatalogTab = dynamic(() => import('@/components/plugin-installs/CatalogTab').then((mod) => mod.CatalogTab), { loading: PanelLoading });
+const InstallsTab = dynamic(() => import('@/components/plugin-installs/InstallsTab').then((mod) => mod.InstallsTab), { loading: PanelLoading });
+const OrgFailedBuildsPanel = dynamic(() => import('@/components/plugin/OrgFailedBuildsPanel').then((mod) => mod.OrgFailedBuildsPanel), { loading: PanelLoading });
+const PluginDetailModal = dynamic(() => import('@/components/plugin/PluginDetailModal').then((mod) => mod.PluginDetailModal), { ssr: false, loading: () => null });
+const PluginLifecycleModal = dynamic(() => import('@/components/plugin/PluginLifecycleModal').then((mod) => mod.PluginLifecycleModal), { ssr: false, loading: () => null });
 
 // Modals load on first use — none of them is part of the list's first paint,
 // and the create modal carries the AI builder.

@@ -9,7 +9,7 @@ type CardOwnProps<E extends ElementType> = {
    *
    * Roughly half the surfaces that want a card are NOT divs — a grid item is an
    * `li`, a landmark is a `section`, a listing is an `article`, a settings panel
-   * is a `form`, an animated one is a `motion.div`. Without this they hand-typed
+   * is a `form`. Without this they hand-typed
    * `className="card …"` and the `.card` layer had 23 call sites outside the
    * component that exists to own it.
    */

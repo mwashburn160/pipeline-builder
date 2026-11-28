@@ -21,7 +21,7 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
-import { StepUpModal } from '../src/components/admin/StepUpModal';
+import { StepUpDialog } from '../src/components/admin/StepUpDialog';
 import { Modal } from '../src/components/ui/Modal';
 import type { AuthFactors } from '../src/types';
 import { useEffect, useRef, useState } from 'react';
@@ -47,7 +47,7 @@ async function openStepUp(f: AuthFactors) {
   let resolve!: (v: unknown) => void;
   getProfile.mockReturnValue(new Promise((r) => { resolve = r; }));
   await act(async () => {
-    render(<StepUpModal action="Do the thing" onConfirmed={jest.fn<AnyFn>()} onClose={jest.fn<AnyFn>()} />);
+    render(<StepUpDialog action="Do the thing" onConfirmed={jest.fn<AnyFn>()} onClose={jest.fn<AnyFn>()} />);
   });
   // While it loads there is nothing to focus but the chrome — the bug's setup.
   expect(screen.getByText(/checking how you can confirm/i)).toBeInTheDocument();

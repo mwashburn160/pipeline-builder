@@ -29,7 +29,7 @@ jest.mock('@/lib/api', () => ({
 jest.mock('@/lib/passkeys', () => ({ __esModule: true, stepUpWithPasskey: jest.fn<AnyFn>() }));
 jest.mock('@/lib/step-up-reauth', () => ({ __esModule: true, runProviderReauth: jest.fn<AnyFn>() }));
 
-import { StepUpModal } from '../src/components/admin/StepUpModal';
+import { StepUpDialog } from '../src/components/admin/StepUpDialog';
 
 const factors = (over: Record<string, unknown> = {}) => ({
   hasPassword: false, passkeyCount: 0, hasTotp: false, providers: [], ...over,
@@ -38,7 +38,7 @@ const factors = (over: Record<string, unknown> = {}) => ({
 const renderModal = async (authFactors: Record<string, unknown>, onConfirmed = jest.fn<AnyFn>()) => {
   getProfile.mockResolvedValue({ data: { user: { authFactors } } });
   await act(async () => {
-    render(<StepUpModal action="Delete the org" onConfirmed={onConfirmed} onClose={jest.fn<AnyFn>()} />);
+    render(<StepUpDialog action="Delete the org" onConfirmed={onConfirmed} onClose={jest.fn<AnyFn>()} />);
   });
   return onConfirmed;
 };

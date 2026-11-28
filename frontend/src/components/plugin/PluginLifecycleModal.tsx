@@ -3,7 +3,6 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { isManagedToolchainPlugin } from '@pipeline-builder/api-core/plugin-catalog';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FormField } from '@/components/ui/FormField';
 import { Textarea } from '@/components/ui/Textarea';
@@ -14,22 +13,10 @@ import { formatError } from '@/lib/constants';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { InfoAlert } from '@/components/ui/InfoAlert';
 import { TOOLCHAIN_CONSOLE_HREF } from '@/lib/toolchain-console';
-
-/** Which version-lifecycle action the dialog confirms. */
-export type PluginLifecycleAction = 'deprecate' | 'undeprecate' | 'yank' | 'unyank';
+import { isManagedToolchainVersion, type PluginLifecycleAction } from './plugin-lifecycle';
 
 /** Max length of a deprecation message / yank reason (server: 500). */
 export const LIFECYCLE_TEXT_MAX = 500;
-
-/** Whether a version is yanked (the timestamp is authoritative). */
-export function isYanked(p: Pick<PluginSummary, 'yankedAt'>): boolean {
-  return Boolean(p.yankedAt);
-}
-
-/** Whether a version is deprecated (the timestamp is authoritative). */
-export function isDeprecated(p: Pick<PluginSummary, 'deprecatedAt'>): boolean {
-  return Boolean(p.deprecatedAt);
-}
 
 /**
  * Why a managed toolchain version (`pipeline-bootstrap`, `cdk-synth`) offers no
@@ -55,23 +42,6 @@ export function ToolchainManagedNote({ canOperateToolchain }: { canOperateToolch
       )}
     />
   );
-}
-
-/** Whether a version belongs to the managed toolchain (no generic lifecycle controls). */
-export function isManagedToolchainVersion(p: { name?: string | null }): boolean {
-  return isManagedToolchainPlugin(p.name);
-}
-
-/**
- * The actions a writer may take on a version's lifecycle: a managed toolchain
- * version is the Toolchain console's, so it offers none; a yanked version
- * offers only unyank (its deprecation is kept through the yank and comes back
- * with it); otherwise deprecate or clear it, and yank.
- */
-export function lifecycleActionsFor(p: Pick<PluginSummary, 'yankedAt' | 'deprecatedAt'> & { name?: string | null }): PluginLifecycleAction[] {
-  if (isManagedToolchainVersion(p)) return [];
-  if (isYanked(p)) return ['unyank'];
-  return [isDeprecated(p) ? 'undeprecate' : 'deprecate', 'yank'];
 }
 
 const COPY: Record<PluginLifecycleAction, { title: string; confirm: string; done: string; failed: string }> = {

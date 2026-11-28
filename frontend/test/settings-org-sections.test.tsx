@@ -72,6 +72,8 @@ const ADMIN = ['org_settings:write', 'org_impersonation:write', 'pipelines:read'
 const sectionList = () => screen.getByRole('tablist', { name: 'Organization sections' });
 const sectionNames = () => within(sectionList()).getAllByRole('tab').map((t) => t.textContent);
 /** The cards on screen right now (the identity card is the real local one). */
+/** The organization cards load on demand (`next/dynamic`): wait out their placeholders. */
+const cardsLoaded = () => waitFor(() => expect(screen.queryByRole('status', { name: 'Loading section' })).toBeNull());
 const visibleCards = () => {
   const cards = ALL_CARDS.filter((c) => c !== 'identity' && screen.queryByText(`card:${c}`));
   return screen.queryByRole('button', { name: /save organization/i }) ? ['identity', ...cards] : cards;
@@ -96,7 +98,7 @@ describe('Settings → Organization sections', () => {
     expect(screen.getByRole('tabpanel')).toHaveAccessibleName('General');
   });
 
-  it('groups each card under its section', () => {
+  it('groups each card under its section', async () => {
     as(ADMIN);
     const expected: Record<string, string[]> = {
       security: ['mfa', 'password', 'authenticators', 'session', 'impersonation'],
@@ -107,18 +109,20 @@ describe('Settings → Organization sections', () => {
     for (const [section, cards] of Object.entries(expected)) {
       query = { tab: 'organization', section };
       render(<SettingsPage />);
+      await cardsLoaded();
       expect(visibleCards()).toEqual(cards);
       cleanup();
     }
   });
 
-  it('hides sections with no visible card and defaults to the first visible one', () => {
+  it('hides sections with no visible card and defaults to the first visible one', async () => {
     // A member with pipelines:read only: no General/Security/Data cards.
     as(['pipelines:read']);
     query = { tab: 'organization' };
     render(<SettingsPage />);
     expect(sectionNames()).toEqual(['Pipelines', 'AI']);
     expect(within(sectionList()).getByRole('tab', { name: 'Pipelines' })).toHaveAttribute('aria-selected', 'true');
+    await cardsLoaded();
     expect(visibleCards()).toEqual(['toolchain']);
   });
 
@@ -129,13 +133,14 @@ describe('Settings → Organization sections', () => {
     expect(within(sectionList()).getByRole('tab', { name: 'Pipelines' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('shows a member without org_settings exactly the cards they saw before (across sections)', () => {
+  it('shows a member without org_settings exactly the cards they saw before (across sections)', async () => {
     // Before: toolchain (pipelines:read), plugin security (plugins:read), AI (always).
     as(['pipelines:read', 'plugins:read']);
     const seen: string[] = [];
     for (const section of ['general', 'security', 'pipelines', 'ai', 'data']) {
       query = { tab: 'organization', section };
       render(<SettingsPage />);
+      await cardsLoaded();
       seen.push(...visibleCards());
       cleanup();
     }

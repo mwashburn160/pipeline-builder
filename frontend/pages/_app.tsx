@@ -2,7 +2,6 @@ import type { AppContext, AppProps } from 'next/app';
 import type { NextPage } from 'next';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useRouter } from 'next/router';
-import { MotionConfig } from 'framer-motion';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { FeaturesProvider } from '@/hooks/useFeatures';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -10,7 +9,7 @@ import { IdleSessionGuard } from '@/components/auth/IdleSessionGuard';
 import { ToastProvider } from '@/components/ui/Toast';
 import { initClientErrorReporting } from '@/lib/error-reporter';
 import { initWebVitals } from '@/lib/telemetry/web-vitals';
-import api from '@/lib/api';
+import api from '@/lib/api/session-client';
 import { isPublicDirectoryRoute } from '@/lib/public-directory/routes';
 import '@/styles/globals.css';
 
@@ -109,18 +108,12 @@ export default function App({ Component, pageProps }: AppPropsWithLayout) {
   // error-boundary counts to ops-center). Once, client-side only.
   useEffect(() => {
     initClientErrorReporting();
-    initWebVitals(loadRoute.current, { send: (samples) => api.sendClientTelemetry(samples) });
+    void initWebVitals(loadRoute.current, { send: (samples) => api.sendClientTelemetry(samples) });
   }, []);
 
   return (
-    // `reducedMotion="user"` makes EVERY framer-motion component in the app
-    // (toasts, drawers, the command palette, table rows, tooltips) honour the
-    // OS "reduce motion" setting — transform/scale animations resolve instantly
-    // while opacity still cross-fades. CSS keyframes/transitions are handled by
-    // the matching media block in globals.css.
-    // The animation FEATURES are not loaded here: see MotionFeatures
-    // (src/components/ui/MotionFeatures.tsx), mounted by the shells that animate.
-    <MotionConfig reducedMotion="user">
+    // Every animation in the app is CSS (globals.css), whose reduced-motion
+    // block honours the OS "reduce motion" setting.
     <ErrorBoundary boundary="app" route={pathname}>
       <AuthProvider deferInit={publicPage}>
         <ToastProvider>
@@ -136,7 +129,6 @@ export default function App({ Component, pageProps }: AppPropsWithLayout) {
         </ToastProvider>
       </AuthProvider>
     </ErrorBoundary>
-    </MotionConfig>
   );
 }
 

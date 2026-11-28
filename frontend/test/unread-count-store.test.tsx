@@ -13,6 +13,8 @@ import type { AnyFn } from './helpers/mock-fn';
 import { renderHook, render, screen, act } from '@testing-library/react';
 
 const getUnreadCount = jest.fn<AnyFn>();
+// The shell's hooks read the session client — the same object as `api`.
+jest.mock('@/lib/api/session-client', () => jest.requireMock('@/lib/api'));
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: {

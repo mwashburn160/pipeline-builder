@@ -136,24 +136,6 @@ jest.mock('next/dynamic', () => ({
     );
   },
 }));
-// framer-motion keeps exiting content out of the DOM and trips React 19's
-// async-component guard here; plain divs render the same tree.
-jest.mock('framer-motion', () => {
-  const React = require('react') as typeof import('react');
-  return {
-    __esModule: true,
-    // Cached per tag: a fresh component identity on every property read would
-    // remount the subtree on every render (and re-run its effects forever).
-    m: new Proxy({} as Record<string, unknown>, {
-      get: (cache, tag: string) => (cache[tag] ??= ({ children, ...rest }: { children?: unknown }) =>
-        React.createElement('div', rest as object, (children as never) ?? null)),
-    }),
-    AnimatePresence: ({ children }: { children?: unknown }) => children ?? null,
-    LazyMotion: ({ children }: { children?: unknown }) => children ?? null,
-    MotionConfig: ({ children }: { children?: unknown }) => children ?? null,
-    useReducedMotion: () => false,
-  };
-});
 jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() => (globalThis as unknown as { __pbRouter: unknown }).__pbRouter));
 jest.mock('@/lib/api', () => {
   const g = globalThis as unknown as { __pbApi: Record<string, unknown> };

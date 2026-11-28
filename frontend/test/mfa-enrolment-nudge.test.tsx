@@ -26,6 +26,8 @@ const restoreMfaPrompt = jest.fn<AnyFn>(async () => ({ success: true, data: { cl
 const isImpersonating = jest.fn<AnyFn>(() => false);
 const getAccessToken = jest.fn<AnyFn>(() => null as string | null);
 
+// The shell's hooks read the session client — the same object as `api`.
+jest.mock('@/lib/api/session-client', () => jest.requireMock('@/lib/api'));
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: {

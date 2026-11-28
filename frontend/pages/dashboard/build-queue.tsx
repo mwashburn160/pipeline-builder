@@ -1,6 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
 import { formatError } from '@/lib/constants';
-import { m } from 'framer-motion';
 import { Clock, Loader, CheckCircle2, XCircle, PauseCircle, RefreshCw, Inbox, AlertTriangle } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
@@ -9,6 +8,7 @@ import { usePolling } from '@/hooks/usePolling';
 import { useFetch } from '@/hooks/useFetch';
 import { useServerPagination } from '@/hooks/useServerPagination';
 import { DashboardLayout } from '@/components/ui/DashboardLayout';
+import { revealStyle } from '@/components/ui/RevealOnView';
 import { StatCard } from '@/components/ui/StatCard';
 import { BuildsTabs } from '@/components/ui/BuildsTabs';
 import { LoadingPage } from '@/components/ui/Loading';
@@ -237,11 +237,9 @@ export default function BuildQueuePage() {
       )}
 
       {/* Health indicator */}
-      <m.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-        className="mb-6 flex items-center gap-3"
+      <div
+        className="reveal mb-6 flex items-center gap-3"
+        style={revealStyle({ fromY: '12px' })}
       >
         <span className={`inline-block w-3 h-3 rounded-full ${health.color}`} />
         <Badge color={health.badgeColor}>{health.label}</Badge>
@@ -254,7 +252,7 @@ export default function BuildQueuePage() {
             Auto-refresh {POLL_INTERVAL / 1000}s &middot; {formatTime(lastUpdated)}
           </span>
         )}
-      </m.div>
+      </div>
 
       {/* Stat cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -312,11 +310,9 @@ export default function BuildQueuePage() {
 
       {/* Failed jobs */}
       {status && status.failed > 0 && (
-        <m.div
-          className="mt-8"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.3 }}
+        <div
+          className="reveal mt-8"
+          style={revealStyle({ fromY: '12px', delay: 0.3 })}
         >
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-fg">
@@ -348,16 +344,14 @@ export default function BuildQueuePage() {
               actionTitle="Re-enqueue this failed build onto the main build queue"
             />
           )}
-        </m.div>
+        </div>
       )}
 
       {/* DLQ */}
       {dlqTotal > 0 && (
-        <m.div
-          className="mt-8"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.35 }}
+        <div
+          className="reveal mt-8"
+          style={revealStyle({ fromY: '12px', delay: 0.35 })}
         >
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-fg flex items-center gap-2">
@@ -398,7 +392,7 @@ export default function BuildQueuePage() {
               actionTitle="Re-enqueue this DLQ job onto the main build queue"
             />
           )}
-        </m.div>
+        </div>
       )}
 
       {/* Replay confirmation (per DLQ row) */}

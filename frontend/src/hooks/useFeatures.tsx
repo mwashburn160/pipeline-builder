@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, useMemo, ReactNode } fr
 import { useAuth } from './useAuth';
 import { useBillingEnabled } from './useBillingEnabled';
 import { hasPermission, isSystemAdmin } from '@/lib/auth-helpers';
-import api from '@/lib/api';
+import api from '@/lib/api/session-client';
 import { DEFAULT_CLI_NPM_PACKAGE, DEFAULT_CLI_NPM_URL, DEFAULT_SUPPORT_ALIAS } from '@/lib/constants';
 import type { AskUiMode } from '@/types';
 

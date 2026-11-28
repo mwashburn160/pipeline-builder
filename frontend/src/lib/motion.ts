@@ -4,10 +4,9 @@
 /**
  * Does this user ask for reduced motion?
  *
- * The CSS `prefers-reduced-motion` block in globals.css covers declarative
- * animations and the `<MotionConfig reducedMotion="user">` wrapper covers
- * framer-motion — but neither reaches a scripted `scrollIntoView({ behavior:
- * 'smooth' })`, which is exactly the kind of long, unrequested movement the
+ * The CSS `prefers-reduced-motion` block in globals.css covers every
+ * animation in the app (all of them are CSS) — but it cannot reach a scripted
+ * `scrollIntoView({ behavior: 'smooth' })`, which is exactly the kind of long, unrequested movement the
  * setting exists to stop. SSR-safe: returns false when there's no `window`.
  */
 export function prefersReducedMotion(): boolean {

@@ -13,7 +13,9 @@
 
 import { describe, it, expect, jest } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
-import { createRelayLimiter, relayClientError, sanitizeReport } from '../src/lib/error-report-relay';
+import type { NextApiRequest, NextApiResponse } from 'next';
+import handler from '../pages/api/client-errors';
+import { createRelayLimiter, cspReportsToClientErrors, relayClientError, sanitizeReport } from '../src/lib/error-report-relay';
 
 const okFetch = () => jest.fn<AnyFn>(async () => new Response(null, { status: 202 })) as unknown as jest.Mock<AnyFn> & typeof fetch;
 
@@ -56,5 +58,79 @@ describe('error-report relay', () => {
     expect([allow(), allow(), allow()]).toEqual([true, true, false]);
     t = 1_000;
     expect(allow()).toBe(true);
+  });
+});
+
+describe('CSP violation reports', () => {
+  it('turns a report-uri body (application/csp-report) into one CSPViolation, query stripped', () => {
+    const raw = JSON.stringify({ 'csp-report': {
+      'document-uri': 'https://app.example/invite/accept?token=secret',
+      'violated-directive': 'script-src-elem',
+      'effective-directive': 'script-src-elem',
+      'blocked-uri': 'https://evil.example/x.js?k=1',
+      'source-file': 'https://app.example/_next/static/chunks/a.js?v=2',
+      'line-number': 7,
+    } });
+    expect(cspReportsToClientErrors(raw)).toEqual([{
+      name: 'CSPViolation',
+      message: 'script-src-elem blocked https://evil.example/x.js',
+      stack: 'at https://app.example/_next/static/chunks/a.js:7',
+      source: 'csp',
+      url: 'https://app.example/invite/accept',
+    }]);
+  });
+
+  it('turns a Reporting API batch (application/reports+json) into one report per csp-violation', () => {
+    const raw = JSON.stringify([
+      { type: 'csp-violation', url: 'https://app.example/x', body: { documentURL: 'https://app.example/x?code=1', effectiveDirective: 'script-src-elem', blockedURL: 'inline', disposition: 'enforce' } },
+      { type: 'deprecation', body: { id: 'x' } },
+      { type: 'csp-violation', body: { documentURL: 'https://app.example/y', effectiveDirective: 'img-src', blockedURL: 'data', disposition: 'report' } },
+    ]);
+    expect(cspReportsToClientErrors(raw).map((r) => [r.message, r.url])).toEqual([
+      ['script-src-elem blocked inline', 'https://app.example/x'],
+      ['img-src blocked data (report-only)', 'https://app.example/y'],
+    ]);
+  });
+
+  it('caps a batch and yields nothing for an unparseable or foreign body', () => {
+    const one = { type: 'csp-violation', body: { effectiveDirective: 'img-src', blockedURL: 'https://a.example/i.png' } };
+    expect(cspReportsToClientErrors(JSON.stringify(Array(50).fill(one)))).toHaveLength(10);
+    expect(cspReportsToClientErrors('{not json')).toEqual([]);
+    expect(cspReportsToClientErrors(JSON.stringify({ message: 'hi' }))).toEqual([]);
+    expect(cspReportsToClientErrors(JSON.stringify({ 'csp-report': { 'blocked-uri': 'x' } }))).toEqual([]);
+  });
+});
+
+describe('/client-errors as the CSP report endpoint', () => {
+  async function post(contentType: string, body: unknown): Promise<{ status: number; sent: unknown[] }> {
+    const sent: unknown[] = [];
+    const realFetch = global.fetch;
+    process.env.ERROR_REPORT_URL = 'https://collector.test/r';
+    global.fetch = (async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 202 });
+    }) as unknown as typeof fetch;
+    let status = 0;
+    const res = { setHeader: () => res, status: (s: number) => { status = s; return res; }, end: () => res } as unknown as NextApiResponse;
+    try {
+      await handler({ method: 'POST', headers: { 'content-type': contentType }, body } as unknown as NextApiRequest, res);
+    } finally {
+      global.fetch = realFetch;
+      delete process.env.ERROR_REPORT_URL;
+    }
+    return { status, sent };
+  }
+
+  it('relays a report-uri violation (raw text body) as a CSPViolation', async () => {
+    const { status, sent } = await post('application/csp-report', JSON.stringify({ 'csp-report': {
+      'document-uri': 'https://app.example/login?next=/x', 'effective-directive': 'script-src-elem', 'blocked-uri': 'inline',
+    } }));
+    expect(status).toBe(204);
+    expect(sent).toEqual([{ name: 'CSPViolation', message: 'script-src-elem blocked inline', source: 'csp', url: 'https://app.example/login' }]);
+  });
+
+  it('still relays an ordinary JSON error report unchanged', async () => {
+    const { sent } = await post('application/json', { name: 'Error', message: 'boom' });
+    expect(sent).toEqual([{ name: 'Error', message: 'boom' }]);
   });
 });

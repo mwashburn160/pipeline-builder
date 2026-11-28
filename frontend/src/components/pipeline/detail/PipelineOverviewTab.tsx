@@ -3,6 +3,7 @@
 
 /** The pipeline detail page's Overview tab: scorecard, context, deployment and identity. */
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { ExternalLink, GitBranch, Rocket } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
@@ -11,11 +12,14 @@ import { Badge } from '@/components/ui/Badge';
 import { CopyableId } from '@/components/ui/CopyableId';
 import { RelativeTime } from '@/components/ui/RelativeTime';
 import { LifecycleBadge } from '@/components/ui/LifecycleBadge';
-import { ScorecardCard } from '@/components/pipeline/ScorecardCard';
 import { PipelineContextCard } from '@/components/pipeline/PipelineContextCard';
 import { RunnerLinkRow, type useRunnerLink } from '@/components/pipeline/RunnerLinkStatus';
 import type { PipelineDeployment } from '@/lib/api/domains/pipelines';
 import type { PipelineWithRegistration } from './pipeline-detail-model';
+import { PanelLoading } from '@/components/ui/Loading';
+
+// Loaded on first render, as its own chunk.
+const ScorecardCard = dynamic(() => import('@/components/pipeline/ScorecardCard').then((mod) => mod.ScorecardCard), { loading: PanelLoading });
 
 interface PipelineOverviewTabProps {
   pipeline: PipelineWithRegistration;

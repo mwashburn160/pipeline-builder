@@ -1,15 +1,18 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import dynamic from 'next/dynamic';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { useBillingEnabledState } from '@/hooks/useBillingEnabled';
 import { AccessDenied } from '@/components/ui/AccessDenied';
 import { LoadingPage } from '@/components/ui/Loading';
-import { TabbedPage, usePageTabs } from '@/components/ui/TabbedPage';
+import { TabbedPage, TabbedPageLoading, usePageTabs } from '@/components/ui/TabbedPage';
 import QuotasTab from '@/components/quotas/QuotasTab';
-import BillingTab from '@/components/billing/BillingTab';
 import { hasPermission } from '@/lib/auth-helpers';
 import { BILLING_SECTION_KEY, USAGE_PATH } from '@/lib/tabbed-pages';
+
+// Inactive tabs load as their own chunks, on first render (the tab bar stays up meanwhile).
+const BillingTab = dynamic(() => import('@/components/billing/BillingTab'), { loading: TabbedPageLoading });
 
 /** Query keys only the Billing tab reads. `checkout` is not here: a Checkout
  *  return lands on the billing tab and the tab clears it itself. */

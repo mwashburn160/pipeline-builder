@@ -41,5 +41,7 @@ junit.xml
 /.next/
 /test-results/
 /playwright-report/
+/.lighthouseci/
+/lighthouse-reports/
 /public/plugin-icons/
 !/.eslintrc.json

@@ -10,11 +10,24 @@
  * reads (`_document.getInitialProps`) to stamp the same value on its scripts.
  */
 import { NextResponse, type NextRequest } from 'next/server';
-import { buildContentSecurityPolicy, generateNonce, NONCE_HEADER } from '@/lib/csp';
+import { buildContentSecurityPolicy, generateNonce, NONCE_HEADER, REPORTING_ENDPOINTS } from '@/lib/csp';
+
+/**
+ * Whether the browser reached the gateway over HTTPS. nginx forwards it as
+ * `X-Forwarded-Proto` (its own `$scheme` where it terminates TLS, the ALB's
+ * header behind an ALB). A client reaching Next directly could forge it, but the
+ * only effect is `upgrade-insecure-requests` on its own response.
+ */
+function viaHttps(request: NextRequest): boolean {
+  return request.headers.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase() === 'https';
+}
 
 export function proxy(request: NextRequest): NextResponse {
   const nonce = generateNonce();
-  const csp = buildContentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === 'development' });
+  const csp = buildContentSecurityPolicy(nonce, {
+    dev: process.env.NODE_ENV === 'development',
+    https: viaHttps(request),
+  });
 
   const requestHeaders = new Headers(request.headers);
   // Overwrite, never trust: a client-sent x-nonce must not reach the renderer.
@@ -23,6 +36,8 @@ export function proxy(request: NextRequest): NextResponse {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', csp);
+  // Names the `report-to` group in the policy (Reporting API browsers).
+  response.headers.set('Reporting-Endpoints', REPORTING_ENDPOINTS);
   return response;
 }
 

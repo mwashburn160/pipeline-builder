@@ -3,7 +3,7 @@
 /* Fonts are self-hosted by `next/font` (see src/lib/fonts.ts) and reach this
    file as CSS variables declared on <html> by pages/_document.tsx. The previous
    `@import url('https://fonts.googleapis.com/…')` was blocked by this app's own
-   CSP (`style-src 'self'`, `font-src 'self' data:`), so it cost a render-blocking
+   CSP (`style-src 'self'`, `font-src 'self'`), so it cost a render-blocking
    third-party request and delivered nothing. */
 
 /* Class-based dark mode (override default media-query). `useDarkMode` toggles
@@ -308,6 +308,43 @@
 
   .empty-state-glyph {
     animation: pb-scale-in 400ms ease-out both;
+  }
+
+  /* The entrance reveal for page blocks, table rows and the landing page: a
+     fade with a short rise (or slide — set `--reveal-x` / `--reveal-y`), on an
+     optional `animation-delay` for a stagger. `backwards`, never `both`: an
+     animation that fills FORWARDS on `transform` leaves its element a
+     containing block for `position: fixed` descendants even after it ends, and
+     a table row's fixed-positioned actions menu was trapped (and clipped)
+     inside the row. Backwards holds the hidden first frame through the delay
+     and leaves nothing behind. */
+  .reveal {
+    animation: pb-reveal var(--reveal-duration, 300ms) ease-out backwards;
+  }
+
+  /* `RevealOnView`: held invisible only once script has seen the block is
+     off-screen, so the server-rendered page reads fine without JavaScript. */
+  .reveal-on-view[data-inview='false'] {
+    opacity: 0;
+  }
+  .reveal-on-view[data-inview='true'] {
+    animation: pb-reveal var(--reveal-duration, 350ms) ease-out backwards;
+  }
+
+  /* Modal-style overlays that are not the shared Modal: the ⌘K backdrop and
+     the mobile nav drawer's scrim. */
+  .overlay-fade-in {
+    animation: pb-fade-in 150ms ease-out backwards;
+  }
+
+  /* The ⌘K panel: a fade with a slight drop and grow. */
+  .palette-pop-in {
+    animation: pb-pop-in 150ms ease-out backwards;
+  }
+
+  /* The mobile nav drawer sliding in from the left edge. */
+  .drawer-slide-in {
+    animation: pb-drawer-in 250ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   /* Tooltip bubble: a 100ms fade, on almost every screen. Opacity ONLY — the
@@ -817,6 +854,38 @@
   }
 }
 
+@keyframes pb-reveal {
+  0% {
+    opacity: 0;
+    transform: translate(var(--reveal-x, 0), var(--reveal-y, 8px));
+  }
+  100% {
+    opacity: 1;
+    /* `none` for the same reason as pb-fade-up. */
+    transform: none;
+  }
+}
+
+@keyframes pb-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pb-drawer-in {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: none;
+  }
+}
+
 @keyframes pb-toast-in {
   0% {
     opacity: 0;
@@ -869,8 +938,7 @@
    Honour the OS "reduce motion" preference for the hand-written CSS animation
    layer (`pb-fade-up` page reveals, the `pb-fade-in` org-switch fade, the
    `pb-shimmer` skeleton sweep, and every
-   `transition-*` utility). framer-motion is covered separately by the
-   <MotionConfig reducedMotion="user"> wrapper in pages/_app.tsx.
+   `transition-*` utility) — every animation in the app is CSS.
    Motion is reduced to a near-zero duration rather than removed, so
    animation/transition END events still fire and nothing waits on them. */
 @media (prefers-reduced-motion: reduce) {

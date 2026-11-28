@@ -5,8 +5,9 @@ import { describe, expect, it } from '@jest/globals';
 import { PIPELINE_REMEDIATION_UPGRADE_STATES, PLUGIN_REMEDIATION_STAGES } from '@pipeline-builder/api-core/plugin-scan';
 import {
   PIPELINE_UPGRADE_STATE_CATALOG, PIPELINE_UPGRADE_STATE_LABELS, REMEDIATION_STAGE_COLORS, REMEDIATION_STAGE_FILTERS, pipelineUpgradeState, findingRemediationMarker, lowestFixVersion, packageTypeLabel,
-  remainingReasonLabel, remediationHref, shortLayer,
+  remainingReasonLabel, shortLayer,
 } from '../src/lib/plugin-remediation';
+import { remediationHref } from '../src/lib/remediation-basics';
 
 describe('plugin remediation copy', () => {
   it('colours every stage and filters on the four stages the plan names', () => {

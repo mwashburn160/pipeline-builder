@@ -4,7 +4,6 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Menu, X, Bell, Search, Sparkles } from 'lucide-react';
-import { AnimatePresence, m } from 'framer-motion';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { useFeatureGate } from '@/hooks/useFeatureGate';
 import { useFeatures } from '@/hooks/useFeatures';
@@ -12,7 +11,6 @@ import { useDialogBehavior } from '@/hooks/useDialogBehavior';
 import { useDarkMode } from '@/hooks/useDarkMode';
 import { useSidebarState } from '@/hooks/useSidebarState';
 import { usePendingMarketplaceClaim } from '@/hooks/usePendingMarketplaceClaim';
-import { MotionFeatures } from './MotionFeatures';
 import { Sidebar } from './Sidebar';
 import { AvatarMenu } from './AvatarMenu';
 import { HelpMenu } from './HelpMenu';
@@ -26,7 +24,6 @@ import { AuthErrorBanner } from './AuthErrorBanner';
 import { MfaEnrolmentNudge } from './MfaEnrolmentNudge';
 import { MfaRequiredBanner } from './MfaRequiredBanner';
 import { SetupGuidePopup } from '@/components/onboarding/SetupGuidePopup';
-import { MfaRequiredDialog } from './MfaRequiredDialog';
 import { ErrorBoundary, ErrorBoundaryRoute } from '../ErrorBoundary';
 import { KeyboardShortcuts } from './KeyboardShortcuts';
 import { FeatureLockedAction } from './FeatureLock';
@@ -37,6 +34,8 @@ import { POLL_INTERVAL } from '@/hooks/useMessages';
 import { usePolling } from '@/hooks/usePolling';
 import { pollUnreadCount, useUnreadCount } from '@/lib/unread-count-store';
 import { isEnrolmentPendingSession } from '@/lib/enrolment-session';
+import { preloadWhenIdle } from '@/lib/preload';
+import { StepUpModal } from '@/components/admin/StepUpModal';
 
 interface DashboardLayoutProps {
   title: string;
@@ -49,14 +48,18 @@ interface DashboardLayoutProps {
   subtitle?: React.ReactNode;
 }
 
-// The global step-up dialog and the Ask panel are ~400 lines each and only ever
-// open on demand, so they load as their own chunks the first time they're needed
-// instead of riding along on every dashboard route. Nothing can be lost while a
-// chunk loads: the step-up REQUEST lives in this layout's state (set by the
-// always-mounted `step-up-required` listener below) and the dialog renders from
-// that state as soon as its code arrives, `retry` and all.
-const StepUpModal = dynamic(
-  () => import('@/components/admin/StepUpModal').then((mod) => mod.StepUpModal),
+// The overlays below only ever open on demand, so they load as their own chunks
+// the first time they're needed instead of riding along on every dashboard
+// route: the Ask panel and the MFA-refusal dialog here, and the step-up dialog
+// (`StepUpModal` is itself a `next/dynamic` wrapper, shared with every call
+// site). Nothing can be lost while a chunk loads: the step-up REQUEST lives in
+// this layout's state (set by the always-mounted `step-up-required` listener
+// below) and the dialog renders from that state as soon as its code arrives,
+// `retry` and all. The step-up module is also preloaded once the browser is
+// idle, since a refusal can arrive mid-action on any page.
+const loadStepUpDialog = () => import('@/components/admin/StepUpDialog');
+const MfaRequiredDialog = dynamic(
+  () => import('./MfaRequiredDialog').then((mod) => mod.MfaRequiredDialog),
   { ssr: false, loading: () => null },
 );
 const AskPanel = dynamic(
@@ -70,12 +73,8 @@ const maxWidthClasses = {
   '7xl': 'max-w-7xl',
 };
 
-/** The dashboard shell. Hosts `MotionFeatures`, so every `m.*` element on a dashboard page animates. */
-export function DashboardLayout(props: DashboardLayoutProps) {
-  return <MotionFeatures><DashboardShell {...props} /></MotionFeatures>;
-}
-
-function DashboardShell({
+/** The dashboard shell: sidebar, top bar, banners, the page header and the global overlays. */
+export function DashboardLayout({
   title,
   children,
   titleExtra,
@@ -129,6 +128,8 @@ function DashboardShell({
   const [askOpen, setAskOpen] = useState(false);
   const cmdkRef = useRef<() => void>(null);
   const mobileDrawerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => preloadWhenIdle(loadStepUpDialog), []);
 
   // Global catch-all for stale step-up tokens. When a destructive API
   // call returns 401 STEP_UP_REQUIRED / INVALID / MISMATCH, the api
@@ -269,40 +270,31 @@ function DashboardShell({
         </div>
 
         {/* Mobile sidebar overlay */}
-        <AnimatePresence>
-          {mobileOpen && (
-            <>
-              <m.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
-                className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 lg:hidden"
+        {mobileOpen && (
+          <>
+            <div
+              className="overlay-fade-in fixed inset-0 bg-black/50 backdrop-blur-sm z-40 lg:hidden"
+              onClick={closeMobile}
+              role="presentation"
+            />
+            <div
+              ref={mobileDrawerRef}
+              className="drawer-slide-in fixed inset-y-0 left-0 w-64 z-50 lg:hidden"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation menu"
+            >
+              <Sidebar {...sidebarProps} />
+              <button
                 onClick={closeMobile}
-              />
-              <m.div
-                ref={mobileDrawerRef}
-                initial={{ x: -256 }}
-                animate={{ x: 0 }}
-                exit={{ x: -256 }}
-                transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-                className="fixed inset-y-0 left-0 w-64 z-50 lg:hidden"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Navigation menu"
+                className="absolute top-2 right-[-52px] p-3 rounded-lg bg-surface/90 text-fg-muted hover:text-fg shadow-lg"
+                aria-label="Close sidebar"
               >
-                <Sidebar {...sidebarProps} />
-                <button
-                  onClick={closeMobile}
-                  className="absolute top-2 right-[-52px] p-3 rounded-lg bg-surface/90 text-fg-muted hover:text-fg shadow-lg"
-                  aria-label="Close sidebar"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </m.div>
-            </>
-          )}
-        </AnimatePresence>
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </>
+        )}
 
         {/* Main content area */}
         <div className={`flex-1 flex flex-col min-w-0 ${contentMargin} transition-all duration-200`}>

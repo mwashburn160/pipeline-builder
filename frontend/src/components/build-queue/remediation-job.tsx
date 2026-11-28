@@ -4,7 +4,7 @@
 import Link from 'next/link';
 import { PLUGIN_REMEDIATION_JOB_NAME } from '@pipeline-builder/api-core/plugin-scan';
 import { Badge } from '@/components/ui/Badge';
-import { remediationHref } from '@/lib/plugin-remediation';
+import { remediationHref } from '@/lib/remediation-basics';
 
 /** The BullMQ job-id prefix of a remediation build (`pluginRemediationJobId`). */
 const REMEDIATION_JOB_ID_PREFIX = 'remediation-';

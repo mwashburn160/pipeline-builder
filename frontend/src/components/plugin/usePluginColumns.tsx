@@ -13,9 +13,9 @@ import { IconButton } from '@/components/ui/IconButton';
 import type { PluginSummary } from '@/lib/api/domains/plugins';
 import { CATEGORY_DISPLAY_NAMES, type PluginCatalogCategory } from '@/lib/plugin-categories';
 import { pluginUsageKey, shadowingMessage } from '@/lib/plugin-installs';
-import { registryHrefFor } from './PluginDetailModal';
+import { registryHrefFor } from './plugin-image-uri';
 import { PluginLifecycleBadges } from './PluginLifecycleBadges';
-import { isManagedToolchainVersion, lifecycleActionsFor, type PluginLifecycleAction } from './PluginLifecycleModal';
+import { isManagedToolchainVersion, lifecycleActionsFor, type PluginLifecycleAction } from './plugin-lifecycle';
 import { pluginProducesImage } from './PluginSupplyChain';
 import { VulnSummary } from './VulnSummary';
 

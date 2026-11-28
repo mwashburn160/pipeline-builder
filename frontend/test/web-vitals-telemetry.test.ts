@@ -32,7 +32,7 @@ import {
   flushTelemetry,
   __resetTelemetryForTests,
 } from '../src/lib/telemetry/web-vitals';
-import { observabilityApi } from '../src/lib/api/domains/observability';
+import { shellApi } from '../src/lib/api/domains/shell';
 import type { ApiCore } from '../src/lib/api/core';
 
 const fetchMock = jest.fn<(url: string, init: RequestInit) => Promise<Response>>();
@@ -45,7 +45,7 @@ const fakeCore = {
   requestRaw: (endpoint: string, init: RequestInit) =>
     fetchMock(endpoint, { ...init, headers: { ...(init.headers as Record<string, string>), ...authHeaders() } }),
 };
-const { sendClientTelemetry: send } = observabilityApi(fakeCore as unknown as ApiCore);
+const { sendClientTelemetry: send } = shellApi(fakeCore as unknown as ApiCore);
 
 const sent = () => fetchMock.mock.calls.map(([url, init]) => ({ url, init, body: JSON.parse(String(init.body)) as { samples: unknown[] } }));
 
@@ -65,13 +65,13 @@ beforeEach(() => {
 });
 
 describe('web vitals reporting', () => {
-  it('subscribes to all five metrics', () => {
-    initWebVitals('/dashboard', { send });
+  it('subscribes to all five metrics', async () => {
+    await initWebVitals('/dashboard', { send });
     expect(Object.keys(handlers).sort()).toEqual(['CLS', 'FCP', 'INP', 'LCP', 'TTFB']);
   });
 
-  it('labels every sample with the route PATTERN and rating, and sends on page hide', () => {
-    initWebVitals('/dashboard/pipelines/[id]', { send });
+  it('labels every sample with the route PATTERN and rating, and sends on page hide', async () => {
+    await initWebVitals('/dashboard/pipelines/[id]', { send });
     handlers.LCP!({ name: 'LCP', value: 2512.4, rating: 'needs-improvement' });
     handlers.CLS!({ name: 'CLS', value: 0.04, rating: 'good' });
     expect(fetchMock).not.toHaveBeenCalled(); // batched, not one request per metric
@@ -87,32 +87,32 @@ describe('web vitals reporting', () => {
     ]);
   });
 
-  it('never sends a concrete path, id or query, whatever the URL is', () => {
+  it('never sends a concrete path, id or query, whatever the URL is', async () => {
     window.history.pushState({}, '', '/dashboard/pipelines/0f3c9a?tab=runs&token=secret');
-    initWebVitals('/dashboard/pipelines/[id]', { send });
+    await initWebVitals('/dashboard/pipelines/[id]', { send });
     handlers.TTFB!({ name: 'TTFB', value: 120, rating: 'good' });
     flushTelemetry();
     const raw = String(fetchMock.mock.calls[0]![1].body);
     expect(raw).not.toMatch(/0f3c9a|tab=|secret|\?/);
   });
 
-  it('sends a full batch at once, without waiting for the page to hide', () => {
-    initWebVitals('/dashboard', { send });
+  it('sends a full batch at once, without waiting for the page to hide', async () => {
+    await initWebVitals('/dashboard', { send });
     for (let i = 0; i < MAX_BATCH; i++) reportBoundaryError('chart', '/dashboard');
     expect(sent()).toHaveLength(1);
     expect(sent()[0]!.body.samples).toHaveLength(MAX_BATCH);
   });
 
-  it('is idempotent: a second init does not double-subscribe or double-send', () => {
-    initWebVitals('/dashboard', { send });
+  it('is idempotent: a second init does not double-subscribe or double-send', async () => {
+    await initWebVitals('/dashboard', { send });
     const first = handlers.LCP;
-    initWebVitals('/login', { send });
+    await initWebVitals('/login', { send });
     expect(handlers.LCP).toBe(first);
   });
 
-  it('sends nothing without a session (the endpoint is authenticated), and drops the batch on hide', () => {
+  it('sends nothing without a session (the endpoint is authenticated), and drops the batch on hide', async () => {
     token = null;
-    initWebVitals('/login', { send });
+    await initWebVitals('/login', { send });
     handlers.FCP!({ name: 'FCP', value: 800, rating: 'good' });
     hide();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe('web vitals reporting', () => {
 
   it('never throws into the app when the network fails', async () => {
     fetchMock.mockRejectedValue(new Error('offline'));
-    initWebVitals('/dashboard', { send });
+    await initWebVitals('/dashboard', { send });
     handlers.LCP!({ name: 'LCP', value: 1000, rating: 'good' });
     expect(() => flushTelemetry()).not.toThrow();
     await Promise.resolve();
@@ -131,8 +131,8 @@ describe('web vitals reporting', () => {
 });
 
 describe('error-boundary reporting', () => {
-  it('queues a bounded {boundary, route} sample — no message, no stack', () => {
-    initWebVitals('/dashboard', { send });
+  it('queues a bounded {boundary, route} sample — no message, no stack', async () => {
+    await initWebVitals('/dashboard', { send });
     reportBoundaryError('ask-panel', '/dashboard/help');
     flushTelemetry();
     expect(sent()[0]!.body.samples).toEqual([{ kind: 'error', boundary: 'ask-panel', route: '/dashboard/help' }]);

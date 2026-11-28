@@ -15,31 +15,46 @@
  */
 import { describe, it, expect } from '@jest/globals';
 import { NextRequest } from 'next/server';
-import { buildContentSecurityPolicy, generateNonce, requestNonce, NONCE_HEADER } from '../src/lib/csp';
+import { buildContentSecurityPolicy, generateNonce, requestNonce, NONCE_HEADER, REPORTING_ENDPOINTS } from '../src/lib/csp';
 import { proxy, config } from '../proxy';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextConfig = require('../next.config.js') as { headers: () => Promise<Array<{ source: string; headers: Array<{ key: string }> }>> };
 
 const directive = (csp: string, name: string) =>
   csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `));
 
 describe('buildContentSecurityPolicy', () => {
-  it('allows scripts by nonce + strict-dynamic, never unsafe-inline', () => {
+  it('allows scripts by nonce + strict-dynamic, never unsafe-inline or unsafe-eval', () => {
     const csp = buildContentSecurityPolicy('abc123==');
     expect(directive(csp, 'script-src')).toBe("script-src 'self' 'nonce-abc123==' 'strict-dynamic'");
-    expect(directive(csp, 'script-src')).not.toContain('unsafe-inline');
-    expect(csp).not.toContain('unsafe-eval');
+    expect(directive(csp, 'worker-src')).toBe("worker-src 'self'");
+    // No script directive anywhere loosens it (default-src is the fallback for script-src-elem/-attr).
+    for (const d of csp.split(';').map((x) => x.trim())) {
+      if (/^(script-src|script-src-elem|script-src-attr|worker-src|default-src)\b/.test(d)) {
+        expect(d).not.toMatch(/unsafe-inline|unsafe-eval|unsafe-hashes|\*|data:|blob:/);
+      }
+    }
   });
 
   it('adds unsafe-eval in development only', () => {
     expect(directive(buildContentSecurityPolicy('n', { dev: true }), 'script-src')).toContain("'unsafe-eval'");
   });
 
-  it('keeps the other directives of the static policy it replaced', () => {
-    const csp = buildContentSecurityPolicy('n');
-    for (const d of [
-      "default-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
-      "font-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'self'",
-      "form-action 'self'", "object-src 'none'", "worker-src 'self'",
-    ]) expect(csp).toContain(d);
+  it('pins every other directive', () => {
+    expect(buildContentSecurityPolicy('n').split('; ').filter((d) => !d.startsWith('script-src'))).toEqual([
+      "default-src 'self'", "worker-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+      "font-src 'self'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'self'",
+      "form-action 'self'", "object-src 'none'", 'report-uri /client-errors', 'report-to csp',
+    ]);
+  });
+
+  it('adds upgrade-insecure-requests only over HTTPS', () => {
+    expect(buildContentSecurityPolicy('n')).not.toContain('upgrade-insecure-requests');
+    expect(buildContentSecurityPolicy('n', { https: true }).split('; ')).toContain('upgrade-insecure-requests');
+  });
+
+  it('reports to the same-origin relay the Reporting-Endpoints header names', () => {
+    expect(REPORTING_ENDPOINTS).toBe('csp="/client-errors"');
   });
 });
 
@@ -80,6 +95,22 @@ describe('proxy', () => {
     expect(again.headers.get('content-security-policy')).not.toBe(csp);
   });
 
+  it('stamps the nonce on the policy the renderer reads too, and names the report endpoint', () => {
+    const res = proxy(new NextRequest('https://app.example/plugins'));
+    const csp = res.headers.get('content-security-policy');
+    expect(res.headers.get('x-middleware-request-content-security-policy')).toBe(csp);
+    expect(res.headers.get('reporting-endpoints')).toBe(REPORTING_ENDPOINTS);
+  });
+
+  it('upgrades insecure requests only when the gateway saw HTTPS', () => {
+    const over = (proto?: string) => proxy(new NextRequest('http://frontend:3000/', {
+      headers: proto ? { 'x-forwarded-proto': proto } : {},
+    })).headers.get('content-security-policy') ?? '';
+    expect(over('https')).toContain('upgrade-insecure-requests');
+    expect(over('http')).not.toContain('upgrade-insecure-requests');
+    expect(over()).not.toContain('upgrade-insecure-requests');
+  });
+
   it('skips static assets, API routes and link prefetches', () => {
     const [{ source, missing }] = config.matcher;
     const re = new RegExp(`^${source}$`);
@@ -89,5 +120,18 @@ describe('proxy', () => {
     expect(re.test('/api/client-errors')).toBe(false);
     expect(re.test('/plugin-icons/x.svg')).toBe(false);
     expect(missing.map((m) => m.key)).toEqual(['next-router-prefetch', 'purpose']);
+  });
+});
+
+describe('next.config.js headers', () => {
+  // The nonce policy is the only one a document may carry: a static CSP here
+  // would be a second policy the browser intersects with it, and the static
+  // security headers belong to the gateway (deploy/*/nginx/nginx.conf).
+  it('declare no CSP and none of the gateway-owned security headers', async () => {
+    const keys = (await nextConfig.headers()).flatMap((r) => r.headers.map((h) => h.key.toLowerCase()));
+    for (const k of ['content-security-policy', 'content-security-policy-report-only', 'x-frame-options',
+      'x-content-type-options', 'strict-transport-security', 'referrer-policy', 'permissions-policy']) {
+      expect(keys).not.toContain(k);
+    }
   });
 });

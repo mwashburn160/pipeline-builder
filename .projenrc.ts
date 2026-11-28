@@ -1089,7 +1089,7 @@ const frontend = new FrontEndProject({
     // imports its root, which carries server/CDK-side code.
     `@pipeline-builder/pipeline-core@${pkg.pipelineCore}`,
     'react@19.3.1', 'react-dom@19.3.1',
-    'lucide-react@1.72.0', 'tailwindcss@4.3.5', 'framer-motion@14.12.0',
+    'lucide-react@1.72.0', 'tailwindcss@4.3.5',
     // Browser half of the WebAuthn/passkey ceremonies (registration, assertion,
     // conditional-UI autofill). Must stay on the same major as platform's
     // `@simplewebauthn/server` — v14 changed the JSON response shapes.
@@ -1136,6 +1136,13 @@ const frontend = new FrontEndProject({
     // as the Playwright image CI runs it in (the baselines are its renders).
     `@playwright/test@${PLAYWRIGHT_VERSION}`,
     '@axe-core/playwright@4.14.0',
+    // Lighthouse CI (`test:lighthouse`, lighthouse/): the production build of
+    // key pages behind the same stubbed platform, scored and budgeted. LHCI
+    // drives Chrome through puppeteer-core for the sign-in step; the browser
+    // is Playwright's Chromium (`chromePath` in lighthouserc.cjs), so there is
+    // no second browser download.
+    '@lhci/cli@0.16.1',
+    'puppeteer-core@25.17.0',
   ],
 });
 // Not part of `test`/`build`: it needs a browser (`npx playwright install
@@ -1154,6 +1161,15 @@ frontend.addTask('test:e2e:screenshots', {
   receiveArgs: true,
 });
 frontend.gitignore.exclude('/test-results/', '/playwright-report/');
+// Lighthouse CI over the production build: run `compile` (next build) first.
+// Not part of `test`/`build` (it needs that build and a browser); CI runs it as
+// its own job (frontend lighthouse). See frontend/lighthouse/lighthouserc.cjs.
+frontend.addTask('test:lighthouse', {
+  description: 'Lighthouse CI: key pages of the production build behind the e2e stub platform, scored against budgets',
+  exec: 'lhci autorun --config=lighthouse/lighthouserc.cjs',
+  receiveArgs: true,
+});
+frontend.gitignore.exclude('/.lighthouseci/', '/lighthouse-reports/');
 // Regenerate the in-app help topics from docs/*.md (single source of truth).
 frontend.addScripts({ 'generate:help': 'node scripts/generate-help.mjs' });
 // Regenerate the route index in docs/api-reference.md from the route-table snapshots.

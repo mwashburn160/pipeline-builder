@@ -20,7 +20,7 @@ import Link from 'next/link';
 import { ArrowLeft, Ban } from 'lucide-react';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { AccessDenied } from '@/components/ui/AccessDenied';
-import { LoadingPage, LoadingSpinner } from '@/components/ui/Loading';
+import { LoadingPage, LoadingSpinner, PanelLoading } from '@/components/ui/Loading';
 import { DashboardLayout } from '@/components/ui/DashboardLayout';
 import { TAP_TARGET } from '@/components/ui/responsive';
 import { TabBar } from '@/components/ui/TabBar';
@@ -29,23 +29,25 @@ import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { RetryError } from '@/components/ui/RetryError';
 import { DeleteConfirmModal } from '@/components/ui/DeleteConfirmModal';
 import { Modal } from '@/components/ui/Modal';
-import { PipelineSecurityTab } from '@/components/pipeline/security/PipelineSecurityTab';
 import { RunRequestStatus } from '@/components/pipeline/RunRequestStatus';
 import { PipelineRegistrationBanner } from '@/components/pipeline/PipelineDeployGuidance';
-import { DeployPipelinePanel } from '@/components/pipeline/DeployPipelinePanel';
-import { RegisterDeploymentModal } from '@/components/deployments/RegisterDeploymentModal';
-import { RunWithRunnerModal } from '@/components/pipeline/RunWithRunnerModal';
-import { PipelineStackNotice } from '@/components/pipeline/PipelineStackNotice';
 import { RunnerLinkBanners, useRunnerLink } from '@/components/pipeline/RunnerLinkStatus';
 import { DETAIL_TABS, DETAIL_TAB_IDS, type DetailTab } from '@/components/pipeline/detail/pipeline-detail-model';
 import { usePipelineDetailData } from '@/components/pipeline/detail/usePipelineDetailData';
 import { usePipelineDetailActions } from '@/components/pipeline/detail/usePipelineDetailActions';
 import { PipelineDetailHeaderActions } from '@/components/pipeline/detail/PipelineDetailHeaderActions';
 import { PipelineOverviewTab } from '@/components/pipeline/detail/PipelineOverviewTab';
-import { PipelineRunsTab } from '@/components/pipeline/detail/PipelineRunsTab';
 import { RunnerStepUpDialogs } from '@/components/pipeline/detail/RunnerStepUpDialogs';
 import { canWritePipeline } from '@/lib/resource-helpers';
 import { formatError } from '@/lib/constants';
+
+// Inactive tabs and on-demand dialogs load as their own chunks, on first render.
+const PipelineSecurityTab = dynamic(() => import('@/components/pipeline/security/PipelineSecurityTab').then((mod) => mod.PipelineSecurityTab), { loading: PanelLoading });
+const PipelineRunsTab = dynamic(() => import('@/components/pipeline/detail/PipelineRunsTab').then((mod) => mod.PipelineRunsTab), { loading: PanelLoading });
+const DeployPipelinePanel = dynamic(() => import('@/components/pipeline/DeployPipelinePanel').then((mod) => mod.DeployPipelinePanel), { loading: PanelLoading });
+const RegisterDeploymentModal = dynamic(() => import('@/components/deployments/RegisterDeploymentModal').then((mod) => mod.RegisterDeploymentModal), { ssr: false, loading: () => null });
+const RunWithRunnerModal = dynamic(() => import('@/components/pipeline/RunWithRunnerModal').then((mod) => mod.RunWithRunnerModal), { ssr: false, loading: () => null });
+const PipelineStackNotice = dynamic(() => import('@/components/pipeline/PipelineStackNotice').then((mod) => mod.PipelineStackNotice), { ssr: false, loading: () => null });
 
 // The edit wizard and save-as-template modal load on first use.
 const EditPipelineModal = dynamic(() => import('@/components/pipeline/EditPipelineModal'), { ssr: false });

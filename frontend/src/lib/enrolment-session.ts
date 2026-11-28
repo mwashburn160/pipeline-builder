@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import api from '@/lib/api';
+import api from '@/lib/api/session-client';
 import { decodeJwt } from '@/lib/jwt';
 
 /**

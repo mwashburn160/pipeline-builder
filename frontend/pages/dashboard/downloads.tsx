@@ -1,4 +1,3 @@
-import { m } from 'framer-motion';
 import Link from 'next/link';
 import { Terminal, Package, Copy, Check, ExternalLink } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -7,6 +6,7 @@ import { useFeatures } from '@/hooks/useFeatures';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
 import { LoadingPage } from '@/components/ui/Loading';
 import { DashboardLayout } from '@/components/ui/DashboardLayout';
+import { revealStyle } from '@/components/ui/RevealOnView';
 import { LinkButton } from '@/components/ui/LinkButton';
 import { Card } from '@/components/ui/Card';
 import { ACCESS_KEYS_HREF } from '@/lib/security-links';
@@ -72,10 +72,8 @@ export default function DownloadsPage() {
       <div className="max-w-3xl space-y-6">
         {/* Hero install card */}
         <Card
-          as={m.div}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3 }}
+          className="reveal"
+          style={revealStyle({ fromY: '12px' })}
         >
           <div className="flex items-start gap-4">
             <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-brand-solid text-white shrink-0">
@@ -112,10 +110,8 @@ export default function DownloadsPage() {
 
         {/* Quick start */}
         <Card
-          as={m.div}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.1 }}
+          className="reveal"
+          style={revealStyle({ fromY: '12px', delay: 0.1 })}
         >
           <h3 className="text-base font-semibold text-fg mb-4">Quick start</h3>
           <div className="space-y-3">
@@ -162,10 +158,8 @@ export default function DownloadsPage() {
 
         {/* Prerequisites */}
         <Card
-          as={m.div}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.15 }}
+          className="reveal"
+          style={revealStyle({ fromY: '12px', delay: 0.15 })}
         >
           <h3 className="text-base font-semibold text-fg mb-3">Prerequisites</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -196,10 +190,8 @@ export default function DownloadsPage() {
         {/* The org setup guide — the same component (and commands) the first-run
             step and the dashboard popup show, with live progress. */}
         <Card
-          as={m.div}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.18 }}
+          className="reveal"
+          style={revealStyle({ fromY: '12px', delay: 0.18 })}
           id="setup-guide"
         >
           <h3 className="text-base font-semibold text-fg mb-4">Organization setup guide</h3>
@@ -207,11 +199,9 @@ export default function DownloadsPage() {
         </Card>
 
         {/* Links */}
-        <m.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.2 }}
-          className="flex flex-wrap gap-3"
+        <div
+          className="reveal flex flex-wrap gap-3"
+          style={revealStyle({ fromY: '12px', delay: 0.2 })}
         >
           <LinkButton href="/dashboard/help" variant="secondary">
             <ExternalLink className="w-4 h-4" />
@@ -221,7 +211,7 @@ export default function DownloadsPage() {
             <ExternalLink className="w-4 h-4" />
             Access keys
           </LinkButton>
-        </m.div>
+        </div>
       </div>
     </DashboardLayout>
   );

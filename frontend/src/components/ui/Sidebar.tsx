@@ -119,12 +119,12 @@ export function Sidebar({
       <Link
         href={item.href}
         aria-current={isActive ? 'page' : undefined}
-        className={`sidebar-nav-item relative ${isActive ? 'sidebar-nav-item-active' : 'sidebar-nav-item-default'} ${collapsed ? 'justify-center px-0 mx-1' : ''} ${locked ? 'opacity-60' : ''}`}
+        className={`sidebar-nav-item relative ${isActive ? 'sidebar-nav-item-active' : 'sidebar-nav-item-default'} ${collapsed ? 'justify-center px-0 mx-1' : ''}`}
       >
         {isActive && (
           <span aria-hidden className="absolute left-0 top-1 bottom-1 w-[3px] rounded-r-full bg-brand" />
         )}
-        <Icon className="w-[18px] h-[18px] flex-shrink-0" aria-hidden="true" />
+        <Icon className={`w-[18px] h-[18px] flex-shrink-0 ${locked ? 'opacity-60' : ''}`} aria-hidden="true" />
         {/* Icon-only rail: the tooltip is hover-only (and describes,
             not names), so the link carries its title as hidden text. */}
         <span className={collapsed ? 'sr-only' : 'flex-1'}>{item.title}</span>
@@ -232,11 +232,11 @@ export function Sidebar({
         {!collapsed && (
           <div className="px-3 pt-1 pb-2 flex items-center gap-1.5">
             {QUICK_ACTIONS.filter((qa) => quickActionAllowed(qa.requiredPermission)).map(({ href, label, icon: Icon, color }) => (
-              <Tooltip key={href} content={label}>
+              <Tooltip key={href} content={label} className="flex-1 flex">
                 <Link
                   href={href}
                   aria-label={label}
-                  className={`flex-1 inline-flex h-8 items-center justify-center rounded-lg text-sm transition-colors ${color}`}
+                  className={`w-full inline-flex h-8 items-center justify-center rounded-lg text-sm transition-colors ${color}`}
                 >
                   <Icon className="h-4 w-4" />
                 </Link>

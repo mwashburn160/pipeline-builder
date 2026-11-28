@@ -1,3 +1,4 @@
+import dynamic from 'next/dynamic';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { formatError } from '@/lib/constants';
 import { CheckCircle, MailWarning, User, Building2, Trash2, Clock } from 'lucide-react';
@@ -5,7 +6,7 @@ import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { hasPermission } from '@/lib/auth-helpers';
 import { useFetch } from '@/hooks/useFetch';
 import { useFormState } from '@/hooks/useFormState';
-import { LoadingPage } from '@/components/ui/Loading';
+import { LoadingPage, PanelLoading } from '@/components/ui/Loading';
 import { DashboardLayout } from '@/components/ui/DashboardLayout';
 import { TabBar, tabPanelProps } from '@/components/ui/TabBar';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -16,22 +17,10 @@ import { RetryError } from '@/components/ui/RetryError';
 import { Button } from '@/components/ui/Button';
 import { ReadOnlyNotice } from '@/components/ui/ReadOnlyNotice';
 import { Input } from '@/components/ui/Input';
-import { AIProviderConfig } from '@/components/settings/AIProviderConfig';
-import { OrgDataExport } from '@/components/settings/OrgDataExport';
 import { PersonalDataExport } from '@/components/settings/PersonalDataExport';
 import { AccountDeletionDetails, deletionBlockedReason } from '@/components/settings/AccountDeletionDetails';
 import type { AccountDeletionPlan } from '@/lib/api/domains/auth';
-import { DomainJoinSettings } from '@/components/settings/DomainJoinSettings';
-import { SupportContactSettings } from '@/components/settings/SupportContactSettings';
 import { DOMAIN_SETTINGS_ANCHOR } from '@/components/sso/VerifiedDomainPicker';
-import { ImpersonationPolicySettings } from '@/components/settings/ImpersonationPolicySettings';
-import { MfaPolicySettings } from '@/components/settings/MfaPolicySettings';
-import { PasswordPolicySettings } from '@/components/settings/PasswordPolicySettings';
-import { SessionPolicySettings } from '@/components/settings/SessionPolicySettings';
-import { AuthenticatorPolicySettings } from '@/components/settings/AuthenticatorPolicySettings';
-import { PluginSecurityNotificationSettings } from '@/components/settings/PluginSecurityNotificationSettings';
-import { PipelineToolchainSettings } from '@/components/settings/PipelineToolchainSettings';
-import { PipelineRunnersSettings } from '@/components/settings/PipelineRunnersSettings';
 import { OrgSettingsPagesCard } from '@/components/settings/OrgSettingsPagesCard';
 import { PIPELINE_RUNNERS_ANCHOR } from '@/lib/pipeline-runners';
 import { ORG_SETTINGS_SECTIONS, PLUGIN_SECURITY_ANCHOR, type OrgSettingsSectionId } from '@/lib/org-settings-sections';
@@ -45,6 +34,20 @@ import { decodeJwt } from '@/lib/jwt';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import { SESSIONS_HREF } from '@/lib/security-links';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
+
+// Inactive tabs and on-demand dialogs load as their own chunks, on first render.
+const DomainJoinSettings = dynamic(() => import('@/components/settings/DomainJoinSettings').then((mod) => mod.DomainJoinSettings), { loading: PanelLoading });
+const SupportContactSettings = dynamic(() => import('@/components/settings/SupportContactSettings').then((mod) => mod.SupportContactSettings), { loading: PanelLoading });
+const MfaPolicySettings = dynamic(() => import('@/components/settings/MfaPolicySettings').then((mod) => mod.MfaPolicySettings), { loading: PanelLoading });
+const PasswordPolicySettings = dynamic(() => import('@/components/settings/PasswordPolicySettings').then((mod) => mod.PasswordPolicySettings), { loading: PanelLoading });
+const AuthenticatorPolicySettings = dynamic(() => import('@/components/settings/AuthenticatorPolicySettings').then((mod) => mod.AuthenticatorPolicySettings), { loading: PanelLoading });
+const SessionPolicySettings = dynamic(() => import('@/components/settings/SessionPolicySettings').then((mod) => mod.SessionPolicySettings), { loading: PanelLoading });
+const ImpersonationPolicySettings = dynamic(() => import('@/components/settings/ImpersonationPolicySettings').then((mod) => mod.ImpersonationPolicySettings), { loading: PanelLoading });
+const PipelineRunnersSettings = dynamic(() => import('@/components/settings/PipelineRunnersSettings').then((mod) => mod.PipelineRunnersSettings), { loading: PanelLoading });
+const PipelineToolchainSettings = dynamic(() => import('@/components/settings/PipelineToolchainSettings').then((mod) => mod.PipelineToolchainSettings), { loading: PanelLoading });
+const PluginSecurityNotificationSettings = dynamic(() => import('@/components/settings/PluginSecurityNotificationSettings').then((mod) => mod.PluginSecurityNotificationSettings), { loading: PanelLoading });
+const AIProviderConfig = dynamic(() => import('@/components/settings/AIProviderConfig').then((mod) => mod.AIProviderConfig), { loading: PanelLoading });
+const OrgDataExport = dynamic(() => import('@/components/settings/OrgDataExport').then((mod) => mod.OrgDataExport), { loading: PanelLoading });
 
 // Account settings: who you are, and what your organization is configured to do.
 // Each tab is deep-linkable via `?tab=`.

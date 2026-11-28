@@ -3,7 +3,7 @@
 
 import { useCallback } from 'react';
 import type { NextRouter } from 'next/router';
-import api from '@/lib/api';
+import api from '@/lib/api/session-client';
 import { takeReturnPath } from '@/lib/return-to';
 import { PASSKEY_ENROLMENT_HREF } from '@/lib/security-links';
 

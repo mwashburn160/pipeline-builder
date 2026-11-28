@@ -46,13 +46,6 @@ export function registryApi(core: ApiCore) {
       );
     },
 
-    /** List all tags for one repository. `tags` may be null when the repo is empty. */
-    listImageTags: async (name: string) => {
-      return core.request<ApiResponse<RegistryTagList>>(
-        `/api/images/${encodeURIComponent(name)}/tags`,
-      );
-    },
-
     /** Fetch the manifest body + digest for `<name>:<reference>`. */
     getImageManifest: async (name: string, reference: string) => {
       return core.request<ApiResponse<RegistryManifest>>(

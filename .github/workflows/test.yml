@@ -269,5 +269,72 @@ jobs:
           - "2"
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-      options:
-        - --ipc=host
+      options: --ipc=host
+  frontend_lighthouse:
+    name: frontend lighthouse (a11y + best practices + web vitals)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Disable Nx telemetry and daemon
+        id: disable_nx_telemetry_and_daemon
+        run: echo NX_TELEMETRY_DISABLED=1 >> $GITHUB_ENV && echo NX_DAEMON=false >> $GITHUB_ENV
+      - name: Checkout repository
+        id: checkout_repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+      - name: Setup pnpm
+        id: setup_pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with:
+          version: 12.14.0
+      - name: Setup node
+        id: setup_node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          cache: pnpm
+          node-version: 26.13.1
+          package-manager-cache: pnpm
+      - name: Configure npm registry
+        id: configure_npm_registry
+        env:
+          NPM_TOKEN_ENCODED: ${{ secrets.NPM_TOKEN_ENCODED }}
+        run: |-
+          set -euo pipefail
+          NPM_TOKEN="$(printf "%s" "$NPM_TOKEN_ENCODED" | base64 -d)"
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "::add-mask::$NPM_TOKEN"
+            NPMRC="$(npm config get userconfig)"
+            touch "$NPMRC" && chmod 600 "$NPMRC"
+            printf "//registry.npmjs.org/:_authToken=%s\n" "$NPM_TOKEN" >> "$NPMRC"
+          else
+            echo "NPM_TOKEN_ENCODED is not available; continuing without npm auth"
+          fi
+          npm config set @pipeline-builder:registry=https://registry.npmjs.org/
+      - name: Install dependencies
+        id: install_dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the frontend
+        id: build_the_frontend
+        run: pnpm nx run frontend:compile
+      - name: Run Lighthouse CI
+        id: run_lighthouse_ci
+        run: cd frontend && pnpm exec projen test:lighthouse
+      - name: Upload Lighthouse reports
+        id: upload_lighthouse_reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: lighthouse-reports
+          path: |-
+            frontend/lighthouse-reports
+            frontend/.lighthouseci
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host

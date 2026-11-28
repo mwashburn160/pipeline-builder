@@ -56,3 +56,15 @@ export function LoadingPage({ message = 'Loading...' }: LoadingPageProps) {
   );
 }
 
+
+/**
+ * The placeholder a lazily loaded tab panel shows while its chunk arrives
+ * (`next/dynamic`'s `loading`): a centred spinner where the panel will be.
+ */
+export function PanelLoading() {
+  return (
+    <div className="flex justify-center py-12">
+      <LoadingSpinner label="Loading section" />
+    </div>
+  );
+}

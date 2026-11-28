@@ -16,29 +16,32 @@
  * single-factor session sees an enrol / sign-in-again prompt instead.
  */
 
+import dynamic from 'next/dynamic';
 import { Store } from 'lucide-react';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { useSessionAssurance } from '@/hooks/useSessionAssurance';
 import { useGroupedUrlTab } from '@/hooks/useGroupedUrlTab';
-import { LoadingPage } from '@/components/ui/Loading';
+import { LoadingPage, PanelLoading } from '@/components/ui/Loading';
 import { DashboardLayout } from '@/components/ui/DashboardLayout';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { GroupedTabs, type GroupedTabItem } from '@/components/ui/GroupedTabs';
 import { EcosystemMfaPrompt } from '@/components/ecosystem/EcosystemMfaPrompt';
-import { EcosystemManagersPanel } from '@/components/ecosystem/EcosystemManagersPanel';
 import { PublishQueuePanel } from '@/components/ecosystem/PublishQueuePanel';
-import { PublisherVerificationPanel } from '@/components/ecosystem/PublisherVerificationPanel';
-import { AutoApprovalRulesPanel } from '@/components/ecosystem/AutoApprovalRulesPanel';
-import { ListingStatePanel } from '@/components/ecosystem/ListingStatePanel';
-import { ReservedNamesPanel } from '@/components/ecosystem/ReservedNamesPanel';
-import { AdvisoriesPanel } from '@/components/ecosystem/AdvisoriesPanel';
-import { ReviewModerationPanel } from '@/components/ecosystem/ReviewModerationPanel';
-import { FleetVulnerabilityPanel } from '@/components/ecosystem/FleetVulnerabilityPanel';
-import { KeptSetupImagesPanel } from '@/components/ecosystem/KeptSetupImagesPanel';
-import { RetentionPanel } from '@/components/ecosystem/RetentionPanel';
 import { canSeeEcosystemConsole } from '@/lib/ecosystem-access';
 import { hasPermission } from '@/lib/auth-helpers';
 import { ECOSYSTEM_TABS, type EcosystemSection, type EcosystemTab } from '@/lib/page-tabs/ecosystem';
+
+// Inactive tabs and on-demand dialogs load as their own chunks, on first render.
+const PublisherVerificationPanel = dynamic(() => import('@/components/ecosystem/PublisherVerificationPanel').then((mod) => mod.PublisherVerificationPanel), { loading: PanelLoading });
+const AutoApprovalRulesPanel = dynamic(() => import('@/components/ecosystem/AutoApprovalRulesPanel').then((mod) => mod.AutoApprovalRulesPanel), { loading: PanelLoading });
+const ListingStatePanel = dynamic(() => import('@/components/ecosystem/ListingStatePanel').then((mod) => mod.ListingStatePanel), { loading: PanelLoading });
+const ReservedNamesPanel = dynamic(() => import('@/components/ecosystem/ReservedNamesPanel').then((mod) => mod.ReservedNamesPanel), { loading: PanelLoading });
+const AdvisoriesPanel = dynamic(() => import('@/components/ecosystem/AdvisoriesPanel').then((mod) => mod.AdvisoriesPanel), { loading: PanelLoading });
+const ReviewModerationPanel = dynamic(() => import('@/components/ecosystem/ReviewModerationPanel').then((mod) => mod.ReviewModerationPanel), { loading: PanelLoading });
+const FleetVulnerabilityPanel = dynamic(() => import('@/components/ecosystem/FleetVulnerabilityPanel').then((mod) => mod.FleetVulnerabilityPanel), { loading: PanelLoading });
+const KeptSetupImagesPanel = dynamic(() => import('@/components/ecosystem/KeptSetupImagesPanel').then((mod) => mod.KeptSetupImagesPanel), { loading: PanelLoading });
+const RetentionPanel = dynamic(() => import('@/components/ecosystem/RetentionPanel').then((mod) => mod.RetentionPanel), { loading: PanelLoading });
+const EcosystemManagersPanel = dynamic(() => import('@/components/ecosystem/EcosystemManagersPanel').then((mod) => mod.EcosystemManagersPanel), { loading: PanelLoading });
 
 type Permission = Parameters<typeof hasPermission>[1];
 

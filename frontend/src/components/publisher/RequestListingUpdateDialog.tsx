@@ -12,7 +12,7 @@ import { applyCatalogEdits } from '@/lib/ecosystem';
 import type { PluginCatalogEdits } from '@/types';
 import type { ListingView } from '@/types/ecosystem';
 import { ListingCardPreview } from './ListingCardPreview';
-import { describePublishError } from './PublishRequestForm';
+import { describePublishError } from './publish-errors';
 
 /** The listing's current descriptive values, as editor rows (no detected source). */
 export function listingCatalogFields(listing: ListingView): CatalogEditorField[] {

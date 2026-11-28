@@ -34,7 +34,6 @@ jest.mock('@/lib/api', () => ({
     discoverSso: jest.fn<AnyFn>().mockResolvedValue({ data: { sso: false } }),
   },
 }));
-jest.mock('framer-motion', () => require('./helpers/pageMocks').motionModule());
 jest.mock('@/lib/passkeys', () => ({
   __esModule: true,
   browserSupportsWebAuthn: () => true,
@@ -99,8 +98,6 @@ describe('the code step', () => {
 
   it('folds back up, and is gone once the code step is abandoned', async () => {
     await signIn();
-    // Re-queried each time: the framer-motion stub returns a fresh component
-    // type per render, so the card remounts and a held node goes stale.
     const toggle = () => screen.getByRole('button', { name: /lost your phone and your codes/i });
     fireEvent.click(toggle());
     fireEvent.click(toggle());

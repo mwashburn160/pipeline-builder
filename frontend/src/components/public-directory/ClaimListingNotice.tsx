@@ -26,7 +26,7 @@ import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { EcosystemActionDialog } from '@/components/ecosystem/EcosystemActionDialog';
 import { useToast } from '@/components/ui/Toast';
-import { describePublishError } from '@/components/publisher/PublishRequestForm';
+import { describePublishError } from '@/components/publisher/publish-errors';
 import api from '@/lib/api';
 
 /** The community publisher's handle — listings under it are the claimable ones. */

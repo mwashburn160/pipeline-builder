@@ -313,10 +313,6 @@ export function billingApi(core: ApiCore) {
       );
     },
 
-    getBillingConfig: async () => {
-      return core.request<ApiResponse<{ enabled: boolean; provider: string }>>('/api/billing/config');
-    },
-
     /** Get all available plans (public, no auth required). */
     getPlans: async (opts?: { signal?: AbortSignal }) => {
       return core.request<ApiResponse<{ plans: Plan[]; total: number }>>('/api/billing/plans', { signal: opts?.signal });

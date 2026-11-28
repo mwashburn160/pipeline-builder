@@ -16,7 +16,7 @@ import { queries } from '@/lib/api-cache';
 import type { PipelineDeployment } from '@/lib/api/domains/pipelines';
 import { formatError } from '@/lib/constants';
 import { awsStackConsoleUrl } from '@/lib/deploy-target';
-import { toolchainChangeRunId } from '@/lib/pipeline-security';
+import { toolchainChangeRunId } from '@/lib/toolchain-change';
 import type { PipelineBuildImage } from '@/lib/api/pipeline-security-types';
 import type { DetailTab, PipelineExecution, PipelineWithRegistration } from './pipeline-detail-model';
 

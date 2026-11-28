@@ -30,6 +30,8 @@ function setIdle(lastActiveAt: number, minutes = 15) {
   idleListeners.forEach((cb) => cb());
 }
 const reportActivity = jest.fn<AnyFn>(async () => { setIdle(Date.now(), idle?.idleTimeoutMinutes); return true; });
+// The shell's hooks read the session client — the same object as `api`.
+jest.mock('@/lib/api/session-client', () => jest.requireMock('@/lib/api'));
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: {

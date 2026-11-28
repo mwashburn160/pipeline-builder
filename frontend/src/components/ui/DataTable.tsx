@@ -1,5 +1,4 @@
 import { useState, useMemo, type KeyboardEvent, type ReactNode } from 'react';
-import { m } from 'framer-motion';
 import { AlertCircle, ArrowUp, ArrowDown, ArrowUpDown, Columns3 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { LoadingSpinner } from './Loading';
@@ -7,6 +6,7 @@ import { SkeletonTableRow } from './Skeleton';
 import { EmptyState } from './EmptyState';
 import { Callout } from './Callout';
 import { RetryError } from './RetryError';
+import { revealStyle } from './RevealOnView';
 
 /** Definition for a single table column. */
 export interface Column<T> {
@@ -355,26 +355,19 @@ export function DataTable<T>({
                       }
                     },
                     tabIndex: 0,
-                    className: 'data-table-row cursor-pointer',
                   }
-                : { className: 'data-table-row' };
+                : {};
+              // A CSS entrance (`.reveal`, globals.css): each row fades up once,
+              // when it mounts, staggered by its position.
+              const rowClass = `data-table-row${onRowClick ? ' cursor-pointer' : ''}${animated ? ' reveal' : ''}`;
 
-              return animated ? (
-                <m.tr
+              return (
+                <tr
                   key={key}
                   {...rowClickProps}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.2, delay }}
+                  className={rowClass}
+                  style={animated ? revealStyle({ duration: 0.2, delay }) : undefined}
                 >
-                  {visibleColumns.map((col) => (
-                    <td key={col.id} className={col.cellClassName}>
-                      {col.render(item, i)}
-                    </td>
-                  ))}
-                </m.tr>
-              ) : (
-                <tr key={key} {...rowClickProps}>
                   {visibleColumns.map((col) => (
                     <td key={col.id} className={col.cellClassName}>
                       {col.render(item, i)}

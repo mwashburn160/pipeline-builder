@@ -1,8 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { ApiCore } from './api/core';
-import { authApi } from './api/domains/auth';
+import { sessionApi } from './api/session-client';
 import { organizationsApi } from './api/domains/organizations';
 import { adminApi } from './api/domains/admin';
 import { billingApi } from './api/domains/billing';
@@ -27,11 +26,14 @@ import { pluginReviewsApi } from './api/domains/plugin-reviews';
 import { toolchainApi } from './api/domains/toolchain';
 import { pluginRetentionApi } from './api/domains/plugin-retention';
 
-const core = new ApiCore();
+/**
+ * The whole api client: the session client (core + auth + the shell's calls)
+ * with every other domain added to the SAME instance, so there is one session.
+ */
+const core = sessionApi;
 
 export const api = Object.assign(
   core,
-  authApi(core),
   organizationsApi(core),
   adminApi(core),
   billingApi(core),
@@ -55,8 +57,7 @@ export const api = Object.assign(
   pluginReviewsApi(core),
   toolchainApi(core),
   pluginRetentionApi(core),
-) as ApiCore
-  & ReturnType<typeof authApi>
+) as typeof sessionApi
   & ReturnType<typeof organizationsApi>
   & ReturnType<typeof adminApi>
   & ReturnType<typeof billingApi>

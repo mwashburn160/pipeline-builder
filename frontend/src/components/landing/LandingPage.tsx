@@ -1,8 +1,7 @@
 import Link from 'next/link';
 import { LinkButton } from '@/components/ui/LinkButton';
 import { useEffect, useState } from 'react';
-import { m } from 'framer-motion';
-import { MotionFeatures } from '@/components/ui/MotionFeatures';
+import { RevealOnView, revealStyle } from '@/components/ui/RevealOnView';
 import {
   Shield, BarChart3, Cloud, Bot, Globe, Zap, ArrowRight, Check, Sparkles, Menu, X, Moon, Sun,
 } from 'lucide-react';
@@ -15,14 +14,6 @@ import { DOCS_SITE_URL } from '@/lib/public-directory/links';
 // Animation
 // ---------------------------------------------------------------------------
 
-const fadeUp = {
-  hidden: { opacity: 0, y: 16 },
-  visible: (i: number) => ({
-    opacity: 1,
-    y: 0,
-    transition: { delay: i * 0.05, duration: 0.35, ease: 'easeOut' as const },
-  }),
-};
 
 // ---------------------------------------------------------------------------
 // Nav
@@ -90,40 +81,30 @@ function Hero() {
       <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-5 gap-10 items-start">
         {/* Left — 3 cols */}
         <div className="lg:col-span-3 pt-2">
-          <m.div
-            className="inline-flex items-center gap-1.5 mb-3 px-3 py-1 rounded-full text-xs font-medium bg-surface border border-default text-fg-muted"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4 }}
+          <div
+            className="reveal inline-flex items-center gap-1.5 mb-3 px-3 py-1 rounded-full text-xs font-medium bg-surface border border-default text-fg-muted"
+            style={revealStyle({ duration: 0.4 })}
           >
             <Sparkles className="w-3.5 h-3.5 text-brand" strokeWidth={2} />
             Software factories on AWS
-          </m.div>
-          <m.h1
-            className="text-3xl sm:text-4xl font-bold leading-tight mb-3"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.05 }}
+          </div>
+          <h1
+            className="reveal text-3xl sm:text-4xl font-bold leading-tight mb-3"
+            style={revealStyle({ duration: 0.4, fromY: '12px', delay: 0.05 })}
           >
             Software factories from code or{' '}
             <span className="text-brand">AI</span>
-          </m.h1>
-          <m.p
-            className="text-fg-muted text-sm mb-4 leading-relaxed max-w-lg"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.1 }}
+          </h1>
+          <p
+            className="reveal text-fg-muted text-sm mb-4 leading-relaxed max-w-lg"
+            style={revealStyle({ duration: 0.4, delay: 0.1 })}
           >
             Turn a Git URL or a prompt into a working pipeline — deployed as native
             AWS CodePipeline in your own account. 118 plugins, per-org compliance,
             zero lock-in.
-          </m.p>
+          </p>
 
-          <m.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.3, delay: 0.18 }}
-          >
+          <div className="reveal" style={revealStyle({ fromY: '0px', delay: 0.18 })}>
             <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-fg-muted mb-5">
               {['Dashboard', 'AI Prompt', 'CLI', 'REST API', 'CDK'].map((t) => (
                 <span key={t} className="flex items-center gap-1.5">
@@ -141,19 +122,13 @@ function Hero() {
                 Apache-2.0 · No credit card
               </span>
             </div>
-          </m.div>
+          </div>
         </div>
 
         {/* Right — 2 cols, sign-in card */}
-        <m.div
-          id="signin"
-          className="lg:col-span-2"
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1 }}
-        >
+        <div id="signin" className="reveal lg:col-span-2" style={revealStyle({ duration: 0.4, fromY: '16px', delay: 0.1 })}>
           <SignInCard />
-        </m.div>
+        </div>
       </div>
     </section>
   );
@@ -186,19 +161,11 @@ function Strengths() {
     <section className="py-12 px-6 bg-surface-muted">
       <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8">
         {strengths.map((s, i) => (
-          <m.div
-            key={s.title}
-            className="flex flex-col gap-2"
-            variants={fadeUp}
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true }}
-            custom={i}
-          >
+          <RevealOnView key={s.title} className="flex flex-col gap-2" fromY="16px" duration={0.35} delay={i * 0.05}>
             <s.icon className="w-6 h-6 text-brand" strokeWidth={1.5} />
             <h3 className="font-semibold text-fg">{s.title}</h3>
             <p className="text-sm text-fg-muted leading-relaxed">{s.text}</p>
-          </m.div>
+          </RevealOnView>
         ))}
       </div>
     </section>
@@ -221,12 +188,7 @@ function AI() {
   return (
     <section id="how" className="py-16 px-6 scroll-mt-16">
       <div className="max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
-        <m.div
-          initial={{ opacity: 0, x: -12 }}
-          whileInView={{ opacity: 1, x: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.4 }}
-        >
+        <RevealOnView fromX="-12px" fromY="0px" duration={0.4}>
           <div className="text-2xs uppercase tracking-wide text-brand font-semibold mb-2">How it works</div>
           <h2 className="text-2xl font-bold mb-3">Paste a Git URL, get a pipeline</h2>
           <p className="text-sm text-fg-muted mb-4 leading-relaxed">
@@ -241,13 +203,8 @@ function AI() {
               </span>
             ))}
           </div>
-        </m.div>
-        <m.div
-          initial={{ opacity: 0, x: 12 }}
-          whileInView={{ opacity: 1, x: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.4, delay: 0.08 }}
-        >
+        </RevealOnView>
+        <RevealOnView fromX="12px" fromY="0px" duration={0.4} delay={0.08}>
           <TerminalBlock title="terminal" code={`$ curl -X POST /api/pipelines/generate \\
   -d '{ "prompt": "Node.js + tests + CDK deploy" }'
 
@@ -257,7 +214,7 @@ function AI() {
     { "plugin": "cdk-deploy" }
   ]
 }`} />
-        </m.div>
+        </RevealOnView>
       </div>
     </section>
   );
@@ -294,28 +251,15 @@ function Features() {
   return (
     <section className="py-14 px-6">
       <div className="max-w-5xl mx-auto">
-        <m.h2
-          className="text-2xl font-bold text-center mb-2"
-          initial={{ opacity: 0, y: 8 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.4 }}
-        >
-          Everything you get
-        </m.h2>
+        <RevealOnView duration={0.4}>
+          <h2 className="text-2xl font-bold text-center mb-2">Everything you get</h2>
+        </RevealOnView>
         <p className="text-sm text-fg-muted text-center mb-8">
           Generate, deploy, govern, and measure — in one self-service platform.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {featureGroups.map((g, i) => (
-            <m.div
-              key={g.title}
-              variants={fadeUp}
-              initial="hidden"
-              whileInView="visible"
-              viewport={{ once: true }}
-              custom={i}
-            >
+            <RevealOnView key={g.title} fromY="16px" duration={0.35} delay={i * 0.05}>
               <Card className="h-full p-5">
                 <div className="flex items-center gap-2 mb-3">
                   <g.icon className="w-5 h-5 text-brand" strokeWidth={1.5} />
@@ -330,7 +274,7 @@ function Features() {
                   ))}
                 </ul>
               </Card>
-            </m.div>
+            </RevealOnView>
           ))}
         </div>
       </div>
@@ -405,16 +349,16 @@ export default function LandingPage() {
   return (
     // `marketing-canvas` carries the two-tone radial wash. It belongs to this
     // page: on `body` it would tint every table and card in the signed-in app.
-    <MotionFeatures>
     <div className="min-h-screen marketing-canvas">
       <NavBar />
-      <Hero />
-      <Strengths />
-      <AI />
-      <Features />
-      <CTA />
+      <main>
+        <Hero />
+        <Strengths />
+        <AI />
+        <Features />
+        <CTA />
+      </main>
       <Footer />
     </div>
-    </MotionFeatures>
   );
 }

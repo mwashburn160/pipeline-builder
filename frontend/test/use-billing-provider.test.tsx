@@ -16,6 +16,8 @@ import { renderHook, waitFor } from '@testing-library/react';
 const configResponse: { data?: { enabled?: boolean; provider?: string } } = {
   data: { enabled: true, provider: 'stripe' },
 };
+// The shell's hooks read the session client — the same object as `api`.
+jest.mock('@/lib/api/session-client', () => jest.requireMock('@/lib/api'));
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   api: { getBillingConfig: () => Promise.resolve(configResponse) },

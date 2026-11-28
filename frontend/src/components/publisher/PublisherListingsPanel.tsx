@@ -25,7 +25,7 @@ import { isInPublicDirectory, LISTING_STATE_COLORS, LISTING_STATE_LABELS } from 
 import { pluginPagePath } from '@/lib/public-directory/links';
 import type { ListingVersionView, ListingView } from '@/types/ecosystem';
 import { RequestListingUpdateDialog } from './RequestListingUpdateDialog';
-import { describePublishError } from './PublishRequestForm';
+import { describePublishError } from './publish-errors';
 
 type Pending =
   | { kind: 'pause'; listing: ListingView; version?: ListingVersionView }

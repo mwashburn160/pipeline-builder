@@ -1,12 +1,16 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Rocket } from 'lucide-react';
 import { CodeBlock } from '@/components/ui/CodeBlock';
 import { InfoAlert } from '@/components/ui/InfoAlert';
 import { WarningAlert } from '@/components/ui/WarningAlert';
-import { DeployPipelinePanel } from './DeployPipelinePanel';
+import { PanelLoading } from '@/components/ui/Loading';
+
+// Loaded on first render, as its own chunk.
+const DeployPipelinePanel = dynamic(() => import('./DeployPipelinePanel').then((mod) => mod.DeployPipelinePanel), { loading: PanelLoading });
 
 /**
  * What to tell someone about a pipeline that has no deploy registration yet.

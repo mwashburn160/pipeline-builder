@@ -194,6 +194,11 @@ spec:
               value: "%(protocol)s://%(domain)s/grafana/"
             - name: GF_SERVER_SERVE_FROM_SUB_PATH
               value: "true"
+            # Grafana's own nonce-based CSP (its built-in template). The gateway
+            # sets no CSP on /grafana/: a location-level add_header drops the
+            # server-level fallback, and a second policy would only intersect.
+            - name: GF_SECURITY_CONTENT_SECURITY_POLICY
+              value: "true"
             # No anonymous access and no sign-up: this reaches an unscoped
             # Prometheus, so a viewer here sees every tenant's metrics.
             - name: GF_AUTH_ANONYMOUS_ENABLED

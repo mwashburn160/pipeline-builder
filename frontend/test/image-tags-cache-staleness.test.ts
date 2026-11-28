@@ -15,6 +15,8 @@ import type { AnyFn } from './helpers/mock-fn';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
 const listImageTags = jest.fn<AnyFn>();
+// The shell's hooks read the session client — the same object as `api`.
+jest.mock('../src/lib/api/session-client', () => jest.requireMock('../src/lib/api'));
 jest.mock('../src/lib/api', () => {
   const api = { listImageTags: (...a: unknown[]) => listImageTags(...a) };
   return { __esModule: true, default: api, api };

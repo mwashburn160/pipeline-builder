@@ -14,6 +14,7 @@
  * listing-update requests and pausing — mirroring the server's per-kind checks.
  */
 
+import dynamic from 'next/dynamic';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 import { Send, Store } from 'lucide-react';
@@ -27,23 +28,25 @@ import { DashboardLayout } from '@/components/ui/DashboardLayout';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
 import { Input } from '@/components/ui/Input';
-import { LoadingPage } from '@/components/ui/Loading';
+import { LoadingPage, PanelLoading } from '@/components/ui/Loading';
 import { RetryError } from '@/components/ui/RetryError';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { Select } from '@/components/ui/Select';
 import { GroupedTabs, type GroupedTabItem } from '@/components/ui/GroupedTabs';
 import { PublisherProfilePanel } from '@/components/publisher/PublisherProfilePanel';
-import { PublisherListingsPanel } from '@/components/publisher/PublisherListingsPanel';
-import { PublishRequestForm } from '@/components/publisher/PublishRequestForm';
-import { PublishRequestsPanel } from '@/components/publisher/PublishRequestsPanel';
-import { PublisherAdvisoriesPanel } from '@/components/publisher/PublisherAdvisoriesPanel';
-import { PublisherInsightsPanel } from '@/components/publisher/PublisherInsightsPanel';
-import { PublisherFixRequestsPanel } from '@/components/publisher/PublisherFixRequestsPanel';
 import api from '@/lib/api';
 import { queryTags } from '@/lib/api-cache';
 import { formatError } from '@/lib/constants';
 import { PUBLISHER_TABS, type PublisherSection, type PublisherTab } from '@/lib/page-tabs/publisher';
 import type { PublisherContext } from '@/types/ecosystem';
+
+// Inactive tabs and on-demand dialogs load as their own chunks, on first render.
+const PublisherListingsPanel = dynamic(() => import('@/components/publisher/PublisherListingsPanel').then((mod) => mod.PublisherListingsPanel), { loading: PanelLoading });
+const PublishRequestForm = dynamic(() => import('@/components/publisher/PublishRequestForm').then((mod) => mod.PublishRequestForm), { loading: PanelLoading });
+const PublishRequestsPanel = dynamic(() => import('@/components/publisher/PublishRequestsPanel').then((mod) => mod.PublishRequestsPanel), { loading: PanelLoading });
+const PublisherAdvisoriesPanel = dynamic(() => import('@/components/publisher/PublisherAdvisoriesPanel').then((mod) => mod.PublisherAdvisoriesPanel), { loading: PanelLoading });
+const PublisherInsightsPanel = dynamic(() => import('@/components/publisher/PublisherInsightsPanel').then((mod) => mod.PublisherInsightsPanel), { loading: PanelLoading });
+const PublisherFixRequestsPanel = dynamic(() => import('@/components/publisher/PublisherFixRequestsPanel').then((mod) => mod.PublisherFixRequestsPanel), { loading: PanelLoading });
 
 /** Versions offered per search in the New request picker. */
 const PICKER_PAGE = 50;

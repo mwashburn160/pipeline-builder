@@ -5,9 +5,8 @@
  * Screen-reader + reduced-motion behaviour.
  *
  * Loading states must not be silent (a bare decorative <svg>), and
- * `prefers-reduced-motion` must reach framer-motion drawers/toasts and CSS
- * keyframes alike. framer is handled app-wide by
- * <MotionConfig reducedMotion="user"> and CSS by a media block; scripted
+ * `prefers-reduced-motion` must reach every animation. The app's animations
+ * are all CSS, handled by a media block in globals.css; scripted
  * smooth-scrolling needs the helper tested here.
  */
 

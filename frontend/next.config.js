@@ -11,7 +11,7 @@ const nextConfig = {
 
   // Bundle optimization
   experimental: {
-    optimizePackageImports: ['lucide-react', 'framer-motion'],
+    optimizePackageImports: ['lucide-react'],
   },
 
   // Image optimization
@@ -38,27 +38,14 @@ const nextConfig = {
   },
 
   async headers() {
-    // The Content-Security-Policy is NOT set here: it carries a per-request
-    // script nonce, so `proxy.ts` builds it for every document response (policy
-    // in src/lib/csp.ts). A static header here would be a SECOND policy the
-    // browser enforces alongside it.
+    // Security headers are NOT set here. The Content-Security-Policy carries a
+    // per-request script nonce, so `proxy.ts` builds it for every document
+    // response (policy in src/lib/csp.ts); a static one here would be a SECOND
+    // policy the browser enforces alongside it (two policies are intersected).
+    // X-Frame-Options, nosniff, HSTS, Permissions-Policy and the default
+    // Referrer-Policy belong to the gateway nginx (deploy/*/nginx/nginx.conf),
+    // which fronts every deploy target, so each reaches the browser once.
     return [
-      {
-        source: '/(.*)',
-        headers: [
-          { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          // `publickey-credentials-*` are declared explicitly (their default is
-          // already `self`) so a later tightening of this header cannot silently
-          // disable passkey registration and sign-in.
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self)' },
-          // HSTS — 2 years, include subdomains, preload-list eligible.
-          // Nginx terminates TLS so this header survives the proxy hop and
-          // pins the browser to HTTPS for future visits.
-          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
-        ],
-      },
       {
         // Curated plugin icons: content-hashed file names (scripts/generate-plugin-icons.mjs),
         // so a changed logo is a new URL and the old one can be cached forever.

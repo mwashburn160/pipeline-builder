@@ -16,7 +16,7 @@ import { RetryError } from '@/components/ui/RetryError';
 import { TAP_TARGET } from '@/components/ui/responsive';
 import api from '@/lib/api';
 import { queries } from '@/lib/api-cache';
-import { remediationHref } from '@/lib/plugin-remediation';
+import { remediationHref } from '@/lib/remediation-basics';
 import type { PluginRemediationDto } from '@/types/plugin-remediation';
 import type { LucideIcon } from 'lucide-react';
 
@@ -285,7 +285,7 @@ export default function NotificationsTab() {
           <Card>
             <div className="flex items-center gap-2 mb-3">
               <InboxIcon className="w-5 h-5 text-fg-muted" />
-              <h3 className="text-base font-semibold text-fg">{items.length} action item{items.length === 1 ? '' : 's'}</h3>
+              <h2 className="text-base font-semibold text-fg">{items.length} action item{items.length === 1 ? '' : 's'}</h2>
             </div>
             <ul className="divide-y divide-default">
               {items.map((item) => {

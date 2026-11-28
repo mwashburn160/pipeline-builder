@@ -320,7 +320,7 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, className = '' }: 
 
   return (
     <div className={['space-y-2', className].filter(Boolean).join(' ')} data-testid="deploy-pipeline-panel">
-      <h4 className="text-sm font-semibold text-fg">Deploy through a pipeline runner</h4>
+      <h2 className="text-sm font-semibold text-fg">Deploy through a pipeline runner</h2>
       {/* A followed deploy that could not be read even once: there is nothing else to show it on. */}
       {!deploy && tracker.lost != null && <Callout variant="warning">{lostMessage(tracker.lost)}</Callout>}
       {body}

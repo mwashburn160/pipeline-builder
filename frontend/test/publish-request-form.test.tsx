@@ -14,7 +14,8 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { PublishRequestForm, describePublishError } from '../src/components/publisher/PublishRequestForm';
+import { PublishRequestForm } from '../src/components/publisher/PublishRequestForm';
+import { describePublishError } from '../src/components/publisher/publish-errors';
 import { ApiError } from '../src/lib/api/errors';
 import { pageToast } from './helpers/pageMocks';
 

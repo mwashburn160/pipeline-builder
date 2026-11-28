@@ -34,10 +34,6 @@ import type { BadgeColor } from '@/components/ui/Badge';
 
 export { PLUGIN_REMEDIATION_STAGE_LABELS, REMEDIATION_REMAINING_REASON_LABELS, LIBRARY_UPGRADE_LEVELS };
 
-/** The one sentence every surface shows while the deployment knob (`PLUGIN_REMEDIATION_ENABLED=false`) is off. */
-export const REMEDIATION_OPERATOR_OFF_TITLE = 'Remediation is turned off by the operator';
-export const REMEDIATION_OPERATOR_OFF_MESSAGE = 'This deployment does not build, publish or roll out plugin security fixes right now. '
-  + 'Flagged versions are still reported and your settings are kept; they take effect once the operator turns remediation back on.';
 
 /** Badge colour per stage: waiting on someone is yellow, failed red, done green. */
 export const REMEDIATION_STAGE_COLORS: Record<PluginRemediationStage, BadgeColor> = {
@@ -204,9 +200,4 @@ export function remainingReasonLabel(reason: RemediationRemainingReason | string
     return `${base} (needs ${requiredLevel === 'owner' ? 'the owner' : `a ${requiredLevel} upgrade`})`;
   }
   return base;
-}
-
-/** The plugins page deep link that opens a remediation (the Remediations tab, scrolled to the row). */
-export function remediationHref(remediationId: string): string {
-  return `/dashboard/plugins?tab=security&section=remediations&remediation=${encodeURIComponent(remediationId)}`;
 }

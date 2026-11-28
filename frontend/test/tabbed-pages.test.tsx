@@ -101,60 +101,60 @@ describe('tab declarations', () => {
 describe('tabbed pages render only the tabs the viewer may see', () => {
   beforeEach(() => { billingEnabled = true; mockRouter({ query: {} }); });
 
-  it('Inbox: notifications and access requests for everyone, messages with messages:read', () => {
+  it('Inbox: notifications and access requests for everyone, messages with messages:read', async () => {
     asViewer([]);
     mockRouter({ pathname: '/dashboard/inbox', query: {} });
     const Page = InboxPage();
     const { unmount } = render(<Page />);
     expect(tabNames()).toEqual(['Notifications', 'Access requests']);
-    expect(screen.getByTestId('tab-body')).toHaveTextContent('notifications');
+    expect(await screen.findByTestId('tab-body')).toHaveTextContent('notifications');
     unmount();
 
     asViewer(['messages:read']);
     mockRouter({ pathname: '/dashboard/inbox', query: { tab: 'messages' } });
     render(<Page />);
     expect(tabNames()).toEqual(['Notifications', 'Messages', 'Access requests']);
-    expect(screen.getByTestId('tab-body')).toHaveTextContent('messages');
+    expect(await screen.findByTestId('tab-body')).toHaveTextContent('messages');
   });
 
-  it('Members: each tab rides its own permission', () => {
+  it('Members: each tab rides its own permission', async () => {
     asViewer(['roles:manage']);
     mockRouter({ pathname: '/dashboard/members', query: {} });
     const Page = MembersPage();
     const { unmount } = render(<Page />);
     expect(tabNames()).toEqual(['Roles']);
-    expect(screen.getByTestId('tab-body')).toHaveTextContent('roles');
+    expect(await screen.findByTestId('tab-body')).toHaveTextContent('roles');
     unmount();
 
     asViewer(['members:manage', 'invitations:manage']);
     mockRouter({ pathname: '/dashboard/members', query: { tab: 'teams' } });
     render(<Page />);
     expect(tabNames()).toEqual(['Members', 'Teams', 'Invitations']);
-    expect(screen.getByTestId('tab-body')).toHaveTextContent('teams');
+    expect(await screen.findByTestId('tab-body')).toHaveTextContent('teams');
   });
 
-  it('Members: a link to a tab the viewer cannot see opens the first visible one', () => {
+  it('Members: a link to a tab the viewer cannot see opens the first visible one', async () => {
     asViewer(['invitations:manage']);
     mockRouter({ pathname: '/dashboard/members', query: { tab: 'roles' } });
     const Page = MembersPage();
     render(<Page />);
     expect(tabNames()).toEqual(['Invitations']);
-    expect(screen.getByTestId('tab-body')).toHaveTextContent('invitations');
+    expect(await screen.findByTestId('tab-body')).toHaveTextContent('invitations');
   });
 
-  it('Usage & billing: quotas with quotas:read, billing with billing:read and the billing service on', () => {
+  it('Usage & billing: quotas with quotas:read, billing with billing:read and the billing service on', async () => {
     asViewer(['quotas:read', 'billing:read']);
     mockRouter({ pathname: '/dashboard/usage', query: { tab: 'billing' } });
     const Page = UsagePage();
     const { unmount } = render(<Page />);
     expect(tabNames()).toEqual(['Quotas', 'Billing']);
-    expect(screen.getByTestId('tab-body')).toHaveTextContent('billing');
+    expect(await screen.findByTestId('tab-body')).toHaveTextContent('billing');
     unmount();
 
     billingEnabled = false;
     render(<Page />);
     expect(tabNames()).toEqual(['Quotas']);
-    expect(screen.getByTestId('tab-body')).toHaveTextContent('quotas');
+    expect(await screen.findByTestId('tab-body')).toHaveTextContent('quotas');
   });
 
   it('renders the denial when the route gate refuses', () => {
