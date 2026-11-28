@@ -61,6 +61,11 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       namesAnswer.current = null;
       resolve?.(names);
     };
+    // The create modal closing mid-prompt settles the pending Create (as a cancel).
+    useEffect(() => () => {
+      namesAnswer.current?.(null);
+      namesAnswer.current = null;
+    }, []);
     const {
       gitUrl, setGitUrl,
       repoToken, setRepoToken,

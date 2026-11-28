@@ -171,7 +171,9 @@ export function createRunnerLinkRoutes(): Router {
       runners,
       registered: registration.registered,
       hasEvents: registration.hasEvents,
-      linkedRunnerId: link?.runnerId ?? null,
+      // Only a WORKING link: a row keeps the last runner after a probe misses
+      // (not_found / ambiguous), and the dialog must not offer that one as "linked now".
+      linkedRunnerId: link?.runnerId && link.linkStatus === 'linked' ? link.runnerId : null,
     };
     ctx.log('COMPLETED', 'Listed the runners a pipeline can be registered with', { pipelineId, count: runners.length });
     return sendSuccess(res, 200, dto);

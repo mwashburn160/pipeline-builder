@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 5707adeec48bdf0608ce924e121c465af0ceb90c53e23796624c8d1c24dd57e5
+// SOURCE-SHA256: 553adb32c2e77135b2c464179133627e0694cd7c900b4320bb5c51dc4ab0e4cc
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -304,7 +304,7 @@ export const apiReferenceTopic: HelpTopic = {
             [
               "GET",
               "/pipelines/:pipelineId/register-runners",
-              "pipelines:read: what the Register deployment dialog offers — { pipelineId, available, unavailableReason, runners: [{ id, label, isOwn, ownerOrgName, regions, health }], registered, hasEvents, linkedRunnerId }. Every runner the org can use, deploys enabled or not (registering only links); runners is empty when not available. Labels only — no account id or runner URL"
+              "pipelines:read: what the Register deployment dialog offers — { pipelineId, available, unavailableReason, runners: [{ id, label, isOwn, ownerOrgName, regions, health }], registered, hasEvents, linkedRunnerId }. Every runner the org can use, deploys enabled or not (registering only links); runners is empty when not available; linkedRunnerId is set only while the link is linked (a runner whose probe missed is not reported). Labels only — no account id or runner URL"
             ],
             [
               "POST",

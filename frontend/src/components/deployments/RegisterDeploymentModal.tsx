@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
@@ -11,28 +11,19 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { LoadingSpinner } from '@/components/ui/Loading';
-import { RetryError } from '@/components/ui/RetryError';
 import api from '@/lib/api';
-import { useFetch } from '@/hooks/useFetch';
 import { useMutation } from '@/hooks/useMutation';
-import { formatError } from '@/lib/constants';
-import { PIPELINE_RUNNERS_HREF, RUNNERS_UNAVAILABLE_COPY, runnerErrorCopy } from '@/lib/pipeline-runners';
-import type { PipelineDeployment, RegisterRunnersDto, RunnerLinkDto, RunnerLinkStatus } from '@/lib/api/domains/pipelines';
+import { runnerErrorCopy } from '@/lib/pipeline-runners';
+import { RunnerChoice, useRunnerChoice, type RegisterRunner } from '@/components/pipeline/RunnerChoice';
+import type { PipelineDeployment, RunnerLinkDto, RunnerLinkStatus } from '@/lib/api/domains/pipelines';
 import type { Pipeline } from '@/types';
 
 /** The pipeline fields the register form needs — the page drains the rest. */
 export type PipelineConfig = Pick<Pipeline, 'pipelineName' | 'project' | 'organization' | 'id'>;
 
-export type RegisterRunner = RegisterRunnersDto['runners'][number];
-
 /** How often, and how many times, the dialog reads the link probe's outcome. */
 export const LINK_POLL_MS = 2000;
 export const LINK_POLL_TRIES = 30;
-
-/** A runner's name as the dialog shows it (a parent org's shared runner names that org). */
-export function runnerName(r: Pick<RegisterRunner, 'label' | 'isOwn' | 'ownerOrgName'>): string {
-  return !r.isOwn && r.ownerOrgName ? `${r.label} (shared by ${r.ownerOrgName})` : r.label;
-}
 
 /** What the dialog says once the registration landed and the link probe settled (or was given up on). */
 interface LinkOutcome { variant: 'success' | 'warning' | 'info'; title: string; body?: string }
@@ -108,26 +99,13 @@ export function RegisterDeploymentModal({
   const [region, setRegion] = useState('');
   const [regionTouched, setRegionTouched] = useState(false);
   const [stackName, setStackName] = useState('');
-  const [pickedRunner, setPickedRunner] = useState<string | null>(null);
   const [deployedElsewhere, setDeployedElsewhere] = useState(false);
   const [registered, setRegistered] = useState<Registered | null>(null);
 
   const selected = configs.find((c) => c.id === pipelineId);
-
-  const info = useFetch(
-    async (signal) => (await api.getRegisterRunners(pipelineId, { signal })).data ?? null,
-    [pipelineId],
-    { enabled: !!pipelineId },
-  );
-  const facts = info.data;
-  const loadingFacts = !!pipelineId && info.loading && !facts;
+  const choice = useRunnerChoice(pipelineId);
+  const { facts, runner, needsPick } = choice;
   const neverDeployed = !!facts && !facts.registered && !facts.hasEvents;
-  const runners: RegisterRunner[] = facts?.available ? facts.runners : [];
-  const usable = runners.filter((r) => r.health === 'healthy');
-  const linked = usable.find((r) => r.id === facts?.linkedRunnerId) ?? null;
-  // The pick, else the runner it is linked to now, else the only one that can answer.
-  const runner = usable.find((r) => r.id === pickedRunner) ?? linked ?? (usable.length === 1 ? usable[0] : null);
-  const needsPick = usable.length > 1 && !runner;
   const blockedNeverDeployed = neverDeployed && !deployedElsewhere;
   const effectiveRegion = regionTouched ? region : (runner?.regions.length === 1 ? runner.regions[0] : region);
 
@@ -187,7 +165,7 @@ export function RegisterDeploymentModal({
       footer={
         <div className="flex items-center justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
-          <Button onClick={handleSubmit} disabled={submitting || !pipelineId || loadingFacts || needsPick || blockedNeverDeployed}>
+          <Button onClick={handleSubmit} disabled={submitting || !pipelineId || choice.loading || needsPick || blockedNeverDeployed}>
             {submitLabel}
           </Button>
         </div>
@@ -207,7 +185,7 @@ export function RegisterDeploymentModal({
             <Select
               id={`${uid}-pipeline`}
               value={pipelineId}
-              onChange={(e) => { setPipelineId(e.target.value); setPickedRunner(null); setDeployedElsewhere(false); setErr(null); }}
+              onChange={(e) => { setPipelineId(e.target.value); setDeployedElsewhere(false); setErr(null); }}
               disabled={submitting}
             >
               <option value="">Select a pipeline…</option>
@@ -245,22 +223,13 @@ export function RegisterDeploymentModal({
         )}
 
         {pipelineId && (
-          <div data-testid="register-runner">
-            <RunnerChoice
-              mode="register"
-              uid={uid}
-              loading={loadingFacts}
-              error={info.error && !facts ? formatError(info.error, 'Could not load the pipeline runners') : null}
-              onRetry={info.refetch}
-              facts={facts}
-              runners={runners}
-              usable={usable}
-              runner={runner}
-              pipelineLabel={pipelineLabel}
-              onPick={(id) => { setPickedRunner(id); setErr(null); }}
-              disabled={submitting}
-            />
-          </div>
+          <RunnerChoice
+            mode="register"
+            uid={uid}
+            state={choice}
+            pipelineLabel={pipelineLabel}
+            disabled={submitting}
+          />
         )}
 
         <div className="grid grid-cols-2 gap-4">
@@ -306,120 +275,6 @@ export function RegisterDeploymentModal({
   );
 }
 
-/** The wording of {@link RunnerChoice} for registering, or for running with a runner. */
-const CHOICE_COPY = {
-  register: {
-    verb: 'Register',
-    choose: 'Choose the pipeline runner to register this pipeline with.',
-    readFailed: 'You can still register it without a runner; one links it when it finds the pipeline.',
-    unavailable: 'No pipeline runner can link it right now, so it registers without one; a runner links it once runners are back.',
-    none: 'Your organization has no pipeline runner, so it registers without one.',
-    onlyDown: (label: string) => `It registers without a runner; ${label} links it once it answers again.`,
-    allDown: 'Every runner is unreachable: it registers without one, and a runner links it once it answers again.',
-  },
-  run: {
-    verb: 'Run',
-    choose: 'No pipeline runner is linked to this pipeline. Choose the one to run it with; it is linked once it finds the pipeline.',
-    readFailed: 'You can still run it: every pipeline runner is asked to find it.',
-    unavailable: 'Runs are paused until runners are back.',
-    none: 'Your organization has no pipeline runner to run it with.',
-    onlyDown: (label: string) => `Runs through ${label} are paused until it answers again.`,
-    allDown: 'Every runner is unreachable: runs are paused until one answers again.',
-  },
-} as const;
-
-/** Whether {@link RunnerChoice} leaves nothing to run with (runners paused, none, or none reachable). */
-export function noRunnerToRun(facts: RegisterRunnersDto | null): boolean {
-  if (!facts) return false;
-  return !facts.available || !facts.runners.some((r) => r.health === 'healthy');
-}
-
-/** The runner part of a form: ask about the only runner, list several, or say why there is none. */
-export function RunnerChoice({ mode, uid, loading, error, onRetry, facts, runners, usable, runner, pipelineLabel, onPick, disabled }: {
-  mode: keyof typeof CHOICE_COPY;
-  uid: string;
-  loading: boolean;
-  error: string | null;
-  onRetry: () => void;
-  facts: RegisterRunnersDto | null;
-  runners: RegisterRunner[];
-  usable: RegisterRunner[];
-  runner: RegisterRunner | null;
-  pipelineLabel: string;
-  onPick: (id: string) => void;
-  disabled: boolean;
-}): ReactNode {
-  const copy = CHOICE_COPY[mode];
-  if (loading) {
-    return <p className="flex items-center gap-2 text-fg-muted"><LoadingSpinner size="sm" label={null} /> Finding pipeline runners…</p>;
-  }
-  if (error) {
-    return (
-      <div className="space-y-1">
-        <RetryError message={error} onRetry={onRetry} />
-        <p className="text-xs text-fg-muted">{copy.readFailed}</p>
-      </div>
-    );
-  }
-  if (!facts) return null;
-  if (!facts.available) {
-    const c = RUNNERS_UNAVAILABLE_COPY[facts.unavailableReason ?? 'paused'];
-    return (
-      <Callout variant="warning" title={c.title}>
-        <p>{copy.unavailable}</p>
-      </Callout>
-    );
-  }
-  if (runners.length === 0) {
-    return (
-      <p className="text-xs text-fg-muted">
-        {copy.none}{' '}
-        <Link href={PIPELINE_RUNNERS_HREF} className="action-link">Set up a pipeline runner</Link>
-      </p>
-    );
-  }
-  if (runners.length === 1) {
-    const only = runners[0];
-    if (only.health !== 'healthy') {
-      return (
-        <Callout variant="warning" title={`The pipeline runner ${runnerName(only)} is unreachable.`}>
-          <p>{copy.onlyDown(only.label)}</p>
-        </Callout>
-      );
-    }
-    return (
-      <p className="text-fg">
-        {copy.verb} <strong>{pipelineLabel}</strong> with the pipeline runner <strong>{runnerName(only)}</strong>?
-      </p>
-    );
-  }
-  return (
-    <fieldset className="space-y-2">
-      <legend className="label">Pipeline runner</legend>
-      <p className="text-xs text-fg-muted">{copy.choose}</p>
-      {runners.map((r) => {
-        const down = r.health !== 'healthy';
-        return (
-          <label key={r.id} className={`flex items-center gap-2${down ? ' text-fg-subtle' : ''}`}>
-            <input
-              type="radio"
-              name={`${uid}-runner`}
-              value={r.id}
-              checked={runner?.id === r.id}
-              onChange={() => onPick(r.id)}
-              disabled={disabled || down}
-            />
-            {runnerName(r)}{down ? ' — unreachable' : ''}{r.id === facts.linkedRunnerId ? ' — linked now' : ''}
-          </label>
-        );
-      })}
-      {usable.length === 0 && (
-        <p className="text-xs text-warning">{copy.allDown}</p>
-      )}
-    </fieldset>
-  );
-}
-
 /** After registering: follow the link probe until it settles, then say what it found. */
 function RegisteredStep({ pipelineId, registered, onClose, onLinked }: { pipelineId: string; registered: Registered; onClose: () => void; onLinked?: () => void }) {
   const { runnerLink, picked } = registered;
@@ -459,13 +314,14 @@ function RegisteredStep({ pipelineId, registered, onClose, onLinked }: { pipelin
 
   // Register and run: start the run once the chosen runner linked it (once).
   const linkedNow = outcome?.variant === 'success';
-  const onLinkedRef = useRef(onLinked);
-  useEffect(() => { onLinkedRef.current = onLinked; });
   const ran = useRef(false);
-  useEffect(() => {
-    if (!linkedNow || ran.current || !onLinkedRef.current) return;
+  const startRun = useEffectEvent(() => {
+    if (ran.current || !onLinked) return;
     ran.current = true;
-    onLinkedRef.current();
+    onLinked();
+  });
+  useEffect(() => {
+    if (linkedNow) startRun();
   }, [linkedNow]);
 
   return (
@@ -475,7 +331,7 @@ function RegisteredStep({ pipelineId, registered, onClose, onLinked }: { pipelin
       maxWidth="max-w-lg"
       footer={<div className="flex justify-end"><Button onClick={onClose}>Done</Button></div>}
     >
-      <div className="space-y-3 text-sm" data-testid="register-outcome">
+      <div className="space-y-3 text-sm">
         {outcome ? (
           <Callout variant={outcome.variant} title={outcome.title}>{outcome.body}</Callout>
         ) : (

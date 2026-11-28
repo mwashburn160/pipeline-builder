@@ -20,7 +20,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AnyFn } from './helpers/mock-fn';
 import { mockAuthGuard } from './helpers/pageMocks';
 import { apiFn, resetApiMock } from './helpers/apiMock';
@@ -32,7 +32,9 @@ jest.mock('@/hooks/useFeatureGate', () => ({
   useFeatureGate: () => ({ entitled: true, isLoaded: true, label: 'AI', description: '', unlocks: '', upsellHref: '/', reason: '' }),
 }));
 
+import { createRef } from 'react';
 import CreatePipelineModal from '@/components/pipeline/CreatePipelineModal';
+import GitUrlTab, { type GitUrlTabRef } from '@/components/pipeline/GitUrlTab';
 import { repoNameFromGitUrl } from '@/components/pipeline/PipelineNamesModal';
 
 const GENERATED = {
@@ -259,6 +261,20 @@ describe('GitUrlTab: a generated config without a project or organization asks f
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument());
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('the tab closing while the prompt is open settles the pending Create as a cancel', async () => {
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream([
+      { type: 'done', data: { props: { ...GENERATED, project: '', organization: '' }, description: 'd', keywords: [] } },
+    ]));
+    const ref = createRef<GitUrlTabRef>();
+    const view = render(<GitUrlTab ref={ref} initialUrl="https://github.com/acme/web" autoGenerate />);
+    await screen.findByText('Ready to submit');
+    let pending!: Promise<unknown>;
+    act(() => { pending = ref.current!.getPropsForCreate(); });
+    await screen.findByRole('dialog', { name: 'Name the pipeline' });
+    view.unmount();
+    await expect(pending).resolves.toBeNull();
   });
 
   it('both set: creates without asking', async () => {

@@ -82,7 +82,7 @@ function PipelineDetail({ id }: { id: string }) {
   const {
     actionError, setActionError, reportActionError, runRequests, trigger, triggering, runTrigger, handleTrigger, runWith,
     cancelTarget, setCancelTarget, canceling, confirmCancel, showDelete, setShowDelete, deleting, confirmDelete,
-    showRegister, setShowRegister, runAfterRegister, setRunAfterRegister, showRunWith, setShowRunWith,
+    registerMode, setRegisterMode, showRunWith, setShowRunWith,
   } = actions;
 
   const [showEdit, setShowEdit] = useState(false);
@@ -161,20 +161,20 @@ function PipelineDetail({ id }: { id: string }) {
           pipelineId={pipeline.id}
           registered={pipeline.registration.registered}
           hasEvents={pipeline.registration.hasEvents}
-          onRegister={can('pipeline_registry:write') ? () => { setRunAfterRegister(false); setShowRegister(true); } : undefined}
+          onRegister={can('pipeline_registry:write') ? () => setRegisterMode('register') : undefined}
         />
       )}
-      {showRegister && pipeline && (
+      {registerMode && pipeline && (
         <RegisterDeploymentModal
           configs={[{ id: pipeline.id, pipelineName: pipeline.pipelineName, project: pipeline.project, organization: pipeline.organization }]}
           initialPipelineId={pipeline.id}
           lockPipeline
           // The Deploy panel is on this page (when it can be edited): close the dialog onto it.
-          onDeployInstead={canEdit ? () => setShowRegister(false) : undefined}
-          onClose={() => setShowRegister(false)}
+          onDeployInstead={canEdit ? () => setRegisterMode(null) : undefined}
+          onClose={() => setRegisterMode(null)}
           onRegistered={() => { void reloadPipeline(); void runnerLink.refetch(); }}
           // Register and run: start the run once the chosen runner linked it.
-          onLinked={runAfterRegister ? () => { setShowRegister(false); void runTrigger(pipeline.id); } : undefined}
+          onLinked={registerMode === 'register-and-run' ? () => { setRegisterMode(null); void runTrigger(pipeline.id); } : undefined}
         />
       )}
       {showRunWith && pipeline && (
