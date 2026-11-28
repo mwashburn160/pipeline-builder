@@ -99,6 +99,7 @@ suite('password reset (real Mongo)', () => {
       hash: 'h',
       createdAt: new Date(),
       lastUsedAt: new Date(),
+      lastActiveAt: new Date(),
       authTime: new Date(),
       amr: ['pwd'],
       aal: 1,
