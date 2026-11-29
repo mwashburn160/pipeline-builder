@@ -1,6 +1,6 @@
 // GENERATED FROM docs/environment-variables.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: d1be7b57dec839c31d5f3813a12df95bdf60c12d38a6d10640992d6da87e5f6c
+// SOURCE-SHA256: 0cdef1d131d43f7764fe05b6451cb2942440fd8c9d1d0a9637e2f689b2a7f680
 // SPDX-License-Identifier: Apache-2.0
 import { FileCode } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -4539,11 +4539,6 @@ export const envVariablesTopic: HelpTopic = {
               "MAX_EVENTS_PER_BATCH",
               "100",
               "Max events per batch ingestion"
-            ],
-            [
-              "PIPELINE_NAME_MAX_LENGTH",
-              "100",
-              "Max pipeline name length"
             ],
             [
               "DEFAULT_PLUGIN_VERSION",

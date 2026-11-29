@@ -230,6 +230,15 @@ describe('pipeline-events handler', () => {
     expect(events[1].region).toBe('eu-west-1');
   });
 
+  // The CodePipeline name the pipeline ACTUALLY deployed as: a first-event
+  // self-registration records it instead of the name derived from the record.
+  it('forwards the CodePipeline name the event carried', async () => {
+    await handler(createSQSEvent([MOCK_CODEPIPELINE_EVENT]));
+    const { events } = lastEventsBody();
+    expect(events[0].pipelineName).toBe('acme-webapp-pipeline');
+    expect(events[0].stackName).toBeUndefined();
+  });
+
   it('forwards the EventBridge event id and SQS messageId per event, capped at 128', async () => {
     await handler(createSQSEvent([
       { ...MOCK_CODEPIPELINE_EVENT, id: 'evt-0b1c2d3e' },

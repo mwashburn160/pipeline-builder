@@ -54,7 +54,7 @@ const rows = (pipelineId: string) => owner((q) => q.query<{ org_id: string; pipe
 )).then((r) => r.rows);
 
 const deployRegistration = (pipelineId: string, runnerId: string) => pipelineRegistryService.registerDeployment({
-  pipelineId, orgId: ORG, ...namesOf(projectOf.get(pipelineId)!), region: 'us-east-1', project: projectOf.get(pipelineId)!.toLowerCase(), organization: 'acme', runnerId,
+  pipelineId, orgId: ORG, ...namesOf(projectOf.get(pipelineId)!), region: 'us-east-1', runnerId,
 });
 const firstEvent = (pipelineId: string) => pipelineRegistryService.registerFromFirstEvent([{ pipelineId, region: 'us-east-1' }], [ORG]);
 

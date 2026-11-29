@@ -69,11 +69,16 @@ export function bakePlatformRegistry(props: Record<string, unknown>, baseUrl: st
 /** Shape of the body POSTed to /api/pipelines/registry. */
 export interface RegistryPayload {
   pipelineId: string;
-  orgId: string;
-  pipelineName: string;
   region: string;
-  project: string;
-  organization: string;
+  /**
+   * The CodePipeline and CloudFormation stack names ACTUALLY deployed — read
+   * from the cloud assembly the deploy used when there is one, else the
+   * derivation the synth applies. The platform compares them with the names
+   * its record derives and reports a difference (`identityMismatch`): a
+   * pipeline deployed under other names is one pipeline runners cannot operate.
+   * Project and organization are not sent: the platform reads its own record.
+   */
+  pipelineName: string;
   stackName: string;
   /**
    * Which plugin each CodePipeline action runs, as the synth recorded it.
@@ -92,7 +97,6 @@ export interface RegistryPayload {
 /** Pipeline fields needed to construct a RegistryPayload. */
 export interface PipelineForRegistry {
   id: string;
-  orgId: string;
   pipelineName?: string;
   project: string;
   organization: string;
@@ -114,32 +118,100 @@ export function deployedNames(pipeline: PipelineForRegistry): { pipelineName: st
   return deployedPipelineNames(pipeline);
 }
 
+/** The names a cloud assembly deploys. A field is absent when the assembly does not state it literally. */
+export interface AssemblyNames {
+  stackName?: string;
+  pipelineName?: string;
+}
+
+const asRecord = (v: unknown): Record<string, unknown> | undefined =>
+  (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : undefined);
+
+/**
+ * The stack and CodePipeline names a synthesized cloud assembly (`cdk.out`)
+ * deploys: the top-level CloudFormation stack artifact holding an
+ * `AWS::CodePipeline::Pipeline` (its manifest `stackName`, else its artifact
+ * id) and that resource's literal `Name`. Undefined when there is no readable
+ * assembly or not exactly one such stack — the caller then falls back to the
+ * derivation. A `Name` that is a CloudFormation token is left out.
+ */
+export async function readDeployedNames(outputDir: string): Promise<AssemblyNames | undefined> {
+  let manifest: Record<string, unknown> | undefined;
+  try {
+    manifest = asRecord(JSON.parse(await fs.readFile(join(outputDir, 'manifest.json'), 'utf8')));
+  } catch {
+    return undefined;
+  }
+  const found: AssemblyNames[] = [];
+  for (const [id, raw] of Object.entries(asRecord(manifest?.artifacts) ?? {})) {
+    const artifact = asRecord(raw);
+    if (artifact?.type !== 'aws:cloudformation:stack') continue;
+    const properties = asRecord(artifact.properties) ?? {};
+    if (typeof properties.templateFile !== 'string') continue;
+    let template: Record<string, unknown> | undefined;
+    try {
+      template = asRecord(JSON.parse(await fs.readFile(join(outputDir, properties.templateFile), 'utf8')));
+    } catch {
+      continue;
+    }
+    const pipeline = Object.values(asRecord(template?.Resources) ?? {})
+      .map(asRecord)
+      .find((r) => r?.Type === 'AWS::CodePipeline::Pipeline');
+    if (!pipeline) continue;
+    const name = asRecord(pipeline.Properties)?.Name;
+    found.push({
+      stackName: typeof properties.stackName === 'string' && properties.stackName ? properties.stackName : id,
+      ...(typeof name === 'string' && name ? { pipelineName: name } : {}),
+    });
+  }
+  return found.length === 1 ? found[0] : undefined;
+}
+
 /** Where pending registration intents are persisted between CLI invocations. */
 const PENDING_INTENTS_DIR = join(homedir(), '.pipeline-manager', 'pending-registrations');
 
 /**
- * Build a RegistryPayload from the platform's pipeline metadata. No AWS calls
- * and no ARN/account: the events Lambda attributes events via the pipeline's
- * `pb.pipeline-id` tag (= pipelineId), so the registry only needs the stable
- * pipelineId + display metadata.
+ * Build a RegistryPayload for a deployed pipeline. No AWS calls and no
+ * ARN/account: the events Lambda attributes events via the pipeline's
+ * `pb.pipeline-id` tag (= pipelineId). The names are the ones ACTUALLY
+ * deployed — from the cloud assembly in `outputDir` when given and readable,
+ * each missing one from the derivation the synth applies to the pipeline's props.
  */
 export async function buildRegistryPayload(
   pipeline: PipelineForRegistry,
   regionOverride?: string,
+  outputDir?: string,
 ): Promise<RegistryPayload> {
   const region = resolveAwsRegion(regionOverride);
-
-  const { pipelineName, stackName } = deployedNames(pipeline);
+  const derived = deployedNames(pipeline);
+  const actual = outputDir ? await readDeployedNames(outputDir) : undefined;
 
   return {
     pipelineId: pipeline.id,
-    orgId: pipeline.orgId,
-    pipelineName,
     region,
-    project: pipeline.project,
-    organization: pipeline.organization,
-    stackName,
+    pipelineName: actual?.pipelineName ?? derived.pipelineName,
+    stackName: actual?.stackName ?? derived.stackName,
   };
+}
+
+/** The names the platform's record derives vs. the names a registration reported deployed. */
+interface IdentityMismatch {
+  expected?: { pipelineName?: string; stackName?: string };
+  actual?: { pipelineName?: string; stackName?: string };
+}
+
+/**
+ * The warning to print when a registration's response carries
+ * `identityMismatch` (the deployed names differ from the ones the platform's
+ * record derives), or undefined when they agree.
+ */
+export function identityMismatchWarning(response: unknown): string | undefined {
+  const data = asRecord(asRecord(response)?.data) ?? asRecord(response);
+  const mismatch = asRecord(data?.identityMismatch) as IdentityMismatch | undefined;
+  if (!mismatch) return undefined;
+  const fmt = (n?: { pipelineName?: string; stackName?: string }) => `${n?.pipelineName ?? '?'} (stack ${n?.stackName ?? '?'})`;
+  return `Deployed as ${fmt(mismatch.actual)}, expected ${fmt(mismatch.expected)}: pipeline runners can't operate it. `
+    + 'Recreate it under your org\'s identity, or deploy it again from the platform.';
 }
 
 /**

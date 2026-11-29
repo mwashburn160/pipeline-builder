@@ -655,6 +655,29 @@ describe('POST /reports/events', () => {
       expect(mockRegisterFirstEvent).toHaveBeenCalledWith([{ pipelineId: PID }], ['acme', 'team-a']);
     });
 
+    it('offers the first well-formed CodePipeline name the events carried, and never stores it', async () => {
+      mockIngestEvents
+        .mockResolvedValueOnce(result({ skipped: 3, unregisteredPipelineIds: [PID, PID2] }))
+        .mockResolvedValueOnce(result({ inserted: 2, affectedOrgs: ['acme'], insertedPipelineIds: [PID] }));
+      mockRegisterFirstEvent.mockResolvedValueOnce([PID]);
+
+      const events = [
+        tagged(PID, { pipelineName: 'not a name!' }),
+        tagged(PID, { eventType: 'STAGE', stageName: 'Build', pipelineName: 'acme-web-pipeline' }),
+        tagged(PID2, { pipelineName: 'x'.repeat(101) }),
+      ];
+      await getHandler()(ingestReq({ ...orgCaller, body: { events } }), res());
+
+      expect(mockRegisterFirstEvent).toHaveBeenCalledWith(
+        [{ pipelineId: PID, region: 'us-east-1', pipelineName: 'acme-web-pipeline' }, { pipelineId: PID2, region: 'us-east-1' }],
+        ['acme', 'team-a'],
+      );
+      for (const call of mockIngestEvents.mock.calls) {
+        const batch = (call as unknown[])[0] as Array<Record<string, unknown>>;
+        expect(batch.every((e) => !('pipelineName' in e))).toBe(true);
+      }
+    });
+
     it('re-ingests only ids it offered: a reply naming any other id cannot re-run or discount events', async () => {
       // PID2's events LANDED in the first pass; a reply that names it anyway must
       // not re-ingest them or subtract them from `skipped`.

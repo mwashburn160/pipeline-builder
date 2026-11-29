@@ -54,8 +54,14 @@ export function createCreatePipelineRoutes( quotaService: QuotaService,
       const check = await validatePipelineWrite(body, orgId, req.user?.parentOrganizationId);
       if (check.rejection) return sendError(res, check.rejection.status, check.rejection.message, check.rejection.code, check.rejection.details);
 
-      const prepared = preparePipelineCreate(req, body);
-      if ('error' in prepared) return sendBadRequest(res, prepared.error, ErrorCode.VALIDATION_ERROR);
+      // The pipeline's identity: the caller's org identity as its organization,
+      // a project that fits the derived names, no slot collision, no rename of a
+      // registered pipeline — refused before any quota is reserved.
+      const prepared = await preparePipelineCreate(req, body, orgId, { upsert });
+      if ('rejection' in prepared) {
+        const { rejection } = prepared;
+        return sendError(res, rejection.status, rejection.message, rejection.code, rejection.details);
+      }
 
       // The definition's plugin security fixes election: `apply` only when the
       // org allows pipelines to choose it (403), before any quota is reserved.

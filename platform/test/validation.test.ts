@@ -218,9 +218,9 @@ describe('updateOrganizationSchema', () => {
   });
 
   it('should accept a slug update, normalised to lowercase', () => {
-    const parsed = updateOrganizationSchema.safeParse({ slug: 'Acme-Corp' });
+    const parsed = updateOrganizationSchema.safeParse({ slug: 'AcmeCorp' });
     expect(parsed.success).toBe(true);
-    expect(parsed.success && parsed.data.slug).toBe('acme-corp');
+    expect(parsed.success && parsed.data.slug).toBe('acmecorp');
   });
 
   it('should accept name, slug and description together', () => {
@@ -228,7 +228,9 @@ describe('updateOrganizationSchema', () => {
   });
 
   it('should reject a malformed slug', () => {
-    expect(updateOrganizationSchema.safeParse({ slug: 'bad--slug' }).success).toBe(false);
+    for (const slug of ['bad--slug', 'acme-corp', 'acme_corp', '9lives']) {
+      expect(updateOrganizationSchema.safeParse({ slug }).success).toBe(false);
+    }
   });
 
   it('should reject an empty body', () => {

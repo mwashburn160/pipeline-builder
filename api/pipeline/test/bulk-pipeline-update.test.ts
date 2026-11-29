@@ -10,6 +10,18 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import { stubModule, handlerGetter } from '@pipeline-builder/api-core/testing';
 import { apiCoreMock } from './helpers/mock-api-core.js';
 
+// The org identity (its platform lookup and the mismatch rule are covered in
+// pipeline-naming-pglite.test.ts): the identity here is `o`.
+const mockIdentity = 'o';
+jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
+  pipelineOrganizationOf: async () => mockIdentity,
+  organizationMismatch: () => null,
+}));
+// Registered? (the freeze rule) — no pipeline here is.
+jest.unstable_mockModule('../src/services/pipeline-registry-service.js', () => ({
+  pipelineRegistryService: { findByPipelineId: async () => null },
+}));
+
 const ID1 = '10000000-0000-4000-8000-000000000001';
 const ID2 = '10000000-0000-4000-8000-000000000002';
 const ID3 = '10000000-0000-4000-8000-000000000003';
@@ -46,6 +58,8 @@ jest.unstable_mockModule('../src/services/pipeline-service.js', () => ({
     update: mockUpdate,
     findByIds: mockFindByIds,
     createAsDefaultReportInserted: (...a: unknown[]) => mockCreateAsDefault(...a),
+    // The create's slot read (collision check): a free slot.
+    findOneBySlot: async () => null,
     bulkDelete: jest.fn(),
   },
 }));
@@ -104,6 +118,17 @@ jest.unstable_mockModule('@pipeline-builder/api-server', () => stubModule('@pipe
 }));
 
 jest.unstable_mockModule('@pipeline-builder/pipeline-core', () => stubModule('@pipeline-builder/pipeline-core', {
+  // The derivation's SHAPE (its rules have their own tests in api-core /
+  // pipeline-core): the props' explicit name, else <org>-<project>-pipeline.
+  resolvePipelineProps: (p: unknown) => p,
+  deployedPipelineNames: (p: { pipelineName?: string | null; project: string; organization: string; props?: Record<string, unknown> | null }) => {
+    const project = String(p.props?.project ?? p.project).toLowerCase();
+    const organization = String(p.props?.organization ?? p.organization).toLowerCase();
+    return {
+      pipelineName: (p.props?.pipelineName as string | undefined) ?? p.pipelineName ?? `${organization}-${project.replace(/[^a-z0-9]/g, '_')}-pipeline`,
+      stackName: `${project}-${organization}`,
+    };
+  },
   CoreConstants: { MAX_BULK_ITEMS: 100 },
   replaceNonAlphanumeric: (s: string, r: string) => s.replace(/[^a-zA-Z0-9]/g, r),
 }));
@@ -253,7 +278,7 @@ describe('PUT /pipelines/bulk/update — compliance re-check (shared with single
     mockFindByIds.mockReset().mockResolvedValue([{ ...row(ID1), updatedAt: at }]);
     mockValidatePipeline.mockResolvedValue({ blocked: false, violations: [] });
     await handler(mockReq({ ids: [ID1], data: { pipelineName: 'renamed' } }), mockRes());
-    expect(mockUpdate).toHaveBeenCalledWith(ID1, expect.objectContaining({ pipelineName: 'renamed', props: { old: true, pipelineName: 'renamed' } }), 'test-org', expect.anything(), { expectedUpdatedAt: at });
+    expect(mockUpdate).toHaveBeenCalledWith(ID1, expect.objectContaining({ pipelineName: 'renamed', props: { old: true, organization: 'o', pipelineName: 'renamed' } }), 'test-org', expect.anything(), { expectedUpdatedAt: at });
   });
 
   it('does not update a row the new props would make non-compliant, and reports it', async () => {
@@ -270,7 +295,7 @@ describe('PUT /pipelines/bulk/update — compliance re-check (shared with single
     expect(mockValidatePipeline).toHaveBeenCalledWith(
       'test-org',
       // The row's own name rides into the shared props (the synth names the pipeline from props).
-      expect.objectContaining({ project: 'p', organization: 'o', props: { new: true, pipelineName: `n-${ID1}` }, visibility: 'org' }),
+      expect.objectContaining({ project: 'p', organization: 'o', props: { new: true, organization: 'o', pipelineName: `n-${ID1}` }, visibility: 'org' }),
       expect.any(String), ID1, `n-${ID1}`, 'update',
     );
     expect(mockUpdate).toHaveBeenCalledTimes(1);
@@ -304,9 +329,17 @@ describe('PUT /pipelines/bulk/update — compliance re-check (shared with single
   });
 
   it('re-checks a rename, so a naming rule sees the new name', async () => {
-    await handler(mockReq({ ids: [ID1], data: { pipelineName: 'Bad Name' } }), mockRes());
-    expect(mockValidatePipeline).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ pipelineName: 'Bad Name' }),
-      expect.any(String), ID1, 'Bad Name', 'update');
+    await handler(mockReq({ ids: [ID1], data: { pipelineName: 'Bad.Name' } }), mockRes());
+    expect(mockValidatePipeline).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ pipelineName: 'Bad.Name' }),
+      expect.any(String), ID1, 'Bad.Name', 'update');
+  });
+
+  it('refuses a rename CodePipeline cannot carry per row, before compliance, and writes nothing', async () => {
+    const res = mockRes();
+    await handler(mockReq({ ids: [ID1], data: { pipelineName: 'Bad Name' } }), res);
+    expect(mockValidatePipeline).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(JSON.stringify(res.json.mock.calls.at(-1)?.[0] ?? mockSendSuccess.mock.calls.at(-1))).toMatch(/Pipeline name may use only/);
   });
 
   it('skips the compliance round-trip for an edit no rule reads', async () => {

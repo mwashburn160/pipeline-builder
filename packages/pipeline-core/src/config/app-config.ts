@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { envInt, envStr, MAX_PAGE_LIMIT as SHARED_MAX_PAGE_LIMIT, DEFAULT_PAGE_LIMIT as SHARED_DEFAULT_PAGE_LIMIT } from '@pipeline-builder/api-core';
+import { CODEPIPELINE_NAME_MAX_LENGTH, envInt, envStr, MAX_PAGE_LIMIT as SHARED_MAX_PAGE_LIMIT, DEFAULT_PAGE_LIMIT as SHARED_DEFAULT_PAGE_LIMIT } from '@pipeline-builder/api-core';
 import type { AppConfig } from './config-types.js';
 import {
   loadRegistryConfig,
@@ -56,7 +56,9 @@ export class CoreConstants {
   static readonly DEFAULT_PAGE_LIMIT = SHARED_DEFAULT_PAGE_LIMIT;
   static readonly MAX_PROMPT_LENGTH = envInt('MAX_PROMPT_LENGTH', 5_000);
   static readonly PLUGIN_MAX_UPLOAD_MB = envInt('PLUGIN_MAX_UPLOAD_MB', 4_096);
-  static readonly PIPELINE_NAME_MAX_LENGTH = envInt('PIPELINE_NAME_MAX_LENGTH', 100);
+  // CodePipeline's fixed name limit — api-core's pipeline-naming (not tunable:
+  // AWS enforces it, and the create path validates against the same constant).
+  static readonly PIPELINE_NAME_MAX_LENGTH = CODEPIPELINE_NAME_MAX_LENGTH;
   static readonly DEFAULT_PLUGIN_VERSION = envStr('DEFAULT_PLUGIN_VERSION', '1.0.0');
 
   // SSE stream timeout for AI generation endpoints

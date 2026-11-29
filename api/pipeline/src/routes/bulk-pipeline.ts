@@ -27,7 +27,7 @@ import { CoreConstants } from '@pipeline-builder/pipeline-core';
 import { Router } from 'express';
 import { z } from 'zod';
 import { checkPipelineUpdateCompliance, isComplianceRelevantUpdate } from '../helpers/pipeline-update-compliance.js';
-import { alignPipelineUpdateIdentity, auditedChanges, buildPipelineUpdateData, complianceBlockedDetails, createElectionRefusal, createOnePipeline, pluginWarningsField, preparePipelineCreate, validatePipelineWrite } from '../helpers/pipeline-write.js';
+import { alignPipelineUpdateIdentity, auditedChanges, buildPipelineUpdateData, complianceBlockedDetails, createElectionRefusal, createOnePipeline, pipelineUpdateIdentityRefusal, pluginWarningsField, preparePipelineCreate, validatePipelineWrite } from '../helpers/pipeline-write.js';
 import { recordPipelineResolution } from '../helpers/plugin-contract-check.js';
 import type { PluginWarning } from '../helpers/plugin-save-check.js';
 import { electionRefusal } from '../helpers/remediation-settings.js';
@@ -113,10 +113,17 @@ export function createBulkPipelineRoutes(quotaService: QuotaService): Router {
         continue;
       }
 
-      const prepared = preparePipelineCreate(req, body);
-      if ('error' in prepared) {
+      let prepared: Awaited<ReturnType<typeof preparePipelineCreate>>;
+      try {
+        prepared = await preparePipelineCreate(req, body, orgId, { upsert });
+      } catch (err) {
         results.failed++;
-        results.errors.push({ index: i, error: prepared.error });
+        results.errors.push({ index: i, error: errorMessage(err) });
+        continue;
+      }
+      if ('rejection' in prepared) {
+        results.failed++;
+        results.errors.push({ index: i, error: prepared.rejection.message });
         continue;
       }
 
@@ -316,8 +323,16 @@ export function createBulkPipelineRoutes(quotaService: QuotaService): Router {
         // above so a concurrent props edit fails that row instead of being lost.
         const existing = matchedById.get(id);
         if (!existing && renames) return null;
-        const aligned = existing && renames ? alignPipelineUpdateIdentity(updateData, existing) : { data: updateData, fromStored: false };
+        const aligned = existing && renames
+          ? alignPipelineUpdateIdentity({ ...updateData, ...(updateData.props ? { props: structuredClone(updateData.props) } : {}) }, existing)
+          : { data: updateData, fromStored: false };
         const rowData = aligned.data;
+        // Each row's identity, as single update checks it (the shared payload
+        // may suit one row and rename another's deployed stack).
+        if (existing && renames) {
+          const identityRefusal = await pipelineUpdateIdentityRefusal(existing, rowData, orgId);
+          if (identityRefusal) throw new Error(identityRefusal.message);
+        }
         if (complianceRelevant) {
           if (!existing) return null;
           const verdict = await checkPipelineUpdateCompliance(orgId, existing, rowData);

@@ -19,6 +19,7 @@ import { AI_MAX_PROMPT_LENGTH, formatJSON } from '@/lib/constants';
 import { useUnmountedRef } from '@/hooks/useUnmountedRef';
 import { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
 import { GeneratedConfigReview, GenerationProgress, stageProgress, useGeneratedProps } from '@/components/pipeline/GeneratedConfigReview';
+import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
 
 /**
  * Methods exposed to the parent modal via ref. Intentionally identical to
@@ -58,7 +59,7 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     const [generatedDescription, setGeneratedDescription] = useState('');
     const [generatedKeywords, setGeneratedKeywords] = useState('');
     const [projectOverride, setProjectOverride] = useState('');
-    const [organizationOverride, setOrganizationOverride] = useState('');
+    const { organization } = usePipelineIdentity();
     const [servedBy, setServedBy] = useState<{ servedBy?: AIServedByInfo; usage?: AIUsageInfo } | null>(null);
 
     const ai = useAIProviders(() => api.getAIProviders(), { askAgent: true });
@@ -68,8 +69,8 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     const keySource = aiKeySource(ai);
     const quotaBlocked = aiQuotaBlocked(quota?.summary, keySource);
 
-    const { onPluginChange, withOverrides } = useGeneratedProps({
-      generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organizationOverride,
+    const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
+      generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
     });
     // What became of each generated draft (the AI usage report's acceptance rate).
     const draftOutcome = useAiDraftOutcome();
@@ -77,7 +78,15 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     useImperativeHandle(ref, () => ({
       getProps: async (): Promise<BuilderProps | null> => {
         const props = withOverrides();
-        if (!props) setError('Generate a configuration first using the button above.');
+        if (!props) {
+          setError('Generate a configuration first using the button above.');
+          return null;
+        }
+        // The project is checked as it is typed; Create waits for a valid one.
+        if (projectError) {
+          setError(projectError);
+          return null;
+        }
         return props;
       },
       getDescription: () => generatedDescription,
@@ -104,7 +113,6 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
       setGeneratedDescription('');
       setGeneratedKeywords('');
       setProjectOverride('');
-      setOrganizationOverride('');
       setServedBy(null);
 
       const keyToUse = ai.customApiKey.trim() || undefined;
@@ -124,7 +132,6 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
           setGeneratedDescription(data.description || '');
           setGeneratedKeywords(Array.isArray(data.keywords) ? data.keywords.join(', ') : '');
           setProjectOverride(data.props.project || '');
-          setOrganizationOverride(data.props.organization || '');
           setServedBy({ servedBy: data.servedBy, usage: data.usage });
           draftOutcome.offered(routesViaAskAgent(ai.selectedProvider) ? 'agent' : 'pipeline-generate', data.props, data.draftId);
         },
@@ -195,8 +202,7 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
           disabled={disabled}
           projectOverride={projectOverride}
           setProjectOverride={setProjectOverride}
-          organizationOverride={organizationOverride}
-          setOrganizationOverride={setOrganizationOverride}
+          organization={organization}
           onPluginChange={onPluginChange}
           regenerateHint="or refine your prompt and regenerate."
         />

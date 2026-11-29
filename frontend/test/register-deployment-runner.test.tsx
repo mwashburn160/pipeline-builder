@@ -7,7 +7,9 @@
  * with that one; with several it lists them (an unreachable one can't be
  * picked) and asks which; with none it says why and registers without one. A
  * never-deployed pipeline is steered to Deploy. After registering it follows
- * the link probe and says whether the runner found the pipeline.
+ * the link probe and says whether the runner found the pipeline. The stack and
+ * CodePipeline names are never typed or sent: the server derives them from the
+ * pipeline, so the dialog only says so.
  */
 
 import { it, expect, jest, beforeEach, afterEach, describe } from '@jest/globals';
@@ -56,6 +58,38 @@ beforeEach(() => {
   registerPipelineDeployment.mockResolvedValue(registeredAnswer(null));
 });
 afterEach(() => { jest.useRealTimers(); });
+
+describe('the deployed names', () => {
+  it('has no stack name field and sends only the id, region and runner — the server derives the names', async () => {
+    getRegisterRunners.mockResolvedValue(facts([runner('run-default', 'default')]));
+    const { onRegistered } = open();
+    await screen.findByText(/with the pipeline runner/);
+    expect(screen.queryByLabelText(/Stack name/)).not.toBeInTheDocument();
+    expect(screen.getByText(/derived from the pipeline's project and organization/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Register with default' }));
+    await waitFor(() => expect(onRegistered).toHaveBeenCalled());
+    expect(registerPipelineDeployment.mock.calls[0]![0]).toEqual({ pipelineId: 'p-1', region: 'us-east-1', runnerId: 'run-default' });
+  });
+});
+
+describe('a registration under other names', () => {
+  it('says so after registering: the stack was deployed under names other than the pipeline\'s', async () => {
+    getRegisterRunners.mockResolvedValue(facts([runner('run-default', 'default')]));
+    registerPipelineDeployment.mockResolvedValue({
+      success: true,
+      data: {
+        registry: { id: 'r-1', pipelineId: 'p-1' }, runnerLink: null,
+        identityMismatch: { expected: { pipelineName: 'acme-axum-pipeline', stackName: 'axum-acme' }, actual: { pipelineName: 'system-axum-pipeline', stackName: 'axum-acme' } },
+      },
+    });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Register with default' }));
+    const warning = await screen.findByText(/pipeline runners can't operate it/);
+    expect(warning.closest('div')).toHaveTextContent('Deployed as system-axum-pipeline, expected acme-axum-pipeline');
+    // Same stack name: not repeated.
+    expect(warning.closest('div')).not.toHaveTextContent('stack axum-acme');
+  });
+});
 
 describe('choosing the runner', () => {
   it('with only the default runner, asks to register with it and sends its id', async () => {

@@ -1,6 +1,6 @@
 // GENERATED FROM docs/pipeline-manager.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: bfffafdc98b816e3c10998ba27db05e809e11f37756ad43f9db16ec6f3311b94
+// SOURCE-SHA256: 729d420d904afa86b2c1ecd8c850d3947757be7214eee3830cf71be9e92c2081
 // SPDX-License-Identifier: Apache-2.0
 import { Terminal } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -243,8 +243,12 @@ export const cliReferenceTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "pipeline-manager toolchain export --output toolchain.json\n\npipeline-manager pipeline deploy --local-spec pipeline.json --toolchain-file toolchain.json",
+          "content": "pipeline-manager toolchain export --output toolchain.json\n\npipeline-manager pipeline get --id <pipeline-id> --output pipeline.json\n\npipeline-manager pipeline deploy --local-spec pipeline.json --toolchain-file toolchain.json",
           "language": "bash"
+        },
+        {
+          "type": "text",
+          "content": "The spec's identity. pipeline get writes the pipeline with an identity block — { pipelineId, pipelineName, stackName }, the CodePipeline and stack names it deploys as at export time. deploy --local-spec derives the names again from the spec's project and organization and refuses when they differ from the block (or the spec's id differs from identity.pipelineId): an edited project or organization would deploy a second CodePipeline and stack that the platform's record — and so every pipeline runner — does not know. A spec with no identity block (hand-written) is refused too, with the export command to run. --allow-identity-change deploys it anyway, with a warning that pipeline runners won't be able to operate it."
         },
         {
           "type": "text",
@@ -284,7 +288,15 @@ export const cliReferenceTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Only the stack name is derived; project and organization keep their values everywhere else."
+          "content": "Only the stack name is derived; project and organization keep their values everywhere else. A team's organization identity (<root-slug>-<team-slug>) holds a hyphen, so its stacks always take the hashed form (web / acme-frontend → web-acme-frontend-<hash>, the hash of the raw pair) — stable, since slugs never change. A top-level org's identity has no hyphen, so its stacks keep the plain name (web / acme → web-acme)."
+        },
+        {
+          "type": "text",
+          "content": "CodePipeline name. Unless the pipeline names one, it is <organization>-<project>-pipeline (plus -<hash> for a lossy pair), the organization KEEPING its hyphens and the project's becoming _ (acme-frontend / web → acme-frontend-web-pipeline). The organization is the pipeline's organization identity, set by the platform: a top-level org's slug, a team's <root-slug>-<team-slug>. A slug is 2–20 lowercase letters and digits starting with a letter, with no hyphens (acme, frontend2), and never changes, so an identity has one hyphen per level and a derived name splits one way. Every pipeline of an account starts with <root-slug>-."
+        },
+        {
+          "type": "text",
+          "content": "What the registry records. pipeline deploy (and pipeline create --deploy, and a self-mutating synth) registers the names actually deployed: the stack and the AWS::CodePipeline::Pipeline Name read from the cloud assembly in --output, each falling back to the derivation above when the assembly does not state it. pipeline register --id sends the derivation from the stored props. The platform compares them with the names its record derives; when they differ the CLI warns Deployed as <actual>, expected <expected>: pipeline runners can't operate it — recreate the pipeline under your org's identity, or deploy it again from the platform. The registration sends no project or organization: the platform reads its own record."
         }
       ]
     },
@@ -522,7 +534,7 @@ export const cliReferenceTopic: HelpTopic = {
             ],
             [
               "pipeline deploy",
-              "Deploy the synthesized pipeline stack to AWS (also registers the pipeline with the platform by its pipelineId; a pipeline deployed without this command registers itself on its first pipeline event, see DORA metrics → Registration). --local-spec <pipeline.json> deploys a local spec without contacting the platform; it requires --toolchain-file <path> (see below) and refuses with BOOTSTRAP_IMAGE_UNRESOLVED without one. With --id, `--remediation-upgrades <inherit\\",
+              "Deploy the synthesized pipeline stack to AWS (also registers the pipeline with the platform by its pipelineId; a pipeline deployed without this command registers itself on its first pipeline event, see DORA metrics → Registration). --local-spec <pipeline.json> deploys a local spec without contacting the platform; it requires --toolchain-file <path> (see below) and refuses with BOOTSTRAP_IMAGE_UNRESOLVED without one. It refuses a spec whose names no longer match its exported identity block, or that has none, unless --allow-identity-change (see The toolchain release, Local-spec deploys). With --id, `--remediation-upgrades <inherit\\",
               "off\\",
               "propose\\",
               "apply> sets the pipeline's plugin security fixes election on the platform before deploying (a PUT, so the credential needs pipelines:write; refused with --local-spec`)"
@@ -574,14 +586,14 @@ export const cliReferenceTopic: HelpTopic = {
           "rows": [
             [
               "pipeline create",
-              "Register a new pipeline definition with the platform (--upsert overwrites the pipeline already in that project/organization; --deploy deploys it right after). `--remediation-upgrades <inherit\\",
+              "Register a new pipeline definition with the platform (--upsert overwrites the pipeline already in that project/organization; --deploy deploys it right after). -p/--project overrides the file's project. There is no organization flag: the platform sets your org's identity (a top-level org's slug, a team's <root-slug>-<team-slug>) and refuses a definition that names a different one (400 PIPELINE_ORGANIZATION_MISMATCH); no pipeline name is derived client-side either (-n/--name or the file's pipelineName, else the platform's default). `--remediation-upgrades <inherit\\",
               "off\\",
               "propose\\",
               "apply>` sets its plugin security fixes election — see Plugin security fixes from the definition"
             ],
             [
               "pipeline list / pipeline get",
-              "Inspect pipelines registered to your organization"
+              "Inspect pipelines registered to your organization. pipeline get output (--output pipeline.json) carries the pipeline's identity block, which pipeline deploy --local-spec checks"
             ],
             [
               "plugin list / plugin get",
@@ -627,7 +639,7 @@ export const cliReferenceTopic: HelpTopic = {
             ],
             [
               "template instantiate",
-              "Render a golden-path pipeline template into concrete pipeline props — resolve it by --name (or --id), supply its declared inputs with repeatable --input k=v / --inputs-file, and write the result to --output (or stdout). Creates nothing: feed the props to pipeline create --file, which is where compliance and quota apply"
+              "Render a golden-path pipeline template into concrete pipeline props — resolve it by --name (or --id), give the -p/--project (the platform renders your org's identity in as the organization; there is no organization flag), supply its declared inputs with repeatable --input k=v / --inputs-file, and write the result to --output (or stdout). Creates nothing: feed the props to pipeline create --file, which is where compliance and quota apply"
             ],
             [
               "template validate",
@@ -672,7 +684,7 @@ export const cliReferenceTopic: HelpTopic = {
             ],
             [
               "infra setup-runner",
-              "Install a pipeline runner in the AWS account your credentials point at. Runners are the only way the platform starts and stops pipelines (Run and Stop in the dashboard, plugin-upgrade redeploys), and the platform holds no AWS access to any account; every org can install them, with no feature flag. One runner per AWS account per organization: the command lists the account's runner stacks in every enabled region of the account (EC2 DescribeRegions, opt-in regions not opted into excluded; all regions read in parallel, the stack region and --regions must be readable, any other unreadable region, such as one an SCP denies, is warned about and skipped; the credentials need ec2:DescribeRegions and cloudformation:ListStacks / DescribeStacks) and reads each one's RUNNER_ID, refuses a second runner of your org there (update the existing one instead: same --label and --region), and installs beside another org's runner with a warning that a shared AWS account is a shared trust boundary (anyone with AWS access there can reach both orgs' pipelines), recommending distinct --pipeline-prefix values per org. If a parent organization's shared runner is already in the account, it warns that the team already reaches it and asks first (--yes to skip). It registers a pending runner (step-up), deploys pipeline-builder-runner-<runnerId> (the label is kept as the stack tag pb.runner-label) once with that runner's id, then sends the endpoint (a Lambda Function URL, or with --api-gateway --allow-ip <cidr>... an API Gateway that admits only the platform's egress IPs, rate-limited per source IP by an AWS WAF web ACL: --waf-rate-limit <n> requests per 5 minutes, default 1000, or --no-waf to leave it out) to the platform (step-up), which pings it and activates it on pong. --regions <csv> (default: the stack region) and --pipeline-prefix <csv> (default: your org's prefix, from its registered pipeline names) are the runner's local allowlist and scope its IAM role; --pipeline-prefix '*' covers every pipeline and requires --yes. It warns when the region has no pipeline-builder-events stack; --with-events runs infra setup-events --scoped-ingest afterwards. It prints the deployed bundle's SHA-256. Re-running updates the stack in place (and finishes a pending install). --delete finds the runner by the same all-region scan, revokes it on the platform, then deletes the stack (re-run with the --region it names if its stack is in another region; with no stack of it in any enabled region of the account it revokes only a still-pending runner of that label). --dry-run prints the plan and the exact IAM without calling AWS or the platform; --json for scripts. The endpoint URL is never printed. After registering it prints the runner's own JWKS URL (<platform>/api/pipelines/runner/runners/<runnerId>/jwks.json). The org's signing key is checked before anything is created. An org with no key gets one when its first runner registers: its own key for a top-level org or a team using its own key, or the parent's key for a team that inherits it. --generate-key generates the org's own key first (same step-up). Updating an existing runner when there is no key is refused: generate one under Settings → Organization → Pipelines → Pipeline runners, or, for an inheriting team, ask the parent's admins or switch to its own key. An unreadable key is refused. --enable-deploy also lets the runner deploy never-deployed pipelines into this account from the dashboard: it sets the stack's EnableDeploy parameter, adding the CodeBuild project pipeline-builder-runner-deploy-<runnerId> (always unprivileged), its role pb-runner-deploy-<runnerId> (which can only assume the account's CDK bootstrap roles in the allowlisted regions) and a KMS key that wraps each deploy's single-use grant; the runner's next pong reports the deploy:1 capability. It refuses without the registry pull credential (infra store-token --scope registry:push --region <stack-region>) and checks the CDK bootstrap (version 21 or later) in every allowlisted region: it warns about a missing or outdated one, --require-bootstrap refuses instead, and --bootstrap runs infra bootstrap for the missing regions. Deploy options: --cdk-qualifier <q> (default hnb659fds), --deploy-timeout <minutes> (60, 10–120: at most the platform's deploy deadline RUNNER_DEPLOY_DEADLINE_MINUTES, default 120, which cancels a longer deploy), --deploy-concurrency <n> (2), --deploy-permissions-boundary <arn>, --registry-pull-host <host[:port]>. Re-running without --enable-deploy turns deploys off again. See Cross-account pipeline runner"
+              "Install a pipeline runner in the AWS account your credentials point at. Runners are the only way the platform starts and stops pipelines (Run and Stop in the dashboard, plugin-upgrade redeploys), and the platform holds no AWS access to any account; every org can install them, with no feature flag. One runner per AWS account per organization: the command lists the account's runner stacks in every enabled region of the account (EC2 DescribeRegions, opt-in regions not opted into excluded; all regions read in parallel, the stack region and --regions must be readable, any other unreadable region, such as one an SCP denies, is warned about and skipped; the credentials need ec2:DescribeRegions and cloudformation:ListStacks / DescribeStacks) and reads each one's RUNNER_ID, refuses a second runner of your org there (update the existing one instead: same --label and --region), and installs beside another org's runner with a warning that a shared AWS account is a shared trust boundary (anyone with AWS access there can reach both orgs' pipelines), recommending distinct --pipeline-prefix values per org. If a parent organization's shared runner is already in the account, it warns that the team already reaches it and asks first (--yes to skip). It registers a pending runner (step-up), deploys pipeline-builder-runner-<runnerId> (the label is kept as the stack tag pb.runner-label) once with that runner's id, then sends the endpoint (a Lambda Function URL, or with --api-gateway --allow-ip <cidr>... an API Gateway that admits only the platform's egress IPs, rate-limited per source IP by an AWS WAF web ACL: --waf-rate-limit <n> requests per 5 minutes, default 1000, or --no-waf to leave it out) to the platform (step-up), which pings it and activates it on pong. --regions <csv> (default: the stack region) and --pipeline-prefix <csv> (default: your org's identity + -, read from its registered pipelines' derived names <identity>-<project>-pipeline[-<hash>] — <root-slug>- for a top-level org, which also admits every team's <root-slug>-<team-slug>-… pipelines, so a runner the root shares with its teams covers them; <root-slug>-<team-slug>- for a team's own runner, which acts on that team's pipelines only. Slugs hold no hyphens, so no default prefix overlaps another identity: acme- never matches acmecorp-…, acme-front- never matches acme-frontend-…. Custom pipeline names are ignored, so they can never widen the default; a team's names win over root-shaped ones, two identities at the same level are refused, and an org with no derived names must pass --pipeline-prefix) are the runner's local allowlist and scope its IAM role; --pipeline-prefix '*' covers every pipeline and requires --yes. It warns when the region has no pipeline-builder-events stack; --with-events runs infra setup-events --scoped-ingest afterwards. It prints the deployed bundle's SHA-256. Re-running updates the stack in place (and finishes a pending install). --delete finds the runner by the same all-region scan, revokes it on the platform, then deletes the stack (re-run with the --region it names if its stack is in another region; with no stack of it in any enabled region of the account it revokes only a still-pending runner of that label). --dry-run prints the plan and the exact IAM without calling AWS or the platform; --json for scripts. The endpoint URL is never printed. After registering it prints the runner's own JWKS URL (<platform>/api/pipelines/runner/runners/<runnerId>/jwks.json). The org's signing key is checked before anything is created. An org with no key gets one when its first runner registers: its own key for a top-level org or a team using its own key, or the parent's key for a team that inherits it. --generate-key generates the org's own key first (same step-up). Updating an existing runner when there is no key is refused: generate one under Settings → Organization → Pipelines → Pipeline runners, or, for an inheriting team, ask the parent's admins or switch to its own key. An unreadable key is refused. --enable-deploy also lets the runner deploy never-deployed pipelines into this account from the dashboard: it sets the stack's EnableDeploy parameter, adding the CodeBuild project pipeline-builder-runner-deploy-<runnerId> (always unprivileged), its role pb-runner-deploy-<runnerId> (which can only assume the account's CDK bootstrap roles in the allowlisted regions) and a KMS key that wraps each deploy's single-use grant; the runner's next pong reports the deploy:1 capability. It refuses without the registry pull credential (infra store-token --scope registry:push --region <stack-region>) and checks the CDK bootstrap (version 21 or later) in every allowlisted region: it warns about a missing or outdated one, --require-bootstrap refuses instead, and --bootstrap runs infra bootstrap for the missing regions. Deploy options: --cdk-qualifier <q> (default hnb659fds), --deploy-timeout <minutes> (60, 10–120: at most the platform's deploy deadline RUNNER_DEPLOY_DEADLINE_MINUTES, default 120, which cancels a longer deploy), --deploy-concurrency <n> (2), --deploy-permissions-boundary <arn>, --registry-pull-host <host[:port]>. Re-running without --enable-deploy turns deploys off again. See Cross-account pipeline runner"
             ],
             [
               "`runner signing-key status\\",
@@ -1104,12 +1116,12 @@ export const cliReferenceTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "pipeline-manager template instantiate \\\n  --name react-javascript \\\n  --project react --organization AcmeCorp \\\n  --input orgId=1234abcd-... \\\n  --output pipeline-props.json\n\npipeline-manager pipeline create --file pipeline-props.json --deploy --region us-east-1",
+          "content": "pipeline-manager template instantiate \\\n  --name react-javascript \\\n  --project react \\\n  --input orgId=1234abcd-... \\\n  --output pipeline-props.json\n\npipeline-manager pipeline create --file pipeline-props.json --deploy --region us-east-1",
           "language": "bash"
         },
         {
           "type": "text",
-          "content": "Pipe it instead of writing a file with --json, which suppresses all decorative output: pipeline-manager template instantiate --name react-javascript -p react -o AcmeCorp --json | jq .stages."
+          "content": "Pipe it instead of writing a file with --json, which suppresses all decorative output: pipeline-manager template instantiate --name react-javascript -p react --json | jq .stages."
         },
         {
           "type": "text",

@@ -51,6 +51,16 @@ describe('registerFirstEventPipelines', () => {
     expect(mockServiceAuth).toHaveBeenCalledWith({ serviceName: 'reporting', orgId: SYSTEM_ORG_ID, role: 'member' });
   });
 
+  it('forwards the CodePipeline name each candidate deployed as', async () => {
+    mockPost.mockResolvedValue({ statusCode: 200, body: { data: { registered: [PID] } } });
+    await expect(registerFirstEventPipelines([{ pipelineId: PID, region: 'us-east-1', pipelineName: 'acme-web-pipeline' }], [ORG])).resolves.toEqual([PID]);
+    expect(mockPost).toHaveBeenCalledWith(
+      '/pipelines/internal/registry/first-event',
+      { allowedOrgIds: [ORG], pipelines: [{ pipelineId: PID, region: 'us-east-1', pipelineName: 'acme-web-pipeline' }] },
+      expect.anything(),
+    );
+  });
+
   it('answers nothing registered when the pipeline service is unreachable', async () => {
     mockPost.mockRejectedValue(new Error('ECONNREFUSED'));
     await expect(registerFirstEventPipelines([{ pipelineId: PID }], [ORG])).resolves.toEqual([]);

@@ -245,7 +245,7 @@ export default function DashboardPage() {
     setCreateError(null);
     setCreateSuccess(null);
     try {
-      const created = await api.createPipeline({ project: props.project || '', organization: props.organization || '', props, visibility, description, keywords });
+      const created = await api.createPipeline({ project: props.project || '', ...(props.organization ? { organization: props.organization } : {}), props, visibility, description, keywords });
       const pw = pluginWarningsToast(created.data?.pluginWarnings);
       setCreateSuccess(pw ? `Pipeline created. ${pw.message}` : 'Pipeline created successfully!');
       // Stay open on the next step (deploy): a created pipeline is only a config,

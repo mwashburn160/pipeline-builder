@@ -32,3 +32,21 @@ it('shows the server total and loads the next page on demand', async () => {
   expect(await screen.findByText('pipe-50')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 });
+
+it('marks a row deployed under names other than its pipeline\'s', async () => {
+  listPipelineRegistry.mockResolvedValueOnce({
+    success: true,
+    data: {
+      registry: [
+        { ...row(1), identityMismatch: { expected: { pipelineName: 'acme-web-pipeline', stackName: 'web-acme' }, actual: { pipelineName: 'neubig-web-pipeline', stackName: 'web-neubig' } } },
+        { ...row(2), identityMismatch: null },
+      ],
+      pagination: { total: 2, limit: 50, offset: 0, hasMore: false },
+    },
+  });
+  render(<DeployedPipelinesPanel />);
+  fireEvent.click(screen.getByText('Deployed pipelines'));
+  expect(await screen.findByText('pipe-1')).toBeInTheDocument();
+  const marks = screen.getAllByText(/Deployed as neubig-web-pipeline, expected acme-web-pipeline/);
+  expect(marks).toHaveLength(1);
+});

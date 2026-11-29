@@ -500,6 +500,11 @@ CREATE TABLE IF NOT EXISTS pipeline_registry (    id UUID PRIMARY KEY DEFAULT ge
     organization VARCHAR(255),
     last_deployed TIMESTAMPTZ,
     stack_name VARCHAR(255),
+    -- Set when the recorded names (the ones ACTUALLY deployed: the CLI's synth,
+    -- the first event's CodePipeline name) differ from the names the pipeline
+    -- record derives: { expected: {pipelineName, stackName}, actual: {...} }.
+    -- Pipeline runners address the derived names. NULL = they agree.
+    identity_mismatch JSONB,
     -- The runner (pipeline_runners.id) that starts/stops this pipeline. Set by
     -- a single match (discovery, rediscovery, the background probe at
     -- registration, Find runner again) or a verified run; cleared when the

@@ -345,16 +345,30 @@ export class PipelineService extends CrudService<
    * Deliberately bypasses the visibility/soft-delete read predicate: this answers
    * "would a create land here?", and the unique index that decides that is blind
    * to both. A caller that cannot READ the occupying row still needs to be told
-   * the slot is taken, which is why only the three slot columns and the row's
-   * lifecycle state are returned — never its `props`.
+   * the slot is taken. The row's `props` and name come back for the create's
+   * server-side identity checks (preparePipelineCreate: the raw project for the
+   * collision check, the derived names for the registered-upsert freeze); a
+   * caller tells back no more than the slot and the raw project.
    */
   async findOneBySlot(project: string, organization: string, orgId: string): Promise<
-    { id: string; pipelineName: string | null; visibility: string | null; deletedAt: Date | null; remediationUpgrades: Pipeline['remediationUpgrades'] | null } | null
+    {
+      id: string;
+      project: string;
+      organization: string;
+      pipelineName: string | null;
+      props: Pipeline['props'] | null;
+      visibility: string | null;
+      deletedAt: Date | null;
+      remediationUpgrades: Pipeline['remediationUpgrades'] | null;
+    } | null
   > {
     return withTenantTx(async (tx) => {
       const [row] = await tx
         .select({
           id: schema.pipeline.id,
+          project: schema.pipeline.project,
+          organization: schema.pipeline.organization,
+          props: schema.pipeline.props,
           pipelineName: schema.pipeline.pipelineName,
           visibility: schema.pipeline.visibility,
           deletedAt: schema.pipeline.deletedAt,

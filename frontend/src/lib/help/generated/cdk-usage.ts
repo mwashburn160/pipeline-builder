@@ -1,6 +1,6 @@
 // GENERATED FROM docs/cdk-usage.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 31f1db01e8969335a21de5af506222fd3ccf160844a5781e97defed85bf69ba4
+// SOURCE-SHA256: 3c1a15d33fdeef799aa8a4d0234f3835deac50ef9b7b83b608ca0b292e2f0db8
 // SPDX-License-Identifier: Apache-2.0
 import { Boxes } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -88,7 +88,7 @@ export const cdkUsageTopic: HelpTopic = {
             "Define stages and steps, pinning each plugin with a filter.",
             "Add networking if builds must run in a VPC — VPC and network configuration.",
             "Decide the IAM posture — IAM roles covers all three levels.",
-            "Deploy, then confirm the stack and the platform registration. In your own CDK app you name the Stack; pipeline-manager pipeline synth / deploy name it from project and organization — plain <project>-<organization> (lowercased) only when the organization has no hyphen and the name meets CloudFormation's rules, otherwise a sanitized base plus -<8-hex digest> (Pipeline stack names)."
+            "Deploy, then confirm the stack and the platform registration. In your own CDK app you name the Stack; pipeline-manager pipeline synth / deploy name it from project and organization — plain <project>-<organization> (lowercased) only when the organization has no hyphen and the name meets CloudFormation's rules, otherwise a sanitized base plus -<8-hex digest> (Pipeline stack names). Through the platform, organization is always your org's identity: its slug, or for a team <root-slug>-<team-slug>."
           ]
         }
       ]
@@ -155,7 +155,7 @@ export const cdkUsageTopic: HelpTopic = {
               "pipelineName",
               "string",
               "No",
-              "Custom name. Default: {organization}-{project}-pipeline (non-alphanumerics → _, lowercased), plus -<8-hex hash> of the raw pair when either name holds anything but letters, digits and - (so spring_boot and spring-boot never share a pipeline)"
+              "Custom name (a CodePipeline name, at most 100 characters). Default: {organization}-{project}-pipeline, lowercased — the project's non-alphanumerics → _, the organization keeping its hyphens (acme-frontend / web → acme-frontend-web-pipeline) — plus -<8-hex hash> of the raw pair when either name holds anything but letters, digits and - (so spring_boot and spring-boot never share a pipeline). The platform refuses a project too long for this name to fit (PIPELINE_NAME_INVALID)"
             ],
             [
               "synth",

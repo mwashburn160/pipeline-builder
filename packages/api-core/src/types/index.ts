@@ -294,3 +294,4 @@ export {
   type PluginSmokeTest,
   type PluginUploadedIcon,
 } from './plugin-wire.js';
+export * from './pipeline-naming.js';

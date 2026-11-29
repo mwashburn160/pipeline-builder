@@ -11,7 +11,7 @@ import {
   tokenUsage,
 } from '@pipeline-builder/ai-core';
 import type { AITokenUsage, ResolvedModelSelection, SystemModelMessage } from '@pipeline-builder/ai-core';
-import { createLogger, managedRefPinsVersion, MANAGED_TOOLCHAIN } from '@pipeline-builder/api-core';
+import { createLogger, managedRefPinsVersion, MANAGED_TOOLCHAIN, organizationNameSegment } from '@pipeline-builder/api-core';
 import { PipelineGenerationSchema } from './generation-schema.js';
 import type { PluginSummary } from './plugin-catalog.js';
 
@@ -51,9 +51,9 @@ export interface GenerationRequest {
   plugins: PluginSummary[];
   orgId: string;
   /**
-   * The caller's organization NAME (the JWT's `organizationName`). When set, it
-   * replaces whatever organization the model inferred — see
-   * {@link applyCallerOrganization}.
+   * The caller's org IDENTITY (its slug; a team's `<root>-<team>`, from
+   * platform). When set, it replaces whatever organization the model inferred
+   * — see {@link applyCallerOrganization}.
    */
   organization?: string;
   /** Previous config for iterative refinement (conversation memory). */
@@ -283,12 +283,10 @@ function validateGeneratedPlugins(
   return warnings;
 }
 
-/** The pipeline-name segment an organization becomes (defaultPipelineName's sanitizing). */
-const orgNameSegment = (organization: string) => organization.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
 
 /**
- * A generated pipeline belongs to the CALLER's organization, never to one the
- * model inferred. From a Git URL the model picks the repository owner
+ * A generated pipeline belongs to the CALLER's organization — its identity
+ * (the org's slug; a team's `<root>-<team>`) — never to one the model inferred. From a Git URL the model picks the repository owner
  * (`neubig/starter-repo` → organization "neubig"), so the derived pipeline name
  * (`<organization>-<project>-pipeline`) fell outside the org's runner allowlist
  * (`system-`), and the runner refused to deploy it (prefix_mismatch).
@@ -307,9 +305,9 @@ export function applyCallerOrganization(props: Record<string, unknown>, organiza
     if (given) warnings.push(`Organization changed from "${given}" to "${org}" (a generated pipeline belongs to your organization)`);
   }
   const name = props.pipelineName;
-  if (typeof name === 'string' && !name.toLowerCase().startsWith(`${orgNameSegment(org)}-`)) {
+  if (typeof name === 'string' && !name.toLowerCase().startsWith(`${organizationNameSegment(org)}-`)) {
     delete props.pipelineName;
-    warnings.push(`Pipeline name "${name}" removed (it must start with "${orgNameSegment(org)}-"); the default name is used`);
+    warnings.push(`Pipeline name "${name}" removed (it must start with "${organizationNameSegment(org)}-"); the default name is used`);
   }
   return warnings;
 }

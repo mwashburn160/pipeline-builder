@@ -16,6 +16,8 @@ import ToolchainReleaseSelector from './editors/ToolchainReleaseSelector';
 import WizardStepper from './WizardStepper';
 import { WIZARD_STEPS, validateStep, getStepStatuses } from '@/lib/wizard-validation';
 import { formatError } from '@/lib/constants';
+import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
+import { pipelineNameFieldError, projectFieldError } from '@/lib/pipeline-naming';
 
 /** Methods exposed to parent modals via React ref. */
 export interface FormBuilderTabRef {
@@ -65,6 +67,12 @@ interface FormBuilderTabProps {
    * instantiation), so offering it there would be a control that does nothing.
    */
   hideToolchain?: boolean;
+  /**
+   * Editing a stored pipeline: its project and organization stay as stored
+   * (fixed at create — not synced to the org identity), and `pipelineNameLocked`
+   * (registered as deployed) keeps its name too. Absent: a create or a template.
+   */
+  existingPipeline?: { pipelineNameLocked: boolean };
 }
 
 /**
@@ -75,7 +83,7 @@ interface FormBuilderTabProps {
  * through a ref for the parent modal to retrieve assembled BuilderProps.
  */
 const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
-  ({ disabled, initialProps, initialDescription, initialKeywords, currentStep = 0, onStepChange, accessStatusSlot, onDirtyChange, hideToolchain = false }, ref) => {
+  ({ disabled, initialProps, initialDescription, initialKeywords, currentStep = 0, onStepChange, accessStatusSlot, onDirtyChange, hideToolchain = false, existingPipeline }, ref) => {
     const initialStateRef = useRef<FormBuilderState | undefined>(
       initialProps
         ? {
@@ -89,10 +97,20 @@ const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
 
     const { state, dispatch, validationErrors, setValidationErrors, assembleBuilderProps, assembleBuilderPropsForPreview } = useFormBuilderState(initialState);
 
+    // The organization is the org's pipeline identity — not a choice (the
+    // server sets it and refuses any other) — so it follows the identity as it
+    // loads, and is never what makes the form dirty.
+    // A stored pipeline keeps the organization it was created with.
+    const { organization: liveIdentity } = usePipelineIdentity();
+    const identity = existingPipeline ? null : liveIdentity;
+    useEffect(() => {
+      if (identity && state.organization !== identity) dispatch({ type: 'SET_CORE', field: 'organization', value: identity });
+    }, [identity, state.organization, dispatch]);
+
     // Report edits upward. The baseline is the state the form opened with, so
     // an edit-and-undo correctly reads as pristine again.
     const pristineRef = useRef<string | null>(null);
-    const serializedState = JSON.stringify(state);
+    const serializedState = JSON.stringify(existingPipeline ? state : { ...state, organization: '' });
     if (pristineRef.current === null) pristineRef.current = serializedState;
     const isDirty = pristineRef.current !== serializedState;
     useEffect(() => { onDirtyChange?.(isDirty); }, [isDirty, onDirtyChange]);
@@ -131,8 +149,9 @@ const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
         try {
           const next = propsToFormState(props);
           // description/keywords are pipeline-record fields, not part of `props` —
-          // preserve whatever the user has in those inputs.
-          dispatch({ type: 'REPLACE', value: { ...next, description: state.description, keywords: state.keywords } });
+          // preserve whatever the user has in those inputs; the organization stays
+          // the identity whatever the JSON says.
+          dispatch({ type: 'REPLACE', value: { ...next, description: state.description, keywords: state.keywords, organization: identity ?? next.organization } });
           setValidationErrors({});
           return null;
         } catch (err) {
@@ -147,21 +166,32 @@ const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
       }
     };
 
+    // The names are checked as they are typed (the rest of the step on Next): a
+    // project or pipeline name the derived AWS names cannot carry says so at once.
+    const configErrors: Record<string, string> = { ...validationErrors };
+    const liveProject = state.project.trim() ? projectFieldError(state.project.trim(), state.organization.trim() || null) : null;
+    if (liveProject) configErrors.project = liveProject;
+    else if (state.project.trim()) delete configErrors.project;
+    const liveName = pipelineNameFieldError(state.pipelineName);
+    if (liveName) configErrors.pipelineName = liveName;
+    else delete configErrors.pipelineName;
+
     // Shared section renderers
     const pipelineConfigContent = (
       <PipelineConfigSection
         project={state.project}
         organization={state.organization}
         pipelineName={state.pipelineName}
+        identityFixed={!!existingPipeline}
+        pipelineNameLocked={existingPipeline?.pipelineNameLocked ?? false}
         onProjectChange={(v) => dispatch({ type: 'SET_CORE', field: 'project', value: v })}
-        onOrganizationChange={(v) => dispatch({ type: 'SET_CORE', field: 'organization', value: v })}
         onPipelineNameChange={(v) => dispatch({ type: 'SET_CORE', field: 'pipelineName', value: v })}
         description={state.description}
         keywords={state.keywords}
         onDescriptionChange={(v: string) => dispatch({ type: 'SET_DESCRIPTION', value: v })}
         onKeywordsChange={(v: string) => dispatch({ type: 'SET_KEYWORDS', value: v })}
         disabled={disabled}
-        errors={validationErrors}
+        errors={configErrors}
       >
         <CollapsibleSection title="Global metadata" hasContent={state.global.length > 0}>
           <div className="mt-3">

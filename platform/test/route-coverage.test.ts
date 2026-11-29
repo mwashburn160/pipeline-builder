@@ -258,6 +258,12 @@ const EXCEPTIONS: RouteCoverageException[] = [
     reason: 'Internal batch id→name resolver — gated by requireServicePrincipal on the route (never reachable by a user token) and returns only id→name; nothing is written.',
   },
   {
+    method: 'GET',
+    path: '/organization/:id/pipeline-organization',
+    waive: 'permission',
+    reason: 'Internal read for the pipeline service — gated by requireServicePrincipal on the route (never reachable by a user token); returns only the org\'s slug, its root\'s slug and the pipeline organization identity they make. Nothing is written.',
+  },
+  {
     path: /^GET \/organization\/:id\/(parent|seat-usage|support-usage|feature-entitlements)$/,
     waive: 'permission',
     reason: 'Least-privilege internal reads for peer services: a service token must be a named caller (seat/support-usage and feature-entitlements: billing only, via serviceOrUserGates + requireInternalService), a user must pass canAdministerOrg(targetOrg) in the controller — a two-way check on the path org that no static permission gate can express.',

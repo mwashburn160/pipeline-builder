@@ -9,12 +9,15 @@
 
 import {
   actorId,
+  CODEPIPELINE_NAME_MAX_LENGTH,
   createComplianceClient,
-  defaultPipelineName,
   ErrorCode,
   errorMessage,
   isSystemAdmin,
+  maxProjectLength,
   pickDefined,
+  pipelineNameError,
+  projectNameError,
   pickRuleAttributes,
   resolveVisibility,
   userHasPermission,
@@ -25,14 +28,16 @@ import {
   toolchainReleasePin,
   withProposalProvenance,
 } from '@pipeline-builder/api-core';
-import { replaceNonAlphanumeric } from '@pipeline-builder/pipeline-core';
+import { deployedPipelineNames, replaceNonAlphanumeric, resolvePipelineProps } from '@pipeline-builder/pipeline-core';
 import type { Request } from 'express';
 import type { z } from 'zod';
+import { organizationMismatch, pipelineOrganizationOf } from './pipeline-organization.js';
 import { validatePipelineTemplates } from './pipeline-template-validator.js';
 import { formatContractViolations, recordPipelineResolution } from './plugin-contract-check.js';
 import { checkPipelinePlugins, type PluginWarning } from './plugin-save-check.js';
 import { electionRefusal } from './remediation-settings.js';
 import { checkToolchainPin } from './toolchain-pin-check.js';
+import { pipelineRegistryService } from '../services/pipeline-registry-service.js';
 import { pipelineService, type Pipeline, type PipelineInsert } from '../services/pipeline-service.js';
 
 export type PipelineCreateBody = z.infer<typeof PipelineCreateSchema>;
@@ -115,46 +120,211 @@ export interface PreparedPipelineCreate {
   organization: string;
   pipelineName: string;
   visibility: ReturnType<typeof resolveVisibility>;
-  /** The props as stored: the body's raw project / organization / pipelineName copied in. */
+  /** The props as stored: the body's raw project, the org identity and any pipelineName copied in. */
   props: PipelineCreateBody['props'];
 }
 
+/** The CodePipeline + stack names a pipeline row deploys as (null when they cannot be derived). */
+function namesOf(row: { pipelineName?: string | null; project: string; organization: string; props?: unknown }): { pipelineName: string; stackName: string } | null {
+  try {
+    return deployedPipelineNames({
+      pipelineName: row.pipelineName ?? null,
+      project: row.project,
+      organization: row.organization,
+      props: (row.props ?? null) as Record<string, unknown> | null,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** The resolved (`{{ … }}`-substituted) project of `props`, as the synth names the pipeline from it. */
+function resolvedProject(props: Record<string, unknown>, fallback: string): string {
+  try {
+    const value = resolvePipelineProps(props).project;
+    return typeof value === 'string' ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** 400 PIPELINE_NAME_INVALID for a project / pipeline name the derived AWS names cannot carry, or null. */
+function nameRefusal(project: string, organization: string, pipelineName: string | undefined): PipelineWriteRejection | null {
+  const projectError = projectNameError(project, organization);
+  if (projectError) {
+    return {
+      status: 400,
+      code: ErrorCode.PIPELINE_NAME_INVALID,
+      message: projectError,
+      details: { field: 'project', maxLength: Math.max(0, maxProjectLength(organization, project.trim() || undefined)) },
+    };
+  }
+  if (pipelineName !== undefined) {
+    const nameError = pipelineNameError(pipelineName);
+    if (nameError) {
+      return { status: 400, code: ErrorCode.PIPELINE_NAME_INVALID, message: nameError, details: { field: 'pipelineName', maxLength: CODEPIPELINE_NAME_MAX_LENGTH } };
+    }
+  }
+  return null;
+}
+
+/** 409 PIPELINE_IDENTITY_FROZEN: a registered pipeline's names would change. */
+function frozenRefusal(current: { pipelineName: string; stackName: string }, next: { pipelineName: string; stackName: string }): PipelineWriteRejection {
+  return {
+    status: 409,
+    code: ErrorCode.PIPELINE_IDENTITY_FROZEN,
+    message: `This pipeline is deployed as CodePipeline "${current.pipelineName}" (stack "${current.stackName}"), so its `
+      + `project, organization and pipeline name are fixed: this change would deploy it as "${next.pipelineName}" `
+      + `(stack "${next.stackName}"), a NEW stack, and orphan the deployed one. Create a new pipeline instead.`,
+    details: { current, next },
+  };
+}
+
+/** Whether the pipeline has a registry row (it was deployed, or registered as deployed). */
+async function isRegistered(pipelineId: string, orgId: string): Promise<boolean> {
+  return (await pipelineRegistryService.findByPipelineId(pipelineId, orgId)) !== null;
+}
+
 /**
- * Resolve visibility and normalize the project/organization slot. Runs BEFORE
- * any quota is reserved, so a bad name never burns a `pipelines` slot.
+ * Resolve visibility and the pipeline's identity, and refuse a create whose
+ * identity cannot stand. Runs BEFORE any quota is reserved, so a bad name
+ * never burns a `pipelines` slot.
+ *
+ *  - The ORGANIZATION is the caller's org identity (platform's slug; a team's
+ *    `<root>-<team>`, see `pipelineOrganizationOf`), set in the record and in
+ *    props. A different one submitted (top-level or in props) is a 400
+ *    PIPELINE_ORGANIZATION_MISMATCH; platform unreachable is a 503.
+ *  - The PROJECT (its resolved value, for a `{{ … }}` one) and any explicit
+ *    pipeline name must fit the derived AWS names: 400 PIPELINE_NAME_INVALID.
+ *  - A project whose sanitized slot is held by a pipeline with a DIFFERENT raw
+ *    project (`spring-boot` vs `spring_boot`) is a 409
+ *    PIPELINE_PROJECT_COLLISION: the two would deploy different stacks from one
+ *    slot.
+ *  - An `?upsert=true` over a REGISTERED pipeline that would change its derived
+ *    names is a 409 PIPELINE_IDENTITY_FROZEN.
  *
  * Unspecified visibility defaults to `org`, NOT `private`: a pipeline is a team
  * asset that deploys shared infrastructure, so creating one must not hide it
  * from the team. A personal draft stays available, but opt-in.
  */
-export function preparePipelineCreate(req: Request, body: PipelineCreateBody): PreparedPipelineCreate | { error: string } {
+export async function preparePipelineCreate(
+  req: Request,
+  body: PipelineCreateBody,
+  orgId: string,
+  opts: { upsert?: boolean } = {},
+): Promise<PreparedPipelineCreate | { rejection: PipelineWriteRejection }> {
   const visibility = resolveVisibility(req, body.visibility, 'pipelines:publish', 'org');
-  const project = replaceNonAlphanumeric(body.project, '_').toLowerCase();
-  const organization = replaceNonAlphanumeric(body.organization, '_').toLowerCase();
-
-  if (!project.replace(/_/g, '') || !organization.replace(/_/g, '')) {
-    return { error: 'Project and organization must contain alphanumeric characters' };
-  }
+  const organization = await pipelineOrganizationOf(orgId);
+  const mismatch = organizationMismatch([body.organization, body.props.organization], organization, 'create');
+  if (mismatch) return { rejection: mismatch };
 
   // The synth (pipeline-core PipelineConfiguration) names the stack and the
-  // CodePipeline from the stored PROPS, so the body's identity goes into them
-  // (raw, as the CLI's buildCreatePayload does): a record named differently from
-  // its props would name a pipeline that is never deployed.
+  // CodePipeline from the stored PROPS, so the identity goes into them (the
+  // project raw, as the CLI's buildCreatePayload does): a record named
+  // differently from its props would name a pipeline that is never deployed.
   const props = {
     ...body.props,
     project: body.project,
-    organization: body.organization,
+    organization,
     ...(body.pipelineName !== undefined ? { pipelineName: body.pipelineName } : {}),
   };
-  return {
-    project,
-    organization,
-    // The same name the synth derives from these props (from the RAW pair,
-    // including the disambiguating hash for a lossy derivation).
-    pipelineName: props.pipelineName ?? defaultPipelineName(body.organization, body.project),
-    visibility,
-    props,
-  };
+  const refusal = nameRefusal(resolvedProject(props, body.project), organization, props.pipelineName);
+  if (refusal) return { rejection: refusal };
+
+  const project = replaceNonAlphanumeric(body.project, '_').toLowerCase();
+  // The identity is already a lowercase slug (or two joined by `-`): the slot
+  // keeps it as is, so the record names the same organization its props do.
+  const slotOrganization = organization.toLowerCase();
+  if (!project.replace(/_/g, '')) {
+    return { rejection: { status: 400, code: ErrorCode.PIPELINE_NAME_INVALID, message: 'Project must contain alphanumeric characters', details: { field: 'project' } } };
+  }
+  // The names the synth derives from these props, including the
+  // disambiguating hash for a lossy derivation.
+  const names = namesOf({ project: body.project, organization, props });
+  if (!names) return { rejection: { status: 400, code: ErrorCode.PIPELINE_NAME_INVALID, message: 'The pipeline\'s names cannot be derived from its project and organization', details: { field: 'project' } } };
+
+  const existing = await pipelineService.findOneBySlot(project, slotOrganization, orgId);
+  if (existing) {
+    const storedProject = (existing.props as unknown as Record<string, unknown> | null)?.project;
+    const existingProject = typeof storedProject === 'string' ? storedProject : existing.project;
+    if (existingProject.toLowerCase() !== body.project.toLowerCase()) {
+      return {
+        rejection: {
+          status: 409,
+          code: ErrorCode.PIPELINE_PROJECT_COLLISION,
+          message: `Project "${body.project}" collides with this organization's existing project "${existingProject}": both map to `
+            + `the slot "${project}", but they deploy different stacks. Use "${existingProject}" to change that pipeline, or pick a `
+            + 'project name that differs in more than its punctuation.',
+          details: { existingProject, slot: project, pipelineId: existing.id },
+        },
+      };
+    }
+    if (opts.upsert && !existing.deletedAt && await isRegistered(existing.id, orgId)) {
+      const current = namesOf(existing);
+      if (current && (current.pipelineName !== names.pipelineName || current.stackName !== names.stackName)) {
+        return { rejection: frozenRefusal(current, names) };
+      }
+    }
+  }
+
+  return { project, organization: slotOrganization, pipelineName: names.pipelineName, visibility, props };
+}
+
+/**
+ * Why an update may not touch the pipeline's identity, or null:
+ *
+ *  - props naming another organization: 400 PIPELINE_ORGANIZATION_MISMATCH
+ *    (the organization is fixed at create);
+ *  - props naming another project (other than by case): 400
+ *    PIPELINE_PROJECT_IMMUTABLE (the project is the pipeline's slot);
+ *  - a project / pipeline name the derived names cannot carry: 400
+ *    PIPELINE_NAME_INVALID;
+ *  - once the pipeline is REGISTERED, any change to its derived CodePipeline or
+ *    stack name (a rename, a `{{ … }}` project resolving differently): 409
+ *    PIPELINE_IDENTITY_FROZEN — a new stack would be deployed and the old one
+ *    orphaned.
+ *
+ * `update` is the aligned column write (alignPipelineUpdateIdentity's `data`).
+ * Props without an organization get the stored one (mutates `update.props`).
+ */
+export async function pipelineUpdateIdentityRefusal(
+  existing: Pick<Pipeline, 'id' | 'project' | 'organization' | 'pipelineName' | 'props'>,
+  update: Record<string, unknown>,
+  orgId: string,
+): Promise<PipelineWriteRejection | null> {
+  const newProps = update.props as Record<string, unknown> | undefined;
+  if (newProps === undefined && update.pipelineName === undefined) return null;
+  const storedProps = (existing.props ?? {}) as unknown as Record<string, unknown>;
+  const storedOrganization = typeof storedProps.organization === 'string' ? storedProps.organization : existing.organization;
+  const storedProject = typeof storedProps.project === 'string' ? storedProps.project : existing.project;
+
+  if (newProps !== undefined) {
+    const mismatch = organizationMismatch([newProps.organization as string | undefined], storedOrganization, 'update');
+    if (mismatch) return mismatch;
+    newProps.organization = storedOrganization;
+    const nextProject = typeof newProps.project === 'string' ? newProps.project : storedProject;
+    if (nextProject.toLowerCase() !== storedProject.toLowerCase()) {
+      return {
+        status: 400,
+        code: ErrorCode.PIPELINE_PROJECT_IMMUTABLE,
+        message: `A pipeline's project is set when it is created: this one's is "${storedProject}", not "${nextProject}". `
+          + 'Create a new pipeline for another project.',
+        details: { expected: storedProject, submitted: nextProject },
+      };
+    }
+  }
+
+  const nextProps = newProps ?? { ...storedProps, ...(update.pipelineName !== undefined ? { pipelineName: update.pipelineName } : {}) };
+  const refusal = nameRefusal(resolvedProject(nextProps, storedProject), storedOrganization, nextProps.pipelineName as string | undefined);
+  if (refusal) return refusal;
+
+  if (!await isRegistered(existing.id, orgId)) return null;
+  const current = namesOf(existing);
+  const next = namesOf({ pipelineName: (update.pipelineName as string | undefined) ?? existing.pipelineName, project: existing.project, organization: existing.organization, props: nextProps });
+  if (current && next && (current.pipelineName !== next.pipelineName || current.stackName !== next.stackName)) {
+    return frozenRefusal(current, next);
+  }
+  return null;
 }
 
 /**

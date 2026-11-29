@@ -43,6 +43,8 @@ const ROOTS = ['api', 'frontend', 'packages', 'platform'];
 /** Wire shapes declared on BOTH sides, kept identical by this test. */
 const REGISTERED: ReadonlyArray<readonly [string, string, string]> = [
   ['ActionFailure', 'frontend/src/components/reports/types.ts', 'packages/pipeline-data/src/api/reporting/types.ts'],
+  // A registry row's recorded names (pipeline-data's registry schema, not importable).
+  ['DeployedNames', 'frontend/src/lib/api/domains/pipelines.ts', 'packages/pipeline-data/src/database/schema/pipeline.ts'],
   // Admin billing summary, per currency (api/billing, not importable).
   ['AdminBillingSummary', 'frontend/src/lib/api/domains/billing.ts', 'api/billing/src/helpers/billing-ledger.ts'],
   ['Alert', 'frontend/src/types/observability.ts', 'api/ops-center/src/observability/alertmanager-client.ts'],

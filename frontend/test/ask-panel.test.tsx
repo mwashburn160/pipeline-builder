@@ -208,7 +208,22 @@ describe('AskPanel', () => {
     expect(screen.getByRole('button', { name: /Create plugin/i })).not.toBeDisabled();
   });
 
-  it('disables Create for an incomplete draft (missing project/organization)', async () => {
+  it('a draft without an organization is complete: the server sets the org identity', async () => {
+    askAgentStream.mockReturnValue(gen([
+      { type: 'proposal', data: { kind: 'pipeline', props: { project: 'proj', synth: { plugin: { name: 'cdk-synth' } } } } },
+      { type: 'done' },
+    ]));
+    createPipeline.mockResolvedValue({ success: true, data: { pipeline: { id: 'p1' } } });
+    render(<AskPanel onClose={jest.fn<AnyFn>()} />);
+    fireEvent.change(screen.getByPlaceholderText(/Ask a question/i), { target: { value: 'make a pipeline' } });
+    fireEvent.click(screen.getByLabelText('Send'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Create pipeline/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Create pipeline/i }));
+    await waitFor(() => expect(createPipeline).toHaveBeenCalledTimes(1));
+    expect((createPipeline.mock.calls[0]![0] as Record<string, unknown>)).not.toHaveProperty('organization');
+  });
+
+  it('disables Create for an incomplete draft (missing project)', async () => {
     askAgentStream.mockReturnValue(gen([
       { type: 'proposal', data: { kind: 'pipeline', props: { pipelineName: 'x' } } },
       { type: 'done' },

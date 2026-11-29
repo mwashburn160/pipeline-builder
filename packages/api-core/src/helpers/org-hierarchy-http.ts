@@ -192,3 +192,33 @@ export async function fetchOrgMembership(
   const isMember = res.body?.data?.isMember;
   return typeof isMember === 'boolean' ? isMember : undefined;
 }
+
+/** An org's pipeline organization identity, as platform reports it. */
+export interface PipelineOrganization {
+  /** The org's own (immutable) slug. */
+  slug: string;
+  /** The root ancestor's slug for a team; null for a top-level org. */
+  rootSlug: string | null;
+  /** `pipelineOrganizationIdentity(slug, rootSlug)` — what its pipelines are named after. */
+  organization: string;
+}
+
+/**
+ * Resolve the organization IDENTITY an org's pipelines carry via platform's
+ * `GET /organization/:id/pipeline-organization` (service principal only): a
+ * top-level org's slug, a team's `<root-slug>-<team-slug>`. FAIL-CLOSED: a
+ * non-2xx answer, a malformed body or a transport failure THROWS — a pipeline
+ * must never be named after a guess.
+ */
+export async function fetchPipelineOrganization(orgId: string, opts: OrgHierarchyHttpOptions = {}): Promise<PipelineOrganization> {
+  const { client, headers } = platformRequest(opts, orgId);
+  const path = `/organization/${encodeURIComponent(orgId)}/pipeline-organization`;
+  const res = await client.get<{ data?: { slug?: unknown; rootSlug?: unknown; organization?: unknown } }>(path, { headers, timeout: opts.timeout });
+  if (res.statusCode >= 400) throw new Error(`pipeline-organization lookup failed for ${orgId}: HTTP ${res.statusCode}`);
+  const data = res.body?.data;
+  if (!data || typeof data.slug !== 'string' || !data.slug || typeof data.organization !== 'string' || !data.organization
+    || (data.rootSlug !== null && typeof data.rootSlug !== 'string')) {
+    throw new Error(`pipeline-organization lookup failed for ${orgId}: malformed body`);
+  }
+  return { slug: data.slug, rootSlug: (data.rootSlug as string | null) ?? null, organization: data.organization };
+}

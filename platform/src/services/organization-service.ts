@@ -1,10 +1,10 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { isSystemOrgId, DEFAULT_TIER, PLAN_TIERS, SYSTEM_ORG_SLUG, tierAllowsTeams } from '@pipeline-builder/api-core';
+import { isSystemOrgId, DEFAULT_TIER, PLAN_TIERS, SYSTEM_ORG_SLUG, pipelineOrganizationIdentity, tierAllowsTeams } from '@pipeline-builder/api-core';
 import type { ClientSession, Types } from 'mongoose';
 import { RESERVED_ORG_NAME } from './auth-errors.js';
-import { ORG_NOT_FOUND, ORG_RESTORE_PLATFORM_DELETED, SYSTEM_ORG_DELETE_FORBIDDEN, ORG_SLUG_TAKEN } from './org-errors.js';
+import { ORG_NOT_FOUND, ORG_RESTORE_PLATFORM_DELETED, SYSTEM_ORG_DELETE_FORBIDDEN, ORG_SLUG_IMMUTABLE } from './org-errors.js';
 import { orgHierarchyService } from './org-hierarchy-service.js';
 import { applyAIProviderKeyUpdates, buildProvidersMap } from './organization-ai-secrets.js';
 import {
@@ -103,8 +103,8 @@ interface CreateOrgInput {
 interface UpdateOrgInput {
   name?: string;
   description?: string;
-  /** Explicit URL slug (self-serve identity edit). When present it wins over
-   *  the model's name-derived auto-slug; uniqueness is enforced here. */
+  /** The org's slug. It is set once, at creation, so only the stored value
+   *  (normalized) is accepted; any other is refused with ORG_SLUG_IMMUTABLE. */
   slug?: string;
 }
 
@@ -453,14 +453,40 @@ class OrganizationService {
   }
 
   /**
-   * Update name/description and/or slug. Returns null if not found; throws
-   * {@link ORG_SLUG_TAKEN} when an explicit slug collides with another org.
-   *
-   * An explicit `slug` is normalized (lower/trim), checked for uniqueness
-   * (excluding self), then set directly. Because the model's pre-validate hook
-   * regenerates the slug from `name` whenever `name` changes, an explicitly
-   * modified slug takes precedence there (the hook short-circuits on a dirty
-   * `slug`) so a simultaneous name+slug edit keeps the caller's slug.
+   * The organization IDENTITY an org's pipelines carry (api-core's
+   * `pipelineOrganizationIdentity`): a top-level org's slug, a team's
+   * `<root-slug>-<team-slug>` — the ROOT ancestor's slug, walked up
+   * `parentOrgId`, so every pipeline of the account starts with `<root-slug>-`
+   * and a runner the root shares admits it. Null for an unknown or
+   * soft-deleted org (or one whose ancestry is broken). Slugs are immutable, so
+   * the answer never changes for a live org.
+   */
+  async getPipelineOrganization(id: string): Promise<{ slug: string; rootSlug: string | null; organization: string } | null> {
+    type Row = { slug?: string; parentOrgId?: unknown; deletedAt?: Date | null } | null;
+    const read = (orgId: string) => Organization.findById(toOrgId(orgId)).select('slug parentOrgId deletedAt').lean() as Promise<Row>;
+    const org = await read(id);
+    if (!org || org.deletedAt || !org.slug) return null;
+    let rootSlug: string | null = null;
+    let parent = org.parentOrgId ? String(org.parentOrgId) : null;
+    // Bounded: nesting is one level today; the cap only guards a cycle.
+    for (let depth = 0; parent && depth < 10; depth++) {
+      const ancestor = await read(parent);
+      if (!ancestor?.slug) return null;
+      rootSlug = ancestor.slug;
+      parent = ancestor.parentOrgId ? String(ancestor.parentOrgId) : null;
+    }
+    if (parent) return null;
+    return { slug: org.slug, rootSlug, organization: pipelineOrganizationIdentity(org.slug, rootSlug) };
+  }
+
+  /**
+   * Update name and/or description. Returns null if not found; throws
+   * {@link ORG_SLUG_IMMUTABLE} when the body names a slug other than the stored
+   * one: a slug is set once, at creation (the model derives it from the first
+   * name), because it is the org's pipeline organization identity — it names
+   * every pipeline the org deploys and the prefixes its pipeline runners
+   * admit, so a change would strand them. The stored slug sent back unchanged
+   * is a no-op. A rename keeps the slug.
    */
   async update(id: string, body: UpdateOrgInput): Promise<{ organization: OrgIdentity; before: OrgIdentity } | null> {
     const org = await Organization.findById(toOrgId(id));
@@ -471,20 +497,10 @@ class OrganizationService {
     // The identity being replaced — the audit row's `before`.
     const before: OrgIdentity = { id: org._id.toString(), name: org.name, slug: org.slug, description: org.description || '' };
 
+    if (body.slug !== undefined && body.slug.trim().toLowerCase() !== org.slug) throw new Error(ORG_SLUG_IMMUTABLE);
     assertNotReservedOrgName(body.name);
     if (body.name !== undefined) org.name = body.name;
     if (body.description !== undefined) org.description = body.description;
-    if (body.slug !== undefined) {
-      const nextSlug = body.slug.trim().toLowerCase();
-      // Pre-empt the unique-index race with a clear typed error (the index is
-      // still the source of truth; handleControllerError maps any E11000 that
-      // slips through concurrently).
-      const clash = await Organization.findOne({ slug: nextSlug, _id: { $ne: org._id } })
-        .select('_id')
-        .lean();
-      if (clash) throw new Error(ORG_SLUG_TAKEN);
-      org.slug = nextSlug;
-    }
     await org.save();
 
     return {

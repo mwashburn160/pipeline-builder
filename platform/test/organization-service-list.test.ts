@@ -143,7 +143,7 @@ jest.unstable_mockModule('../src/models/index.js', () => ({
 }));
 
 const { organizationService } = await import('../src/services/organization-service.js');
-const { ORG_SLUG_TAKEN } = await import('../src/services/org-errors.js');
+const { ORG_SLUG_IMMUTABLE } = await import('../src/services/org-errors.js');
 
 
 // Build a chain matching Organization.find(...).populate(...).sort(...).skip(...).limit(...).lean()
@@ -433,8 +433,6 @@ describe('organizationService.update — self-serve identity (name/slug)', () =>
       save: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
     };
   }
-  const findOneReturns = (doc: unknown) =>
-    mockOrgFindOne.mockReturnValue({ select: () => ({ lean: () => Promise.resolve(doc) }) });
 
   it('returns null when the org does not exist', async () => {
     mockOrgFindById.mockResolvedValue(null);
@@ -455,27 +453,50 @@ describe('organizationService.update — self-serve identity (name/slug)', () =>
     });
   });
 
-  it('sets an explicit slug (normalized) when it is free', async () => {
+  it('refuses a slug change: a slug is set once, at creation', async () => {
     const org = makeOrgDoc({ _id: 'o1', slug: 'old' });
     mockOrgFindById.mockResolvedValue(org);
-    findOneReturns(null); // no collision
 
-    const result = await organizationService.update('o1', { slug: '  New-Slug  ' });
-
-    expect(mockOrgFindOne).toHaveBeenCalledWith({ slug: 'new-slug', _id: { $ne: 'o1' } });
-    expect(org.slug).toBe('new-slug');
-    expect(org.save).toHaveBeenCalled();
-    expect(result?.organization.slug).toBe('new-slug');
-    expect(result?.before.slug).toBe('old');
+    await expect(organizationService.update('o1', { slug: 'new-slug' })).rejects.toThrow(ORG_SLUG_IMMUTABLE);
+    expect(org.slug).toBe('old');
+    expect(org.save).not.toHaveBeenCalled();
   });
 
-  it('throws ORG_SLUG_TAKEN when the slug collides with another org', async () => {
-    const org = makeOrgDoc({ _id: 'o1', slug: 'old' });
+  it('accepts the stored slug back unchanged (normalized), with a rename', async () => {
+    const org = makeOrgDoc({ _id: 'o1', name: 'Old', slug: 'old' });
     mockOrgFindById.mockResolvedValue(org);
-    findOneReturns({ _id: 'other' }); // collision
 
-    await expect(organizationService.update('o1', { slug: 'taken' })).rejects.toThrow(ORG_SLUG_TAKEN);
-    expect(org.save).not.toHaveBeenCalled();
+    const result = await organizationService.update('o1', { name: 'Renamed', slug: '  OLD ' });
+
+    expect(org.slug).toBe('old');
+    expect(org.save).toHaveBeenCalled();
+    expect(result?.organization).toEqual({ id: 'o1', name: 'Renamed', slug: 'old', description: '' });
+  });
+});
+
+describe('organizationService.getPipelineOrganization — the identity an org\'s pipelines carry', () => {
+  // Chain: Organization.findById(toOrgId(id)).select(...).lean()
+  const orgs = (rows: Record<string, unknown>) =>
+    mockOrgFindById.mockImplementation((id: unknown) => ({ select: () => ({ lean: () => Promise.resolve(rows[String(id)] ?? null) }) }));
+
+  it('is the slug for a top-level org', async () => {
+    orgs({ root: { slug: 'acme', parentOrgId: null } });
+    expect(await organizationService.getPipelineOrganization('root')).toEqual({ slug: 'acme', rootSlug: null, organization: 'acme' });
+  });
+
+  it('is <root-slug>-<team-slug> for a team, walking to the ROOT ancestor', async () => {
+    orgs({
+      team: { slug: 'frontend', parentOrgId: 'mid' },
+      mid: { slug: 'eng', parentOrgId: 'root' },
+      root: { slug: 'acme', parentOrgId: null },
+    });
+    expect(await organizationService.getPipelineOrganization('team')).toEqual({ slug: 'frontend', rootSlug: 'acme', organization: 'acme-frontend' });
+  });
+
+  it('is null for an unknown or soft-deleted org', async () => {
+    orgs({ gone: { slug: 'gone', parentOrgId: null, deletedAt: new Date() } });
+    expect(await organizationService.getPipelineOrganization('missing')).toBeNull();
+    expect(await organizationService.getPipelineOrganization('gone')).toBeNull();
   });
 });
 

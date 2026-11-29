@@ -163,6 +163,11 @@ curl -X POST "$PLATFORM_BASE_URL/api/organization" \
   -d '{"name":"acme-platform","description":"Acme Platform Team"}'
 ```
 
+The org's **slug** is generated from its name (`Acme Platform` → `acmeplatform`, a
+number appended on a collision) and never changes: it is the organization every
+pipeline of the org is named after, and a team's pipelines are named
+`<root-slug>-<team-slug>` (see [Pipeline naming](developer-guide.md#pipeline-naming)).
+
 Nested **teams** (an org under a parent) are created from the **Members** page →
 **Create Team**. See [Org → Team Hierarchy](README.md#teams-org--team-hierarchy).
 

@@ -29,6 +29,9 @@ import api from '@/lib/api';
 import type { PipelineTemplate, TemplateInput, Visibility } from '@/types';
 import { pluginWarningsToast } from '@/lib/pipeline-security';
 import { useMutation } from '@/hooks/useMutation';
+import { FormField } from '@/components/ui/FormField';
+import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
+import { derivedPipelineNamePreview, pipelineNameFieldError, projectFieldError } from '@/lib/pipeline-naming';
 
 // Authoring modals and the recently-deleted panel load on first use.
 const RecentlyDeletedPanel = dynamic(() => import('@/components/RecentlyDeletedPanel').then((m) => m.RecentlyDeletedPanel), { ssr: false });
@@ -154,7 +157,12 @@ export default function TemplatesPage() {
     setInputValues(seed);
   };
 
-  const organization = user?.organizationName || user?.organizationId || '';
+  // The org's pipeline identity: shown read-only and never sent — the
+  // instantiate route sets it on the rendered props, as a create would.
+  const { organization } = usePipelineIdentity();
+  const trimmedProject = project.trim();
+  const projectError = trimmedProject ? projectFieldError(trimmedProject, organization) : null;
+  const nameError = pipelineNameFieldError(pipelineName);
 
   const instantiate = useMutation({
     fn: async (template: PipelineTemplate) => {
@@ -166,7 +174,6 @@ export default function TemplatesPage() {
       }
       const inst = await api.instantiatePipelineTemplate(template.id, {
         project: project.trim(),
-        organization,
         pipelineName: pipelineName.trim() || undefined,
         inputs,
       });
@@ -176,7 +183,6 @@ export default function TemplatesPage() {
 
       const created = await api.createPipeline({
         project: project.trim(),
-        organization,
         pipelineName: pipelineName.trim() || undefined,
         description: inst.data.description,
         keywords: inst.data.keywords,
@@ -206,6 +212,8 @@ export default function TemplatesPage() {
   const handleCreate = async () => {
     if (!selected) return;
     if (!project.trim()) { toast.error('Project is required'); return; }
+    if (projectError) { toast.error(projectError); return; }
+    if (nameError) { toast.error(nameError); return; }
     // Client-side input validation (server re-validates).
     for (const inp of selected.inputs || []) {
       const v = inputValues[inp.name];
@@ -367,14 +375,15 @@ export default function TemplatesPage() {
       {selected && (
         <Modal title={`Use “${selected.name}”`} onClose={() => (submitting ? undefined : setSelected(null))} maxWidth="max-w-lg" footer={modalFooter}>
           <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-fg-muted mb-1" htmlFor={`${uid}-project`}>Project <span className="text-danger">*</span></label>
-              <Input id={`${uid}-project`} value={project} onChange={(e) => setProject(e.target.value)} placeholder="my-service" disabled={submitting} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-fg-muted mb-1" htmlFor={`${uid}-pipeline-name`}>Pipeline name</label>
-              <Input id={`${uid}-pipeline-name`} value={pipelineName} onChange={(e) => setPipelineName(e.target.value)} placeholder="(defaults to org-project-pipeline)" disabled={submitting} />
-            </div>
+            <FormField label="Project *" id={`${uid}-project`} error={projectError ?? undefined}>
+              <Input value={project} onChange={(e) => setProject(e.target.value)} placeholder="my-service" disabled={submitting} />
+            </FormField>
+            <FormField label="Organization" id={`${uid}-organization`} hint="Your organization's pipeline name. Every pipeline it creates is named after it; it can't be changed.">
+              <Input value={organization ?? ''} readOnly placeholder="Loading…" />
+            </FormField>
+            <FormField label="Pipeline name" id={`${uid}-pipeline-name`} error={nameError ?? undefined} hint="Optional. Left empty, it is derived from the organization and project.">
+              <Input value={pipelineName} onChange={(e) => setPipelineName(e.target.value)} placeholder={derivedPipelineNamePreview(organization ?? '', project)} disabled={submitting} />
+            </FormField>
             <div>
               <label htmlFor="tpl-pipeline-visibility" className="block text-sm font-medium text-fg-muted mb-1">Pipeline visibility</label>
               <VisibilitySelect

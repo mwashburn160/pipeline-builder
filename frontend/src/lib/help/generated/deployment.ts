@@ -1,6 +1,6 @@
 // GENERATED FROM docs/aws-deployment.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: c6965008dad0676272c84a8967c44e32cc94c2cda405281534a9dfeda5966e61
+// SOURCE-SHA256: f9c5ed8abcd57ffe0f08b5e4e3dde318cd3d4a45a7d3ceacbc5141e4127d7ca5
 // SPDX-License-Identifier: Apache-2.0
 import { Server } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -2432,7 +2432,7 @@ export const deploymentTopic: HelpTopic = {
             ],
             [
               "Allowlist",
-              "--regions (default: the stack region) and --pipeline-prefix (default: your org's pipeline-name prefix, derived from its registered pipelines). --pipeline-prefix '*' covers every pipeline in those regions and needs --yes."
+              "--regions (default: the stack region) and --pipeline-prefix (default: your org's identity plus -, derived from its registered pipelines' default names: <root-slug>- for a top-level org, which admits every one of its teams' pipelines too; <root-slug>-<team-slug>- for a team's own runner, which admits only that team's. Slugs hold no hyphens, so a default prefix never matches another org's or team's pipelines). --pipeline-prefix '*' covers every pipeline in those regions and needs --yes."
             ],
             [
               "Logs",

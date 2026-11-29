@@ -16,7 +16,12 @@ import type { PipelineRemediationElection } from '@pipeline-builder/api-core/plu
  */
 export interface BuilderProps {
   project: string;
-  organization: string;
+  /**
+   * The org's pipeline identity (its slug, or `<root>-<team>`). Set by the
+   * server on create — optional on what the UI sends, always present on a
+   * stored pipeline.
+   */
+  organization?: string;
   pipelineName?: string;
   global?: Record<string, string | number | boolean>;
   /** Pipeline-level template variables, exposed to `{{ pipeline.vars.* }}`. */
@@ -35,7 +40,11 @@ export interface BuilderProps {
  */
 export interface CreatePipelineData {
   project: string;
-  organization: string;
+  /**
+   * Optional: the server sets the org's pipeline identity (the org slug, or
+   * `<root>-<team>`) and refuses a different value.
+   */
+  organization?: string;
   pipelineName?: string;
   description?: string;
   keywords?: string[];

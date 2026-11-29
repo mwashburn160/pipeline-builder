@@ -1,6 +1,6 @@
 // GENERATED FROM docs/templates.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: ca80349c377940cbcf31b5f50aaf8f14889dd69792f639e29a48011d9e72b4ab
+// SOURCE-SHA256: c4a742b208993a773bf3ef1d2d82363e059165664a19e74add87c443008f0ce6
 // SPDX-License-Identifier: Apache-2.0
 import { Braces } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -190,7 +190,7 @@ export const templatesTopic: HelpTopic = {
             ],
             [
               "pipeline.orgId / pipeline.organization",
-              "String — the pipeline's organization, sanitized the same way (not the org UUID)"
+              "String — the pipeline's organization: your org's identity (its slug; a team's <root-slug>-<team-slug>), not the org UUID"
             ],
             [
               "pipeline.pipelineName",

@@ -284,7 +284,14 @@ export const RoleConfigSchema = z.discriminatedUnion('type', [
  */
 const BuilderPropsSchema = z.object({
   project: z.string().min(1),
-  organization: z.string().min(1),
+  /**
+   * The pipeline's organization IDENTITY (its org's slug; a team's
+   * `<root-slug>-<team-slug>`). Never chosen by the caller: the pipeline
+   * service sets it (from the caller's org on create, the stored value on
+   * update) and refuses a different one with 400
+   * PIPELINE_ORGANIZATION_MISMATCH — so it may be omitted.
+   */
+  organization: z.string().min(1).optional(),
   pipelineName: z.string().optional(),
   global: z.record(z.string(), z.unknown()).optional(),
   defaults: z.record(z.string(), z.unknown()).optional(),
@@ -333,8 +340,17 @@ const BuilderPropsSchema = z.object({
  */
 export const PipelineCreateSchema = z.object({
   ...CatalogMetadataShape,
+  /**
+   * Checked against the naming limits (pipeline-naming.ts) by the pipeline
+   * service, on its resolved value: 400 PIPELINE_NAME_INVALID.
+   */
   project: z.string().min(1, 'Project is required'),
-  organization: z.string().min(1, 'Organization is required'),
+  /**
+   * Optional and never a choice: the service sets the caller's org identity
+   * (see `pipelineOrganizationIdentity`) here and in `props`. A different
+   * value is refused with 400 PIPELINE_ORGANIZATION_MISMATCH.
+   */
+  organization: z.string().min(1).optional(),
   pipelineName: z.string().min(1).optional(),
   description: z.string().optional(),
   keywords: z.array(z.string()).optional(),

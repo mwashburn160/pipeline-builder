@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { sendSuccess, sendBadRequest, ErrorCode, validateBody, errorMessage, verifyServicePrincipal, audited, AWS_REGION_PATTERN } from '@pipeline-builder/api-core';
+import { sendSuccess, sendBadRequest, ErrorCode, validateBody, errorMessage, verifyServicePrincipal, audited, AWS_REGION_PATTERN, CODEPIPELINE_NAME_MAX_LENGTH, CODEPIPELINE_NAME_PATTERN } from '@pipeline-builder/api-core';
 import { withRoute, incCounter, resetGauge, setGauge, type SSEManager } from '@pipeline-builder/api-server';
 import { CoreConstants } from '@pipeline-builder/pipeline-core';
 import { runWithTenantContext, reportingService, type EventSource, type IngestCaller, type IngestMetric } from '@pipeline-builder/pipeline-data';
@@ -38,6 +38,12 @@ const baseIngestFields = {
   // on the event row: it is what a first-event self-registration records as the
   // pipeline's region (trigger/cancel address the CodePipeline there).
   region: z.string().min(1).max(30).optional(),
+  // The CodePipeline name the event carried (`detail.pipeline`): the name the
+  // pipeline ACTUALLY deployed as. Not stored on the event row either: a
+  // first-event self-registration records it in place of the derived name. The
+  // bound is loose on purpose — a malformed name is dropped from the
+  // registration offer (see firstEventCandidates), never a 400 for the batch.
+  pipelineName: z.string().max(255).optional(),
   eventType: z.enum(['PIPELINE', 'STAGE', 'ACTION', 'BUILD']),
   // The columns' own bounds (VARCHAR(255)): past them the INSERT failed as a 500
   // the forwarder retries forever, rather than a 400 it can dead-letter.
@@ -165,10 +171,15 @@ function foldBuildPhases<E extends { buildPhases?: unknown; detail?: Record<stri
   return buildPhases === undefined ? rest : { ...rest, detail: { ...(rest.detail ?? {}), buildPhases } };
 }
 
-/** The ingest's region is a registration hint, never part of the stored event. */
-function dropRegion<E extends { region?: unknown }>(event: E): Omit<E, 'region'> {
-  const { region: _region, ...rest } = event;
+/** The ingest's region and CodePipeline name are registration hints, never part of the stored event. */
+function dropRegistrationHints<E extends { region?: unknown; pipelineName?: unknown }>(event: E): Omit<E, 'region' | 'pipelineName'> {
+  const { region: _region, pipelineName: _pipelineName, ...rest } = event;
   return rest;
+}
+
+/** A name CodePipeline itself would accept, else undefined (dropped, not recorded). */
+function codePipelineName(name: string | undefined): string | undefined {
+  return name && name.length <= CODEPIPELINE_NAME_MAX_LENGTH && CODEPIPELINE_NAME_PATTERN.test(name) ? name : undefined;
 }
 
 /**
@@ -184,11 +195,12 @@ const isPipelineUuid = (id: string): boolean => z.uuid().safeParse(id).success;
  * reading the pipeline's `pb.pipeline-id` tag) and that are pipeline UUIDs,
  * once each, with the first well-formed AWS region any of its events carried
  * (the region trigger/cancel later address, so a malformed one is dropped, not
- * recorded). None for a cross-tenant caller or one with no org: self-registration
+ * recorded) and the first well-formed CodePipeline name (the name it actually
+ * deployed as, which the registry records; a malformed one is dropped too). None for a cross-tenant caller or one with no org: self-registration
  * is confined to the orgs the events were authenticated for.
  */
 function firstEventCandidates(
-  events: ReadonlyArray<{ pipelineId: string; eventSource: string; region?: string }>,
+  events: ReadonlyArray<{ pipelineId: string; eventSource: string; region?: string; pipelineName?: string }>,
   unregisteredIds: readonly string[],
   caller: IngestCaller,
 ): FirstEventCandidate[] {
@@ -198,9 +210,14 @@ function firstEventCandidates(
   for (const e of events) {
     if (e.eventSource !== 'codepipeline' || !unregistered.has(e.pipelineId) || !isPipelineUuid(e.pipelineId)) continue;
     const region = e.region && AWS_REGION_PATTERN.test(e.region) ? e.region : undefined;
+    const pipelineName = codePipelineName(e.pipelineName);
     const seen = byId.get(e.pipelineId);
-    if (!seen) byId.set(e.pipelineId, { pipelineId: e.pipelineId, ...(region ? { region } : {}) });
-    else if (!seen.region && region) seen.region = region;
+    if (!seen) {
+      byId.set(e.pipelineId, { pipelineId: e.pipelineId, ...(region ? { region } : {}), ...(pipelineName ? { pipelineName } : {}) });
+      continue;
+    }
+    if (!seen.region && region) seen.region = region;
+    if (!seen.pipelineName && pipelineName) seen.pipelineName = pipelineName;
   }
   return [...byId.values()];
 }
@@ -354,7 +371,7 @@ export function createEventIngestRoutes(sseManager: SSEManager): Router {
     // see ReportingService.ingestEvents for the cross-tenant rationale
     const ingest = (batch: typeof events) => runWithTenantContext(
       { isSuperAdmin: true },
-      () => reportingService.ingestEvents(batch.map(dropRegion).map(foldFailure).map(foldCompute).map(foldBuildPhases), onMetric, caller),
+      () => reportingService.ingestEvents(batch.map(dropRegistrationHints).map(foldFailure).map(foldCompute).map(foldBuildPhases), onMetric, caller),
     );
     let result = await ingest(events);
 

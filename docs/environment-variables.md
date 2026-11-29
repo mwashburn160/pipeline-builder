@@ -1280,7 +1280,6 @@ on `:9001`, where the console lives at `/rustfs/console/`.
 | `MAX_PROMPT_LENGTH` | `5000` | Max AI prompt length |
 | `MAX_BULK_ITEMS` | `100` | Max items per bulk operation |
 | `MAX_EVENTS_PER_BATCH` | `100` | Max events per batch ingestion |
-| `PIPELINE_NAME_MAX_LENGTH` | `100` | Max pipeline name length |
 | `DEFAULT_PLUGIN_VERSION` | `1.0.0` | Version assigned to a plugin uploaded without one |
 | `INVITATION_EXPIRATION_DAYS` | `7` | Org invitation expiry |
 | `INVITATION_MAX_PENDING_PER_ORG` | `50` | Max pending invitations per org |

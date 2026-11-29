@@ -14,17 +14,24 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 const logger = createLogger('pipeline-registry');
 
+/** A registry row's `identity_mismatch`: the names the record derives vs. the names recorded. */
+export type RegistryIdentityMismatch = NonNullable<typeof schema.pipelineRegistry.$inferSelect['identityMismatch']>;
+
 export const PR_PIPELINE_NOT_OWNED = 'PR_PIPELINE_NOT_OWNED';
 export const PR_REGISTRY_OWNED_BY_OTHER_ORG = 'PR_REGISTRY_OWNED_BY_OTHER_ORG';
 
 export interface RegistryUpsertInput {
   pipelineId: string;
   orgId: string;
-  pipelineName: string;
-  region?: string;
-  project?: string;
-  organization?: string;
+  /**
+   * The names the pipeline ACTUALLY deployed as (the CLI's synth). Absent (the
+   * dashboard's Register dialog): the names its record derives. Either way the
+   * expected names are derived server-side, and a difference is recorded as
+   * the row's `identityMismatch`.
+   */
+  pipelineName?: string;
   stackName?: string;
+  region?: string;
   /**
    * The synth's step manifest. When present, the pipeline's stored
    * manifest is REPLACED with it in the same tx as the registry upsert; when
@@ -44,11 +51,10 @@ export interface RegistryUpsertInput {
 export interface DeploymentRegistration {
   pipelineId: string;
   orgId: string;
-  pipelineName: string;
-  stackName: string;
+  /** The names the pipeline actually deployed as; absent → the names its record derives (see {@link registryIdentity}). */
+  pipelineName?: string;
+  stackName?: string;
   region: string | null;
-  project?: string | null;
-  organization?: string | null;
   /**
    * The runner whose own job deployed the pipeline: the proof that links it
    * (`runner_id`, `linked`). Absent (the first event): an existing row is left
@@ -64,6 +70,11 @@ export interface DeploymentRegistration {
 /** What {@link PipelineRegistryService.registerDeployment} did. */
 export interface DeploymentRegistrationResult {
   registryId: string;
+  /** The names recorded (on an existing row left as it is: the ones it already holds). */
+  pipelineName: string;
+  stackName: string | null;
+  /** The recorded names vs. the derived ones, or null when they agree. */
+  identityMismatch: RegistryIdentityMismatch | null;
   /** THIS call inserted the row (what the caller audits). */
   inserted: boolean;
   /** The row now links the given runner. */
@@ -76,6 +87,8 @@ export interface DeploymentRegistrationResult {
 export interface FirstEventPipeline {
   pipelineId: string;
   region?: string;
+  /** The CodePipeline name the event carried: what the pipeline actually deployed as. */
+  pipelineName?: string;
 }
 
 /** A registry row a first-event registration INSERTED (what the caller audits). */
@@ -91,6 +104,41 @@ export interface FirstEventRegistration {
 }
 
 type Tx = Parameters<Parameters<typeof withTenantTx>[0]>[0];
+
+/** The pipeline-record columns the deployed names derive from. */
+const IDENTITY_COLUMNS = {
+  id: schema.pipeline.id,
+  deletedAt: schema.pipeline.deletedAt,
+  pipelineName: schema.pipeline.pipelineName,
+  project: schema.pipeline.project,
+  organization: schema.pipeline.organization,
+  props: schema.pipeline.props,
+} as const;
+
+type IdentityRow = { pipelineName: string | null; project: string; organization: string; props: unknown };
+
+/**
+ * The names a registration records and whether they are the expected ones.
+ * EXPECTED = `deployedPipelineNames` of the pipeline record (what the synth
+ * derives, and what pipeline runners address). ACTUAL = the names the caller
+ * saw deployed (the CLI's synth, the first event's CodePipeline name), each
+ * defaulting to the expected one. The actual names are recorded — they are the
+ * stack and CodePipeline that exist — and a difference is kept as
+ * `identityMismatch: { expected, actual }`.
+ */
+export function registryIdentity(row: IdentityRow, actual: { pipelineName?: string; stackName?: string }): {
+  pipelineName: string; stackName: string; identityMismatch: RegistryIdentityMismatch | null;
+} {
+  const expected = deployedPipelineNames({
+    pipelineName: row.pipelineName,
+    project: row.project,
+    organization: row.organization,
+    props: (row.props ?? {}) as Record<string, unknown>,
+  });
+  const recorded = { pipelineName: actual.pipelineName ?? expected.pipelineName, stackName: actual.stackName ?? expected.stackName };
+  const same = recorded.pipelineName === expected.pipelineName && recorded.stackName === expected.stackName;
+  return { ...recorded, identityMismatch: same ? null : { expected, actual: recorded } };
+}
 
 /**
  * A registry row as the registry routes answer it: every column but the
@@ -305,7 +353,7 @@ class PipelineRegistryService {
    * for the caller's audit event, not the response.
    */
   async upsert(input: RegistryUpsertInput) {
-    const { pipelineId, orgId, pipelineName, region, project, organization, stackName, steps, parentOrgId } = input;
+    const { pipelineId, orgId, region, steps, parentOrgId } = input;
     // Listed versions the steps name, resolved (elevated, read-only) BEFORE the
     // tenant transaction below.
     const listed = steps ? await listedStepPlugins([...new Set(steps.map((s) => s.pluginId))], orgId, parentOrgId) : new Map<string, ManifestPlugin>();
@@ -320,7 +368,7 @@ class PipelineRegistryService {
       // so (`pipelineDeleted`), so a caller can tell the stack outlived its config.
       // A PURGED one has no row, and is refused below.
       const [pipeline] = await tx
-        .select({ id: schema.pipeline.id, deletedAt: schema.pipeline.deletedAt })
+        .select(IDENTITY_COLUMNS)
         .from(schema.pipeline)
         .where(and(
           eq(schema.pipeline.id, pipelineId),
@@ -328,6 +376,11 @@ class PipelineRegistryService {
         ));
       if (!pipeline) throw new Error(PR_PIPELINE_NOT_OWNED);
       const pipelineDeleted = pipeline.deletedAt !== null && pipeline.deletedAt !== undefined;
+      // The names come from the RECORD (expected) and the caller's deploy
+      // (actual) — never from typed input: project / organization are the
+      // record's own.
+      const { pipelineName, stackName, identityMismatch } = registryIdentity(pipeline, { pipelineName: input.pipelineName, stackName: input.stackName });
+      const { project, organization } = pipeline;
 
       const [existing] = await tx
         .select({ orgId: schema.pipelineRegistry.orgId })
@@ -346,6 +399,7 @@ class PipelineRegistryService {
           project,
           organization,
           stackName,
+          identityMismatch,
           lastDeployed: now,
         })
         .onConflictDoUpdate({
@@ -359,9 +413,10 @@ class PipelineRegistryService {
           set: {
             pipelineName,
             region: sql`COALESCE(excluded.region, ${schema.pipelineRegistry.region})`,
-            project: sql`COALESCE(excluded.project, ${schema.pipelineRegistry.project})`,
-            organization: sql`COALESCE(excluded.organization, ${schema.pipelineRegistry.organization})`,
-            stackName: sql`COALESCE(excluded.stack_name, ${schema.pipelineRegistry.stackName})`,
+            project,
+            organization,
+            stackName,
+            identityMismatch,
             lastDeployed: now,
             updatedAt: now,
           },
@@ -439,44 +494,54 @@ class PipelineRegistryService {
   private async registerDeploymentTx(tx: Tx, input: DeploymentRegistration): Promise<DeploymentRegistrationResult> {
     const { pipelineId, orgId } = input;
     const [pipeline] = await tx
-      .select({ id: schema.pipeline.id })
+      .select(IDENTITY_COLUMNS)
       .from(schema.pipeline)
       .where(and(eq(schema.pipeline.id, pipelineId), eq(schema.pipeline.orgId, orgId)));
     if (!pipeline) throw new Error(PR_PIPELINE_NOT_OWNED);
+    const identity = registryIdentity(pipeline, { pipelineName: input.pipelineName, stackName: input.stackName });
     const now = new Date();
+    const G = schema.pipelineRegistry;
     const [written] = await tx
       .insert(schema.pipelineRegistry)
       .values({
         pipelineId,
         orgId,
-        pipelineName: input.pipelineName,
+        pipelineName: identity.pipelineName,
         region: input.region,
-        project: input.project ?? null,
-        organization: input.organization ?? null,
-        stackName: input.stackName,
+        project: pipeline.project,
+        organization: pipeline.organization,
+        stackName: identity.stackName,
+        identityMismatch: identity.identityMismatch,
         lastDeployed: now,
       })
       .onConflictDoNothing({ target: schema.pipelineRegistry.pipelineId })
-      .returning({ id: schema.pipelineRegistry.id });
-    const G = schema.pipelineRegistry;
+      .returning({ id: schema.pipelineRegistry.id, pipelineName: G.pipelineName, stackName: G.stackName, identityMismatch: G.identityMismatch });
+    const names = (row: { pipelineName: string; stackName: string | null; identityMismatch: RegistryIdentityMismatch | null }) =>
+      ({ pipelineName: row.pipelineName, stackName: row.stackName, identityMismatch: row.identityMismatch ?? null });
     if (input.runnerId) {
+      // The runner's own job deployed it: what it deployed is what exists, so a
+      // deploy re-records the names (and the mismatch) on an existing row too.
       const [linked] = await tx.update(G)
-        .set({ runnerId: input.runnerId, runnerLinkStatus: 'linked', runnerLinkCheckedAt: now, runnerLinkDetail: null })
+        .set({
+          runnerId: input.runnerId,
+          runnerLinkStatus: 'linked',
+          runnerLinkCheckedAt: now,
+          runnerLinkDetail: null,
+          ...(written ? {} : {
+            pipelineName: identity.pipelineName, stackName: identity.stackName, identityMismatch: identity.identityMismatch, lastDeployed: now, updatedAt: now,
+          }),
+        })
         .where(and(eq(G.pipelineId, pipelineId), eq(G.orgId, orgId)))
-        .returning({ id: G.id });
+        .returning({ id: G.id, pipelineName: G.pipelineName, stackName: G.stackName, identityMismatch: G.identityMismatch });
       if (!linked) throw new Error(PR_REGISTRY_OWNED_BY_OTHER_ORG);
-      if (!written) {
-        await tx.update(schema.pipelineRegistry).set({ lastDeployed: now, updatedAt: now })
-          .where(and(eq(schema.pipelineRegistry.pipelineId, pipelineId), eq(schema.pipelineRegistry.orgId, orgId)));
-      }
-      return { registryId: linked.id, inserted: !!written, linked: true };
+      return { registryId: linked.id, inserted: !!written, linked: true, ...names(linked) };
     }
-    if (written) return { registryId: written.id, inserted: true, linked: false };
+    if (written) return { registryId: written.id, inserted: true, linked: false, ...names(written) };
     // Already there: ours (left as it is), or another org's (invisible under RLS).
-    const [existing] = await tx.select({ id: G.id, runnerId: G.runnerId }).from(G)
+    const [existing] = await tx.select({ id: G.id, runnerId: G.runnerId, pipelineName: G.pipelineName, stackName: G.stackName, identityMismatch: G.identityMismatch }).from(G)
       .where(and(eq(G.pipelineId, pipelineId), eq(G.orgId, orgId)));
     if (!existing) throw new Error(PR_REGISTRY_OWNED_BY_OTHER_ORG);
-    return { registryId: existing.id, inserted: false, linked: false };
+    return { registryId: existing.id, inserted: false, linked: false, ...names(existing) };
   }
 
   /**
@@ -501,13 +566,13 @@ class PipelineRegistryService {
     allowedOrgIds: string[],
   ): Promise<{ registered: string[]; inserted: FirstEventRegistration[] }> {
     const allowed = new Set(allowedOrgIds.map((o) => o.toLowerCase()));
-    const regionById = new Map<string, string | undefined>();
+    const eventById = new Map<string, FirstEventPipeline>();
     // Keyed as the rows come back (a uuid column reads lower case; a tag may carry any case).
     for (const p of pipelines) {
       const key = p.pipelineId.toLowerCase();
-      if (!regionById.has(key)) regionById.set(key, p.region);
+      if (!eventById.has(key)) eventById.set(key, p);
     }
-    const ids = [...regionById.keys()];
+    const ids = [...eventById.keys()];
     if (ids.length === 0 || allowed.size === 0) return { registered: [], inserted: [] };
 
     // Elevated reads by id: the pipelines may belong to any of the allowed orgs
@@ -515,15 +580,7 @@ class PipelineRegistryService {
     // a row registered to ANY org.
     const elevated = <T>(fn: (tx: Tx) => Promise<T>) => runWithTenantContext({ isSuperAdmin: true }, () => withTenantTx(fn));
     const [rows, existing] = await elevated(async (tx) => Promise.all([
-      tx.select({
-        id: schema.pipeline.id,
-        orgId: schema.pipeline.orgId,
-        deletedAt: schema.pipeline.deletedAt,
-        pipelineName: schema.pipeline.pipelineName,
-        project: schema.pipeline.project,
-        organization: schema.pipeline.organization,
-        props: schema.pipeline.props,
-      }).from(schema.pipeline).where(inArray(schema.pipeline.id, ids)),
+      tx.select({ ...IDENTITY_COLUMNS, orgId: schema.pipeline.orgId }).from(schema.pipeline).where(inArray(schema.pipeline.id, ids)),
       tx.select({ pipelineId: schema.pipelineRegistry.pipelineId, orgId: schema.pipelineRegistry.orgId })
         .from(schema.pipelineRegistry).where(inArray(schema.pipelineRegistry.pipelineId, ids)),
     ]));
@@ -540,30 +597,32 @@ class PipelineRegistryService {
         if (current === orgId.toLowerCase()) registered.push(row.id);
         continue;
       }
-      let names: { pipelineName: string; stackName: string };
+      const event = eventById.get(row.id);
+      // The event's CodePipeline name is what the pipeline actually deployed
+      // as; the stack name is not in the event, so it stays the derived one.
       try {
-        names = deployedPipelineNames({
-          pipelineName: row.pipelineName,
-          project: row.project,
-          organization: row.organization,
-          props: (row.props ?? {}) as unknown as Record<string, unknown>,
-        });
+        registryIdentity(row, {});
       } catch (err) {
         logger.warn('First-event registration skipped: deployed names not derivable', { pipelineId: row.id, error: errorMessage(err) });
         continue;
       }
-      const region = regionById.get(row.id) ?? null;
+      const region = event?.region ?? null;
       // THE shared idempotent upsert (no runner: an existing row is left as it
       // is), as the pipeline's OWN org, so RLS confines it there. A row another
       // org holds (registered concurrently) is simply not ours.
       let written: DeploymentRegistrationResult | null;
       try {
         written = await this.registerDeployment({
-          pipelineId: row.id, orgId, pipelineName: names.pipelineName, stackName: names.stackName, region, project: row.project, organization: row.organization,
+          pipelineId: row.id, orgId, region, ...(event?.pipelineName ? { pipelineName: event.pipelineName } : {}),
         });
       } catch (err) {
         if (errorMessage(err) !== PR_REGISTRY_OWNED_BY_OTHER_ORG && errorMessage(err) !== PR_PIPELINE_NOT_OWNED) throw err;
         written = null;
+      }
+      if (written?.identityMismatch) {
+        logger.warn('First-event registration: the pipeline deployed under other names than its record derives', {
+          pipelineId: row.id, expected: written.identityMismatch.expected, actual: written.identityMismatch.actual,
+        });
       }
       if (written) registered.push(row.id);
       if (written?.inserted) {
@@ -571,8 +630,8 @@ class PipelineRegistryService {
           registryId: written.registryId,
           pipelineId: row.id,
           orgId,
-          pipelineName: names.pipelineName,
-          stackName: names.stackName,
+          pipelineName: written.pipelineName,
+          stackName: written.stackName ?? '',
           region,
           project: row.project,
           organization: row.organization,
@@ -632,13 +691,22 @@ class PipelineRegistryService {
   async findRegistrationStatus(
     pipelineId: string,
     orgId: string,
-  ): Promise<{ registered: boolean; lastDeployed: string | null; stackName: string | null; region: string | null; hasEvents: boolean }> {
+  ): Promise<{
+      registered: boolean;
+      lastDeployed: string | null;
+      stackName: string | null;
+      region: string | null;
+      hasEvents: boolean;
+      /** The deployed names vs. the derived ones when they differ (pipeline runners can't operate it), else null. */
+      identityMismatch: RegistryIdentityMismatch | null;
+    }> {
     return withTenantTx(async (tx) => {
       const [row] = await tx
         .select({
           lastDeployed: schema.pipelineRegistry.lastDeployed,
           stackName: schema.pipelineRegistry.stackName,
           region: schema.pipelineRegistry.region,
+          identityMismatch: schema.pipelineRegistry.identityMismatch,
         })
         .from(schema.pipelineRegistry)
         .where(and(
@@ -654,13 +722,14 @@ class PipelineRegistryService {
         ))
         .limit(1);
       const hasEvents = events.length > 0;
-      if (!row) return { registered: false, lastDeployed: null, stackName: null, region: null, hasEvents };
+      if (!row) return { registered: false, lastDeployed: null, stackName: null, region: null, hasEvents, identityMismatch: null };
       return {
         registered: true,
         lastDeployed: row.lastDeployed ? row.lastDeployed.toISOString() : null,
         stackName: row.stackName ?? null,
         region: row.region ?? null,
         hasEvents,
+        identityMismatch: row.identityMismatch ?? null,
       };
     });
   }

@@ -30,10 +30,13 @@ describe('WIZARD_STEPS', () => {
 describe('validateStep', () => {
   it('should return pipeline errors for step 0', () => {
     const state = createInitialFormState();
-    // project and organization are empty — should produce errors
+    // project empty — an error; the organization is the server-set identity, never one;
+    // a typed pipeline name CodePipeline would refuse is step 0's too.
+    state.pipelineName = 'bad name';
     const errors = validateStep(state, 0);
     expect(errors.project).toBeDefined();
-    expect(errors.organization).toBeDefined();
+    expect(errors.organization).toBeUndefined();
+    expect(errors.pipelineName).toBeDefined();
     // Should NOT include synth or stages errors
     expect(Object.keys(errors).some(k => k.startsWith('synth'))).toBe(false);
     expect(Object.keys(errors).some(k => k.startsWith('stages'))).toBe(false);

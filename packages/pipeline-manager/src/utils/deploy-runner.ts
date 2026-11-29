@@ -9,7 +9,7 @@ import { resolveDeployRegion } from './aws-env.js';
 import { executeCdkShellCommand, resolveBoilerplatePath, spawnCdkShellCommand } from './cdk-utils.js';
 import { ensureOutputDirectory, printInfo, printKeyValue, printSection, printSuccess, printWarning } from './output-utils.js';
 import { withPropsFile } from './props-file.js';
-import { buildRegistryPayload, readStepManifest, writePendingIntent } from './registry.js';
+import { buildRegistryPayload, identityMismatchWarning, readStepManifest, writePendingIntent } from './registry.js';
 import { assertShellSafe, shellQuote } from '../config/cli.constants.js';
 import { type Pipeline } from '../types/index.js';
 
@@ -191,16 +191,18 @@ export async function registerPipeline(input: RegisterPipelineInput): Promise<bo
   // pending intent for `pipeline register` to drain later (STS lookups aren't retried).
   let payload;
   try {
+    // The names come from the cloud assembly just deployed (what is really in
+    // AWS), falling back to the synth's derivation.
     payload = await buildRegistryPayload(
       {
         id: pipeline.id,
-        orgId: pipeline.orgId,
         pipelineName: pipeline.pipelineName,
         project: pipeline.project,
         organization: pipeline.organization,
         props: pipeline.props,
       },
       region,
+      output,
     );
     // The synth's step manifest rides the same registration — and the
     // pending intent, so a retried registration still carries it.
@@ -214,8 +216,10 @@ export async function registerPipeline(input: RegisterPipelineInput): Promise<bo
   }
 
   try {
-    await input.client.post(`${input.pipelineUrl}/registry`, payload);
+    const res = await input.client.post(`${input.pipelineUrl}/registry`, payload);
     printSuccess('Pipeline registered for event reporting', { pipelineId: payload.pipelineId, steps: payload.steps?.length ?? 0 });
+    const mismatch = identityMismatchWarning(res);
+    if (mismatch) printWarning(mismatch);
     return true;
   } catch (regError) {
     if (!input.queueOnFailure) {

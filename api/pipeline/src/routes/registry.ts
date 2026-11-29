@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+  CODEPIPELINE_NAME_MAX_LENGTH,
+  CODEPIPELINE_NAME_PATTERN,
+  STACK_NAME_MAX_LENGTH,
   sendSuccess,
   sendBadRequest,
   sendError,
@@ -60,13 +63,14 @@ const PipelineRegistrySchema = z.object({
   // The pipeline's row id (a uuid column): anything else would reach the
   // ownership lookup as a Postgres cast error and answer 500, not 400.
   pipelineId: z.string().uuid('pipelineId must be a pipeline UUID'),
-  // Bounded by the registry columns: an over-long value is a 400, not a
-  // Postgres "value too long" 500.
-  pipelineName: z.string().min(1, 'pipelineName is required').max(255),
   region: z.string().max(30).optional(),
-  project: z.string().max(255).optional(),
-  organization: z.string().max(255).optional(),
-  stackName: z.string().max(255).optional(),
+  // The names the pipeline ACTUALLY deployed as (the CLI's synth). Omitted (the
+  // dashboard's Register dialog): the names its record derives. The expected
+  // names are always derived server-side (deployedPipelineNames), never typed:
+  // a difference is recorded as the row's `identityMismatch`. The project and
+  // organization are the record's own.
+  pipelineName: z.string().min(1).max(CODEPIPELINE_NAME_MAX_LENGTH).regex(CODEPIPELINE_NAME_PATTERN, 'pipelineName must be a CodePipeline name').optional(),
+  stackName: z.string().min(1).max(STACK_NAME_MAX_LENGTH).regex(/^[A-Za-z][A-Za-z0-9-]*$/, 'stackName must be a CloudFormation stack name').optional(),
   steps: z.array(StepManifestEntrySchema).max(MAX_MANIFEST_STEPS).optional(),
   /**
    * The pipeline runner picked in the dashboard's Register deployment dialog:
@@ -151,11 +155,9 @@ export function createRegistryRoutes(): Router {
       const { exposures, ...result } = await pipelineRegistryService.upsert({
         pipelineId: v.pipelineId,
         orgId,
-        pipelineName: v.pipelineName,
+        ...(v.pipelineName !== undefined ? { pipelineName: v.pipelineName } : {}),
+        ...(v.stackName !== undefined ? { stackName: v.stackName } : {}),
         region: v.region,
-        project: v.project,
-        organization: v.organization,
-        stackName: v.stackName,
         steps: v.steps,
         ...(req.user?.parentOrganizationId ? { parentOrgId: req.user.parentOrganizationId } : {}),
       });
@@ -175,11 +177,12 @@ export function createRegistryRoutes(): Router {
         targetId: v.pipelineId,
         details: {
           registryId: result.id,
-          pipelineName: v.pipelineName,
+          pipelineName: result.pipelineName,
           ...(v.region !== undefined ? { region: v.region } : {}),
-          ...(v.project !== undefined ? { project: v.project } : {}),
-          ...(v.organization !== undefined ? { organization: v.organization } : {}),
-          ...(v.stackName !== undefined ? { stackName: v.stackName } : {}),
+          ...(result.project ? { project: result.project } : {}),
+          ...(result.organization ? { organization: result.organization } : {}),
+          ...(result.stackName ? { stackName: result.stackName } : {}),
+          ...(result.identityMismatch ? { identityMismatch: result.identityMismatch } : {}),
           ...(result.manifestSteps !== undefined ? { manifestSteps: result.manifestSteps } : {}),
           ...(result.pipelineDeleted ? { pipelineDeleted: true } : {}),
           ...(v.runnerId ? { runnerId: v.runnerId, runnerLabel } : {}),
@@ -223,7 +226,7 @@ export function createRegistryRoutes(): Router {
         });
       }
 
-      return sendSuccess(res, 200, { registry: result, runnerLink: link.status });
+      return sendSuccess(res, 200, { registry: result, identityMismatch: result.identityMismatch ?? null, runnerLink: link.status });
     } catch (err) {
       const code = errorMessage(err);
       if (code === PR_PIPELINE_NOT_OWNED) {

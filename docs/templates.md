@@ -110,7 +110,7 @@ Plugin templates see a richer scope assembled per-synth from the pipeline invoki
 | Scope root | Available inside |
 |---|---|
 | `pipeline.projectName` / `pipeline.project` | String — the pipeline's project, sanitized (lowercase, non-alphanumerics → `_`) |
-| `pipeline.orgId` / `pipeline.organization` | String — the pipeline's `organization`, sanitized the same way (not the org UUID) |
+| `pipeline.orgId` / `pipeline.organization` | String — the pipeline's `organization`: your org's identity (its slug; a team's `<root-slug>-<team-slug>`), not the org UUID |
 | `pipeline.pipelineName` | String — the CodePipeline name (`pipelineName`, else the default derived from organization and project) |
 | `pipeline.metadata.*` | Any key set on the pipeline's `metadata` object |
 | `pipeline.vars.*` | Any key set on the pipeline's `vars` object |

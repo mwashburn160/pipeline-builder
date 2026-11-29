@@ -19,11 +19,12 @@ export function pipelineTemplatesApi(core: ApiCore) {
     /**
      * Render a template into a concrete pipeline `props` by supplying its declared
      * inputs. The returned props flow straight into `createPipeline` (the normal
-     * create path, where compliance + quota apply).
+     * create path, where compliance + quota apply). Their `organization` is the
+     * org's pipeline identity, set by the server.
      */
     instantiatePipelineTemplate: async (
       id: string,
-      body: { project: string; organization: string; pipelineName?: string; inputs?: Record<string, string | number | boolean> },
+      body: { project: string; pipelineName?: string; inputs?: Record<string, string | number | boolean> },
     ) => {
       return core.request<ApiResponse<{ props: BuilderProps; description?: string; keywords?: string[] }>>(
         `/api/pipeline-templates/${encodeURIComponent(id)}/instantiate`,

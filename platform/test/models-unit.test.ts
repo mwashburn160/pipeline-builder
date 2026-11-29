@@ -53,15 +53,14 @@ describe('Organization model', () => {
     const org = new Organization({ name: 'Acme Corp' });
     await org.validate().catch(() => undefined);
     expect(find).toHaveBeenCalled();
-    expect(org.slug).toBe('acme-corp');
+    expect(org.slug).toBe('acmecorp');
   });
 
   it('picks the next free slug when the base collides', async () => {
-    stubFind([{ slug: 'acme-corp' }]);
+    stubFind([{ slug: 'acmecorp' }]);
     const org = new Organization({ name: 'Acme Corp' });
     await org.validate().catch(() => undefined);
-    expect(org.slug).not.toBe('acme-corp');
-    expect(org.slug.startsWith('acme-corp')).toBe(true);
+    expect(org.slug).toBe('acmecorp2');
   });
 
   it('keeps an explicitly set slug', async () => {

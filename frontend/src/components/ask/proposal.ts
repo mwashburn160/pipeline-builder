@@ -400,7 +400,8 @@ export function proposalReady(p: Proposal): boolean {
   if (p.error) return false;
   switch (p.kind) {
     case 'pipeline':
-      return !!(p.props?.project && p.props?.organization);
+      // The organization is the org's pipeline identity, set by the server.
+      return !!p.props?.project;
     case 'plugin':
       return !!(p.config && p.dockerfile);
     case 'template':

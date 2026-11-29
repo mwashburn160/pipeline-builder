@@ -13,6 +13,7 @@ import {
   getOrganizationDescendants,
   getOrganizationNames,
   getOrganizationParent,
+  getOrganizationPipelineOrganization,
   updateOrganization,
   updateOrganizationIdentity,
   updateOrganizationTier,
@@ -193,6 +194,12 @@ router.get('/:id/descendants', requireAuth, getOrganizationDescendants);
  *  checked in the controller). Compliance's detached scheduled scans use it to
  *  evaluate parent `propagateToChildren` rules. */
 router.get('/:id/parent', requireAuth, getOrganizationParent);
+
+/** GET /:id/pipeline-organization — internal (service principal only): the
+ *  organization identity the org's pipelines are named after (its slug; a
+ *  team's `<root-slug>-<team-slug>`). The pipeline service sets it on every
+ *  pipeline it creates. */
+router.get('/:id/pipeline-organization', requireAuth, requireServicePrincipal, getOrganizationPipelineOrganization);
 
 /** PUT /organization/:id - Update organization (platform operators only).
  *  The system-org `orgs:manage` gate mirrors the controller's own check at the

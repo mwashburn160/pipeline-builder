@@ -3,10 +3,12 @@
 
 /**
  * The review half of the two AI pipeline-create modes (from a Git URL, from a
- * prompt): the streaming progress banner, the project / organization overrides,
- * the plugin review (swap any AI-selected plugin) and the generated-JSON preview.
- * `useGeneratedProps` carries the matching logic — rewriting a plugin reference
- * and applying the overrides to what the modal submits.
+ * prompt): the streaming progress banner, the project override (checked as it
+ * is typed) beside the read-only organization (the org's pipeline identity —
+ * the server refuses any other), the plugin review (swap any AI-selected
+ * plugin) and the generated-JSON preview. `useGeneratedProps` carries the
+ * matching logic — rewriting a plugin reference and applying the project and
+ * the identity to what the modal submits.
  */
 
 import { useCallback, useId, useState, type ReactNode } from 'react';
@@ -18,6 +20,7 @@ import { Input } from '@/components/ui/Input';
 import PluginNameCombobox from '@/components/pipeline/editors/PluginNameCombobox';
 import { applyPluginPick, pickName, type PluginPick } from '@/lib/plugin-installs';
 import { formatJSON } from '@/lib/constants';
+import { projectFieldError } from '@/lib/pipeline-naming';
 
 type PluginChange = (path: string, pluginName: string, pick: PluginPick | null) => void;
 
@@ -26,17 +29,19 @@ interface GeneratedPropsState {
   setGeneratedProps: (props: BuilderProps) => void;
   setPreviewJson: (json: string) => void;
   projectOverride: string;
-  organizationOverride: string;
+  /** The org's pipeline identity (null until loaded: the generated value, which the server set to it, stays). */
+  organization: string | null;
 }
 
 /**
  * `onPluginChange` rewrites the plugin at `synth` or `stages.<i>.steps.<j>`
  * (typing changes the name; a dropdown pick also rewrites publisher / filter)
  * and re-renders the preview; `withOverrides` is the config to submit, or null
- * before anything was generated.
+ * before anything was generated; `projectError` is why the project cannot be
+ * used (null when it can), which blocks Create.
  */
 export function useGeneratedProps({
-  generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organizationOverride,
+  generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
 }: GeneratedPropsState) {
   const onPluginChange = useCallback<PluginChange>((path, pluginName, pick) => {
     if (!generatedProps) return;
@@ -66,11 +71,14 @@ export function useGeneratedProps({
     ? {
       ...generatedProps,
       project: projectOverride.trim() || generatedProps.project,
-      organization: organizationOverride.trim() || generatedProps.organization,
+      organization: organization ?? generatedProps.organization,
     }
-    : null), [generatedProps, projectOverride, organizationOverride]);
+    : null), [generatedProps, projectOverride, organization]);
 
-  return { onPluginChange, withOverrides };
+  const project = projectOverride.trim() || generatedProps?.project || '';
+  const projectError = generatedProps && project ? projectFieldError(project, organization) : null;
+
+  return { onPluginChange, withOverrides, projectError };
 }
 
 /** Displays AI-selected plugins with combobox dropdowns for swapping. */
@@ -166,8 +174,8 @@ interface GeneratedConfigReviewProps {
   disabled?: boolean;
   projectOverride: string;
   setProjectOverride: (v: string) => void;
-  organizationOverride: string;
-  setOrganizationOverride: (v: string) => void;
+  /** The org's pipeline identity, shown read-only (null while it loads). */
+  organization: string | null;
   onPluginChange: PluginChange;
   /** Rendered between the plugin review and the preview (e.g. plugin status). */
   children?: ReactNode;
@@ -178,16 +186,17 @@ interface GeneratedConfigReviewProps {
 /** Overrides, plugin review and the generated-JSON preview. */
 export function GeneratedConfigReview({
   generatedProps, previewJson, generating, disabled,
-  projectOverride, setProjectOverride, organizationOverride, setOrganizationOverride,
+  projectOverride, setProjectOverride, organization,
   onPluginChange, children, regenerateHint,
 }: GeneratedConfigReviewProps) {
   const uid = useId();
   const locked = disabled || generating;
+  const projectError = projectOverride.trim() ? projectFieldError(projectOverride.trim(), organization) ?? undefined : undefined;
   return (
     <>
       {generatedProps && (
         <div className="grid grid-cols-2 gap-4">
-          <FormField label="Project">
+          <FormField label="Project" error={projectError}>
             <Input
               type="text"
               value={projectOverride}
@@ -197,14 +206,13 @@ export function GeneratedConfigReview({
               disabled={locked}
             />
           </FormField>
-          <FormField label="Organization">
+          <FormField label="Organization" hint="Every pipeline in your organization is named after it; it can't be changed.">
             <Input
               type="text"
-              value={organizationOverride}
-              onChange={(e) => setOrganizationOverride(e.target.value)}
-              placeholder="Organization name"
+              value={organization ?? ''}
+              readOnly
+              placeholder="Loading…"
               className="text-sm"
-              disabled={locked}
             />
           </FormField>
         </div>

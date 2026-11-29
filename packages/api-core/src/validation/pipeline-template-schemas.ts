@@ -65,7 +65,12 @@ export const PipelineTemplateUpdateSchema = z.object({
  */
 export const InstantiateTemplateSchema = z.object({
   project: z.string().min(1, 'Project is required'),
-  organization: z.string().min(1, 'Organization is required'),
+  /**
+   * Optional and never a choice: the rendered props get the caller's org
+   * identity, as a create sets it. A different value is refused with 400
+   * PIPELINE_ORGANIZATION_MISMATCH.
+   */
+  organization: z.string().min(1).optional(),
   pipelineName: z.string().min(1).optional(),
   inputs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 });

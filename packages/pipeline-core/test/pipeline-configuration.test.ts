@@ -164,7 +164,7 @@ describe('PipelineConfiguration', () => {
 
     it('generates pipeline name from org and project', () => {
       const config = new PipelineConfiguration(validProps());
-      expect(config.pipelineName).toBe('my_org-my_project-pipeline');
+      expect(config.pipelineName).toBe('my-org-my_project-pipeline');
     });
 
     it('keeps a clean pair\'s pipeline name unhashed', () => {

@@ -28,10 +28,15 @@ import { REPORTING_HTTP_TIMEOUT_MS } from '../helpers/report-helpers.js';
 
 const logger = createLogger('first-event-registration');
 
-/** A pipeline offered for registration, with the region its event came from. */
+/**
+ * A pipeline offered for registration, with the region its event came from and
+ * the CodePipeline name it carried (what the pipeline actually deployed as —
+ * recorded by the registry in place of the name derived from the record).
+ */
 export interface FirstEventCandidate {
   pipelineId: string;
   region?: string;
+  pipelineName?: string;
 }
 
 let client: InternalHttpClient | undefined;

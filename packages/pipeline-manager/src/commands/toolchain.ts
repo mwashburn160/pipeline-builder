@@ -59,7 +59,7 @@ export function toolchain(program: Command): void {
           [MANAGED_TOOLCHAIN.synth]: `${file.synth.imageRepository}@${file.synth.imageDigest}`,
           'File': out,
         });
-        printInfo('Deploy with', { command: `pipeline-manager pipeline deploy --local-spec <pipeline.json> --toolchain-file ${options.output}` });
+        printInfo('Deploy with', { spec: 'pipeline-manager pipeline get --id <pipeline-id> --output pipeline.json', command: `pipeline-manager pipeline deploy --local-spec pipeline.json --toolchain-file ${options.output}` });
       } catch (error) {
         handleError(error, ERROR_CODES.API_REQUEST, {
           debug: program.opts().debug,

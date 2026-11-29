@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-guide.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 9eff137471ca91f246024ef6b003f49b5f6ace7f545ae4f629e353b34087a393
+// SOURCE-SHA256: fb9cf84f437e75846f63bcff70ac2a5f459bfe88af625500b7e3fbc66d10dc35
 // SPDX-License-Identifier: Apache-2.0
 import { Code2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -152,7 +152,7 @@ export const developerGuideTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "import { PipelineBuilder } from '@pipeline-builder/pipeline-core/cdk';\n\nnew PipelineBuilder(stack, 'MyPipeline', {\n  project: 'my-app',\n  organization: 'my-team',\n  synth: {\n    source: { type: 'github', options: { repo: 'org/repo', branch: 'main' } },\n    plugin: { name: 'cdk-synth' },\n  },\n  stages: [\n    { stageName: 'Test', steps: [{ plugin: { name: 'jest' } }] },\n    { stageName: 'Security', steps: [{ plugin: { name: 'trivy' } }] },\n  ],\n});",
+          "content": "import { PipelineBuilder } from '@pipeline-builder/pipeline-core/cdk';\n\nnew PipelineBuilder(stack, 'MyPipeline', {\n  project: 'my-app',\n  organization: 'acme', // your org's identity (its slug) when the platform deploys it\n  synth: {\n    source: { type: 'github', options: { repo: 'org/repo', branch: 'main' } },\n    plugin: { name: 'cdk-synth' },\n  },\n  stages: [\n    { stageName: 'Test', steps: [{ plugin: { name: 'jest' } }] },\n    { stageName: 'Security', steps: [{ plugin: { name: 'trivy' } }] },\n  ],\n});",
           "language": "typescript"
         }
       ]
@@ -307,16 +307,54 @@ export const developerGuideTopic: HelpTopic = {
       ]
     },
     {
+      "id": "pipeline-naming",
+      "title": "Pipeline naming",
+      "blocks": [
+        {
+          "type": "text",
+          "content": "A pipeline's names come from two values, and the platform owns one of them:"
+        },
+        {
+          "type": "list",
+          "items": [
+            "organization is your org's identity, never chosen: a top-level org's"
+          ]
+        },
+        {
+          "type": "text",
+          "content": "slug (acme), a team's <root-slug>-<team-slug> (acme-frontend). A slug is 2–20 lowercase letters and digits starting with a letter, with no hyphens, set when the org is created and never changed. Every create path (the dashboard, upload, templates, the CLI, Ask) may omit it; a different one is refused (400 PIPELINE_ORGANIZATION_MISMATCH). GET /pipelines/identity answers yours."
+        },
+        {
+          "type": "list",
+          "items": [
+            "project is yours: a letter or digit, then letters, digits, -, _ and"
+          ]
+        },
+        {
+          "type": "text",
+          "content": "., short enough that the CodePipeline name fits AWS's 100 characters (400 PIPELINE_NAME_INVALID says the maximum for your identity). Two projects that differ only in punctuation (spring-boot, spring_boot) share a slot, so the second is refused (409 PIPELINE_PROJECT_COLLISION)."
+        },
+        {
+          "type": "text",
+          "content": "They derive the CodePipeline <organization>-<project>-pipeline (acme-frontend-web-pipeline) and the stack <project>-<organization>, both lowercase, with a short hash when a name holds other characters — see Pipeline stack names. Because a slug has no hyphen, a runner's default prefix (acme- for the org, acme-frontend- for a team's own runner) can't match another org's or team's pipelines."
+        },
+        {
+          "type": "text",
+          "content": "The project and organization never change on update (400 PIPELINE_PROJECT_IMMUTABLE, 400 PIPELINE_ORGANIZATION_MISMATCH), and once a pipeline is registered as deployed, nothing that changes its CodePipeline or stack name may change either (409 PIPELINE_IDENTITY_FROZEN): the new names would deploy a second stack and orphan the first. The registry records the names a pipeline actually deployed as and flags any that differ from these (identityMismatch); the pipeline page then warns that pipeline runners can't operate it."
+        }
+      ]
+    },
+    {
       "id": "complete-pipeline-example",
       "title": "Complete Pipeline Example",
       "blocks": [
         {
           "type": "text",
-          "content": "A full pipeline definition for a Spring Boot application:"
+          "content": "A full pipeline definition for a Spring Boot application (organization is omitted: the platform sets your org's identity):"
         },
         {
           "type": "code",
-          "content": "{\n  \"project\": \"my-api\",\n  \"organization\": \"backend-team\",\n  \"visibility\": \"public\",\n  \"props\": {\n    \"project\": \"my-api\",\n    \"organization\": \"backend-team\",\n    \"synth\": {\n      \"source\": {\n        \"type\": \"github\",\n        \"options\": { \"repo\": \"my-org/my-api\", \"branch\": \"main\", \"trigger\": \"AUTO\" }\n      },\n      \"plugin\": { \"name\": \"cdk-synth\" }\n    },\n    \"stages\": [\n      {\n        \"stageName\": \"Build\",\n        \"steps\": [{\n          \"plugin\": { \"name\": \"java-corretto\" },\n          \"metadata\": { \"GRADLE_TASK\": \"assemble\" },\n          \"timeout\": 30\n        }]\n      },\n      {\n        \"stageName\": \"Test\",\n        \"steps\": [{\n          \"plugin\": { \"name\": \"java-corretto\" },\n          \"metadata\": { \"GRADLE_TASK\": \"test\" },\n          \"timeout\": 45\n        }]\n      },\n      {\n        \"stageName\": \"Security\",\n        \"steps\": [\n          { \"plugin\": { \"name\": \"semgrep\" } },\n          { \"plugin\": { \"name\": \"trivy\" } }\n        ]\n      },\n      {\n        \"stageName\": \"Approval\",\n        \"steps\": [{\n          \"plugin\": { \"name\": \"manual-approval\" },\n          \"metadata\": { \"APPROVAL_COMMENT\": \"Deploy to production?\" }\n        }]\n      },\n      {\n        \"stageName\": \"Deploy\",\n        \"steps\": [{\n          \"plugin\": { \"name\": \"cdk-deploy\" }\n        }]\n      }\n    ]\n  }\n}",
+          "content": "{\n  \"project\": \"my-api\",\n  \"visibility\": \"public\",\n  \"props\": {\n    \"project\": \"my-api\",\n    \"synth\": {\n      \"source\": {\n        \"type\": \"github\",\n        \"options\": { \"repo\": \"my-org/my-api\", \"branch\": \"main\", \"trigger\": \"AUTO\" }\n      },\n      \"plugin\": { \"name\": \"cdk-synth\" }\n    },\n    \"stages\": [\n      {\n        \"stageName\": \"Build\",\n        \"steps\": [{\n          \"plugin\": { \"name\": \"java-corretto\" },\n          \"metadata\": { \"GRADLE_TASK\": \"assemble\" },\n          \"timeout\": 30\n        }]\n      },\n      {\n        \"stageName\": \"Test\",\n        \"steps\": [{\n          \"plugin\": { \"name\": \"java-corretto\" },\n          \"metadata\": { \"GRADLE_TASK\": \"test\" },\n          \"timeout\": 45\n        }]\n      },\n      {\n        \"stageName\": \"Security\",\n        \"steps\": [\n          { \"plugin\": { \"name\": \"semgrep\" } },\n          { \"plugin\": { \"name\": \"trivy\" } }\n        ]\n      },\n      {\n        \"stageName\": \"Approval\",\n        \"steps\": [{\n          \"plugin\": { \"name\": \"manual-approval\" },\n          \"metadata\": { \"APPROVAL_COMMENT\": \"Deploy to production?\" }\n        }]\n      },\n      {\n        \"stageName\": \"Deploy\",\n        \"steps\": [{\n          \"plugin\": { \"name\": \"cdk-deploy\" }\n        }]\n      }\n    ]\n  }\n}",
           "language": "json"
         },
         {

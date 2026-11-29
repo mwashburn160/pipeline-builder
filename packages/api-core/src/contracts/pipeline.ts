@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { CASCADE_LEG_AUTH, CascadeOrgParams, OrgPurgeResponse } from './cascade.js';
 import { defineInternalEndpoint } from './define.js';
 import { PerOrgKmsConfigSchema } from './platform.js';
+import { CODEPIPELINE_NAME_MAX_LENGTH, CODEPIPELINE_NAME_PATTERN } from '../types/pipeline-naming.js';
 import { AWS_REGION_PATTERN } from '../types/pipeline-runners.js';
 import { PIPELINE_REMEDIATION_UPGRADE_STATES, PLUGIN_REMEDIATION_ROLLOUTS } from '../types/plugin-remediation.js';
 
@@ -161,8 +162,11 @@ export const PIPELINE_INTERNAL = {
    * A pipeline registers only when its row exists, is NOT soft-deleted, and
    * belongs to one of `allowedOrgIds` — the orgs the ingest credential was
    * authenticated for (the same allow-list the ingest's foreign-org check
-   * uses). Names are derived as a CLI deploy derives them
-   * (pipeline-core `deployedPipelineNames`); `region` is the event's.
+   * uses). The CodePipeline name is the event's (`pipelineName`) when it
+   * carries one, else derived as a CLI deploy derives it (pipeline-core
+   * `deployedPipelineNames`), as is the stack name; `region` is the event's.
+   * A recorded name that differs from the derived one is kept, with the
+   * registry row's `identityMismatch` naming both.
    * Insert-if-absent: an existing row is never overwritten (a CLI
    * registration keeps its manifest and region), and concurrent calls insert
    * once and audit once (`pipeline.registry.register`, actor `system`,
@@ -190,6 +194,10 @@ export const PIPELINE_INTERNAL = {
         // Recorded as the registry row's region and later signed into runner hints:
         // an AWS region name only (reporting drops any other before calling).
         region: z.string().max(30).regex(AWS_REGION_PATTERN, 'region must be an AWS region name').optional(),
+        // The CodePipeline name the event carried (`detail.pipeline`): the name
+        // the pipeline ACTUALLY deployed as, recorded in place of the derived
+        // one, which is kept as `identityMismatch.expected` when they differ.
+        pipelineName: z.string().max(CODEPIPELINE_NAME_MAX_LENGTH).regex(CODEPIPELINE_NAME_PATTERN, 'pipelineName must be a CodePipeline name').optional(),
       }).strict()).min(1).max(MAX_FIRST_EVENT_PIPELINES),
     }).strict(),
     response: z.object({

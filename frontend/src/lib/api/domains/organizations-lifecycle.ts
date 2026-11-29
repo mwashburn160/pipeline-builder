@@ -102,10 +102,12 @@ export function organizationLifecycleApi(core: ApiCore) {
       return core.request<ApiResponse<OrganizationDetail>>(`/api/organization/${encodeURIComponent(id)}${buildQuery(params)}`, { signal: opts?.signal });
     },
 
-    /** PUT /organization/:id — sysadmin edit of an org's name, slug and/or
-     *  description (the only route that edits the description). Step-up gated:
-     *  the caller confirms in a `StepUpModal` and forwards its token. */
-    updateOrganization: async (id: string, data: { name?: string; slug?: string; description?: string }, stepUpToken?: string) => {
+    /** PUT /organization/:id — sysadmin edit of an org's name and/or
+     *  description (the only route that edits the description). The slug is
+     *  fixed at creation (a change is 400 ORG_SLUG_IMMUTABLE), so it is not
+     *  sent. Step-up gated: the caller confirms in a `StepUpModal` and forwards
+     *  its token. */
+    updateOrganization: async (id: string, data: { name?: string; description?: string }, stepUpToken?: string) => {
       return core.request<ApiResponse<{ organization: { id: string; name: string; slug: string; description: string } }>>(
         `/api/organization/${encodeURIComponent(id)}`,
         { method: 'PUT', body: JSON.stringify(data), headers: core.stepUpHeader(stepUpToken) },
@@ -118,10 +120,10 @@ export function organizationLifecycleApi(core: ApiCore) {
       return core.request<ApiResponse<{ organization: Organization }>>('/api/organization', { signal: opts?.signal });
     },
 
-    /** PATCH /organization/:id/identity — self-serve name/slug edit for an org
-     *  the caller administers (owner/admin, `org_settings:write`). Distinct from the
-     *  sysadmin-only PUT /organization/:id. Provide at least one of name/slug. */
-    updateOrganizationIdentity: async (id: string, data: { name?: string; slug?: string }) => {
+    /** PATCH /organization/:id/identity — self-serve rename of an org the
+     *  caller administers (owner/admin, `org_settings:write`). Distinct from the
+     *  sysadmin-only PUT /organization/:id. The slug is fixed at creation. */
+    updateOrganizationIdentity: async (id: string, data: { name: string }) => {
       return core.request<ApiResponse<{ organization: { id: string; name: string; slug: string; description: string } }>>(
         `/api/organization/${encodeURIComponent(id)}/identity`,
         {

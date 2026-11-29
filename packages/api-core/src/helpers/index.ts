@@ -38,5 +38,7 @@ export {
   fetchOrgDescendants,
   fetchOrgNames,
   fetchOrgMembership,
+  fetchPipelineOrganization,
+  type PipelineOrganization,
 } from './org-hierarchy-http.js';
 export * from './content-disposition.js';

@@ -201,6 +201,16 @@ describe('Settings → Organization sections', () => {
     expect(sectionNames()).not.toContain('Integrations');
   });
 
+  it('shows the org slug read-only: it is fixed at creation and names the org\'s pipelines', async () => {
+    as(ADMIN);
+    query = { tab: 'organization' };
+    render(<SettingsPage />);
+    const slug = await screen.findByDisplayValue('acme');
+    expect(slug).toHaveAttribute('readonly');
+    expect(screen.getByText(/can't be changed after the organization is created/)).toBeInTheDocument();
+    expect(screen.getByText(/runner pipeline-name prefixes/)).toBeInTheDocument();
+  });
+
   it('gives each section a one-line description', () => {
     as(ADMIN);
     query = { tab: 'organization', section: 'security' };

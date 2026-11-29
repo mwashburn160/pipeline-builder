@@ -5,7 +5,8 @@
  * The pipeline build flow, which no suite loaded before:
  *  - CreatePipelineModal: the Upload path end to end (pasted JSON → validated
  *    props → onSubmit with the chosen visibility, wrapper description/keywords
- *    lifted off), the compliance preview (pass, violations, and a refused
+ *    lifted off; the organization filled in with the org's pipeline identity,
+ *    a different one and an invalid project refused before anything is sent), the compliance preview (pass, violations, and a refused
  *    dry-run shown as a failure — never as a pass), and the AI tabs locked
  *    without the entitlement;
  *  - useFormBuilderState: the wizard's state → BuilderProps serialization and
@@ -44,7 +45,10 @@ jest.mock('@/components/pipeline/DeployPipelinePanel', () => ({
 const dryRunPipelineCompliance = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  default: { dryRunPipelineCompliance: (...a: unknown[]) => dryRunPipelineCompliance(...a) },
+  default: {
+    dryRunPipelineCompliance: (...a: unknown[]) => dryRunPipelineCompliance(...a),
+    getPipelineIdentity: async () => ({ success: true, data: { organization: 'acme' } }),
+  },
 }));
 
 import CreatePipelineModal from '@/components/pipeline/CreatePipelineModal';
@@ -98,9 +102,33 @@ describe('CreatePipelineModal — Upload path', () => {
     fireEvent.change(screen.getByLabelText('Pipeline Props (JSON)'), { target: { value: '{nope' } });
     fireEvent.click(screen.getByRole('button', { name: /Create/ }));
     expect(await screen.findByText(/Invalid JSON format/)).toBeInTheDocument();
-    paste({ project: 'web', synth: {} });
+    paste({ organization: 'acme', synth: {} });
     fireEvent.click(screen.getByRole('button', { name: /Create/ }));
-    expect(await screen.findByText(/must include "organization"/)).toBeInTheDocument();
+    expect(await screen.findByText(/must include "project"/)).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('fills in the org identity when the props carry no organization', async () => {
+    const { onSubmit } = renderModal();
+    openUpload();
+    const { organization: _omitted, ...withoutOrg } = PROPS;
+    paste(withoutOrg);
+    // The identity is read before Create: wait for the hint that shows it.
+    expect(await screen.findByText(/named after "acme"/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(PROPS, 'org', undefined, undefined));
+  });
+
+  it('refuses another organization and an invalid project, naming why', async () => {
+    const { onSubmit } = renderModal();
+    openUpload();
+    expect(await screen.findByText(/named after "acme"/)).toBeInTheDocument();
+    paste({ ...PROPS, organization: 'neubig' });
+    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    expect(await screen.findByText(/"organization" is "neubig", but pipelines here are named after "acme"/)).toBeInTheDocument();
+    paste({ ...PROPS, project: 'my app' });
+    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    expect(await screen.findByText(/Project must start with a letter or digit/)).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
@@ -176,13 +204,13 @@ describe('CreatePipelineModal — AI entitlement', () => {
 });
 
 describe('useFormBuilderState', () => {
-  it('derives the pipeline name from org + project until it is edited directly', () => {
+  it('leaves the pipeline name to the server unless it is typed', () => {
     const { result } = renderHook(() => useFormBuilderState());
     act(() => {
       result.current.dispatch({ type: 'SET_CORE', field: 'organization', value: 'acme' });
       result.current.dispatch({ type: 'SET_CORE', field: 'project', value: 'web' });
     });
-    expect(result.current.state.pipelineName).toBe('acme-web-pipeline');
+    expect(result.current.state.pipelineName).toBe('');
     act(() => { result.current.dispatch({ type: 'SET_CORE', field: 'pipelineName', value: 'custom' }); });
     expect(result.current.state.pipelineName).toBe('custom');
   });
@@ -193,7 +221,7 @@ describe('useFormBuilderState', () => {
     act(() => { props = result.current.assembleBuilderProps(); });
     expect(props).toBeNull();
     expect(result.current.validationErrors).toMatchObject({
-      project: expect.any(String), organization: expect.any(String),
+      project: expect.any(String),
       'synth.github.repo': expect.any(String), 'synth.plugin.name': expect.any(String),
     });
     // The preview path skips validation, so a half-built form can still be shown.
@@ -211,8 +239,9 @@ describe('useFormBuilderState', () => {
     let props: Record<string, unknown> | null = null;
     act(() => { props = result.current.assembleBuilderProps() as Record<string, unknown> | null; });
     expect(result.current.validationErrors).toEqual({});
+    expect(props).not.toHaveProperty('pipelineName');
     expect(props).toMatchObject({
-      project: 'web', organization: 'acme', pipelineName: 'acme-web-pipeline',
+      project: 'web', organization: 'acme',
       synth: { source: { type: 'github', options: expect.objectContaining({ repo: 'acme/web' }) }, plugin: expect.objectContaining({ name: 'cdk-synth' }) },
     });
 

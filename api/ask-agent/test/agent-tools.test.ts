@@ -672,31 +672,19 @@ describe('create proposals', () => {
     expect(plugin.post).not.toHaveBeenCalled();
   });
 
-  it('propose_pipeline_from_template names the pipeline after the org\'s display NAME, never its id or a model-supplied org', async () => {
-    pipeline.post.mockResolvedValue({ data: { props: { project: 'p', organization: 'acme-corp', synth: {} }, description: 'from template' } });
-    const out = await makeTools({ orgName: 'Acme Corp!' }).propose_pipeline_from_template.execute({
+  it('propose_pipeline_from_template sends NO organization: the pipeline service sets the org identity', async () => {
+    pipeline.post.mockResolvedValue({ data: { props: { project: 'p', organization: 'acme', synth: {} }, description: 'from template' } });
+    const out = await makeTools().propose_pipeline_from_template.execute({
       templateId: 't1', project: 'p', organization: 'attacker-org', inputs: { region: 'us-east-1' },
     }, {});
-    // `organization` is the stack-name segment (`{project}-{organization}`), not the
-    // tenant id: tenancy rides the caller's forwarded token.
+    // The organization names the pipeline's CodePipeline and stack, so it is the
+    // caller's org identity (slug), set server-side — never the display name, the
+    // org id or a model-supplied value.
     expect(pipeline.post).toHaveBeenCalledWith('/pipeline-templates/t1/instantiate', {
-      project: 'p', organization: 'acme-corp', inputs: { region: 'us-east-1' },
+      project: 'p', inputs: { region: 'us-east-1' },
     });
-    expect(out).toMatchObject({ kind: 'pipeline', description: 'from template' });
+    expect(out).toMatchObject({ kind: 'pipeline', description: 'from template', props: { organization: 'acme' } });
     expect(postedPaths()).not.toContain('/pipelines');
-  });
-
-  it('propose_pipeline_from_template falls back to the project slug when the token carries no org name', async () => {
-    pipeline.post.mockResolvedValue({ data: { props: { project: 'My App', synth: {} } } });
-    await call('propose_pipeline_from_template', { templateId: 't1', project: 'My App' });
-    expect(pipeline.post).toHaveBeenCalledWith('/pipeline-templates/t1/instantiate', { project: 'My App', organization: 'my-app' });
-  });
-
-  it('never uses the org id as the organization segment, even when the token\'s name IS the id', async () => {
-    pipeline.post.mockResolvedValue({ data: { props: {} } });
-    await makeTools({ orgId: '0f8fad5b-d9cb-469f-a165-70867728950e', orgName: '0f8fad5b-d9cb-469f-a165-70867728950e' })
-      .propose_pipeline_from_template.execute({ templateId: 't1', project: 'svc' }, {});
-    expect(pipeline.post).toHaveBeenCalledWith('/pipeline-templates/t1/instantiate', { project: 'svc', organization: 'svc' });
   });
 
   it('a delegated generation runs with the GENERATION timeout and is counted for the turn', async () => {

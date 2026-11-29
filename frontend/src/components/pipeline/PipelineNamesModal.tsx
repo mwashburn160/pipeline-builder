@@ -5,10 +5,8 @@ import { useId, useRef, useState } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { ErrorAlert } from '@/components/ui/ErrorAlert';
-
-/** The project and organization a pipeline is created with. */
-export interface PipelineNames { project: string; organization: string }
+import { FormField } from '@/components/ui/FormField';
+import { projectFieldError } from '@/lib/pipeline-naming';
 
 /**
  * The repository name in a Git URL — the default project name for a pipeline
@@ -33,33 +31,33 @@ export function repoNameFromGitUrl(url: string): string {
 
 /**
  * Asked on Create (Generate from Git) when the generated configuration has no
- * project or no organization: registering the pipeline, deploying it through a
- * pipeline runner and running it all need both, because they name its stack.
- * Opens on the defaults it is given (the repository's name, the org's name).
+ * project: registering the pipeline, deploying it through a pipeline runner and
+ * running it all need one, because it names its stack. Opens on the default it
+ * is given (the repository's name) and checks the project as it is typed
+ * against the shared naming limits. The organization is the org's pipeline
+ * identity, shown read-only: it is not a choice (the server refuses any other).
  */
-export function PipelineNamesModal({ initial, missing, onConfirm, onCancel }: {
-  initial: PipelineNames;
-  /** Which names the generated configuration left blank (said in the prompt). */
-  missing: Array<keyof PipelineNames>;
-  onConfirm: (names: PipelineNames) => void;
+export function PipelineNamesModal({ initialProject, organization, onConfirm, onCancel }: {
+  initialProject: string;
+  /** The org's pipeline identity (null while it loads). */
+  organization: string | null;
+  onConfirm: (project: string) => void;
   onCancel: () => void;
 }) {
   const uid = useId();
-  const [project, setProject] = useState(initial.project);
-  const [organization, setOrganization] = useState(initial.organization);
-  const [error, setError] = useState<string | null>(null);
+  const [project, setProject] = useState(initialProject);
+  const [submitted, setSubmitted] = useState(false);
   const firstRef = useRef<HTMLInputElement>(null);
 
-  const confirm = () => {
-    const names = { project: project.trim(), organization: organization.trim() };
-    if (!names.project || !names.organization) {
-      setError('Enter both a project name and an organization.');
-      return;
-    }
-    onConfirm(names);
-  };
+  const trimmed = project.trim();
+  // Live once there is something to check; "required" only once Create was pressed.
+  const error = trimmed || submitted ? projectFieldError(trimmed, organization) : null;
 
-  const which = missing.length === 2 ? 'project name or organization' : missing[0] === 'project' ? 'project name' : 'organization';
+  const confirm = () => {
+    setSubmitted(true);
+    if (projectFieldError(trimmed, organization)) return;
+    onConfirm(trimmed);
+  };
 
   return (
     <Modal
@@ -79,32 +77,26 @@ export function PipelineNamesModal({ initial, missing, onConfirm, onCancel }: {
         onSubmit={(e) => { e.preventDefault(); confirm(); }}
       >
         <p className="text-fg-muted">
-          The generated configuration has no {which}. Registering, deploying and running the pipeline through a
-          pipeline runner need both, so check them before it is created.
+          The generated configuration has no project name. Registering, deploying and running the pipeline through a
+          pipeline runner need one, so check it before the pipeline is created.
         </p>
-        <div>
-          <label className="label" htmlFor={`${uid}-project`}>Project name</label>
+        <FormField label="Project name" id={`${uid}-project`} error={error ?? undefined}>
           <Input
-            id={`${uid}-project`}
             ref={firstRef}
             value={project}
-            onChange={(e) => { setProject(e.target.value); setError(null); }}
+            onChange={(e) => setProject(e.target.value)}
             placeholder="my-app"
             autoComplete="off"
           />
-        </div>
-        <div>
-          <label className="label" htmlFor={`${uid}-organization`}>Organization</label>
-          <Input
-            id={`${uid}-organization`}
-            value={organization}
-            onChange={(e) => { setOrganization(e.target.value); setError(null); }}
-            placeholder="acme"
-            autoComplete="off"
-          />
-        </div>
-        {error && <ErrorAlert message={error} />}
-        {/* Enter in either field confirms. */}
+        </FormField>
+        <FormField
+          label="Organization"
+          id={`${uid}-organization`}
+          hint="Your organization's pipeline name. Every pipeline it creates is named after it; it can't be changed."
+        >
+          <Input value={organization ?? ''} readOnly placeholder="Loading…" />
+        </FormField>
+        {/* Enter in the field confirms. */}
         <button type="submit" hidden />
       </form>
     </Modal>

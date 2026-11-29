@@ -14,6 +14,18 @@ import type { AnyFn } from '@pipeline-builder/api-core/testing';
 import { routeHandler } from '@pipeline-builder/api-core/testing';
 import { apiCoreMock } from './helpers/mock-api-core.js';
 
+// The org identity (its platform lookup and the mismatch rule are covered in
+// pipeline-naming-pglite.test.ts): the identity here is `o`.
+const mockIdentity = 'o';
+jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
+  pipelineOrganizationOf: async () => mockIdentity,
+  organizationMismatch: () => null,
+}));
+// Registered? (the freeze rule) — no pipeline here is.
+jest.unstable_mockModule('../src/services/pipeline-registry-service.js', () => ({
+  pipelineRegistryService: { findByPipelineId: async () => null },
+}));
+
 const pipelines = { findById: jest.fn<AnyFn>(), update: jest.fn<AnyFn>(), setDefault: jest.fn<AnyFn>() };
 const templates = { findById: jest.fn<AnyFn>(), findByNameInOrg: jest.fn<AnyFn>(), update: jest.fn<AnyFn>() };
 
@@ -29,6 +41,8 @@ jest.unstable_mockModule('../src/services/pipeline-service.js', () => ({ pipelin
 jest.unstable_mockModule('../src/services/pipeline-template-service.js', () => ({ pipelineTemplateService: templates }));
 jest.unstable_mockModule('../src/helpers/pipeline-write.js', () => ({
   validatePipelineWrite: async () => ({ pluginWarnings: [] }),
+  // The identity rules have their own suite (pipeline-naming-pglite); a description edit touches none.
+  pipelineUpdateIdentityRefusal: async () => null,
   buildPipelineUpdateData: (_req: unknown, body: Record<string, unknown>) =>
     Object.fromEntries(Object.entries({ description: body.description }).filter(([, v]) => v !== undefined)),
   // `from-stored` stands for a rename alone (the helper's own suite covers when that is).

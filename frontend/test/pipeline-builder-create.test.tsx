@@ -12,6 +12,9 @@
  * What it pins:
  *  - each wizard step refuses to advance on its own errors, and shows them
  *    INLINE next to the field (role=alert) plus a count summary;
+ *  - the organization is the org's pipeline identity, read-only; the project
+ *    and a typed pipeline name are checked against the shared naming limits;
+ *    the pipeline name is left to the server's derivation unless typed;
  *  - an OIDC role without a `<host>:sub` trust condition is refused at step 1
  *    (it would trust every repository the provider issues tokens for);
  *  - every section's input reaches the assembled BuilderProps: identity,
@@ -26,6 +29,7 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
 import { apiFn, resetApiMock } from './helpers/apiMock';
+import { clearQueryCache } from '@/lib/query-cache';
 
 jest.mock('@/lib/api', () => require('./helpers/apiMock').apiMockModule());
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
@@ -83,6 +87,8 @@ async function openWizard() {
 
 beforeEach(() => {
   resetApiMock();
+  clearQueryCache();
+  apiFn('getPipelineIdentity').mockResolvedValue({ success: true, data: { organization: 'acme' } });
   mockAuthGuard({ user: { id: 'u1', organizationId: 'org-1' }, can: () => true });
   apiFn('listPipelines').mockResolvedValue({ success: true, data: { pipelines: [], pagination: { total: 0, limit: 25, offset: 0, hasMore: false } } });
   apiFn('listPlugins').mockResolvedValue({ success: true, data: { plugins: [SYNTH_PLUGIN], pagination: { hasMore: false } } });
@@ -97,9 +103,30 @@ describe('pipeline builder — step gates and inline errors', () => {
     const projectField = screen.getByLabelText('Project *').closest('.form-field') as HTMLElement;
     expect(within(projectField).getByRole('alert')).toHaveTextContent('Project is required');
     expect(screen.getByLabelText('Project *')).toHaveAttribute('aria-invalid', 'true');
-    const orgField = screen.getByLabelText('Organization *').closest('.form-field') as HTMLElement;
-    expect(within(orgField).getByRole('alert')).toHaveTextContent('Organization is required');
-    expect(screen.getByText('Please fix 2 validation error(s) above.')).toBeInTheDocument();
+    // The organization is the org identity: shown, never required of the user.
+    const org = screen.getByLabelText('Organization');
+    expect(org).toHaveValue('acme');
+    expect(org).toHaveAttribute('readonly');
+    expect(within(org.closest('.form-field') as HTMLElement).queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Please fix 1 validation error(s) above.')).toBeInTheDocument();
+    // Still on step one.
+    expect(screen.getByRole('button', { name: /Pipeline configuration/ })).toHaveAttribute('aria-current', 'step');
+  });
+
+  it('the project and a typed pipeline name are checked against the naming limits as they are typed', async () => {
+    await openWizard();
+    await waitFor(() => expect(screen.getByLabelText('Organization')).toHaveValue('acme'));
+    change(screen.getByLabelText('Project *'), 'my app');
+    const projectField = () => screen.getByLabelText('Project *').closest('.form-field') as HTMLElement;
+    expect(within(projectField()).getByRole('alert')).toHaveTextContent(/letters, digits, hyphens/);
+    change(screen.getByLabelText('Project *'), 'a'.repeat(87));
+    expect(within(projectField()).getByRole('alert')).toHaveTextContent(/at most 86 characters/);
+    change(screen.getByLabelText('Project *'), 'web');
+    expect(within(projectField()).queryByRole('alert')).toBeNull();
+    change(screen.getByLabelText('Pipeline name'), 'bad name');
+    expect(within(screen.getByLabelText('Pipeline name').closest('.form-field') as HTMLElement).getByRole('alert'))
+      .toHaveTextContent(/only letters, digits/);
+    next();
     // Still on step one.
     expect(screen.getByRole('button', { name: /Pipeline configuration/ })).toHaveAttribute('aria-current', 'step');
   });
@@ -107,7 +134,6 @@ describe('pipeline builder — step gates and inline errors', () => {
   it('an OIDC role with no :sub trust condition is refused inline, even with an issuer', async () => {
     await openWizard();
     change(screen.getByLabelText('Project *'), 'web');
-    change(screen.getByLabelText('Organization *'), 'acme');
     const role = section('IAM Role');
     change(role.getByLabelText('Role type'), 'oidc');
     // Neither provider ARN nor issuer → its own error.
@@ -132,7 +158,6 @@ describe('pipeline builder — step gates and inline errors', () => {
   it('step 2 refuses a repo that is not owner/repo and a missing synth plugin', async () => {
     await openWizard();
     change(screen.getByLabelText('Project *'), 'web');
-    change(screen.getByLabelText('Organization *'), 'acme');
     next();
     change(await screen.findByLabelText('Repository *'), 'just-a-name');
     next();
@@ -150,8 +175,9 @@ describe('pipeline builder — the assembled create request', () => {
 
     // ── Step 1: identity, description/keywords, vars, defaults, role, visibility
     change(screen.getByLabelText('Project *'), 'web');
-    change(screen.getByLabelText('Organization *'), 'acme');
-    expect(screen.getByLabelText('Pipeline name')).toHaveValue('acme-web-pipeline');
+    // Left empty: the server derives it; the placeholder shows what it will be.
+    expect(screen.getByLabelText('Pipeline name')).toHaveValue('');
+    await waitFor(() => expect(screen.getByLabelText('Pipeline name')).toHaveAttribute('placeholder', 'acme-web-pipeline'));
     change(screen.getByLabelText('Description'), 'Web app');
     change(screen.getByLabelText('Keywords (comma-separated)'), 'web, prod');
 
@@ -242,11 +268,11 @@ describe('pipeline builder — the assembled create request', () => {
 
     const [body, opts] = apiFn('createPipeline').mock.calls[0] as [Record<string, any>, unknown];
     expect(opts).toBeUndefined();
-    expect(body).toMatchObject({
-      project: 'web', organization: 'acme', pipelineName: 'acme-web-pipeline', visibility: 'private',
-    });
+    expect(body).toMatchObject({ project: 'web', organization: 'acme', visibility: 'private' });
+    expect(body.pipelineName).toBeUndefined();
     const props = body.props;
-    expect(props).toMatchObject({ project: 'web', organization: 'acme', pipelineName: 'acme-web-pipeline' });
+    expect(props).toMatchObject({ project: 'web', organization: 'acme' });
+    expect(props).not.toHaveProperty('pipelineName');
     // description/keywords are pipeline fields, never part of props.
     expect(props).not.toHaveProperty('description');
     expect(props.vars).toEqual({ region: 'us-east-1' });
@@ -290,7 +316,6 @@ describe('pipeline builder — the assembled create request', () => {
   it('the wizard\'s description and keywords reach the create body', async () => {
     await openWizard();
     change(screen.getByLabelText('Project *'), 'web');
-    change(screen.getByLabelText('Organization *'), 'acme');
     change(screen.getByLabelText('Description'), 'Web app');
     change(screen.getByLabelText('Keywords (comma-separated)'), 'web, prod');
     next();
@@ -306,7 +331,6 @@ describe('pipeline builder — the assembled create request', () => {
   it('a stage needs a name and a step plugin before Create sends anything', async () => {
     await openWizard();
     change(screen.getByLabelText('Project *'), 'web');
-    change(screen.getByLabelText('Organization *'), 'acme');
     next();
     change(await screen.findByLabelText('Repository *'), 'acme/web');
     change(screen.getByLabelText('Plugin Name *'), 'cdk-synth');
@@ -331,7 +355,6 @@ describe('pipeline builder — the assembled create request', () => {
   it('the stepper jumps back to a visited step, never ahead to an unvisited one', async () => {
     await openWizard();
     change(screen.getByLabelText('Project *'), 'web');
-    change(screen.getByLabelText('Organization *'), 'acme');
     // Step 3 not yet visited: its stepper button is inert.
     expect(screen.getByRole('button', { name: /Stages/ })).toBeDisabled();
     next();

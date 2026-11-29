@@ -13,6 +13,18 @@ import type { AnyFn } from '@pipeline-builder/api-core/testing';
 import { stubModule } from '@pipeline-builder/api-core/testing';
 import { apiCoreMock } from './helpers/mock-api-core.js';
 
+// The org identity (its platform lookup and the mismatch rule are covered in
+// pipeline-naming-pglite.test.ts): the identity here is `o`.
+const mockIdentity = 'o';
+jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
+  pipelineOrganizationOf: async () => mockIdentity,
+  organizationMismatch: () => null,
+}));
+// Registered? (the freeze rule) — no pipeline here is.
+jest.unstable_mockModule('../src/services/pipeline-registry-service.js', () => ({
+  pipelineRegistryService: { findByPipelineId: async () => null },
+}));
+
 const svc = {
   findPaginated: jest.fn<AnyFn>(),
   findDeleted: jest.fn<AnyFn>(),

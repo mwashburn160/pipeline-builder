@@ -345,7 +345,7 @@ const pluginProposalStream = () => (async function* stream() {
 })();
 /** A connected OIDC login connection, so the SSO page renders its summary. */
 const ORG_DETAIL = {
-  id: 'org-2', orgName: 'Child Co', slug: 'child-co', description: '', tier: 'team',
+  id: 'org-2', orgName: 'Child Co', slug: 'childco', description: '', tier: 'team',
   parentOrgId: null, childOrgCount: 0, memberCount: 3, createdAt: '2026-01-01T00:00:00Z',
 };
 /** A connected OIDC login connection, so the SSO page renders its summary. */
@@ -3783,6 +3783,10 @@ const ROUTE_DISPOSITIONS: Record<string, Disposition> = {
     category: 'no-ui',
     why: 'Org-hierarchy reads for PEER SERVICES — packages/api-core/src/helpers/org-hierarchy-http.ts fetches the subtree id list and the membership probe (the reporting rollup and the authz boundary use them). Authenticated but not service-principal-only, so not `machine-only`. The dashboard had a `getOrganizationDescendants` client method with zero callers; it was deleted rather than left looking like a product capability.',
   }),
+  'platform GET /organization/:id/pipeline-organization': {
+    category: 'no-ui',
+    why: 'Internal read (service principal only) for the pipeline service: packages/api-core/src/helpers/org-hierarchy-http.ts asks it for an org\'s pipeline identity (its slug, or `<root>-<team>`) on every create. The UI reads the identity through `GET /pipelines/identity` instead; no frontend reference exists.',
+  },
   'platform GET /organization/:id/parent': {
     category: 'no-ui',
     why: 'Least-privilege internal read (service principal OR org admin) for peer services: api/compliance/src/helpers/org-hierarchy-client.ts needs the parent to evaluate `propagateToChildren` rules on scheduled scans that run detached from any request JWT. No frontend reference exists.',

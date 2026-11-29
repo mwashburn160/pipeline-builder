@@ -234,7 +234,8 @@ describe('pipeline deploy', () => {
 
   it('a local spec\'s definition field never reaches the synth props', async () => {
     const spec = file('local2.json', { id: 'pipe-local', props: { ...definition, remediationUpgrades: 'off' } });
-    await run(deploy, ['deploy', '--local-spec', spec, '--toolchain-file', 'tc.json']);
+    // A hand-written spec (no identity block) deploys only with --allow-identity-change.
+    await run(deploy, ['deploy', '--local-spec', spec, '--toolchain-file', 'tc.json', '--allow-identity-change']);
     expect(mockRunDeploy).toHaveBeenCalledTimes(1);
     const { propsWithIds } = mockRunDeploy.mock.calls[0]![0] as { propsWithIds: Record<string, unknown> };
     expect('remediationUpgrades' in propsWithIds).toBe(false);

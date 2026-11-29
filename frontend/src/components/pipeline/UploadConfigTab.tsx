@@ -2,6 +2,8 @@ import { useState, useImperativeHandle, useRef, forwardRef, useId } from 'react'
 import { Upload } from 'lucide-react';
 import { BuilderProps } from '@/types';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
+import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
+import { projectFieldError } from '@/lib/pipeline-naming';
 
 /**
  * Wrapper-only fields on the pipeline upload JSON that must be stripped
@@ -31,7 +33,10 @@ interface UploadConfigTabProps {
  *
  * Accepts either a JSON file upload or raw JSON pasted into a textarea.
  * Supports both the full pipeline wrapper format (with props/description/keywords)
- * and standalone BuilderProps format.
+ * and standalone BuilderProps format. The organization is the org's pipeline
+ * identity: filled in when the JSON has none, and a different one is refused
+ * here (the server would refuse it too); the project is checked against the
+ * shared naming limits.
  */
 const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
   ({ disabled }, ref) => {
@@ -41,6 +46,7 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
     const [propsError, setPropsError] = useState<string | null>(null);
     const descriptionRef = useRef('');
     const keywordsRef = useRef('');
+    const { organization: identity } = usePipelineIdentity();
 
     useImperativeHandle(ref, () => ({
       getProps: async (): Promise<BuilderProps | null> => {
@@ -60,8 +66,9 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
           }
 
           // Support both formats:
-          // 1. Full pipeline JSON: { project, organization, props: { synth, ... }, description, keywords }
-          // 2. BuilderProps only: { project, organization, synth, ... }
+          // 1. Full pipeline JSON: { project, props: { synth, ... }, description, keywords }
+          // 2. BuilderProps only: { project, synth, ... }
+          // (`organization` optional in both: it is the org's pipeline identity.)
           if (raw.props && typeof raw.props === 'object' && !Array.isArray(raw.props)) {
             const inner = raw.props as Record<string, unknown>;
             if (inner.synth && typeof inner.synth === 'object') {
@@ -89,10 +96,22 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
             setPropsError('Props must include "project" (string)');
             return null;
           }
-          if (!propsData.organization || typeof propsData.organization !== 'string') {
-            setPropsError('Props must include "organization" (string)');
+          const projectError = projectFieldError(propsData.project.trim(), identity);
+          if (projectError) {
+            setPropsError(projectError);
             return null;
           }
+          if (propsData.organization !== undefined) {
+            if (typeof propsData.organization !== 'string') {
+              setPropsError('"organization" must be a string (or left out: it is set for you)');
+              return null;
+            }
+            if (identity && propsData.organization.trim() !== identity) {
+              setPropsError(`"organization" is "${propsData.organization}", but pipelines here are named after "${identity}". Change it or leave it out.`);
+              return null;
+            }
+          }
+          if (identity) propsData = { ...propsData, organization: identity };
           if (!propsData.synth || typeof propsData.synth !== 'object') {
             setPropsError('Props must include "synth" object with a "plugin" field');
             return null;
@@ -169,7 +188,6 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
           }}
           placeholder={`{
   "project": "my-project",
-  "organization": "my-org",
   "synth": {
     "source": { "type": "github", "options": { "repo": "owner/repo" } },
     "plugin": { "name": "my-plugin" }
@@ -183,7 +201,7 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
         <ErrorAlert message={propsError} className="mt-2" />
 
         <p className="mt-2 text-xs text-fg-muted">
-          Required: project, organization. Full BuilderProps schema supported.
+          Required: project. The organization is set for you{identity ? <> — pipelines here are named after &quot;{identity}&quot;</> : null}. Full BuilderProps schema supported.
         </p>
       </div>
     );

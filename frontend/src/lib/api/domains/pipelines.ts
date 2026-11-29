@@ -35,7 +35,8 @@ function scorecardHistoryParams(query: ScorecardHistoryQuery): URLSearchParams {
  *  single-create body (PipelineCreateSchema on the server). */
 export interface BulkPipelineSpec {
   project: string;
-  organization: string;
+  /** Optional: the server sets the org's pipeline identity (see getPipelineIdentity). */
+  organization?: string;
   pipelineName?: string;
   description?: string;
   keywords?: string[];
@@ -63,8 +64,20 @@ export interface BulkCreateResult {
  * before, so it was deployed and its registration has since gone. A deployed
  * pipeline registers itself on its first pipeline event.
  */
+/** The CodePipeline and stack names a deployment carries. */
+export interface DeployedNames { pipelineName: string; stackName: string }
+
+/**
+ * A deployment recorded under names other than the ones the pipeline derives
+ * (`expected`) — deployed before its identity was fixed, or by hand. Pipeline
+ * runners address it by the expected names, so they can't operate it.
+ */
+export interface RegistryIdentityMismatch { expected: DeployedNames; actual: DeployedNames }
+
 export interface PipelineRegistrationStatus {
   registered: boolean;
+  /** The registration's recorded names differ from the pipeline's (null: they match, or not registered). */
+  identityMismatch?: RegistryIdentityMismatch | null;
   lastDeployed: string | null;
   stackName: string | null;
   region: string | null;
@@ -80,6 +93,8 @@ export interface PipelineDeployment {
   organization?: string;
   stackName?: string;
   lastDeployed: string;
+  /** Recorded under names other than the pipeline's (null: they match). */
+  identityMismatch?: RegistryIdentityMismatch | null;
   /** The pipeline runner Re-run / Stop go through — by LABEL only; null = not
    *  linked yet (the pipeline page reads the full link status separately). */
   runner?: { id: string; label: string } | null;
@@ -253,6 +268,16 @@ export function pipelinesApi(core: ApiCore) {
     getPipelineById: async (id: string) => {
       return core.request<ApiResponse<{ pipeline: Pipeline; registration?: PipelineRegistrationStatus }>>(
         `/api/pipelines/${encodeURIComponent(id)}`);
+    },
+
+    /**
+     * The `organization` every pipeline created in the caller's org gets: the
+     * org's immutable slug, or `<root-slug>-<team-slug>` for a team. Computed by
+     * the pipeline service; a create sending a different one is refused with
+     * 400 PIPELINE_ORGANIZATION_MISMATCH, so the create forms show it read-only.
+     */
+    getPipelineIdentity: async (opts?: { signal?: AbortSignal }) => {
+      return core.request<ApiResponse<{ organization: string }>>('/api/pipelines/identity', { signal: opts?.signal });
     },
 
     /** Per-pipeline maturity scorecard (compliance posture + DORA bands). Requires `advanced_reporting`. */
@@ -446,7 +471,9 @@ export function pipelinesApi(core: ApiCore) {
 
     /**
      * Register (upsert) a deployed pipeline in the registry by its stable
-     * pipelineId. The server rejects a pipelineId the caller's org does not own
+     * pipelineId. The CodePipeline and stack names are DERIVED by the server
+     * from the pipeline (the names its synth deploys), never sent. The server
+     * rejects a pipelineId the caller's org does not own
      * (404) or one already claimed by another org (409). Requires
      * `pipeline_registry:write`. `runnerId` names the pipeline runner to link
      * it through (the link probe asks only that runner); a runner the org
@@ -454,16 +481,12 @@ export function pipelinesApi(core: ApiCore) {
      */
     registerPipelineDeployment: async (body: {
       pipelineId: string;
-      pipelineName: string;
       region?: string;
-      project?: string;
-      organization?: string;
-      stackName?: string;
       runnerId?: string;
     }) => {
       // `runnerLink`: `checking` while the link probe runs (poll getPipelineRunnerLink
       // for its outcome), `linked` when it already was, null when no probe ran.
-      return core.request<ApiResponse<{ registry: PipelineDeployment; runnerLink?: RunnerLinkStatus | null }>>('/api/pipelines/registry', {
+      return core.request<ApiResponse<{ registry: PipelineDeployment; identityMismatch?: RegistryIdentityMismatch | null; runnerLink?: RunnerLinkStatus | null }>>('/api/pipelines/registry', {
         method: 'POST',
         body: JSON.stringify(body),
       });

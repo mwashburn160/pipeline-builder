@@ -62,13 +62,6 @@ export interface AgentToolDeps {
    */
   orgId: string;
   /**
-   * The authenticated org's display NAME (the verified token's
-   * `organizationName`), when the token carries one. Used only to NAME things —
-   * the `organization` segment of a drafted pipeline's stack name — never to
-   * scope a call.
-   */
-  orgName?: string;
-  /**
    * Reserve one `aiCalls` slot for a generation this service runs IN-PROCESS on
    * the model's behalf. The turn's own slot pays for the agent's reasoning; an
    * extra model invocation must pay its own, exactly as the delegated

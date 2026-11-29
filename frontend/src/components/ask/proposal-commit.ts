@@ -216,13 +216,14 @@ async function applyPayload(p: Proposal, payload: Row): Promise<void> {
 /** Create kinds: the drafted document, committed through the normal create route. */
 async function commitCreate(p: Proposal): Promise<boolean> {
   if (p.kind === 'pipeline') {
-    // The drafted `props` is a full BuilderProps (carries project/organization);
-    // wrap it in the create envelope exactly like the normal create flow.
+    // The drafted `props` is a full BuilderProps; wrap it in the create envelope
+    // exactly like the normal create flow. Its organization (when the draft has
+    // one) is the org's pipeline identity the server set; absent, the server sets it.
     const bp = p.props as BuilderProps | undefined;
-    if (!bp?.project || !bp.organization) throw incomplete('missing project/organization');
+    if (!bp?.project) throw incomplete('missing project');
     await api.createPipeline({
       project: bp.project,
-      organization: bp.organization,
+      ...(bp.organization ? { organization: bp.organization } : {}),
       pipelineName: bp.pipelineName,
       description: p.description,
       props: bp,

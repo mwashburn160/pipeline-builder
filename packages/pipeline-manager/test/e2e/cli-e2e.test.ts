@@ -181,7 +181,7 @@ describe('pipeline-manager e2e (stub platform)', () => {
     expect(create!.body).toEqual({
       project: 'checkout',
       organization: 'acme',
-      pipelineName: 'acme-checkout-pipeline',
+      // No pipelineName: the platform derives the default from the org's identity.
       props,
       visibility: 'org',
       isActive: true,

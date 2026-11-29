@@ -126,6 +126,25 @@ describe('deploying a never-deployed pipeline from its page', () => {
   });
 });
 
+describe('a registration recorded under other names', () => {
+  it('warns that runners cannot operate it, naming the deployed and expected pipeline and stack names', async () => {
+    api.getPipelineById.mockResolvedValue({ success: true, data: { pipeline, registration: { ...DEPLOYED, identityMismatch: { expected: { pipelineName: 'acme-web-pipeline', stackName: 'web-acme' }, actual: { pipelineName: 'neubig-web-pipeline', stackName: 'web-neubig' } } } } });
+    render(<PipelineDetailPage />);
+    const warning = await screen.findByText(/pipeline runners can't operate it/);
+    const box = warning.closest('[role="alert"], div') as HTMLElement;
+    expect(box).toHaveTextContent('Deployed as neubig-web-pipeline, expected acme-web-pipeline');
+    expect(box).toHaveTextContent('stack web-neubig, expected web-acme');
+    expect(box).toHaveTextContent(/Recreate it under your org's identity, or deploy it again from the platform/);
+  });
+
+  it('says nothing when the names match', async () => {
+    api.getPipelineById.mockResolvedValue({ success: true, data: { pipeline, registration: { ...DEPLOYED, identityMismatch: null } } });
+    render(<PipelineDetailPage />);
+    await screen.findAllByText('acme-web');
+    expect(screen.queryByText(/pipeline runners can't operate it/)).not.toBeInTheDocument();
+  });
+});
+
 describe('deleting a deployed pipeline says what happens to its stack', () => {
   async function openDelete() {
     api.getPipelineById.mockResolvedValue({ success: true, data: { pipeline, registration: DEPLOYED } });

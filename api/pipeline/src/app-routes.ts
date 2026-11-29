@@ -15,6 +15,7 @@ import { createGeneratePipelineRoutes } from './routes/generate-pipeline.js';
 import { createInternalOrgPurgeRoutes } from './routes/internal-org-purge.js';
 import { createInternalRegistryRoutes } from './routes/internal-registry-routes.js';
 import { createInternalRemediationRoutes } from './routes/internal-remediation-routes.js';
+import { createPipelineIdentityRoutes } from './routes/pipeline-identity-routes.js';
 import { createPipelineTemplateRoutes } from './routes/pipeline-template-routes.js';
 import { createPluginUpgradeRoutes } from './routes/plugin-upgrade-routes.js';
 import { createPurgePipelineRoutes } from './routes/purge-pipeline.js';
@@ -128,6 +129,8 @@ export function mountRoutes(app: Express, { quotaService }: PipelineRouteDeps): 
   // -- Registry — apiCalls via the prefix mount; writes gate on pipeline_registry:write per route. Before the
   //    read router so `/registry` isn't swallowed by `/:id`.
   app.use('/pipelines', createRegistryRoutes());
+  // -- The org's pipeline identity (`GET /identity`, pipelines:read) — before `/:id` too.
+  app.use('/pipelines', createPipelineIdentityRoutes());
 
   // -- Reads + scorecards ------------------------------------------------------
   //    Scorecard routes mount BEFORE the read router: read's `GET /:id` would

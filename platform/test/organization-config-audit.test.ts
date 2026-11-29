@@ -59,7 +59,7 @@ jest.unstable_mockModule('../src/utils/validation.js', () => ({
 }));
 
 const { updateOrganization, updateOrgAIConfig } = await import('../src/controllers/organization.js');
-const { ORG_SLUG_TAKEN } = await import('../src/services/org-errors.js');
+const { ORG_SLUG_IMMUTABLE } = await import('../src/services/org-errors.js');
 
 function mockRes() {
   const res: any = {};
@@ -139,11 +139,15 @@ describe('updateOrganization (PUT /organization/:id) — audit + error mapping',
     }));
   });
 
-  it('maps ORG_SLUG_TAKEN to 409 instead of a 500', async () => {
-    mockUpdateOrg.mockRejectedValue(new Error(ORG_SLUG_TAKEN));
+  it('maps ORG_SLUG_IMMUTABLE to a 400 that says why, instead of a 500', async () => {
+    mockUpdateOrg.mockRejectedValue(new Error(ORG_SLUG_IMMUTABLE));
     const res = mockRes();
-    await (updateOrganization as any)(req({ name: 'Acme' }), res);
-    expect(res.status).toHaveBeenCalledWith(409);
+    await (updateOrganization as any)(req({ slug: 'renamed' }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'ORG_SLUG_IMMUTABLE',
+      message: expect.stringContaining('cannot be changed: it names the organization\'s pipelines and pipeline-runner prefixes'),
+    }));
     expect(mockAudit).not.toHaveBeenCalled();
   });
 

@@ -49,7 +49,7 @@ const HANDLERS = [
   // which is the property the `/user` assertions below pin.
   'snoozeMfaPrompt', 'declineMfaPrompt', 'resetMfaPrompt',
   'getMyOrganization', 'createOrganization', 'getOrgAIConfig', 'updateOrgAIConfig', 'getOrganizationById',
-  'getOrganizationDescendants', 'getOrganizationNames', 'getOrganizationParent', 'updateOrganization',
+  'getOrganizationDescendants', 'getOrganizationNames', 'getOrganizationParent', 'getOrganizationPipelineOrganization', 'updateOrganization',
   'updateOrganizationIdentity', 'updateOrganizationTier',
   'updateOrganizationSeatLimit', 'getOrganizationSeatUsage', 'getOrganizationSupportUsage', 'getOrganizationFeatureEntitlements',
   'getOrganizationMembers', 'checkOrganizationMembership', 'getOrganizationTeams', 'getMemberTeams',

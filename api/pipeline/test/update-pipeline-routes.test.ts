@@ -16,6 +16,19 @@ import { stubModule } from '@pipeline-builder/api-core/testing';
 import type { AnyFn } from '@pipeline-builder/api-core/testing';
 import { apiCoreMock } from './helpers/mock-api-core.js';
 
+// The org identity (its platform lookup and the mismatch rule are covered in
+// pipeline-naming-pglite.test.ts): the identity here is `o`.
+const mockIdentity = 'o';
+jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
+  pipelineOrganizationOf: async () => mockIdentity,
+  organizationMismatch: () => null,
+}));
+// Registered? (the freeze rule) — no pipeline here is.
+const mockFindRegistration = jest.fn(async (..._a: unknown[]): Promise<unknown> => null);
+jest.unstable_mockModule('../src/services/pipeline-registry-service.js', () => ({
+  pipelineRegistryService: { findByPipelineId: (...a: unknown[]) => mockFindRegistration(...a) },
+}));
+
 const mockFindById = jest.fn<AnyFn>();
 const mockUpdate = jest.fn<AnyFn>();
 
@@ -128,6 +141,13 @@ jest.unstable_mockModule('@pipeline-builder/api-server', () => stubModule('@pipe
 jest.unstable_mockModule('@pipeline-builder/pipeline-core', () => stubModule('@pipeline-builder/pipeline-core', {
   validatePipelineProps: () => [],
   tokenize: () => [],
+  // The derivation's SHAPE (its rules have their own tests): the identity
+  // check only compares names; no pipeline here is registered.
+  resolvePipelineProps: (p: unknown) => p,
+  deployedPipelineNames: (p: { pipelineName?: string | null; project: string; organization: string; props?: Record<string, unknown> | null }) => ({
+    pipelineName: (p.props?.pipelineName as string | undefined) ?? p.pipelineName ?? `${p.organization}-${p.project}-pipeline`,
+    stackName: `${p.project}-${p.organization}`,
+  }),
 }));
 
 const { sendBadRequest, validateBody, requireVisibilityWriteAccess, sendEntityNotFound, recordAudit } = await import('@pipeline-builder/api-core');
@@ -149,6 +169,9 @@ function getHandler(method: string, path: string) {
 
 const existingPipeline = {
   id: 'pipeline-uuid-1',
+  project: 'p',
+  organization: 'o',
+  props: { project: 'p', organization: 'o' },
   pipelineName: 'test',
   orgId: 'org-1',
   visibility: 'private',
@@ -325,6 +348,25 @@ describe('PUT /pipelines/:id (update)', () => {
     expect(mockFindById).toHaveBeenCalledWith('pipeline-uuid-1', 'org-1');
     expect(sendEntityNotFound).toHaveBeenCalledWith(res, 'Pipeline');
     expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('refuses a rename of a REGISTERED pipeline with 409 PIPELINE_IDENTITY_FROZEN, writing nothing', async () => {
+    mockFindById.mockResolvedValue(existingPipeline);
+    mockFindRegistration.mockResolvedValueOnce({ pipelineName: 'test', region: 'us-east-1' });
+    const res = mockRes();
+    await handler(mockReq({ body: { pipelineName: 'renamed' } }), res);
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PIPELINE_IDENTITY_FROZEN' }));
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses props naming another project with 400 PIPELINE_PROJECT_IMMUTABLE', async () => {
+    mockFindById.mockResolvedValue(existingPipeline);
+    const res = mockRes();
+    await handler(mockReq({ body: { props: { project: 'other', synth: { plugin: { name: 'cdk-synth' } } } } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PIPELINE_PROJECT_IMMUTABLE' }));
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   it('returns 404 when update returns null', async () => {

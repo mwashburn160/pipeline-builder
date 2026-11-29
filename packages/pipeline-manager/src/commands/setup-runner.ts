@@ -294,17 +294,48 @@ function planDeploy(input: RunnerPlanInput): RunnerDeployPlan | undefined {
 }
 
 /**
- * The org's pipeline-name prefixes, from its registered pipeline names: the
- * `<org>-` segment pipeline-core's defaultPipelineName puts first (that segment
- * never contains '-': non-alphanumerics become '_').
+ * A DERIVED CodePipeline name, `<identity>-<project segment>-pipeline[-<8 hex>]`,
+ * capturing the identity and how many slugs it has. Org slugs are
+ * `[a-z][a-z0-9]{1,19}` (api-core ORG_SLUG_PATTERN — no hyphens), so an identity
+ * is `<root>` or `<root>-<team>`, and the project segment (`[a-z0-9_]`) holds no
+ * `-`: the name splits one way.
+ */
+const SLUG = '[a-z][a-z0-9]{1,19}';
+const DERIVED_PIPELINE_NAME = new RegExp(`^(${SLUG}(?:-${SLUG})?)-[a-z0-9_]+-pipeline(?:-[0-9a-f]{8})?$`);
+
+/**
+ * The org's default pipeline-name prefix, from its registered pipeline names:
+ * its pipeline ORGANIZATION IDENTITY + `-`.
+ *  - A top-level org's runner gets `<root>-`, which every team identity
+ *    (`<root>-<team>`) also starts with — so a runner the root SHARES with its
+ *    teams admits their pipelines. No other root's names start with it (slugs
+ *    hold no `-`: `acme-` never matches `acmecorp-…`).
+ *  - A team's own runner gets `<root>-<team>-`: that team's pipelines only
+ *    (`acme-front-` never matches `acme-frontend-…`).
+ *
+ * Only DERIVED names count. A custom name (`pipelineName` set by hand) says
+ * nothing reliable about the org, so it is ignored — it can never widen the
+ * prefix (a team's custom `acme-x-pipeline` does not turn its runner into the
+ * root's). When names of a team and of its root both appear, the team's (more
+ * specific) wins, for the same reason. Two different identities at the same
+ * level cannot both be one org's: refused, asking for `--pipeline-prefix`.
+ * Returns [] when no registered name is a derived one.
  */
 export function prefixesFromPipelineNames(names: string[]): string[] {
-  const out = new Set<string>();
+  const identities = new Set<string>();
   for (const n of names) {
-    const i = n.indexOf('-');
-    if (i > 0) out.add(n.slice(0, i + 1));
+    const identity = DERIVED_PIPELINE_NAME.exec(n)?.[1];
+    if (identity) identities.add(identity);
   }
-  return [...out].sort();
+  if (identities.size === 0) return [];
+  const level = Math.max(...[...identities].map((i) => i.split('-').length));
+  const candidates = [...identities].filter((i) => i.split('-').length === level).sort();
+  if (candidates.length > 1) {
+    throw new ValidationError(
+      `Could not derive a pipeline-name prefix: your registered pipelines name more than one organization identity (${candidates.join(', ')}). `
+      + 'Pass --pipeline-prefix <prefix>.', 'pipeline-prefix');
+  }
+  return [`${candidates[0]}-`];
 }
 
 /** The stack name and JWKS path before the runner id is known (dry run, help). */
@@ -553,7 +584,7 @@ async function resolvePrefixes(plan: RunnerPlan, deps: SetupRunnerDeps): Promise
   const derived = prefixesFromPipelineNames(await deps.registeredPipelineNames());
   if (derived.length === 0) {
     throw new ValidationError(
-      'Could not derive a pipeline-name prefix: your org has no registered pipelines yet. Pass --pipeline-prefix <prefix> '
+      'Could not derive a pipeline-name prefix: your org has no registered pipelines with derived names yet. Pass --pipeline-prefix <prefix> '
       + "(or --pipeline-prefix '*' --yes for every pipeline).", 'pipeline-prefix');
   }
   return derived;
@@ -1234,7 +1265,7 @@ export function setupRunner(program: Command): void {
       + 'One runner per AWS account per organization.')
     .option('--region <region>', 'Region for the runner stack (default: AWS_REGION / the profile\'s region)')
     .option('--regions <csv>', 'Regions the runner may act in (default: the stack region)')
-    .option('--pipeline-prefix <csv>', "CodePipeline name prefixes the runner may act on (default: your org's prefix from its registered pipelines; '*' = all, needs --yes)")
+    .option('--pipeline-prefix <csv>', "CodePipeline name prefixes the runner may act on (default: your org's identity + '-', from its registered pipelines' derived names — <root>- for a top-level org, which also admits its teams' pipelines; <root>-<team>- for a team; '*' = all, needs --yes)")
     .option('--label <label>', `Runner label, shown on the platform (stack ${STACK_NAME_PATTERN}, tagged ${RUNNER_LABEL_TAG}=<label>)`, 'default')
     .option('--api-gateway', 'Front the runner with an API Gateway restricted to --allow-ip instead of a Function URL', false)
     .option('--allow-ip <cidr...>', 'With --api-gateway: the platform egress CIDRs the API admits')

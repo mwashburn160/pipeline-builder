@@ -369,8 +369,9 @@ export function assembleBuilderProps(
 
   const props: BuilderProps = {
     project: state.project.trim(),
-    organization: state.organization.trim(),
-    ...(state.pipelineName && { pipelineName: state.pipelineName }),
+    // Omitted until known: the server sets the org's pipeline identity anyway.
+    ...(state.organization.trim() && { organization: state.organization.trim() }),
+    ...(state.pipelineName.trim() && { pipelineName: state.pipelineName.trim() }),
     ...(globalMeta && { global: globalMeta }),
     ...(varsAssembled && { vars: varsAssembled }),
     // Omitted when following the default: an absent key IS "follow".

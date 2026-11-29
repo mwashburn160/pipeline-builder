@@ -7,6 +7,8 @@ import { Rocket } from 'lucide-react';
 import { CodeBlock } from '@/components/ui/CodeBlock';
 import { InfoAlert } from '@/components/ui/InfoAlert';
 import { WarningAlert } from '@/components/ui/WarningAlert';
+import { identityMismatchText } from '@/lib/pipeline-identity-mismatch';
+import type { RegistryIdentityMismatch } from '@/lib/api/domains/pipelines';
 import { PanelLoading } from '@/components/ui/Loading';
 
 // Loaded on first render, as its own chunk.
@@ -114,4 +116,10 @@ export function DeployNextStep({ pipelineId, className = '' }: { pipelineId: str
       <Link href={`/dashboard/pipelines/${encodeURIComponent(pipelineId)}`} className="action-link text-sm">Open pipeline →</Link>
     </section>
   );
+}
+
+/** The pipeline page's warning for a registration recorded under other names (renders nothing otherwise). */
+export function PipelineIdentityMismatchWarning({ mismatch, className }: { mismatch: RegistryIdentityMismatch | null | undefined; className?: string }) {
+  if (!mismatch) return null;
+  return <WarningAlert className={className} message={identityMismatchText(mismatch)} />;
 }

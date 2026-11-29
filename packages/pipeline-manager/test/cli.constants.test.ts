@@ -22,8 +22,8 @@ import {
 } from '../src/config/cli.constants.js';
 
 describe('defaultPipelineName', () => {
-  it('keeps the name it always had for a clean pair', () => {
-    expect(defaultPipelineName('my-org', 'spring-boot')).toBe('my_org-spring_boot-pipeline');
+  it('derives <org>-<project>-pipeline for a clean pair, the organization keeping its hyphens', () => {
+    expect(defaultPipelineName('my-org', 'spring-boot')).toBe('my-org-spring_boot-pipeline');
     expect(defaultPipelineName('Acme', 'api')).toBe('acme-api-pipeline');
   });
 

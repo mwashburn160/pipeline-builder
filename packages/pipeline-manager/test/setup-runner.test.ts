@@ -18,6 +18,7 @@ import { describe, it, expect, jest } from '@jest/globals';
 
 // The dry-run CLI test must prove nothing is spawned: every child_process entry point records and throws.
 const realCp = await import('node:child_process');
+const { defaultPipelineName, pipelineNameMatchesPrefixes, pipelineOrganizationIdentity } = await import('@pipeline-builder/api-core');
 const cpCalls: string[] = [];
 const trap = (what: string) => (...a: unknown[]) => { cpCalls.push(`${what} ${String(a[0])}`); throw new Error(`dry run called ${what}`); };
 const cpMock = { ...realCp, execFileSync: trap('execFileSync'), execSync: trap('execSync'), spawn: trap('spawn') };
@@ -220,8 +221,48 @@ describe('planRunner', () => {
     expect(() => planRunner({ region: 'us-east-1', pipelinePrefix: 'a b' })).toThrow(/prefix/);
   });
 
-  it('derives the org prefix from registered pipeline names', () => {
-    expect(prefixesFromPipelineNames(['acme-app-pipeline', 'acme-web-pipeline', 'ops-x', 'noseparator'])).toEqual(['acme-', 'ops-']);
+  // The default prefix is the org's pipeline ORGANIZATION IDENTITY + '-'. Slugs
+  // are [a-z][a-z0-9]{1,19} (no hyphens), so an identity is `<root>` or
+  // `<root>-<team>` and a derived name `<identity>-<project>-pipeline[-<hash>]`
+  // splits one way (the project segment holds no '-').
+  describe('default runner prefix (the org identity from its registered pipelines)', () => {
+    const root = (p: string, slug = 'acme') => defaultPipelineName(pipelineOrganizationIdentity(slug), p);
+    const team = (t: string, p: string) => defaultPipelineName(pipelineOrganizationIdentity(t, 'acme'), p);
+
+    it('a top-level org\'s runner defaults to <root>-', () => {
+      expect(prefixesFromPipelineNames([root('web'), root('spring_boot'), root('my.app')])).toEqual(['acme-']);
+    });
+
+    it('a team\'s runner defaults to <root>-<team>-', () => {
+      expect(prefixesFromPipelineNames([team('frontend', 'web'), team('frontend', 'api.v2')])).toEqual(['acme-frontend-']);
+    });
+
+    it('ignores custom pipeline names: they can neither widen nor add a prefix', () => {
+      // A custom name shaped like a root pipeline in a team's registry never widens the team's runner to the root.
+      expect(prefixesFromPipelineNames([team('frontend', 'web'), 'acme-x-pipeline', 'acme-custom', 'ops-x', 'noseparator'])).toEqual(['acme-frontend-']);
+      expect(prefixesFromPipelineNames(['ops-x', 'noseparator', 'Acme-Web-pipeline'])).toEqual([]);
+    });
+
+    it('refuses to guess between two identities at the same level', () => {
+      expect(() => prefixesFromPipelineNames([root('web'), root('web', 'globex')])).toThrow(/--pipeline-prefix/);
+    });
+
+    it('a parent prefix matches every team\'s pipelines; a team prefix only its own; a sibling never', () => {
+      const parent = prefixesFromPipelineNames([root('web')]);
+      const front = prefixesFromPipelineNames([team('front', 'web')]);
+      for (const name of [root('web'), team('front', 'web'), team('frontend', 'web'), team('backend', 'api_v2')]) {
+        expect(pipelineNameMatchesPrefixes(name, parent)).toBe(true);
+      }
+      expect(pipelineNameMatchesPrefixes(team('front', 'docs'), front)).toBe(true);
+      expect(pipelineNameMatchesPrefixes(root('web'), front)).toBe(false);
+      expect(pipelineNameMatchesPrefixes(team('backend', 'web'), front)).toBe(false);
+    });
+
+    it('no prefix overlaps another identity: acme- vs root acmecorp, acme-front- vs team frontend', () => {
+      expect(pipelineNameMatchesPrefixes(root('web', 'acmecorp'), prefixesFromPipelineNames([root('web')]))).toBe(false);
+      expect(pipelineNameMatchesPrefixes(team('frontend', 'web'), prefixesFromPipelineNames([team('front', 'web')]))).toBe(false);
+      expect(pipelineNameMatchesPrefixes(team('front', 'web'), prefixesFromPipelineNames([team('frontend', 'web')]))).toBe(false);
+    });
   });
 
   it('describePlan shows the exact IAM, the steps in order, and the bundle hash', () => {
@@ -382,8 +423,8 @@ describe('install', () => {
   });
 
   it('defaults the prefix from the registry, and refuses to guess when there is none — before creating anything', async () => {
-    const f = fakeDeps({ names: ['team_a-svc-pipeline'] });
-    expect((await setupRunnerFlow(planRunner({ region: 'us-east-1' }), f.deps)).prefixes).toEqual(['team_a-']);
+    const f = fakeDeps({ names: ['teama-svc-pipeline'] });
+    expect((await setupRunnerFlow(planRunner({ region: 'us-east-1' }), f.deps)).prefixes).toEqual(['teama-']);
     const none = fakeDeps({ names: [] });
     await expect(setupRunnerFlow(planRunner({ region: 'us-east-1' }), none.deps)).rejects.toThrow(/--pipeline-prefix/);
     expect(none.calls).toEqual(['GET /api/pipelines/runners', 'registry']);

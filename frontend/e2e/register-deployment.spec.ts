@@ -4,8 +4,9 @@
 /**
  * Register deployment from a pipeline's own page, in a real browser: the
  * banner opens the dialog in place, it asks to register with the org's only
- * pipeline runner, POSTs that runner's id, then follows the link probe until
- * the runner found the pipeline.
+ * pipeline runner, POSTs that runner's id (and never a stack or pipeline name:
+ * the server derives them), then follows the link probe until the runner found
+ * the pipeline.
  */
 
 import { test, expect } from '@playwright/test';
@@ -41,10 +42,12 @@ test('register a deployed pipeline with its only runner, and see it linked', asy
   const dialog = page.getByRole('dialog', { name: 'Register deployment' });
   await expect(dialog.getByText('Register system-axum_rust-pipeline with the pipeline runner default?')).toBeVisible();
   await expect(dialog.getByLabel(/Region/)).toHaveValue('us-east-1');
+  await expect(dialog.getByLabel(/Stack name/)).toHaveCount(0);
+  await expect(dialog.getByText(/derived from the pipeline's project and organization/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Register with default' }).click();
 
   await expect.poll(() => api.calls('POST /api/pipelines/registry').length).toBe(1);
-  expect(api.call('POST /api/pipelines/registry').json).toMatchObject({ pipelineId: PIPELINE_ID, runnerId: RUNNER_ID, region: 'us-east-1' });
+  expect(api.call('POST /api/pipelines/registry').json).toEqual({ pipelineId: PIPELINE_ID, runnerId: RUNNER_ID, region: 'us-east-1' });
   await expect(dialog.getByText('Registered and linked to default.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(dialog).toBeHidden();

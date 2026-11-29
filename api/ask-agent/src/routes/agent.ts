@@ -272,8 +272,6 @@ export function createAgentRoutes(quotaService: QuotaService): Router {
         // carries a model-chosen org. Tenancy is enforced downstream by the
         // caller's forwarded token, not by this value.
         orgId,
-        // Its display name (verified token), for naming a drafted pipeline.
-        ...(req.user?.organizationName ? { orgName: req.user.organizationName } : {}),
         // An in-process generating tool pays its OWN aiCalls slot (the turn's slot
         // covers the agent's reasoning only), on the turn's model — waived exactly
         // when the turn's is. The handle settles by the same rule as every slot:

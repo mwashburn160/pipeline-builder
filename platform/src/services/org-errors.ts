@@ -33,8 +33,8 @@ export const SYSTEM_ORG_DELETE_FORBIDDEN = 'SYSTEM_ORG_DELETE_FORBIDDEN';
  */
 export const SYSTEM_ORG_LIMIT_FORBIDDEN = 'SYSTEM_ORG_LIMIT_FORBIDDEN';
 
-/** An explicit slug collides with another org. → 409 */
-export const ORG_SLUG_TAKEN = 'ORG_SLUG_TAKEN';
+/** An org update tried to change its slug, which is set once at creation. → 400 */
+export const ORG_SLUG_IMMUTABLE = 'ORG_SLUG_IMMUTABLE';
 
 /**
  * The org is already soft-deleted (inside its retention window). → 409

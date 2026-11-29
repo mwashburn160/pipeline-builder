@@ -26,6 +26,7 @@ import { CoreConstants } from '@pipeline-builder/pipeline-core';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
+import { pipelineOrganizationOf } from '../helpers/pipeline-organization.js';
 import { GenerationRun, type GenerationRoute } from '../services/ai-generation-run.js';
 import {
   generatePipelineConfig,
@@ -164,13 +165,13 @@ function onGenerationError(run: GenerationRun, requestId: string, logMessage: st
 }
 
 /**
- * The caller's organization NAME for a generated pipeline (applyCallerOrganization),
- * or undefined when the token carries none — a service principal's name falls
- * back to its org ID, which is not a name to put in a pipeline.
+ * The organization a generated pipeline gets (applyCallerOrganization): the
+ * caller's org IDENTITY (its slug; a team's `<root>-<team>`), read from
+ * platform — never the model's guess, never the display name. A 503 when
+ * platform cannot answer.
  */
-function callerOrganization(req: Request, orgId: string): string | undefined {
-  const name = req.user?.organizationName?.trim();
-  return name && name !== orgId ? name : undefined;
+function callerOrganization(orgId: string): Promise<string> {
+  return pipelineOrganizationOf(orgId);
 }
 
 /** Plugin selection for a repo-analysis prompt. */
@@ -273,7 +274,7 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
         ctx.log('INFO', 'AI pipeline generation requested', { promptLength: prompt.length, provider: modelRequest.provider, model: modelRequest.model });
 
         const plugins = await getFilteredPlugins(orgId, { prompt });
-        const request: GenerationRequest = { prompt: prompt.trim(), plugins, orgId, organization: callerOrganization(req, orgId), ...(previousConfig ? { previousConfig } : {}) };
+        const request: GenerationRequest = { prompt: prompt.trim(), plugins, orgId, organization: await callerOrganization(orgId), ...(previousConfig ? { previousConfig } : {}) };
         const result = await run.run(modelRequest, (selection) =>
           generatePipelineConfig(request, { selection, signal, onProviderResponse: run.markResponded }));
 
@@ -308,7 +309,7 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
         ctx.log('INFO', 'AI pipeline streaming generation requested', { promptLength: prompt.length, provider: modelRequest.provider, model: modelRequest.model });
 
         const plugins = await getFilteredPlugins(orgId, { prompt });
-        const request: GenerationRequest = { prompt: prompt.trim(), plugins, orgId, organization: callerOrganization(req, orgId), ...(previousConfig ? { previousConfig } : {}) };
+        const request: GenerationRequest = { prompt: prompt.trim(), plugins, orgId, organization: await callerOrganization(orgId), ...(previousConfig ? { previousConfig } : {}) };
 
         const sse = initSSEStream(req, res, CoreConstants.SSE_STREAM_TIMEOUT_MS);
         // The whole stream runs inside the failover: a platform provider that
@@ -388,8 +389,9 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
 
         const plugins = await pluginsForAnalysis(orgId, analysis);
         const prompt = buildEnhancedPrompt(analysis);
+        const organization = await callerOrganization(orgId);
         const result = await run.run(modelRequest, (selection) =>
-          generatePipelineConfig({ prompt, plugins, orgId, organization: callerOrganization(req, orgId) }, { selection, signal, onProviderResponse: run.markResponded }));
+          generatePipelineConfig({ prompt, plugins, orgId, organization }, { selection, signal, onProviderResponse: run.markResponded }));
 
         run.succeed(result.usage, { gitProvider: parsed.provider, stageCount: stageCount(result.props) });
         ctx.log('COMPLETED', 'AI pipeline generation from URL completed (JSON)', { pluginCount: plugins.length, servedBy: result.servedBy, tokens: result.usage.totalTokens });
@@ -524,8 +526,9 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
         // Step 2: stream the generation from the analysis-enhanced prompt.
         const plugins = await pluginsForAnalysis(orgId, analysis);
         const prompt = buildEnhancedPrompt(analysis);
+        const organization = await callerOrganization(orgId);
         const outcome = await run.run(modelRequest, (selection) =>
-          streamGeneration(streamPipelineConfig({ prompt, plugins, orgId, organization: callerOrganization(req, orgId) }, { selection, signal: sse.signal, onProviderResponse: run.markResponded }), sse, ctx.requestId, { orgId, userId }));
+          streamGeneration(streamPipelineConfig({ prompt, plugins, orgId, organization }, { selection, signal: sse.signal, onProviderResponse: run.markResponded }), sse, ctx.requestId, { orgId, userId }));
 
         if (outcome.completed) {
           // Step 3: report the plugins the config references but the org lacks.

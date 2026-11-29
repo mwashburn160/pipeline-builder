@@ -72,25 +72,8 @@ export const GENERATION_BUDGET_SPENT =
   `This reply has already started its limit of ${ASK_MAX_TURN_GENERATIONS} AI drafts. `
   + 'Finish with the drafts you have; the user can ask for more in a new message.';
 
-/** Lowercase, hyphen-separated, length-capped — the shape a stack-name segment takes. */
-function slugSegment(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63).replace(/-+$/, '');
-}
-
-/**
- * The `organization` a drafted pipeline gets. It is the free-text NAMING segment
- * of the pipeline (stack name `{project}-{organization}`), not the tenant id —
- * tenancy comes from the caller's token — so it is a slug of the org's display
- * name, falling back to the project's own slug when the token carries no name
- * (or a name that is just the org id). Never the org UUID.
- */
-export function pipelineOrganizationSegment(orgName: string | undefined, orgId: string, project: string): string {
-  const fromName = orgName && orgName !== orgId ? slugSegment(orgName) : '';
-  return fromName || slugSegment(project) || 'org';
-}
-
 export function createTools(deps: AgentToolDeps): ToolSet {
-  const { pipeline, plugin, selection, defaults, orgId, orgName, chargeAiCall, maxOutputTokens, abortSignal, generations } = deps;
+  const { pipeline, plugin, selection, defaults, orgId, chargeAiCall, maxOutputTokens, abortSignal, generations } = deps;
 
   /**
    * Run one DELEGATED generation (a peer's `/generate` route, which reserves its
@@ -357,10 +340,9 @@ export function createTools(deps: AgentToolDeps): ToolSet {
       inputSchema: z.object({
         templateId: ResourceId.describe('The template id (from list_templates)'),
         project: z.string().describe('Project identifier for the new pipeline'),
-        // NOTE: `organization` is deliberately NOT a model-supplied input. It only
-        // NAMES the pipeline (stack `{project}-{organization}`) — the instantiate
-        // call rides the caller's token, so tenancy is never at stake — and is
-        // derived below from the caller's org so drafts are named consistently.
+        // NOTE: `organization` is deliberately NOT an input, model-supplied or
+        // ours: it names the pipeline's CodePipeline and stack, so the pipeline
+        // service sets the caller's org identity (its slug) on instantiate.
         pipelineName: z.string().optional(),
         inputs: z
           .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
@@ -368,8 +350,8 @@ export function createTools(deps: AgentToolDeps): ToolSet {
           .describe("Values for the template's declared input variables, keyed by input name"),
       }),
       execute: async ({ templateId, project, pipelineName, inputs }) => {
-        // The org's display-name slug (else the project's) — never the org UUID.
-        const body: Record<string, unknown> = { project, organization: pipelineOrganizationSegment(orgName, orgId, project) };
+        // No organization: the instantiate sets the caller's org identity.
+        const body: Record<string, unknown> = { project };
         if (pipelineName) body.pipelineName = pipelineName;
         if (inputs) body.inputs = inputs;
         const data = unwrap<Generated>(await pipeline.post(`/pipeline-templates/${encodeURIComponent(templateId)}/instantiate`, body)) ?? {};

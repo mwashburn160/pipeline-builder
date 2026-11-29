@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { FormBuilderState } from './form-types';
+import { pipelineNameFieldError, projectFieldError } from '@/lib/pipeline-naming';
 
 /**
  * Validate form state and return a map of field-path -> error message.
@@ -10,8 +11,13 @@ import { FormBuilderState } from './form-types';
 export function validateFormState(state: FormBuilderState): Record<string, string> {
   const errors: Record<string, string> = {};
 
-  if (!state.project.trim()) errors.project = 'Project is required';
-  if (!state.organization.trim()) errors.organization = 'Organization is required';
+  // The organization is the org's pipeline identity, set by the server — never
+  // required of the user. The project (and a typed pipeline name) must fit the
+  // names the pipeline deploys as, the server's rule.
+  const projectError = projectFieldError(state.project.trim(), state.organization.trim() || null);
+  if (projectError) errors.project = projectError;
+  const nameError = pipelineNameFieldError(state.pipelineName);
+  if (nameError) errors.pipelineName = nameError;
 
   // Synth source
   switch (state.synth.sourceType) {

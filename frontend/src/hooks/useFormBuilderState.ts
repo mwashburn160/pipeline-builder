@@ -71,16 +71,11 @@ type Action =
 /** Pure reducer handling all pipeline form state transitions. */
 function formReducer(state: FormBuilderState, action: Action): FormBuilderState {
   switch (action.type) {
-    case 'SET_CORE': {
-      const updated = { ...state, [action.field]: action.value };
-      // Auto-generate pipelineName when project or organization changes (not when pipelineName is edited directly)
-      if (action.field === 'project' || action.field === 'organization') {
-        const org = action.field === 'organization' ? action.value : state.organization;
-        const proj = action.field === 'project' ? action.value : state.project;
-        updated.pipelineName = org && proj ? `${org}-${proj}-pipeline` : '';
-      }
-      return updated;
-    }
+    // The pipeline name is NOT filled in from project + organization: left
+    // empty, the server derives it (with the same rule the synth uses, hash
+    // included), which a client-side copy would only approximate.
+    case 'SET_CORE':
+      return { ...state, [action.field]: action.value };
 
     case 'SET_DESCRIPTION':
       return { ...state, description: action.value };

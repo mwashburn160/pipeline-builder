@@ -11,9 +11,11 @@
  *    generated description/keywords reach `onSubmit`;
  *  - Create before generating says to generate first; a stream error shows;
  *  - an `initialUrl` + `autoGenerate` (the dashboard hero) starts on its own;
- *  - a generated config with no project or organization asks for them on
- *    Create (defaults: the repository's name, the org's name) before anything
- *    is created — registering and the pipeline runner need both;
+ *  - the organization is the org's pipeline identity (`GET /pipelines/identity`),
+ *    shown read-only and always submitted — never the generated or a typed one;
+ *  - a generated config with no project asks for it on Create (default: the
+ *    repository's name), checked as it is typed against the naming limits, and
+ *    an invalid project in the review blocks Create;
  *  - "Local model" is the default: routed via the Ask agent only when its model
  *    answers a live check, otherwise straight to the local (OpenAI-compatible)
  *    provider with no warning; a warning only when neither can serve.
@@ -25,6 +27,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { AnyFn } from './helpers/mock-fn';
 import { mockAuthGuard } from './helpers/pageMocks';
 import { apiFn, resetApiMock } from './helpers/apiMock';
+import { clearQueryCache } from '@/lib/query-cache';
 
 jest.mock('@/lib/api', () => require('./helpers/apiMock').apiMockModule());
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
@@ -58,10 +61,13 @@ function renderModal(over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   resetApiMock();
+  // The org identity is a cached read; each test sets its own.
+  clearQueryCache();
   mockAuthGuard({ can: () => true });
   apiFn('getAIProviders').mockResolvedValue({ success: true, data: { providers: [{ id: 'anthropic', name: 'Anthropic', models: [{ id: 'm1', name: 'M1' }] }] } });
   apiFn('getAskProviders').mockResolvedValue({ success: true, data: { providers: [] } });
   apiFn('getOrgAIConfig').mockResolvedValue({ success: true, data: { providers: {}, aiEnabled: true } });
+  apiFn('getPipelineIdentity').mockResolvedValue({ success: true, data: { organization: 'acme' } });
 });
 
 describe('GitUrlTab inside the create modal', () => {
@@ -205,7 +211,7 @@ describe('GitUrlTab default provider: Local model, routed by a live check of the
 
 });
 
-describe('GitUrlTab: a generated config without a project or organization asks for them on Create', () => {
+describe('GitUrlTab: the organization is the org identity; a generated config without a project asks for it on Create', () => {
   const generateWith = async (props: Record<string, unknown>, url = 'https://github.com/acme/axum_rust.git') => {
     apiFn('streamPipelineFromUrl').mockImplementation(() => stream([
       { type: 'analyzed', data: { owner: 'acme', repo: 'axum_rust', provider: 'github', defaultBranch: 'main', projectType: 'rust', languages: { Rust: 100 }, frameworks: ['axum'], packageManager: 'cargo', hasDockerfile: true, hasCdkJson: false, description: '' } },
@@ -219,48 +225,74 @@ describe('GitUrlTab: a generated config without a project or organization asks f
     await screen.findByText('Ready to submit');
     return out;
   };
+  const dialog = () => screen.getByRole('dialog', { name: 'Name the pipeline' });
 
-  it('both blank: asks on Create with the repository and org names filled in, and creates with what was entered', async () => {
-    mockAuthGuard({ can: () => true, user: { id: 'u1', organizationId: 'org-1', organizationName: 'system' } });
+  beforeEach(() => {
+    apiFn('getPipelineIdentity').mockResolvedValue({ success: true, data: { organization: 'acme-frontend' } });
+  });
+
+  it('shows the identity read-only in the review and submits it, whatever the generation said', async () => {
+    const { onSubmit } = await generateWith({ ...GENERATED, organization: 'neubig' });
+    const org = await screen.findByDisplayValue('acme-frontend');
+    expect(org).toHaveAttribute('readonly');
+    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(at(onSubmit.mock.calls, 0)[0]).toMatchObject({ project: 'web', organization: 'acme-frontend' });
+    expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument();
+  });
+
+  it('no project: asks on Create with the repository name filled in and the organization read-only, and creates with it', async () => {
     const { onSubmit } = await generateWith({ ...GENERATED, project: '', organization: '' });
 
     fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
-    const prompt = await screen.findByRole('dialog', { name: 'Name the pipeline' });
-    expect(prompt).toHaveTextContent('The generated configuration has no project name or organization.');
+    await screen.findByRole('dialog', { name: 'Name the pipeline' });
+    expect(dialog()).toHaveTextContent('The generated configuration has no project name.');
     expect(screen.getByLabelText('Project name')).toHaveValue('axum_rust');
-    expect(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByLabelText('Organization')).toHaveValue('system');
+    const org = within(dialog()).getByLabelText('Organization');
+    expect(org).toHaveValue('acme-frontend');
+    expect(org).toHaveAttribute('readonly');
     expect(onSubmit).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'axum-api' } });
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Create' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(at(onSubmit.mock.calls, 0)[0]).toMatchObject({ project: 'axum-api', organization: 'system' });
+    expect(at(onSubmit.mock.calls, 0)[0]).toMatchObject({ project: 'axum-api', organization: 'acme-frontend' });
     expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument();
-    // The review fields show what it was created with.
+    // The review field shows what it was created with.
     expect(screen.getByDisplayValue('axum-api')).toBeInTheDocument();
   });
 
-  it('only the organization blank: asks for it, keeping the generated project', async () => {
-    mockAuthGuard({ can: () => true, user: { id: 'u1', organizationId: 'org-1', organizationName: 'system' } });
+  it('only the organization blank: creates without asking, with the identity', async () => {
     const { onSubmit } = await generateWith({ ...GENERATED, project: 'web', organization: '  ' });
     fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
-    expect(await screen.findByText(/The generated configuration has no organization\./)).toBeInTheDocument();
-    expect(screen.getByLabelText('Project name')).toHaveValue('web');
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Create' }));
-    await waitFor(() => expect(at(onSubmit.mock.calls, 0)?.[0]).toMatchObject({ project: 'web', organization: 'system' }));
+    await waitFor(() => expect(at(onSubmit.mock.calls, 0)?.[0]).toMatchObject({ project: 'web', organization: 'acme-frontend' }));
+    expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument();
   });
 
-  it('a name left empty is refused in the prompt; Cancel creates nothing', async () => {
-    mockAuthGuard({ can: () => true, user: { id: 'u1', organizationId: 'org-1' } });
+  it('the prompt checks the project as it is typed and refuses an empty or invalid one; Cancel creates nothing', async () => {
     const { onSubmit } = await generateWith({ ...GENERATED, project: '', organization: '' });
     fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
     await screen.findByRole('dialog', { name: 'Name the pipeline' });
-    // No org name on the session: the field opens empty.
-    expect(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByLabelText('Organization')).toHaveValue('');
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Create' }));
-    expect(await screen.findByText('Enter both a project name and an organization.')).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Cancel' }));
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'my app' } });
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent(/letters, digits, hyphens/);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Create' }));
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'a'.repeat(80) } });
+    // acme-frontend (13) + the fixed parts leave 100 - 13 - 1 - 9 = 77 characters.
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent(/at most 77 characters/);
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: '' } });
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Create' }));
+    expect(await within(dialog()).findByText('Project is required')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument());
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('an invalid project in the review blocks Create', async () => {
+    const { onSubmit } = await generateWith(GENERATED);
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'web/app' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    expect(await screen.findAllByText(/Project must start with a letter or digit/)).not.toHaveLength(0);
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -276,13 +308,6 @@ describe('GitUrlTab: a generated config without a project or organization asks f
     await screen.findByRole('dialog', { name: 'Name the pipeline' });
     view.unmount();
     await expect(pending).resolves.toBeNull();
-  });
-
-  it('both set: creates without asking', async () => {
-    const { onSubmit } = await generateWith(GENERATED);
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument();
   });
 });
 

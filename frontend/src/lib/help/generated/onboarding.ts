@@ -1,6 +1,6 @@
 // GENERATED FROM docs/onboarding.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 873a3c29eb32bae43aaa6a76e313d1cf402ce662784224b33a4e25a91333437e
+// SOURCE-SHA256: bd169fee8ca1913789848016cff4ecde97c9f61f813eda031011ea4b46f8930f
 // SPDX-License-Identifier: Apache-2.0
 import { Rocket } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -277,6 +277,10 @@ export const onboardingTopic: HelpTopic = {
           "type": "code",
           "content": "curl -X POST \"$PLATFORM_BASE_URL/api/organization\" \\\n  -H \"Authorization: Bearer $PLATFORM_TOKEN\" -H \"Content-Type: application/json\" \\\n  -d '{\"name\":\"acme-platform\",\"description\":\"Acme Platform Team\"}'",
           "language": "bash"
+        },
+        {
+          "type": "text",
+          "content": "The org's slug is generated from its name (Acme Platform → acmeplatform, a number appended on a collision) and never changes: it is the organization every pipeline of the org is named after, and a team's pipelines are named <root-slug>-<team-slug> (see Pipeline naming)."
         },
         {
           "type": "text",

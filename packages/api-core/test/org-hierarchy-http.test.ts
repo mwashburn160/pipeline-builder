@@ -34,7 +34,7 @@ jest.unstable_mockModule('../src/services/http-client.js', () => ({
   InternalHttpClient: jest.fn().mockImplementation(() => ({ get: mockGet, post: mockPost })),
 }));
 
-const { fetchParentOrgId, fetchOrgDescendants, fetchOrgNames } = await import('../src/helpers/org-hierarchy-http.js');
+const { fetchParentOrgId, fetchOrgDescendants, fetchOrgNames, fetchPipelineOrganization } = await import('../src/helpers/org-hierarchy-http.js');
 
 const OPTS = { service: { host: 'platform', port: 3000 }, serviceName: 'reporting' as const };
 
@@ -165,5 +165,24 @@ describe('fetchOrgNames', () => {
   it('propagates a transport failure', async () => {
     mockPost.mockRejectedValue(new Error('ECONNREFUSED'));
     await expect(fetchOrgNames(['a'], OPTS)).rejects.toThrow('ECONNREFUSED');
+  });
+});
+
+describe('fetchPipelineOrganization', () => {
+  it('returns the identity platform reports, for a root org and a team', async () => {
+    mockGet.mockResolvedValueOnce({ statusCode: 200, body: { data: { slug: 'acme', rootSlug: null, organization: 'acme' } }, headers: {} });
+    await expect(fetchPipelineOrganization('o1', OPTS)).resolves.toEqual({ slug: 'acme', rootSlug: null, organization: 'acme' });
+    mockGet.mockResolvedValueOnce({ statusCode: 200, body: { data: { slug: 'web', rootSlug: 'acme', organization: 'acme-web' } }, headers: {} });
+    await expect(fetchPipelineOrganization('o2', OPTS)).resolves.toEqual({ slug: 'web', rootSlug: 'acme', organization: 'acme-web' });
+    expect(mockGet.mock.calls[1]![0]).toBe('/organization/o2/pipeline-organization');
+  });
+
+  it('fails CLOSED: a non-2xx answer or a malformed body throws (a pipeline is never named after a guess)', async () => {
+    mockGet.mockResolvedValueOnce({ statusCode: 404, body: {}, headers: {} });
+    await expect(fetchPipelineOrganization('o1', OPTS)).rejects.toThrow(/HTTP 404/);
+    mockGet.mockResolvedValueOnce({ statusCode: 200, body: { data: { slug: 'acme', rootSlug: 7, organization: 'acme' } }, headers: {} });
+    await expect(fetchPipelineOrganization('o1', OPTS)).rejects.toThrow(/malformed/);
+    mockGet.mockResolvedValueOnce({ statusCode: 200, body: { data: { slug: 'acme' } }, headers: {} });
+    await expect(fetchPipelineOrganization('o1', OPTS)).rejects.toThrow(/malformed/);
   });
 });

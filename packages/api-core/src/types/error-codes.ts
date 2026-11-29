@@ -252,6 +252,29 @@ export enum ErrorCode {
   /** A remediation proposal was applied while plugin security fixes are off
    *  for the pipeline (its effective rollout — pipeline, team, root — is `off`). */
   PIPELINE_REMEDIATION_OFF = 'PIPELINE_REMEDIATION_OFF',
+  /** An org slug change: a slug is set once, at creation — it names the
+   *  org's pipelines (their organization identity) and runner prefixes. */
+  ORG_SLUG_IMMUTABLE = 'ORG_SLUG_IMMUTABLE',
+  /** A pipeline write named an organization other than its identity: a
+   *  create's must be the caller's org identity (its slug; a team's
+   *  `<root-slug>-<team-slug>`), an update's the stored one
+   *  (`details.expected`). */
+  PIPELINE_ORGANIZATION_MISMATCH = 'PIPELINE_ORGANIZATION_MISMATCH',
+  /** A project or pipeline name the derived AWS names cannot carry: a
+   *  character outside the allowed set, or too long for CodePipeline's
+   *  100-character name (`details.field`, `details.maxLength`). */
+  PIPELINE_NAME_INVALID = 'PIPELINE_NAME_INVALID',
+  /** An update changed a pipeline's project: it is fixed at create (it is the
+   *  pipeline's slot). */
+  PIPELINE_PROJECT_IMMUTABLE = 'PIPELINE_PROJECT_IMMUTABLE',
+  /** A write would change the CodePipeline or stack name of a pipeline that is
+   *  already registered as deployed: the new names would deploy a second stack
+   *  and orphan the first (`details.current`, `details.next`). */
+  PIPELINE_IDENTITY_FROZEN = 'PIPELINE_IDENTITY_FROZEN',
+  /** A create's project maps to the same (sanitized) slot as an existing
+   *  pipeline's different project (`spring-boot` vs `spring_boot`;
+   *  `details.existingProject`). */
+  PIPELINE_PROJECT_COLLISION = 'PIPELINE_PROJECT_COLLISION',
   /** Plugin security fixes are turned off on this deployment by its operator
    *  (`PLUGIN_REMEDIATION_ENABLED=false`). */
   PLUGIN_REMEDIATION_DISABLED = 'PLUGIN_REMEDIATION_DISABLED',
@@ -389,6 +412,12 @@ export const ErrorCodeStatus: Record<ErrorCode, number> = {
   [ErrorCode.PLUGIN_REMEDIATION_MODE_OFF]: 409,
   [ErrorCode.PIPELINE_REMEDIATION_APPLY_NOT_ALLOWED]: 403,
   [ErrorCode.PIPELINE_REMEDIATION_OFF]: 409,
+  [ErrorCode.ORG_SLUG_IMMUTABLE]: 400,
+  [ErrorCode.PIPELINE_ORGANIZATION_MISMATCH]: 400,
+  [ErrorCode.PIPELINE_NAME_INVALID]: 400,
+  [ErrorCode.PIPELINE_PROJECT_IMMUTABLE]: 400,
+  [ErrorCode.PIPELINE_IDENTITY_FROZEN]: 409,
+  [ErrorCode.PIPELINE_PROJECT_COLLISION]: 409,
   [ErrorCode.PLUGIN_REMEDIATION_DISABLED]: 503,
   [ErrorCode.PLUGIN_NAME_LOCKED]: 409,
   [ErrorCode.IMAGE_SCAN_UNAVAILABLE]: 422,

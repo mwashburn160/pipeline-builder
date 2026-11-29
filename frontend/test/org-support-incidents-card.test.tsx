@@ -56,8 +56,8 @@ jest.mock('@/lib/api', () => {
   };
 });
 
-const ORG = { id: 'org-2', name: 'Child Co', slug: 'child-co', tier: 'team', parentOrgId: null, childOrgCount: 0, memberCount: 3 } as never;
-const TEAM = { id: 'team-1', name: 'Team One', slug: 'team-one', tier: 'team', parentOrgId: 'org-root', parentOrgName: 'Root Co', childOrgCount: 0, memberCount: 1 } as never;
+const ORG = { id: 'org-2', name: 'Child Co', slug: 'childco', tier: 'team', parentOrgId: null, childOrgCount: 0, memberCount: 3 } as never;
+const TEAM = { id: 'team-1', name: 'Team One', slug: 'teamone', tier: 'team', parentOrgId: 'org-root', parentOrgName: 'Root Co', childOrgCount: 0, memberCount: 1 } as never;
 
 beforeEach(() => {
   jest.clearAllMocks();

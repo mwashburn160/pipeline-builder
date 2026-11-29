@@ -6,6 +6,9 @@
  * defaults, validated (required, numeric), coerced to their declared types,
  * rendered by the instantiate route and then created through the normal
  * pipeline-create path — whose refusal (compliance / quota) is shown verbatim.
+ * The organization is the org's pipeline identity: shown read-only, never sent
+ * (the server sets it on the rendered props); the project is checked as it is
+ * typed against the shared naming limits.
  * Plus the per-rung edit/delete affordances.
  */
 
@@ -25,6 +28,7 @@ const api = {
   instantiatePipelineTemplate: jest.fn<AnyFn>(),
   createPipeline: jest.fn<AnyFn>(),
   deletePipelineTemplate: jest.fn<AnyFn>(),
+  getPipelineIdentity: jest.fn<AnyFn>(),
 };
 jest.mock('@/lib/api', () => ({
   __esModule: true,
@@ -32,6 +36,7 @@ jest.mock('@/lib/api', () => ({
 }));
 
 import TemplatesPage from '../pages/dashboard/templates';
+import { clearQueryCache } from '@/lib/query-cache';
 import { at } from './helpers/at';
 
 const template = (over: Record<string, unknown> = {}) => ({
@@ -52,6 +57,8 @@ beforeEach(() => {
   api.instantiatePipelineTemplate.mockResolvedValue({ success: true, data: { props: { project: 'svc' }, description: 'd', keywords: ['k'] } });
   api.createPipeline.mockResolvedValue({ success: true, data: { pipeline: { id: 'p-new' } } });
   api.deletePipelineTemplate.mockResolvedValue({ success: true });
+  api.getPipelineIdentity.mockResolvedValue({ success: true, data: { organization: 'acme-frontend' } });
+  clearQueryCache();
 });
 
 async function openFirst() {
@@ -70,11 +77,25 @@ describe('templates: Use template', () => {
     fireEvent.click(within(dialog).getByLabelText(/^canary/));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create pipeline' }));
     await waitFor(() => expect(api.instantiatePipelineTemplate).toHaveBeenCalledWith('t1', {
-      project: 'svc', organization: 'acme', pipelineName: undefined,
+      project: 'svc', pipelineName: undefined,
       inputs: { repoUrl: 'https://github.com/acme/svc', replicas: 2, canary: true, tier: 'small' },
     }));
     await waitFor(() => expect(api.createPipeline).toHaveBeenCalledWith(expect.objectContaining({ project: 'svc', visibility: 'org', props: { project: 'svc' }, keywords: ['k'] })));
+    // Never the display name, never a typed value: the server sets the identity.
+    expect(api.createPipeline.mock.calls[0]![0]).not.toHaveProperty('organization');
     await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/dashboard/pipelines/p-new'));
+  });
+
+  it('shows the organization read-only and checks the project as it is typed', async () => {
+    const dialog = await openFirst();
+    const org = await within(dialog).findByDisplayValue('acme-frontend');
+    expect(org).toHaveAttribute('readonly');
+    fireEvent.change(within(dialog).getByLabelText(/^Project/), { target: { value: 'my svc' } });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/letters, digits, hyphens/);
+    fireEvent.change(within(dialog).getByLabelText(/^Repository/), { target: { value: 'r' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create pipeline' }));
+    expect(pageToast.error).toHaveBeenLastCalledWith(expect.stringMatching(/Project must start with a letter or digit/));
+    expect(api.instantiatePipelineTemplate).not.toHaveBeenCalled();
   });
 
   it('refuses a missing project and a missing required input; an emptied optional input is left out', async () => {

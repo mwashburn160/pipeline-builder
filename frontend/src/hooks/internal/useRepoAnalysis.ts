@@ -78,7 +78,6 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
   const [pluginStatus, setPluginStatus] = useState<PluginCreationStatus | null>(null);
   const [served, setServed] = useState<{ servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string } | null>(null);
   const [projectOverride, setProjectOverride] = useState('');
-  const [organizationOverride, setOrganizationOverride] = useState('');
 
   // The Git URL form checks the Ask agent's model is answering before making it
   // the default; when it is not, the local provider is selected instead.
@@ -122,7 +121,6 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
     setPluginStatus(null);
     setServed(null);
     setProjectOverride('');
-    setOrganizationOverride('');
 
     const keyToUse = ai.customApiKey.trim() || undefined;
     const tokenToUse = repoToken.trim() || undefined;
@@ -145,7 +143,6 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
         setGeneratedDescription(data.description || '');
         setGeneratedKeywords(Array.isArray(data.keywords) ? data.keywords.join(', ') : '');
         setProjectOverride(data.props.project || '');
-        setOrganizationOverride(data.props.organization || '');
         // The draft id rides with the served info: the tab reports the draft's outcome under it.
         setServed({ servedBy: data.servedBy, usage: data.usage, ...(data.draftId ? { draftId: data.draftId } : {}) });
       },
@@ -235,7 +232,6 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
     usage: served?.usage,
     draftId: served?.draftId,
     projectOverride, setProjectOverride,
-    organizationOverride, setOrganizationOverride,
     ai,
     generating,
     error,

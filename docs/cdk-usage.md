@@ -49,7 +49,7 @@ For the other four ways to create a pipeline see the [Developer Guide](developer
 4. **Define stages and steps**, pinning each plugin with a `filter`.
 5. **Add networking** if builds must run in a VPC — [VPC and network configuration](#vpc-and-network-configuration).
 6. **Decide the IAM posture** — [IAM roles](#iam-roles) covers all three levels.
-7. **Deploy**, then confirm the stack and the platform registration. In your own CDK app you name the `Stack`; `pipeline-manager pipeline synth` / `deploy` name it from `project` and `organization` — plain `<project>-<organization>` (lowercased) only when the organization has no hyphen and the name meets CloudFormation's rules, otherwise a sanitized base plus `-<8-hex digest>` ([Pipeline stack names](pipeline-manager.md#pipeline-stack-names)).
+7. **Deploy**, then confirm the stack and the platform registration. In your own CDK app you name the `Stack`; `pipeline-manager pipeline synth` / `deploy` name it from `project` and `organization` — plain `<project>-<organization>` (lowercased) only when the organization has no hyphen and the name meets CloudFormation's rules, otherwise a sanitized base plus `-<8-hex digest>` ([Pipeline stack names](pipeline-manager.md#pipeline-stack-names)). Through the platform, `organization` is always your org's identity: its slug, or for a team `<root-slug>-<team-slug>`.
 
 ## Quick Start
 
@@ -98,7 +98,7 @@ new PipelineBuilder(stack, 'MyPipeline', {
 | `environment` | `string` | No | Deploy environment (e.g. `production`) for a single-environment pipeline: marks the deploy stage in the `pb.deploys` tag for DORA metrics. Multi-environment pipelines set `environment` per stage instead |
 | `orgId` | `string` | No | Tenant ID for resolving per-org secrets from Secrets Manager |
 | `pipelineId` | `string` | No | The platform's pipeline record id, injected as `PIPELINE_ID` for the autonomous synth (set by `pipeline-manager`) |
-| `pipelineName` | `string` | No | Custom name. Default: `{organization}-{project}-pipeline` (non-alphanumerics → `_`, lowercased), plus `-<8-hex hash>` of the raw pair when either name holds anything but letters, digits and `-` (so `spring_boot` and `spring-boot` never share a pipeline) |
+| `pipelineName` | `string` | No | Custom name (a CodePipeline name, at most 100 characters). Default: `{organization}-{project}-pipeline`, lowercased — the project's non-alphanumerics → `_`, the organization keeping its hyphens (`acme-frontend` / `web` → `acme-frontend-web-pipeline`) — plus `-<8-hex hash>` of the raw pair when either name holds anything but letters, digits and `-` (so `spring_boot` and `spring-boot` never share a pipeline). The platform refuses a project too long for this name to fit (`PIPELINE_NAME_INVALID`) |
 | `synth` | `SynthOptions` | Yes | Synthesis step configuration (source + plugin) |
 | `stages` | `StageOptions[]` | No | Pipeline stages, each with one or more build steps |
 | `global` | `MetaDataType` | No | Metadata inherited by all steps |

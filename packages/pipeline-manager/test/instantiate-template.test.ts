@@ -89,7 +89,7 @@ function runCli(args: string[]): Promise<unknown> {
   return program.parseAsync(['node', 'test', 'template', 'instantiate', ...args]);
 }
 
-const BASE = ['--project', 'react', '--organization', 'AcmeCorp'];
+const BASE = ['--project', 'react'];
 
 describe('template instantiate', () => {
   it('resolves --name to an id and posts the instantiate body', async () => {
@@ -98,9 +98,9 @@ describe('template instantiate', () => {
     await runCli([...BASE, '--name', 'react-javascript', '--input', 'orgId=org-uuid']);
 
     expect(get).toHaveBeenCalledWith(TEMPLATE_URL, { name: 'react-javascript', limit: 100 });
+    // No organization: the platform renders the caller's org identity in.
     expect(post).toHaveBeenCalledWith(`${TEMPLATE_URL}/tpl-1/instantiate`, {
       project: 'react',
-      organization: 'AcmeCorp',
       inputs: { orgId: 'org-uuid' },
     });
     expect(mockOutputData).toHaveBeenCalledWith(RENDERED, expect.objectContaining({ format: 'json' }));
@@ -114,8 +114,13 @@ describe('template instantiate', () => {
     expect(get).not.toHaveBeenCalled();
     expect(post).toHaveBeenCalledWith(`${TEMPLATE_URL}/tpl-99/instantiate`, {
       project: 'react',
-      organization: 'AcmeCorp',
     });
+  });
+
+  it('has no --organization flag (the organization is the caller\'s org identity)', async () => {
+    const { post } = mockClient();
+    await expect(runCli([...BASE, '--id', 'tpl-1', '--organization', 'AcmeCorp'])).rejects.toThrow(/unknown option/i);
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('sends pipelineName when --pipeline-name is given', async () => {

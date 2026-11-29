@@ -38,7 +38,8 @@ export interface PipelineTemplate {
 /** Request payload for `POST /api/pipeline-templates/:id/instantiate`. */
 export interface InstantiateTemplateRequest {
   project: string;
-  organization: string;
+  /** Omitted by the CLI: the platform renders the caller's org identity in (and refuses a different one). */
+  organization?: string;
   pipelineName?: string;
   inputs?: Record<string, string | number | boolean>;
 }

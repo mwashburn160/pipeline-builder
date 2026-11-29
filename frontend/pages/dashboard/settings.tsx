@@ -34,6 +34,7 @@ import { decodeJwt } from '@/lib/jwt';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import { SESSIONS_HREF } from '@/lib/security-links';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
+import { ORG_SLUG_FIXED_HINT } from '@/lib/org-slug';
 
 // Inactive tabs and on-demand dialogs load as their own chunks, on first render.
 const DomainJoinSettings = dynamic(() => import('@/components/settings/DomainJoinSettings').then((mod) => mod.DomainJoinSettings), { loading: PanelLoading });
@@ -499,7 +500,8 @@ export default function SettingsPage() {
 }
 
 /**
- * Organization identity (name + URL slug) editor for owners/admins.
+ * Organization identity editor for owners/admins: the display name, beside the
+ * URL slug shown read-only (fixed at creation — it names the org's pipelines).
  *
  * Shown when the caller holds `org_settings:write` (the same capability the backend
  * requires), and rendered with `readOnly` under read-only impersonation so it is
@@ -512,8 +514,9 @@ function OrgIdentitySettings({ onSaved, readOnly = false }: { onSaved: () => Pro
   const form = useFormState();
   const [orgId, setOrgId] = useState('');
   const [name, setName] = useState('');
+  // The slug is shown, never edited: the platform fixes it at creation.
   const [slug, setSlug] = useState('');
-  const [initial, setInitial] = useState<{ name: string; slug: string }>({ name: '', slug: '' });
+  const [initial, setInitial] = useState<{ name: string }>({ name: '' });
 
   // A failed read shows an explicit error + retry instead of a silently-blank
   // form the user would edit blindly (and only find out it failed on save).
@@ -529,32 +532,23 @@ function OrgIdentitySettings({ onSaved, readOnly = false }: { onSaved: () => Pro
     setOrgId(org.data.id);
     setName(org.data.name ?? '');
     setSlug(org.data.slug ?? '');
-    setInitial({ name: org.data.name ?? '', slug: org.data.slug ?? '' });
+    setInitial({ name: org.data.name ?? '' });
   }, [org.data]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const updates: { name?: string; slug?: string } = {};
     const trimmedName = name.trim();
-    const trimmedSlug = slug.trim().toLowerCase();
-    if (trimmedName !== initial.name) updates.name = trimmedName;
-    if (trimmedSlug !== initial.slug) updates.slug = trimmedSlug;
-
-    if (Object.keys(updates).length === 0) {
+    if (trimmedName === initial.name) {
       form.setError('No changes to save');
       return;
     }
-    if (updates.name !== undefined && updates.name.length < 2) {
+    if (trimmedName.length < 2) {
       form.setError('Organization name must be at least 2 characters');
-      return;
-    }
-    if (updates.slug !== undefined && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(updates.slug)) {
-      form.setError('Slug may contain only lowercase letters, numbers, and single hyphens');
       return;
     }
 
     await form.run(
-      () => api.updateOrganizationIdentity(orgId, updates),
+      () => api.updateOrganizationIdentity(orgId, { name: trimmedName }),
       {
         successMessage: 'Organization updated successfully',
         onSuccess: (result) => {
@@ -562,7 +556,7 @@ function OrgIdentitySettings({ onSaved, readOnly = false }: { onSaved: () => Pro
           if (saved) {
             setName(saved.name);
             setSlug(saved.slug);
-            setInitial({ name: saved.name, slug: saved.slug });
+            setInitial({ name: saved.name });
           }
           // The org switcher and every org list read the name through the shared
           // cache, so they keep the old one until it is dropped.
@@ -596,8 +590,8 @@ function OrgIdentitySettings({ onSaved, readOnly = false }: { onSaved: () => Pro
       <FormField label="Organization name">
         <Input type="text" value={name} onChange={(e) => setName(e.target.value)} disabled={!loaded || form.loading || readOnly} />
       </FormField>
-      <FormField label="URL slug" hint="Lowercase letters, numbers, and hyphens. Must be unique.">
-        <Input type="text" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={!loaded || form.loading || readOnly} placeholder="my-organization" />
+      <FormField label="URL slug" hint={ORG_SLUG_FIXED_HINT}>
+        <Input type="text" value={slug} readOnly placeholder={loaded ? '' : 'Loading…'} />
       </FormField>
     </FormSection>
   );

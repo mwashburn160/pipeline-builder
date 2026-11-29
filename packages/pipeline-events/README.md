@@ -54,6 +54,8 @@ by design), so there is nothing to mask.
 | Field | Type | Notes |
 |---|---|---|
 | `pipelineId` | string | The **platform** pipeline id (from the `pb.pipeline-id` tag) — not the ARN |
+| `region` | string? | The AWS region the event came from. Not stored on the event; a first-event self-registration records it |
+| `pipelineName` | string? | The CodePipeline name (`detail.pipeline`) — the name the pipeline actually deployed as. Not stored on the event; a first-event self-registration records it in the registry in place of the derived name (and flags a mismatch). No stack name is sent: the event carries none |
 | `eventSource` | `codepipeline` | |
 | `eventType` | `PIPELINE` \| `STAGE` \| `ACTION` | |
 | `status` | enum | The CodePipeline state (`SUCCEEDED`/`FAILED`/…) |

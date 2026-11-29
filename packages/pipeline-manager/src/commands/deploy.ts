@@ -11,6 +11,7 @@ import { printCommandHeader, printSslWarning, createAuthenticatedClientAsync, wi
 import { runDeploy } from '../utils/deploy-runner.js';
 import { ERROR_CODES, handleError } from '../utils/error-handler.js';
 import { printInfo, printKeyValue, printSuccess, printWarning } from '../utils/output-utils.js';
+import { checkLocalSpecIdentity, type SpecPipeline } from '../utils/local-spec-identity.js';
 import { fetchPipelineProps, printResolvedOrExit } from '../utils/pipeline-config.js';
 import { printLookupWarningSummary } from '../utils/plugin-resolver.js';
 import { resolveRegistrationClient } from '../utils/registration-client.js';
@@ -40,6 +41,7 @@ export function deploy(program: Command): void {
         .option('-i, --id <id>', 'Pipeline ID (fetches config from the platform)')
         .option('--local-spec <path>', 'Path to a local pipeline.json — deploys without contacting the platform (no auth, no compliance, no plugin lookup). Requires --toolchain-file')
         .option('--toolchain-file <path>', 'With --local-spec: the toolchain release to build on, as written by `pipeline-manager toolchain export`')
+        .option('--allow-identity-change', 'With --local-spec: deploy a spec whose project/organization no longer match its exported identity block (or that has none) — pipeline runners will not be able to operate it', false)
         .option('--remediation-upgrades <election>', `With --id: set it on the pipeline before deploying. ${REMEDIATION_UPGRADES_OPTION_HELP}`))
         .option('--require-approval <approval>', 'Deploy approval level: never|any-change|broadening. Defaults to `broadening`: a deploy that widens IAM stops for confirmation. Pass `never` for unattended runs.', 'broadening')
         .option('--output <dir>', 'CDK output directory', 'cdk.out')
@@ -58,6 +60,9 @@ export function deploy(program: Command): void {
         }
         if (options.id && options.localSpec) {
           throw new Error('--id and --local-spec are mutually exclusive');
+        }
+        if (options.allowIdentityChange && !options.localSpec) {
+          throw new Error('--allow-identity-change applies to --local-spec only (with --id the platform record names the pipeline)');
         }
         if (options.toolchainFile && !options.localSpec) {
           throw new Error('--toolchain-file applies to --local-spec only (with --id the platform resolves the toolchain release)');
@@ -120,6 +125,11 @@ export function deploy(program: Command): void {
           if (!parsed.props) {
             throw new Error(`Local spec file is missing required 'props' field: ${absPath}`);
           }
+          // The names this spec deploys as must still be the ones it was
+          // exported with (`pipeline get --output` writes an identity block):
+          // an edited project/organization is a second pipeline no runner knows.
+          const identity = checkLocalSpecIdentity(parsed as SpecPipeline, options.allowIdentityChange === true);
+          for (const warning of identity.warnings) printWarning(warning);
           pipeline = {
             id: parsed.id ?? 'local',
             project: parsed.project ?? 'local-project',

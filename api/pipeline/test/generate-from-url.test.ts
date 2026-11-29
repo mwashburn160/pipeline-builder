@@ -236,6 +236,11 @@ jest.unstable_mockModule('@pipeline-builder/ai-core', () => stubModule('@pipelin
   aiUsageAuditDetails: (sel: any, extra: any) => ({ provider: sel.provider, model: sel.modelId, keySource: sel.keySource, quotaSlot: extra.quotaSlot, promptVersion: extra.promptVersion, tokens: extra.usage }),
 }));
 const mockGetFilteredPlugins = jest.fn<(...args: any[]) => any>(async () => []);
+const mockPipelineOrganizationOf = jest.fn(async (_orgId: string) => 'acme');
+jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
+  pipelineOrganizationOf: mockPipelineOrganizationOf,
+  organizationMismatch: () => null,
+}));
 jest.unstable_mockModule('../src/services/plugin-catalog.js', () => ({
   getFilteredPlugins: (...a: unknown[]) => mockGetFilteredPlugins(...a),
 }));
@@ -769,18 +774,15 @@ describe('POST /generate/from-url/stream', () => {
 
   // No stages or no step-plugin references  auto-plugin skipped
 
-  it('generates for the CALLER\'s organization name — not the repo owner, and never an org ID', async () => {
+  it('generates for the CALLER\'s org identity from platform — not the repo owner, not the display name', async () => {
     const final = {
       project: 'app', organization: 'test', synth: { source: { type: 'github', options: { repo: 'test/app' } }, plugin: { name: 'cdk-synth' } },
     };
+    mockPipelineOrganizationOf.mockResolvedValue('acme-frontend');
     mockStreamPipelineConfig.mockReturnValue(createMockStreamResult([], final));
-    await handler(mockReq({ user: { organizationId: 'test-org', organizationName: 'system' } }), mockSseRes());
-    expect(mockStreamPipelineConfig).toHaveBeenLastCalledWith(expect.objectContaining({ organization: 'system' }), expect.anything());
-
-    // A service principal's organizationName falls back to its org ID: not a name.
-    mockStreamPipelineConfig.mockReturnValue(createMockStreamResult([], final));
-    await handler(mockReq({ user: { organizationId: 'test-org', organizationName: 'test-org' } }), mockSseRes());
-    expect(mockStreamPipelineConfig).toHaveBeenLastCalledWith(expect.objectContaining({ organization: undefined }), expect.anything());
+    await handler(mockReq({ user: { organizationId: 'test-org', organizationName: 'Acme Corp' } }), mockSseRes());
+    expect(mockPipelineOrganizationOf).toHaveBeenLastCalledWith('test-org');
+    expect(mockStreamPipelineConfig).toHaveBeenLastCalledWith(expect.objectContaining({ organization: 'acme-frontend' }), expect.anything());
   });
 
   it('skips auto-plugin creation when output has no stages with steps', async () => {

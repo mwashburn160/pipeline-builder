@@ -37,6 +37,7 @@ import { pipelineTemplatableView, tokenize } from '@pipeline-builder/pipeline-co
 import { Router } from 'express';
 import { z } from 'zod';
 import { instantiateTemplateProps } from '../helpers/instantiate-template.js';
+import { organizationMismatch, pipelineOrganizationOf } from '../helpers/pipeline-organization.js';
 import { validatePipelineTemplates } from '../helpers/pipeline-template-validator.js';
 import { checkPipelinePlugins, type PluginWarning } from '../helpers/plugin-save-check.js';
 import { withoutToolchainPin } from '../helpers/template-props.js';
@@ -181,9 +182,15 @@ export function createPipelineTemplateRoutes(): Router {
     const template = await pipelineTemplateService.findById(id, orgId, req.user?.parentOrganizationId);
     if (!template) return sendEntityNotFound(res, 'Template');
 
+    // The rendered pipeline belongs to the caller's org: its organization is the
+    // org's identity, as the create will set it (a different one is a 400).
+    const organization = await pipelineOrganizationOf(orgId);
+    const mismatch = organizationMismatch([validation.value.organization], organization, 'create');
+    if (mismatch) return sendError(res, mismatch.status, mismatch.message, mismatch.code, mismatch.details);
+
     let props: Record<string, unknown>;
     try {
-      props = instantiateTemplateProps(template, validation.value);
+      props = instantiateTemplateProps(template, { ...validation.value, organization });
     } catch (err) {
       return sendBadRequest(res, (err as Error).message, ErrorCode.VALIDATION_ERROR);
     }

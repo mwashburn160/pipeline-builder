@@ -20,18 +20,21 @@ import { useToast } from '@/components/ui/Toast';
 import { StepUpModal } from '@/components/admin/StepUpModal';
 import { useFormState } from '@/hooks/useFormState';
 import { formatError } from '@/lib/constants';
+import { ORG_SLUG_FIXED_HINT } from '@/lib/org-slug';
 import { TIER_KEYS, getTierMeta } from '@/lib/tiers';
 import type { OrganizationDetail } from '@/lib/api/domains/organizations-lifecycle';
 import type { PlanTier } from '@/types';
 
-type IdentityChanges = { name?: string; slug?: string; description?: string };
+type IdentityChanges = { name?: string; description?: string };
 
 /** Max description length — mirrors the platform's `updateOrganizationSchema`. */
 const DESCRIPTION_MAX = 500;
 
 /**
  * The org's identity (name, slug, description) and pricing tier, for the
- * sysadmin drill-down.
+ * sysadmin drill-down. The slug is shown read-only even in the edit dialog: the
+ * platform fixes it at creation (it names the org's pipelines and runner
+ * prefixes) and refuses a change.
  *
  * Identity edits go through `PUT /organization/:id` — the sysadmin route, and
  * the only one that edits the description — sending only the fields that
@@ -58,7 +61,6 @@ export function OrgIdentityCard({
   const editForm = useFormState();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   // Validated identity changes, held while the step-up dialog is open.
   const [pendingEdit, setPendingEdit] = useState<IdentityChanges | null>(null);
@@ -74,7 +76,6 @@ export function OrgIdentityCard({
 
   const openEdit = () => {
     setName(org.name ?? '');
-    setSlug(org.slug ?? '');
     setDescription(org.description ?? '');
     editForm.reset();
     setEditing(true);
@@ -84,11 +85,9 @@ export function OrgIdentityCard({
   const reviewEdit = () => {
     const changes: IdentityChanges = {};
     const nextName = name.trim();
-    const nextSlug = slug.trim().toLowerCase();
     const nextDescription = description.trim();
     if (nextName.length < 2) { editForm.setError('Name must be at least 2 characters'); return; }
     if (nextName !== org.name) changes.name = nextName;
-    if (nextSlug && nextSlug !== (org.slug ?? '')) changes.slug = nextSlug;
     if (nextDescription !== (org.description ?? '')) changes.description = nextDescription;
     if (Object.keys(changes).length === 0) { editForm.setError('No changes to save'); return; }
     editForm.setError(null);
@@ -103,7 +102,7 @@ export function OrgIdentityCard({
       onSuccess: () => {
         setEditing(false);
         toast.success('Organization updated');
-        // The name/slug is what the org switcher and every org list show, and
+        // The name is what the org switcher and every org list show, and
         // both read through the shared cache — without this they keep the old one
         // until the cache goes stale.
         invalidate.organizations();
@@ -214,8 +213,8 @@ export function OrgIdentityCard({
             <FormField label="Name" id="org-name">
               <Input id="org-name" value={name} onChange={(e) => setName(e.target.value)} disabled={editForm.loading} maxLength={100} />
             </FormField>
-            <FormField label="Slug" id="org-slug" hint="Lowercase letters, numbers and single hyphens (e.g. my-org).">
-              <Input id="org-slug" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={editForm.loading} placeholder="my-org" />
+            <FormField label="Slug" id="org-slug" hint={ORG_SLUG_FIXED_HINT}>
+              <Input id="org-slug" value={org.slug ?? ''} readOnly />
             </FormField>
             <FormField
               label="Description"
@@ -239,7 +238,6 @@ export function OrgIdentityCard({
         <StepUpModal
           title="Save organization changes?"
           action={`Update ${org.name}: ${Object.keys(pendingEdit).join(', ')}`}
-          details={pendingEdit.slug ? <p>Changing the slug changes this organization&apos;s URLs and identifiers used by integrations.</p> : undefined}
           onConfirmed={executeEdit}
           onClose={() => setPendingEdit(null)}
         />

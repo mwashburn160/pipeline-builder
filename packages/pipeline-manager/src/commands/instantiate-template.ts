@@ -126,7 +126,7 @@ async function resolveTemplateByName(
  * @example
  * ```bash
  * pipeline-manager template instantiate --name react-javascript \
- *   --project react --organization AcmeCorp \
+ *   --project react \
  *   --input orgId=1234abcd-... --output pipeline-props.json
  *
  * pipeline-manager pipeline create --file pipeline-props.json --deploy
@@ -140,8 +140,7 @@ export function instantiateTemplate(program: Command): void {
       .option('-n, --name <name>', 'Template name (resolved against the catalog you can see)')
       .option('-i, --id <id>', 'Template ID (skips the name lookup)')
       .requiredOption('-p, --project <project>', 'Project name for the pipeline this template will produce')
-      .requiredOption('-o, --organization <organization>', 'Organization name for the pipeline')
-      .option('--pipeline-name <name>', 'Pipeline name (defaults to <organization>-<project>-pipeline at synth)')
+      .option('--pipeline-name <name>', 'Pipeline name (defaults to <organization>-<project>-pipeline, the organization being your org\'s identity)')
       .option('--input <key=value>', 'Template input, repeatable (e.g. --input orgId=1234abcd-...)', collectInput, [])
       .option('--inputs-file <file>', 'JSON file of { "inputName": value } — merged UNDER any --input flags')
       .option('--output <file>', 'Write the rendered props to a file (default: stdout)')
@@ -184,7 +183,7 @@ export function instantiateTemplate(program: Command): void {
           printInfo('Request parameters', {
             template: options.name ?? options.id,
             project: options.project,
-            organization: options.organization,
+            organization: '(your organization\'s identity, set by the platform)',
             pipelineName: options.pipelineName ?? '(default)',
             inputs: Object.keys(inputs).length > 0 ? Object.keys(inputs).join(', ') : '(none)',
             output: options.output ?? '(stdout)',
@@ -216,7 +215,6 @@ export function instantiateTemplate(program: Command): void {
 
         const body: InstantiateTemplateRequest = {
           project: options.project,
-          organization: options.organization,
           ...(options.pipelineName ? { pipelineName: options.pipelineName } : {}),
           ...(Object.keys(inputs).length > 0 ? { inputs } : {}),
         };

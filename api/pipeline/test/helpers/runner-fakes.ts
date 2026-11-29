@@ -275,10 +275,19 @@ export function fakeDeployRegistry(store: FakeStore): { registerDeployment: (inp
       calls.push(input);
       const existing = store.registry.get(input.pipelineId);
       if (existing && existing.orgId !== input.orgId) throw new Error('PR_REGISTRY_OWNED_BY_OTHER_ORG');
-      const row = existing ?? { pipelineName: input.pipelineName, region: input.region, runnerId: null, linkStatus: 'unlinked' as const, orgId: input.orgId };
+      // The fake records the names it is given (the real one derives the absent ones).
+      const pipelineName = input.pipelineName ?? '';
+      const row = existing ?? { pipelineName, region: input.region, runnerId: null, linkStatus: 'unlinked' as const, orgId: input.orgId };
       const next = input.runnerId ? { ...row, runnerId: input.runnerId, linkStatus: 'linked' as const } : row;
       store.registry.set(input.pipelineId, next);
-      return { registryId: `reg-${input.pipelineId}`, inserted: !existing, linked: !!input.runnerId };
+      return {
+        registryId: `reg-${input.pipelineId}`,
+        inserted: !existing,
+        linked: !!input.runnerId,
+        pipelineName: next.pipelineName,
+        stackName: input.stackName ?? null,
+        identityMismatch: null,
+      };
     },
   };
 }

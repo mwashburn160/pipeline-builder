@@ -22,6 +22,15 @@ export interface ParsedEvent {
    *  stored on the event: it is the region a first-event self-registration
    *  records for a pipeline the platform has no registry row for. */
   region?: string;
+  /**
+   * The CodePipeline name the event carried (`detail.pipeline`) — the name the
+   * pipeline ACTUALLY deployed as. Not stored on the event: a first-event
+   * self-registration records it in place of the name derived from the
+   * pipeline record. There is no stack-name counterpart: the event does not
+   * carry one, and CodePipeline's ListTagsForResource does not return the
+   * `aws:cloudformation:stack-name` system tag, so none is forwarded.
+   */
+  pipelineName?: string;
   eventSource: string;
   eventType: string;
   status: string;
@@ -328,6 +337,7 @@ export async function parseRecord(record: SQSRecord): Promise<ParsedEvent | null
     orgId,
     pipelineId,
     ...(event.region && { region: event.region }),
+    pipelineName,
     eventSource,
     eventType,
     status: state,

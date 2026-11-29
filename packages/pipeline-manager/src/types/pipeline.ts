@@ -106,9 +106,11 @@ export interface CreatePipelineRequest {
   project: string;
 
   /**
-   * Organization name
+   * The organization identity — optional: the platform sets the caller's org
+   * identity (its slug; a team's `<root-slug>-<team-slug>`) and refuses a
+   * different value. Sent only when the definition file carries one.
    */
-  organization: string;
+  organization?: string;
 
   /**
    * Pipeline properties/configuration

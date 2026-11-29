@@ -6,7 +6,7 @@ import { withRoute } from '@pipeline-builder/api-server';
 import { Router } from 'express';
 import { z } from 'zod';
 import { checkPipelineUpdateCompliance, isComplianceRelevantUpdate } from '../helpers/pipeline-update-compliance.js';
-import { alignPipelineUpdateIdentity, auditedChanges, buildPipelineUpdateData, complianceBlockedDetails, pluginWarningsField, validatePipelineWrite } from '../helpers/pipeline-write.js';
+import { alignPipelineUpdateIdentity, auditedChanges, buildPipelineUpdateData, complianceBlockedDetails, pipelineUpdateIdentityRefusal, pluginWarningsField, validatePipelineWrite } from '../helpers/pipeline-write.js';
 import { recordPipelineResolution } from '../helpers/plugin-contract-check.js';
 import { electionRefusal } from '../helpers/remediation-settings.js';
 import { pipelineService } from '../services/pipeline-service.js';
@@ -64,6 +64,10 @@ export function createUpdatePipelineRoutes(): Router {
     // 412, never silently overwritten.
     const aligned = alignPipelineUpdateIdentity(buildPipelineUpdateData(req, body), existing);
     const updateData: Record<string, unknown> = aligned.data;
+    // The identity: organization and project fixed, names within the limits,
+    // and — once registered — the derived CodePipeline / stack names frozen.
+    const identityRefusal = await pipelineUpdateIdentityRefusal(existing, updateData, orgId);
+    if (identityRefusal) return sendError(res, identityRefusal.status, identityRefusal.message, identityRefusal.code, identityRefusal.details);
     const expectedUpdatedAt = body.expectedUpdatedAt ?? (aligned.fromStored ? existing.updatedAt ?? undefined : undefined);
 
     // The plugin security fixes election (nightly CVE remediation). Opting out

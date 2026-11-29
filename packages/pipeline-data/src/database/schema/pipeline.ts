@@ -177,6 +177,12 @@ export const pipeline = pgTable('pipelines', {
     .on(table.project, table.organization, table.orgId),
 }));
 
+/** A pipeline's CodePipeline + stack names. */
+export interface DeployedNames { pipelineName: string; stackName: string }
+
+/** The registry's `identity_mismatch`: the names the record derives vs. the names deployed. */
+export interface RegistryIdentityMismatch { expected: DeployedNames; actual: DeployedNames }
+
 /**
  * Pipeline deployment registry.
  * Maps deployed CodePipeline ARNs back to pipeline records and org IDs.
@@ -201,6 +207,12 @@ export const pipelineRegistry = pgTable('pipeline_registry', {
   organization: varchar('organization', { length: 255 }),
   lastDeployed: timestamp('last_deployed', { withTimezone: true }),
   stackName: varchar('stack_name', { length: 255 }),
+  // Set when the names recorded above (the ones the pipeline ACTUALLY deployed
+  // as: the CLI's synth, the first event's CodePipeline name) differ from the
+  // names its record derives (deployedPipelineNames): `{ expected, actual }`.
+  // Pipeline runners address the derived names, so a mismatched deployment
+  // cannot be operated through them. NULL = they agree.
+  identityMismatch: jsonb('identity_mismatch').$type<RegistryIdentityMismatch>(),
   // The cross-account runner link:
   //  - `runner_id` — the runner that starts/stops the pipeline. Set by a single
   //    match (discovery, rediscovery, the background probe at registration, or

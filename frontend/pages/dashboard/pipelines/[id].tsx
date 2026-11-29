@@ -30,7 +30,7 @@ import { RetryError } from '@/components/ui/RetryError';
 import { DeleteConfirmModal } from '@/components/ui/DeleteConfirmModal';
 import { Modal } from '@/components/ui/Modal';
 import { RunRequestStatus } from '@/components/pipeline/RunRequestStatus';
-import { PipelineRegistrationBanner } from '@/components/pipeline/PipelineDeployGuidance';
+import { PipelineIdentityMismatchWarning, PipelineRegistrationBanner } from '@/components/pipeline/PipelineDeployGuidance';
 import { RunnerLinkBanners, useRunnerLink } from '@/components/pipeline/RunnerLinkStatus';
 import { DETAIL_TABS, DETAIL_TAB_IDS, type DetailTab } from '@/components/pipeline/detail/pipeline-detail-model';
 import { usePipelineDetailData } from '@/components/pipeline/detail/usePipelineDetailData';
@@ -165,6 +165,8 @@ function PipelineDetail({ id }: { id: string }) {
           onRegister={can('pipeline_registry:write') ? () => setRegisterMode('register') : undefined}
         />
       )}
+      {/* Registered under names other than the pipeline's: runners can't reach it. */}
+      <PipelineIdentityMismatchWarning className="mb-4" mismatch={pipeline?.registration?.identityMismatch} />
       {registerMode && pipeline && (
         <RegisterDeploymentModal
           configs={[{ id: pipeline.id, pipelineName: pipeline.pipelineName, project: pipeline.project, organization: pipeline.organization }]}

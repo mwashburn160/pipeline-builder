@@ -78,11 +78,13 @@ export function createValidatePipelineRoutes(quotaService: QuotaService): Router
       }
       const body = validation.value;
 
-      const prepared = preparePipelineCreate(req, body);
-      if ('error' in prepared) {
+      // The create's identity checks (organization, project / name limits, slot
+      // collision, a registered upsert's freeze), reported rather than refused.
+      const prepared = await preparePipelineCreate(req, body, orgId, { upsert: req.query.upsert === 'true' });
+      if ('rejection' in prepared) {
         return sendSuccess(res, 200, {
           valid: false,
-          problems: [{ stage: 'name', message: prepared.error }],
+          problems: [{ stage: 'name', message: prepared.rejection.message, details: { code: prepared.rejection.code, ...prepared.rejection.details } }],
           warnings: [],
         }, 'Pipeline configuration is not valid');
       }

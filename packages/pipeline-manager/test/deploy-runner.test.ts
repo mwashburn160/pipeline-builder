@@ -22,6 +22,7 @@ jest.unstable_mockModule('../src/utils/registry.js', () => ({
   buildRegistryPayload: (...a: unknown[]) => mockBuildRegistryPayload(...(a as [])),
   writePendingIntent: (...a: unknown[]) => mockWritePendingIntent(...(a as [])),
   readStepManifest: (...a: unknown[]) => mockReadStepManifest(...(a as [])),
+  identityMismatchWarning: (r: unknown) => ((r as { data?: { identityMismatch?: unknown } })?.data?.identityMismatch ? 'MISMATCH' : undefined),
 }));
 // The deploy region: fixed here so no test reads the developer's ~/.aws.
 const mockResolveDeployRegion = jest.fn<(...args: any[]) => Promise<string>>();
@@ -133,7 +134,7 @@ describe('runDeploy', () => {
     const env = (mockExecuteCdk.mock.calls[0]![1] as { env: Record<string, string> }).env;
     expect(env.AWS_REGION).toBe('eu-west-2');
     expect(env.AWS_DEFAULT_REGION).toBe('eu-west-2');
-    expect(mockBuildRegistryPayload).toHaveBeenCalledWith(expect.anything(), 'eu-west-2');
+    expect(mockBuildRegistryPayload).toHaveBeenCalledWith(expect.anything(), 'eu-west-2', 'cdk.out');
   });
 
   it('an explicit --region is what both get', async () => {
@@ -142,7 +143,8 @@ describe('runDeploy', () => {
     await runDeploy({ ...BASE, region: 'ap-southeast-2', platformClient: { post }, platformPipelineUrl: '/api/pipelines' });
     const env = (mockExecuteCdk.mock.calls[0]![1] as { env: Record<string, string> }).env;
     expect(env.AWS_REGION).toBe('ap-southeast-2');
-    expect(mockBuildRegistryPayload).toHaveBeenCalledWith(expect.anything(), 'ap-southeast-2');
+    // The deployed cloud assembly names what was ACTUALLY deployed.
+    expect(mockBuildRegistryPayload).toHaveBeenCalledWith(expect.anything(), 'ap-southeast-2', 'cdk.out');
   });
 
   it('runs `cdk deploy` (with the approval level) then registers the ARN via the platform client', async () => {
@@ -237,6 +239,13 @@ describe('registerPipeline (the self-mutating synth\'s path)', () => {
     await expect(registerPipeline({ client: { post }, pipelineUrl: '/api/pipelines', pipeline: PIPELINE, output: 'cdk.out', queueOnFailure: false }))
       .resolves.toBe(true);
     expect(post).toHaveBeenCalledWith('/api/pipelines/registry', expect.objectContaining({ steps: expect.any(Array) }));
+  });
+
+  it('warns when the platform reports the deployed names differ from the record\'s', async () => {
+    const { printWarning } = await import('../src/utils/output-utils.js');
+    const post = jest.fn<(...args: any[]) => Promise<unknown>>().mockResolvedValue({ success: true, data: { identityMismatch: { expected: {}, actual: {} } } });
+    await registerPipeline({ client: { post }, pipelineUrl: '/api/pipelines', pipeline: PIPELINE, output: 'cdk.out', queueOnFailure: false });
+    expect(printWarning).toHaveBeenCalledWith('MISMATCH');
   });
 
   it('never throws and never queues an intent inside CodeBuild (queueOnFailure=false)', async () => {

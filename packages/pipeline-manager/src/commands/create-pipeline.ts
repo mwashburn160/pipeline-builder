@@ -7,7 +7,7 @@ import { errorMessage } from '@pipeline-builder/api-core';
 import { Command } from 'commander';
 import ora from 'ora';
 import pico from 'picocolors';
-import { formatDuration, formatFileSize, FILE_SIZE_LIMITS, defaultPipelineName } from '../config/cli.constants.js';
+import { formatDuration, formatFileSize, FILE_SIZE_LIMITS } from '../config/cli.constants.js';
 import { type Pipeline, type PipelineResponse, type CreatePipelineRequest, type PlatformDeployConfig } from '../types/index.js';
 import { printCommandHeader, printSslWarning, createAuthenticatedClient, createAuthenticatedClientAsync, withSslOptions, withProfileOption, withRegionOption } from '../utils/command-utils.js';
 import { runDeploy } from '../utils/deploy-runner.js';
@@ -25,7 +25,6 @@ const { bold, cyan, dim, green } = pico;
 interface CreatePipelineOptions {
   file: string;
   project?: string;
-  organization?: string;
   name?: string;
   visibility?: CreatePipelineRequest['visibility'];
   active?: boolean;
@@ -108,8 +107,12 @@ function readPropsFile(file: string): Record<string, unknown> {
 }
 
 /**
- * Build the create request. Project & organization prefer the CLI flags and
- * fall back to values embedded in the props file (builderProps).
+ * Build the create request. The project prefers the `-p` flag, falling back to
+ * the props file. The organization is NOT the CLI's to choose: the server sets
+ * the caller's org identity (its slug; a team's `<root-slug>-<team-slug>`) and
+ * refuses a different one (400 PIPELINE_ORGANIZATION_MISMATCH), so it is sent
+ * only when the file carries one, for the server to check. No pipeline name is
+ * derived here either: the server derives the default from the identity.
  */
 function buildCreatePayload(options: CreatePipelineOptions, definition: Record<string, unknown>): CreatePipelineRequest {
   // The plugin security fixes election is a platform setting, not a synth prop:
@@ -121,12 +124,13 @@ function buildCreatePayload(options: CreatePipelineOptions, definition: Record<s
   const props = {
     ...lifted.props,
     ...(options.project ? { project: options.project } : {}),
-    ...(options.organization ? { organization: options.organization } : {}),
     ...(options.name ? { pipelineName: options.name } : {}),
   };
   const remediationUpgrades = resolveRemediationUpgrades(options.remediationUpgrades, lifted.remediationUpgrades);
   const resolvedProject = options.project ?? (props.project as string | undefined);
-  const resolvedOrganization = options.organization ?? (props.organization as string | undefined);
+  const organization: unknown = (lifted.props as Record<string, unknown>).organization;
+  const fileOrganization = typeof organization === 'string' && organization ? organization : undefined;
+  const pipelineName = options.name ?? (typeof props.pipelineName === 'string' && props.pipelineName ? props.pipelineName : undefined);
 
   if (!resolvedProject) {
     printError('Project is required', {
@@ -134,23 +138,11 @@ function buildCreatePayload(options: CreatePipelineOptions, definition: Record<s
     });
     throw new ValidationError('Project is required', 'project');
   }
-  if (!resolvedOrganization) {
-    printError('Organization is required', {
-      hint: 'Provide -o/--organization flag or include "organization" in the props file',
-    });
-    throw new ValidationError('Organization is required', 'organization');
-  }
-
-  // Resolve pipelineName with the shared default (mirrors pipeline-core's
-  // pipeline-configuration.ts) so create + registry + CDK all agree.
-  const resolvedPipelineName = options.name
-    ?? (props.pipelineName as string | undefined)
-    ?? defaultPipelineName(resolvedOrganization, resolvedProject);
 
   const payload: CreatePipelineRequest = {
     project: resolvedProject,
-    organization: resolvedOrganization,
-    pipelineName: resolvedPipelineName,
+    ...(fileOrganization ? { organization: fileOrganization } : {}),
+    ...(pipelineName ? { pipelineName } : {}),
     props,
   };
   if (options.visibility) payload.visibility = options.visibility;
@@ -466,8 +458,9 @@ async function deployCreatedPipeline(
 /**
  * Registers the `create-pipeline` command with the CLI program.
  *
- * Accepts a pipeline properties JSON file, validates it, resolves
- * project/organization from CLI flags or the props file, and
+ * Accepts a pipeline properties JSON file, validates it, resolves the
+ * project from the -p flag or the props file (the organization is the
+ * caller's org identity, set by the platform), and
  * creates the pipeline via the platform API.
  *
  * @param program - The root Commander program instance to attach the command to.
@@ -480,7 +473,6 @@ export function createPipeline(program: Command): void {
         .description('Create a new pipeline — and optionally deploy it with --deploy')
         .requiredOption('-f, --file <file>', 'Path to pipeline properties JSON file')
         .option('-p, --project <project>', 'Project name (falls back to value in props file)')
-        .option('-o, --organization <organization>', 'Organization name (falls back to value in props file)')
         .option('-n, --name <name>', 'Pipeline name')
         .option('-a, --visibility <rung>', 'Sharing rung (private|org|public). Pipelines default to org — a team asset is visible to the team.', 'org')
         // No `--default`: `pipeline_project_org_unique` allows one pipeline per
@@ -509,8 +501,8 @@ export function createPipeline(program: Command): void {
         printInfo('Configuration');
         printKeyValue({
           'Project': options.project || '(from props file)',
-          'Organization': options.organization || '(from props file)',
-          'Name': options.name || '(not set)',
+          'Organization': '(your organization\'s identity, set by the platform)',
+          'Name': options.name || '(derived by the platform)',
           'Visibility': options.visibility,
           'Active': options.active ? 'Yes' : 'No',
           'Overwrite Existing': options.upsert ? 'Yes (--upsert)' : 'No',
@@ -596,7 +588,6 @@ export function createPipeline(program: Command): void {
             command: 'create-pipeline',
             executionId,
             project: options.project,
-            organization: options.organization,
             file: options.file,
             verifySsl: options.verifySsl,
             dryRun: options.dryRun,

@@ -185,7 +185,7 @@ export default function PipelinesPage() {
     args: [BuilderProps, Visibility, string | undefined, string[] | undefined];
     pipelineName?: string;
     project: string;
-    organization: string;
+    organization?: string;
   } | null>(null);
 
   /**
@@ -204,7 +204,8 @@ export default function PipelinesPage() {
         try {
           return await api.createPipeline({
             project: props.project,
-            organization: props.organization,
+            // The org's pipeline identity; absent, the server sets it.
+            ...(props.organization ? { organization: props.organization } : {}),
             pipelineName: props.pipelineName,
             description,
             keywords,

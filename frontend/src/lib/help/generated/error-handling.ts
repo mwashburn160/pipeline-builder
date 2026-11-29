@@ -1,6 +1,6 @@
 // GENERATED FROM docs/error-handling.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: a586934dcfecf78da8646de47c25f047b8853419a393418283d980e5be79b4bb
+// SOURCE-SHA256: 30213bc73e7fddf4dcc64670e6aeb6d91278489418b15d1ac3f40e08a188eaf7
 // SPDX-License-Identifier: Apache-2.0
 import { TriangleAlert } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -154,6 +154,56 @@ export const errorHandlingTopic: HelpTopic = {
             "Never throw a bare new Error('...') for a user-facing failure — it becomes an opaque 500. If you need to write the response yourself, call sendError in the route instead.",
             "Wrap fail-soft background paths in try/catch and log or emit a metric. A webhook handler, cron or promotion grant has no request to answer, so a throw there just loses the failure.",
             "Attach machine-readable specifics to details when the caller needs to act on them (which gates failed, which findings blocked a build) rather than burying them in the message."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pipeline-naming-codes",
+      "title": "Pipeline naming codes",
+      "blocks": [
+        {
+          "type": "text",
+          "content": "A pipeline's names come from its project and its organization identity (see Pipeline naming); these refusals say which rule a write broke."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "code",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "PIPELINE_ORGANIZATION_MISMATCH",
+              "400",
+              "A create (or template instantiate) named an organization other than the caller's org identity, or an update one other than the pipeline's stored one. details.expected is the identity; omit organization to get it"
+            ],
+            [
+              "PIPELINE_NAME_INVALID",
+              "400",
+              "The project (its resolved value) holds a character outside letters, digits, -, _, ., or is too long for the 100-character CodePipeline name; or an explicit pipelineName is not a CodePipeline name. details.field, details.maxLength"
+            ],
+            [
+              "PIPELINE_PROJECT_IMMUTABLE",
+              "400",
+              "An update changed the pipeline's project (case aside): it is fixed at create"
+            ],
+            [
+              "PIPELINE_IDENTITY_FROZEN",
+              "409",
+              "A write would change the CodePipeline or stack name of a pipeline already registered as deployed — a second stack would be deployed and the first orphaned. details.current, details.next"
+            ],
+            [
+              "PIPELINE_PROJECT_COLLISION",
+              "409",
+              "A create's project maps to the same slot as an existing pipeline's different project (spring-boot vs spring_boot). details.existingProject"
+            ],
+            [
+              "ORG_SLUG_IMMUTABLE",
+              "400",
+              "An organization update tried to change its slug, which is set once at creation"
+            ]
           ]
         }
       ]

@@ -92,7 +92,6 @@ describe('pipeline create — input validation (exits non-zero, sends nothing)',
     ['a file that is not JSON', () => props('bad.json', '{not json')],
     ['JSON that is not an object', () => props('null.json', 'null')],
     ['no project anywhere', () => props('noproj.json', JSON.stringify({ organization: 'acme' }))],
-    ['no organization anywhere', () => props('noorg.json', JSON.stringify({ project: 'web' }))],
   ])('%s', async (_label, file) => {
     const err = await run(createPipeline, 'pipeline', ['create', '-f', file()]);
     expect(err).toBeInstanceOf(ExitError);
@@ -151,23 +150,43 @@ describe('pipeline create', () => {
   // names the CodePipeline and the stack from `props`, so `-p` / `-o` / `-n`
   // deployed a pipeline under the file's names while the record (and the
   // dashboard's trigger) named another.
-  it('carries -p / -o / -n into the props the synth names the pipeline from', async () => {
+  it('carries -p / -n into the props the synth names the pipeline from', async () => {
     reply = validateReply();
     const file = props('flags.json', JSON.stringify({ project: 'web', organization: 'acme' }));
-    await run(createPipeline, 'pipeline', ['create', '-f', file, '-p', 'api', '-o', 'other-org', '-n', 'custom', '--dry-run']);
+    await run(createPipeline, 'pipeline', ['create', '-f', file, '-p', 'api', '-n', 'custom', '--dry-run']);
     expect(requests[0]!.body).toMatchObject({
       project: 'api',
-      organization: 'other-org',
+      organization: 'acme',
       pipelineName: 'custom',
-      props: { project: 'api', organization: 'other-org', pipelineName: 'custom' },
+      props: { project: 'api', organization: 'acme', pipelineName: 'custom' },
     });
+  });
+
+  // The organization is the caller's org identity, set by the server: there is
+  // no flag to choose one, and a file without one is not an error.
+  it('has no -o/--organization flag', async () => {
+    const err = await run(createPipeline, 'pipeline', ['create', '-f', props('o.json', JSON.stringify({ project: 'web' })), '-o', 'other', '--dry-run']);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/unknown option/i);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('sends no organization when the file has none, and invents no pipelineName', async () => {
+    reply = validateReply();
+    await run(createPipeline, 'pipeline', ['create', '-f', props('noorg.json', JSON.stringify({ project: 'web' })), '--dry-run']);
+    const body = requests[0]!.body as Record<string, unknown>;
+    expect(body).not.toHaveProperty('organization');
+    expect(body).not.toHaveProperty('pipelineName');
+    expect(body.props).toEqual({ project: 'web' });
   });
 
   it('leaves the props alone when no flag overrides them (no pipelineName invented)', async () => {
     reply = validateReply();
     await run(createPipeline, 'pipeline', ['create', '-f', props('plain.json', JSON.stringify({ project: 'web', organization: 'acme' })), '--dry-run']);
-    const body = requests[0]!.body as { props: Record<string, unknown> };
+    const body = requests[0]!.body as Record<string, unknown>;
     expect(body.props).toEqual({ project: 'web', organization: 'acme' });
+    expect(body).not.toHaveProperty('pipelineName');
+    expect(body.organization).toBe('acme');
   });
 
   it('--dry-run exits NON-ZERO when the server reports problems', async () => {
@@ -318,7 +337,7 @@ describe('pipeline create', () => {
 
   it('warns on an empty props object', async () => {
     reply = validateReply();
-    await run(createPipeline, 'pipeline', ['create', '-f', props('empty.json', '{}'), '-p', 'web', '-o', 'acme', '--dry-run']);
+    await run(createPipeline, 'pipeline', ['create', '-f', props('empty.json', '{}'), '-p', 'web', '--dry-run']);
     expect(text()).toContain('Properties object is empty');
   });
 

@@ -140,7 +140,7 @@ describe('PipelineBuilder', () => {
       const scope = builder.config.getPipelineScope().pipeline;
       expect(scope.project).toBe('checkout');
       expect(scope.metadata).toMatchObject({ env: 'prod', url: 'https://github.com/acme/checkout' });
-      expect(builder.config.pipelineName).toBe('my_org-checkout-pipeline');
+      expect(builder.config.pipelineName).toBe('my-org-checkout-pipeline');
     });
 
     it('fails the synth on an unresolved self-reference', () => {
@@ -153,10 +153,10 @@ describe('PipelineBuilder', () => {
     it('creates one V2 CodePipeline with the derived name and a GitHub source', () => {
       const { template, builder } = build(baseProps());
 
-      expect(builder.config.pipelineName).toBe('my_org-my_project-pipeline');
+      expect(builder.config.pipelineName).toBe('my-org-my_project-pipeline');
       template.resourceCountIs('AWS::CodePipeline::Pipeline', 1);
       template.hasResourceProperties('AWS::CodePipeline::Pipeline', {
-        Name: 'my_org-my_project-pipeline',
+        Name: 'my-org-my_project-pipeline',
         PipelineType: 'V2',
         Stages: Match.arrayWith([
           Match.objectLike({

@@ -17,6 +17,16 @@ const mockDelete = jest.fn<AnyFn>();
 
 const mockEmitPipelineAudit = jest.fn<AnyFn>();
 
+/** The pipeline record the registry derives the expected names from: acme-webapp-pipeline / webapp-acme. */
+const PIPELINE_ROW = {
+  id: '11111111-1111-4111-8111-111111111111',
+  deletedAt: null,
+  pipelineName: null,
+  project: 'webapp',
+  organization: 'acme',
+  props: { project: 'webapp', organization: 'acme' },
+};
+
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   recordAudit: mockEmitPipelineAudit,
   sendSuccess: jest.fn<AnyFn>(),
@@ -135,7 +145,7 @@ describe('POST /pipelines/registry', () => {
           selectCallCount++;
           // Call 1 = pipeline tenancy lookup → return one row.
           // Call 2 = existing-registry lookup → return empty (new ARN).
-          return Promise.resolve(selectCallCount === 1 ? [{ id: '11111111-1111-4111-8111-111111111111' }] : []);
+          return Promise.resolve(selectCallCount === 1 ? [{ ...PIPELINE_ROW }] : []);
         }),
       })),
     }));
@@ -174,14 +184,12 @@ describe('POST /pipelines/registry', () => {
     await new Promise((resolve) => setImmediate(resolve));
   }
 
-  it('should reject missing required fields', async () => {
+  it('rejects a pipelineName that is not a CodePipeline name, before any DB work', async () => {
     const handler = getHandler();
-    const req = { body: { pipelineId: '11111111-1111-4111-8111-111111111111' } }; // missing pipelineArn and pipelineName
     const res = { status: jest.fn<AnyFn>().mockReturnThis(), json: jest.fn<AnyFn>() };
-
-    await handler(req, res);
-
+    await handler({ body: { pipelineId: '11111111-1111-4111-8111-111111111111', pipelineName: 'not a name' } }, res);
     expect(sendBadRequest).toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
   });
 
   // A non-uuid id used to pass validation and fail the ownership lookup's uuid
@@ -197,11 +205,9 @@ describe('POST /pipelines/registry', () => {
   // Over-long display fields used to pass validation and fail the upsert with a
   // Postgres "value too long" error, answering 500 instead of 400.
   it.each([
-    ['pipelineName', 'p'.repeat(256)],
+    ['pipelineName', 'p'.repeat(101)],
     ['region', 'us-east-1-'.repeat(4)],
-    ['project', 'x'.repeat(256)],
-    ['organization', 'x'.repeat(256)],
-    ['stackName', 'x'.repeat(256)],
+    ['stackName', 'x'.repeat(129)],
   ])('rejects an over-long %s with a 400, before any DB work', async (field, value) => {
     const handler = getHandler();
     const res = { status: jest.fn<AnyFn>().mockReturnThis(), json: jest.fn<AnyFn>() };
@@ -236,14 +242,14 @@ describe('POST /pipelines/registry', () => {
     let call = 0;
     mockSelect.mockImplementation(() => ({
       from: jest.fn<AnyFn>().mockImplementation(() => ({
-        where: jest.fn<AnyFn>().mockImplementation(() => Promise.resolve(++call === 1 ? [{ id: '11111111-1111-4111-8111-111111111111', deletedAt: new Date() }] : [])),
+        where: jest.fn<AnyFn>().mockImplementation(() => Promise.resolve(++call === 1 ? [{ ...PIPELINE_ROW, deletedAt: new Date() }] : [])),
       })),
     }));
     const res = { status: jest.fn<AnyFn>().mockReturnThis(), json: jest.fn<AnyFn>() };
     await getHandler()({ body: { pipelineId: '11111111-1111-4111-8111-111111111111', pipelineName: 'acme-pipeline' } }, res);
 
     expect(mockInsert).toHaveBeenCalled();
-    expect(sendSuccess).toHaveBeenCalledWith(res, 200, { registry: expect.objectContaining({ pipelineDeleted: true }), runnerLink: null });
+    expect(sendSuccess).toHaveBeenCalledWith(res, 200, { registry: expect.objectContaining({ pipelineDeleted: true }), identityMismatch: null, runnerLink: null });
     expect(mockEmitPipelineAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: 'pipeline.registry.register',
       details: expect.objectContaining({ pipelineDeleted: true }),
@@ -254,27 +260,34 @@ describe('POST /pipelines/registry', () => {
   // NOT null out the stored value: execution routing resolves the CodePipeline
   // region from this row. The upsert conflict-set uses COALESCE(excluded.col,
   // table.col) so an absent incoming value keeps the existing one.
-  it('preserves stored optional columns via COALESCE on partial re-register', async () => {
+  it('a re-register keeps a stored region it omits (COALESCE), and records the RECORD\'s identity and the derived names', async () => {
     const handler = getHandler('post');
-    // No region/project/organization/stackName in this re-register.
-    const req = { body: { pipelineId: '11111111-1111-4111-8111-111111111111', pipelineName: 'acme-pipeline' } };
+    // No region / names: the dashboard's Register dialog. Body project /
+    // organization are not accepted (typed input never names the deployment).
+    const req = { body: { pipelineId: '11111111-1111-4111-8111-111111111111', project: 'typed', organization: 'typed', stackName: undefined } };
     const res = { status: jest.fn<AnyFn>().mockReturnThis(), json: jest.fn<AnyFn>() };
 
     await handler(req, res);
 
     expect(mockOnConflictDoUpdate).toHaveBeenCalledTimes(1);
     const set = (mockOnConflictDoUpdate.mock.calls[0][0] as any).set;
+    expect(set.region).toEqual(expect.objectContaining({ _kind: 'sql' }));
+    expect(set.region.text).toContain('COALESCE(excluded.region');
+    expect(set).toMatchObject({
+      project: 'webapp', organization: 'acme', pipelineName: 'acme-webapp-pipeline', stackName: 'webapp-acme', identityMismatch: null,
+    });
+  });
 
-    // Optional columns are COALESCE expressions that fall back to the stored value.
-    for (const col of ['region', 'project', 'organization']) {
-      expect(set[col]).toEqual(expect.objectContaining({ _kind: 'sql' }));
-      expect(set[col].text).toContain(`COALESCE(excluded.${col}`);
-    }
-    expect(set.stackName._kind).toBe('sql');
-    expect(set.stackName.text).toContain('COALESCE(excluded.stack_name');
-
-    // pipelineName is required and still written through unconditionally.
-    expect(set.pipelineName).toBe('acme-pipeline');
+  it('records the names ACTUALLY deployed and the mismatch with the derived ones', async () => {
+    const handler = getHandler('post');
+    const res = { status: jest.fn<AnyFn>().mockReturnThis(), json: jest.fn<AnyFn>() };
+    await handler({ body: { pipelineId: '11111111-1111-4111-8111-111111111111', pipelineName: 'neubig-webapp-pipeline', stackName: 'webapp-neubig' } }, res);
+    const set = (mockOnConflictDoUpdate.mock.calls[0][0] as any).set;
+    const identityMismatch = {
+      expected: { pipelineName: 'acme-webapp-pipeline', stackName: 'webapp-acme' },
+      actual: { pipelineName: 'neubig-webapp-pipeline', stackName: 'webapp-neubig' },
+    };
+    expect(set).toMatchObject({ pipelineName: 'neubig-webapp-pipeline', stackName: 'webapp-neubig', identityMismatch });
   });
 
   // Tenancy guards added when the registry POST started accepting client
@@ -313,7 +326,7 @@ describe('POST /pipelines/registry', () => {
       from: jest.fn<AnyFn>().mockImplementation(() => ({
         where: jest.fn<AnyFn>().mockImplementation(() => {
           call++;
-          if (call === 1) return Promise.resolve([{ id: '11111111-1111-4111-8111-111111111111' }]);
+          if (call === 1) return Promise.resolve([{ ...PIPELINE_ROW }]);
           return Promise.resolve([{ orgId: 'OTHER-org' }]);
         }),
       })),
@@ -615,7 +628,7 @@ describe('POST /pipelines/registry', () => {
             // The build-image row the new manifest replaces.
             if (table?._table === 'pipeline_step_manifests') return Promise.resolve(priorBuildImage);
             call++;
-            if (call === 1) return Promise.resolve([{ id: '11111111-1111-4111-8111-111111111111' }]);
+            if (call === 1) return Promise.resolve([{ ...PIPELINE_ROW }]);
             if (call === 2) return Promise.resolve([]);
             return Promise.resolve(pluginRows);
           }),
@@ -883,20 +896,27 @@ describe('findRegistrationStatus', () => {
       stackName: 'pb-web',
       region: 'us-east-1',
       hasEvents: true,
+      identityMismatch: null,
     });
+  });
+
+  it('reports a deployment under other names than the record derives (the pipeline page warns)', async () => {
+    const identityMismatch = { expected: { pipelineName: 'acme-web-pipeline', stackName: 'web-acme' }, actual: { pipelineName: 'neubig-web-pipeline', stackName: 'web-acme' } };
+    rows([{ lastDeployed: null, stackName: 'web-acme', region: 'us-east-1', identityMismatch }], []);
+    expect(await pipelineRegistryService.findRegistrationStatus('11111111-1111-4111-8111-111111111111', 'org-1')).toMatchObject({ registered: true, identityMismatch });
   });
 
   it('reports NOT registered and never reported — a pipeline that was never deployed', async () => {
     rows([], []);
     expect(await pipelineRegistryService.findRegistrationStatus('11111111-1111-4111-8111-111111111111', 'org-1')).toEqual({
-      registered: false, lastDeployed: null, stackName: null, region: null, hasEvents: false,
+      registered: false, lastDeployed: null, stackName: null, region: null, hasEvents: false, identityMismatch: null,
     });
   });
 
   it('reports NOT registered but with past events — deployed, its registration since removed', async () => {
     rows([], [{ one: 1 }]);
     expect(await pipelineRegistryService.findRegistrationStatus('11111111-1111-4111-8111-111111111111', 'org-1')).toEqual({
-      registered: false, lastDeployed: null, stackName: null, region: null, hasEvents: true,
+      registered: false, lastDeployed: null, stackName: null, region: null, hasEvents: true, identityMismatch: null,
     });
   });
 
@@ -905,7 +925,7 @@ describe('findRegistrationStatus', () => {
     // without treating `undefined` as "not registered".
     rows([{ lastDeployed: null, stackName: null, region: null }]);
     expect(await pipelineRegistryService.findRegistrationStatus('11111111-1111-4111-8111-111111111111', 'org-1')).toEqual({
-      registered: true, lastDeployed: null, stackName: null, region: null, hasEvents: false,
+      registered: true, lastDeployed: null, stackName: null, region: null, hasEvents: false, identityMismatch: null,
     });
   });
 });

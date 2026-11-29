@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 553adb32c2e77135b2c464179133627e0694cd7c900b4320bb5c51dc4ab0e4cc
+// SOURCE-SHA256: b095b5973ecabfbbee6557eba561f005c55e26f8a7613c66e014f8ab349af373
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -238,18 +238,23 @@ export const apiReferenceTopic: HelpTopic = {
             ],
             [
               "GET",
+              "/pipelines/identity",
+              "pipelines:read: { organization }, the organization identity the caller's pipelines are created under — the org's slug, a team's <root-slug>-<team-slug> (naming). The create forms show it read-only. 503 when platform cannot answer"
+            ],
+            [
+              "GET",
               "/pipelines/:id",
-              "Get by ID. Also answers registration: { registered, lastDeployed, stackName, region, hasEvents } — registered: false with hasEvents: false is a pipeline never deployed; with hasEvents: true it reported before and has no registration now. Omitted when the registry read fails"
+              "Get by ID. Also answers registration: { registered, lastDeployed, stackName, region, hasEvents, identityMismatch } — registered: false with hasEvents: false is a pipeline never deployed; with hasEvents: true it reported before and has no registration now. Omitted when the registry read fails"
             ],
             [
               "POST",
               "/pipelines",
-              "Create pipeline. A plugin reference with publisher that isn't installed, is blocked by the org's consumption policy or can't resolve → 400 with the per-step reasons; the plugin contract is checked for listed versions too"
+              "Create pipeline. organization (top-level and in props) may be omitted: it is always the caller's org identity (GET /pipelines/identity), and a different one is refused with 400 PIPELINE_ORGANIZATION_MISMATCH. The project (its resolved value) must start with a letter or digit, hold only letters, digits, -, _ and ., and be short enough for the derived CodePipeline name (<organization>-<project>-pipeline, at most 100 characters; the stack name is truncated to 128): 400 PIPELINE_NAME_INVALID with details.field and details.maxLength; an explicit pipelineName must be a CodePipeline name. A project whose slot (non-alphanumerics → _, lowercased) holds a pipeline with a different project (spring-boot vs spring_boot) is 409 PIPELINE_PROJECT_COLLISION; ?upsert=true that would change a registered pipeline's names is 409 PIPELINE_IDENTITY_FROZEN. A plugin reference with publisher that isn't installed, is blocked by the org's consumption policy or can't resolve → 400 with the per-step reasons; the plugin contract is checked for listed versions too"
             ],
             [
               "PUT",
               "/pipelines/:id",
-              "Update pipeline (same plugin-reference checks as create)"
+              "Update pipeline (same plugin-reference checks as create). The organization is fixed (400 PIPELINE_ORGANIZATION_MISMATCH; omitted in props, the stored one is kept) and so is the project (400 PIPELINE_PROJECT_IMMUTABLE, case aside). Once the pipeline has a registry row, any change to its CodePipeline or stack name — a rename, a {{ … }} project resolving differently — is 409 PIPELINE_IDENTITY_FROZEN (details.current, details.next): a new stack would be deployed and the old one orphaned"
             ],
             [
               "DELETE",
@@ -309,7 +314,7 @@ export const apiReferenceTopic: HelpTopic = {
             [
               "POST",
               "/pipelines/registry",
-              "Upsert registry entry (deploy hook; tenant-guarded). Optional runnerId (the dashboard's Register deployment dialog) names the pipeline runner to link it through: the link probe asks only that runner, which still links only when it finds the pipeline's tag, and a miss never replaces a working link to another runner; a runner the org can't use is a 400. The answer is { registry, runnerLink }: runnerLink is checking while the probe runs (poll GET /pipelines/:pipelineId/runner-link), linked when it already was, null when no probe ran; the outcome is audited pipeline.runner.link.refresh with details.trigger: 'registration'. A deployed pipeline with no entry also registers itself on its first pipeline event, through the internal POST /pipelines/internal/registry/first-event (reporting only) — see DORA metrics → Registration"
+              "Upsert registry entry (deploy hook; tenant-guarded). Body { pipelineId, region?, steps?, runnerId?, pipelineName?, stackName? }: the project and organization are the pipeline record's, and the EXPECTED names are derived from it (deployedPipelineNames); pipelineName / stackName are the names ACTUALLY deployed (the CLI's synth), defaulting to the expected ones (the dashboard's dialog sends none). The actual names are recorded; when they differ the row's identityMismatch: { expected, actual } says so, and the answer carries it too — pipeline runners address the expected names and can't operate such a deployment. Optional runnerId (the dashboard's Register deployment dialog) names the pipeline runner to link it through: the link probe asks only that runner, which still links only when it finds the pipeline's tag, and a miss never replaces a working link to another runner; a runner the org can't use is a 400. The answer is { registry, runnerLink }: runnerLink is checking while the probe runs (poll GET /pipelines/:pipelineId/runner-link), linked when it already was, null when no probe ran; the outcome is audited pipeline.runner.link.refresh with details.trigger: 'registration'. A deployed pipeline with no entry also registers itself on its first pipeline event, through the internal POST /pipelines/internal/registry/first-event (reporting only) — see DORA metrics → Registration"
             ],
             [
               "GET",
@@ -1356,7 +1361,7 @@ export const apiReferenceTopic: HelpTopic = {
             [
               "PUT",
               "/organization/:id",
-              "Update an organization's name, slug and/or description (+ step-up). The only route that edits the description",
+              "Update an organization's name and/or description (+ step-up). The only route that edits the description. The slug is set once, at creation (2–20 lowercase letters and digits, starting with a letter, no hyphens; generated from the name, Acme Corp → acmecorp, with a numeric suffix on collision) and never changes — it names the org's pipelines (their organization identity) and runner prefixes: a body slug that differs is 400 ORG_SLUG_IMMUTABLE (the same slug is a no-op)",
               "orgs:manage"
             ],
             [
@@ -2092,7 +2097,7 @@ export const apiReferenceTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "78 routes, from frontend/src/generated/route-table/pipeline.json."
+          "content": "79 routes, from frontend/src/generated/route-table/pipeline.json."
         },
         {
           "type": "table",
@@ -2460,6 +2465,13 @@ export const apiReferenceTopic: HelpTopic = {
               "pipelines:write; feature ai_generation",
               "apiCalls",
               "pipeline.ai.generate"
+            ],
+            [
+              "GET",
+              "/pipelines/identity",
+              "pipelines:read",
+              "apiCalls",
+              "—"
             ],
             [
               "POST",

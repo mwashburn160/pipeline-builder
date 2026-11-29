@@ -3,6 +3,7 @@
 
 import { DEFAULT_TIER, PLAN_TIERS, type PlanTier, type PlanTierLimits, VALID_TIERS, nextQuotaResetDate, quotaPeriodDays } from '@pipeline-builder/api-core';
 import { Schema, model, Types, Model, type HydratedDocument } from 'mongoose';
+import { ORG_SLUG_MAX, ORG_SLUG_PATTERN, ORG_SLUG_PATTERN_MESSAGE } from '../constants/org-slug.js';
 import { IMPERSONATION_POLICIES } from '../constants/vocabulary.js';
 import { nextOrgSlug, orgSlugBase, orgSlugCollisionPattern } from '../helpers/org-slug.js';
 
@@ -355,12 +356,23 @@ const organizationSchema = new Schema<OrganizationData>(
       minlength: 2,
       maxlength: 100,
     },
+    /**
+     * Set ONCE, when the org is created (derived from its first name, unique),
+     * and never changed: it is the org's pipeline organization identity — it
+     * names every pipeline the org deploys (a team's pipelines carry
+     * `<root-slug>-<team-slug>`) and the prefixes its pipeline runners admit.
+     * `organizationService.update` refuses a change (ORG_SLUG_IMMUTABLE);
+     * `immutable` stops any other write path from changing it.
+     */
     slug: {
       type: String,
       unique: true,
       lowercase: true,
       trim: true,
       index: true,
+      immutable: true,
+      maxlength: ORG_SLUG_MAX,
+      match: [ORG_SLUG_PATTERN, ORG_SLUG_PATTERN_MESSAGE],
     },
     isSystem: {
       type: Boolean,
@@ -704,14 +716,11 @@ const organizationSchema = new Schema<OrganizationData>(
 organizationSchema.index({ name: 1 });
 
 /**
- * Generate unique slug from organization name
+ * Generate a unique slug from the organization's name — once, for an org that
+ * has none (a new one). A rename keeps the slug: it is immutable.
  */
 organizationSchema.pre<OrganizationDocument>('validate', async function () {
-  // An explicitly-set slug (self-serve identity edit) always wins — never
-  // overwrite it with the name-derived auto-slug, even when the name also
-  // changed in the same save.
-  if (this.isModified('slug') && this.slug) return;
-  if (!this.isModified('name') && this.slug) return;
+  if (this.slug) return;
 
   const baseSlug = orgSlugBase(this.name);
   const existingOrgs = await (this.constructor as Model<OrganizationDocument>)

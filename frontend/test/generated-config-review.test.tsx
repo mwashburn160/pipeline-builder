@@ -3,12 +3,14 @@
 
 /**
  * The shared review of the AI pipeline-create modes: swapping a plugin rewrites
- * the config and its preview, the overrides win over the generated names, and
- * nothing is submitted before a generation.
+ * the config and its preview, the project override wins over the generated one,
+ * the organization is ALWAYS the org's pipeline identity (read-only — the
+ * server refuses any other), the project is checked as it is typed against the
+ * shared naming limits, and nothing is submitted before a generation.
  */
 
 import { describe, it, expect, jest } from '@jest/globals';
-import { renderHook, act, render, screen } from '@testing-library/react';
+import { renderHook, act, render, screen, within } from '@testing-library/react';
 import { useGeneratedProps, GeneratedConfigReview, stageProgress } from '@/components/pipeline/GeneratedConfigReview';
 import type { BuilderProps } from '@/types';
 import type { AnyFn } from './helpers/mock-fn';
@@ -33,7 +35,7 @@ describe('useGeneratedProps', () => {
     const setGeneratedProps = jest.fn<AnyFn>();
     const setPreviewJson = jest.fn<AnyFn>();
     const { result } = renderHook(() => useGeneratedProps({
-      generatedProps: generated, setGeneratedProps, setPreviewJson, projectOverride: '', organizationOverride: '',
+      generatedProps: generated, setGeneratedProps, setPreviewJson, projectOverride: '', organization: 'acme',
     }));
     act(() => result.current.onPluginChange('stages.0.steps.0', 'vitest', null));
     const updated = setGeneratedProps.mock.calls[0]![0] as { stages: Array<{ steps: Array<{ plugin: { name: string } }> }> };
@@ -45,11 +47,14 @@ describe('useGeneratedProps', () => {
     expect(setGeneratedProps).toHaveBeenCalledTimes(2);
   });
 
-  it('applies the overrides, and is null before a generation', () => {
+  it('applies the project override and the org identity (never the generated organization), and is null before a generation', () => {
     const base = { setGeneratedProps: jest.fn<AnyFn>(), setPreviewJson: jest.fn<AnyFn>() };
-    const { result } = renderHook(() => useGeneratedProps({ ...base, generatedProps: generated, projectOverride: ' mine ', organizationOverride: '' }));
-    expect(result.current.withOverrides()).toMatchObject({ project: 'mine', organization: 'gen-org' });
-    const empty = renderHook(() => useGeneratedProps({ ...base, generatedProps: null, projectOverride: '', organizationOverride: '' }));
+    const { result } = renderHook(() => useGeneratedProps({ ...base, generatedProps: generated, projectOverride: ' mine ', organization: 'acme-frontend' }));
+    expect(result.current.withOverrides()).toMatchObject({ project: 'mine', organization: 'acme-frontend' });
+    // Identity not loaded yet: the generated value stays (the server set it to the identity).
+    const unloaded = renderHook(() => useGeneratedProps({ ...base, generatedProps: generated, projectOverride: '', organization: null }));
+    expect(unloaded.result.current.withOverrides()).toMatchObject({ project: 'gen-project', organization: 'gen-org' });
+    const empty = renderHook(() => useGeneratedProps({ ...base, generatedProps: null, projectOverride: '', organization: 'acme' }));
     expect(empty.result.current.withOverrides()).toBeNull();
     act(() => empty.result.current.onPluginChange('synth', 'x', null));
     expect(base.setGeneratedProps).not.toHaveBeenCalled();
@@ -59,7 +64,7 @@ describe('useGeneratedProps', () => {
 describe('GeneratedConfigReview', () => {
   const props = {
     generatedProps: generated, previewJson: '{}', disabled: false,
-    projectOverride: 'p', setProjectOverride: () => {}, organizationOverride: 'o', setOrganizationOverride: () => {},
+    projectOverride: 'p', setProjectOverride: () => {}, organization: 'acme',
     onPluginChange: () => {}, regenerateHint: 'or regenerate.',
   };
 
@@ -68,6 +73,25 @@ describe('GeneratedConfigReview', () => {
     expect(screen.getByText('Synth plugin: cdk-synth')).toBeInTheDocument();
     expect(screen.getByText('Ready to submit')).toBeInTheDocument();
     expect(screen.getByText('extra')).toBeInTheDocument();
+  });
+
+  it('shows the organization read-only: it is the org identity, not a choice', () => {
+    render(<GeneratedConfigReview {...props} generating={false} />);
+    const org = screen.getByLabelText('Organization');
+    expect(org).toHaveValue('acme');
+    expect(org).toHaveAttribute('readonly');
+    expect(screen.getByText(/Every pipeline in your organization is named after it/)).toBeInTheDocument();
+  });
+
+  it('checks the project as it is typed, naming the limit', () => {
+    const { rerender } = render(<GeneratedConfigReview {...props} projectOverride="my app" generating={false} />);
+    const field = screen.getByLabelText('Project').closest('.form-field') as HTMLElement;
+    expect(within(field).getByRole('alert')).toHaveTextContent(/letters, digits, hyphens/);
+    rerender(<GeneratedConfigReview {...props} projectOverride={'a'.repeat(87)} generating={false} />);
+    expect(within(screen.getByLabelText('Project').closest('.form-field') as HTMLElement).getByRole('alert'))
+      .toHaveTextContent(/at most 86 characters/);
+    rerender(<GeneratedConfigReview {...props} projectOverride="web" generating={false} />);
+    expect(within(screen.getByLabelText('Project').closest('.form-field') as HTMLElement).queryByRole('alert')).toBeNull();
   });
 
   it('hides the plugin review while streaming', () => {

@@ -113,7 +113,7 @@ import { PipelineBuilder } from '@pipeline-builder/pipeline-core/cdk';
 
 new PipelineBuilder(stack, 'MyPipeline', {
   project: 'my-app',
-  organization: 'my-team',
+  organization: 'acme', // your org's identity (its slug) when the platform deploys it
   synth: {
     source: { type: 'github', options: { repo: 'org/repo', branch: 'main' } },
     plugin: { name: 'cdk-synth' },
@@ -469,18 +469,50 @@ Options: `SMALL` (3GB, 2 vCPU), `MEDIUM` (7GB, 4 vCPU), `LARGE` (15GB, 8 vCPU), 
 
 ---
 
+## Pipeline naming
+
+A pipeline's names come from two values, and the platform owns one of them:
+
+- **`organization`** is your org's **identity**, never chosen: a top-level org's
+  slug (`acme`), a team's `<root-slug>-<team-slug>` (`acme-frontend`). A slug is
+  2–20 lowercase letters and digits starting with a letter, with no hyphens,
+  set when the org is created and never changed. Every create path (the
+  dashboard, upload, templates, the CLI, Ask) may omit it; a different one is
+  refused (`400 PIPELINE_ORGANIZATION_MISMATCH`). `GET /pipelines/identity`
+  answers yours.
+- **`project`** is yours: a letter or digit, then letters, digits, `-`, `_` and
+  `.`, short enough that the CodePipeline name fits AWS's 100 characters
+  (`400 PIPELINE_NAME_INVALID` says the maximum for your identity). Two
+  projects that differ only in punctuation (`spring-boot`, `spring_boot`) share
+  a slot, so the second is refused (`409 PIPELINE_PROJECT_COLLISION`).
+
+They derive the **CodePipeline** `<organization>-<project>-pipeline`
+(`acme-frontend-web-pipeline`) and the **stack** `<project>-<organization>`, both
+lowercase, with a short hash when a name holds other characters — see
+[Pipeline stack names](pipeline-manager.md#pipeline-stack-names). Because a slug
+has no hyphen, a runner's default prefix (`acme-` for the org, `acme-frontend-`
+for a team's own runner) can't match another org's or team's pipelines.
+
+The project and organization never change on update (`400
+PIPELINE_PROJECT_IMMUTABLE`, `400 PIPELINE_ORGANIZATION_MISMATCH`), and once a
+pipeline is registered as deployed, nothing that changes its CodePipeline or
+stack name may change either (`409 PIPELINE_IDENTITY_FROZEN`): the new names
+would deploy a second stack and orphan the first. The registry records the
+names a pipeline actually deployed as and flags any that differ from these
+(`identityMismatch`); the pipeline page then warns that pipeline runners can't
+operate it.
+
 ## Complete Pipeline Example
 
-A full pipeline definition for a Spring Boot application:
+A full pipeline definition for a Spring Boot application (`organization` is
+omitted: the platform sets your org's identity):
 
 ```json
 {
   "project": "my-api",
-  "organization": "backend-team",
   "visibility": "public",
   "props": {
     "project": "my-api",
-    "organization": "backend-team",
     "synth": {
       "source": {
         "type": "github",

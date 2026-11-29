@@ -40,7 +40,7 @@ const ORG_HANDLERS = [
   'listSessions', 'revokeSession', 'getOwnPasswordPolicy', 'getAccountDeletionPlan', 'exportOwnData',
   'snoozeMfaPrompt', 'declineMfaPrompt', 'resetMfaPrompt',
   'getMyOrganization', 'createOrganization', 'getOrgAIConfig', 'updateOrgAIConfig', 'getOrganizationById',
-  'getOrganizationDescendants', 'getOrganizationNames', 'getOrganizationParent', 'updateOrganization',
+  'getOrganizationDescendants', 'getOrganizationNames', 'getOrganizationParent', 'getOrganizationPipelineOrganization', 'updateOrganization',
   'updateOrganizationIdentity', 'updateOrganizationTier',
   'updateOrganizationSeatLimit', 'getOrganizationSeatUsage', 'getOrganizationSupportUsage', 'getOrganizationFeatureEntitlements',
   'getOrganizationMembers', 'checkOrganizationMembership', 'getOrganizationTeams', 'getMemberTeams',
@@ -119,6 +119,25 @@ describe('org-settings routes — permission union, not the coarse admin role', 
   it.each(ROUTES)('%s %s refuses a member without %s before the controller runs', async (method, path) => {
     reached.length = 0;
     const res = await hit(method, path, { sub: 'u1', organizationId: 'org-1', role: 'member', permissions: ['pipelines:read'] });
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(reached).toHaveLength(0);
+  });
+});
+
+describe('GET /:id/pipeline-organization — service principals only', () => {
+  it('admits a service principal', async () => {
+    reached.length = 0;
+    const res = await hit('get', '/:id/pipeline-organization', { sub: 'pipeline', organizationId: 'org-1', role: 'member', principalType: 'service' });
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(reached).toHaveLength(1);
+  });
+
+  it.each([
+    ['a member', { sub: 'u1', organizationId: 'org-1', role: 'member' }],
+    ['an org owner', { sub: 'u1', organizationId: 'org-1', role: 'owner', isAdmin: true }],
+  ])('refuses %s before the controller runs', async (_label, user) => {
+    reached.length = 0;
+    const res = await hit('get', '/:id/pipeline-organization', user);
     expect(res.status).toHaveBeenCalledWith(403);
     expect(reached).toHaveLength(0);
   });

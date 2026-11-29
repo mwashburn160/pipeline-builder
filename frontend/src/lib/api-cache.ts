@@ -153,6 +153,20 @@ export const queries = {
     },
   }),
 
+  /** The org's pipeline identity (`organization` of every pipeline it creates):
+   *  fixed for the session's org — the cache is dropped on an org switch — so it
+   *  keeps the longer window. Throws on a failed read: the create forms then
+   *  say so instead of showing a wrong organization. */
+  pipelineIdentity: (): Query<string> => ({
+    key: 'pipeline-identity',
+    run: async (signal) => {
+      const res = await api.getPipelineIdentity({ signal });
+      if (!res.success || !res.data?.organization) throw new Error('Failed to load the organization pipelines are named after');
+      return res.data.organization;
+    },
+    staleMs: CACHE_TTL_MS,
+  }),
+
   /** The org's active plugins (the pipeline editor's picker). Rarely changes
    *  within a session, so it keeps the longer window. */
   activePlugins: (): Query<Plugin[]> => ({

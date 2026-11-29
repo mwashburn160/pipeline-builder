@@ -9,6 +9,8 @@ import { formatRelativeTime } from '@/lib/relative-time';
 import { formatDateTime } from '@/lib/format';
 import { formatError } from '@/lib/constants';
 import { IconButton } from '@/components/ui/IconButton';
+import { identityMismatchText } from '@/lib/pipeline-identity-mismatch';
+import type { RegistryIdentityMismatch } from '@/lib/api/domains/pipelines';
 
 /** Registry rows fetched per page. */
 const REGISTRY_PAGE = 50;
@@ -20,6 +22,8 @@ interface RegistryRow {
   region?: string;
   stackName?: string;
   lastDeployed: string;
+  /** Recorded under names other than the pipeline's: runners can't operate it. */
+  identityMismatch?: RegistryIdentityMismatch | null;
 }
 
 /**
@@ -170,6 +174,9 @@ export function DeployedPipelinesPanel({ canWrite = false }: { canWrite?: boolea
                       {row.region && <span>{row.region}</span>}
                       {row.stackName && <span> · stack {row.stackName}</span>}
                     </div>
+                    {row.identityMismatch && (
+                      <div className="text-xs text-warning-strong mt-0.5">{identityMismatchText(row.identityMismatch)}</div>
+                    )}
                   </div>
                   <div className="text-xs text-fg-subtle shrink-0" title={formatDateTime(row.lastDeployed)}>
                     Deployed {formatRelativeTime(row.lastDeployed)}

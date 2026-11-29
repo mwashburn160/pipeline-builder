@@ -35,6 +35,7 @@ const {
 } = await import('../src/utils/toolchain.js');
 const { fetchPipelineProps } = await import('../src/utils/pipeline-config.js');
 const { deploy } = await import('../src/commands/deploy.js');
+const { pipelineExportIdentity } = await import('../src/utils/local-spec-identity.js');
 type ApiClient = import('../src/utils/api-client.js').ApiClient;
 
 afterAll(() => rmSync(WORK, { recursive: true, force: true }));
@@ -229,8 +230,7 @@ describe('pipeline deploy --local-spec', () => {
     }
   }
 
-  const spec = join(WORK, 'pipeline.json');
-  writeFileSync(spec, JSON.stringify({
+  const SPEC = {
     id: 'pipe-local',
     orgId: 'org-1',
     project: 'shop',
@@ -240,7 +240,41 @@ describe('pipeline deploy --local-spec', () => {
       organization: 'acme',
       synth: { source: { type: 'github', options: { repo: 'acme/shop', branch: 'main' } }, plugin: { name: 'cdk-synth' } },
     },
-  }));
+  };
+  // As `pipeline get --output` exports it: with the identity block.
+  const spec = join(WORK, 'pipeline.json');
+  writeFileSync(spec, JSON.stringify({ ...SPEC, identity: pipelineExportIdentity(SPEC) }));
+  const writeSpec = (name: string, body: unknown) => { const p = join(WORK, name); writeFileSync(p, JSON.stringify(body)); return p; };
+  const toolchainPath = async () => {
+    const file = await exportToolchain(lookupClient({ 'pipeline-bootstrap': answer('pipeline-bootstrap', '1.4.0'), 'cdk-synth': answer('cdk-synth', '1.4.0') }));
+    const tcPath = join(WORK, 'toolchain-id.json');
+    writeFileSync(tcPath, JSON.stringify(file));
+    return tcPath;
+  };
+
+  it('refuses a spec whose project was edited since export', async () => {
+    const edited = writeSpec('edited.json', { ...SPEC, props: { ...SPEC.props, project: 'shop2' }, identity: pipelineExportIdentity(SPEC) });
+    const err = await runDeployCommand(['--local-spec', edited, '--toolchain-file', await toolchainPath()]);
+    expect(err).toBeInstanceOf(ExitError);
+    expect(mockRunDeploy).not.toHaveBeenCalled();
+    expect(logged.join('\n')).toMatch(/identity was edited/);
+  });
+
+  it('deploys an edited spec with --allow-identity-change, warning that runners cannot operate it', async () => {
+    const edited = writeSpec('edited2.json', { ...SPEC, props: { ...SPEC.props, project: 'shop2' }, identity: pipelineExportIdentity(SPEC) });
+    const err = await runDeployCommand(['--local-spec', edited, '--toolchain-file', await toolchainPath(), '--allow-identity-change']);
+    expect(err).toBeUndefined();
+    expect(mockRunDeploy).toHaveBeenCalledTimes(1);
+    expect(logged.join('\n')).toMatch(/Pipeline runners will not be able to operate it/);
+  });
+
+  it('refuses a hand-written spec with no identity block, naming the export command', async () => {
+    const bare = writeSpec('bare.json', SPEC);
+    const err = await runDeployCommand(['--local-spec', bare, '--toolchain-file', await toolchainPath()]);
+    expect(err).toBeInstanceOf(ExitError);
+    expect(mockRunDeploy).not.toHaveBeenCalled();
+    expect(logged.join('\n')).toMatch(/pipeline-manager pipeline get --id <pipeline-id> --output pipeline\.json/);
+  });
 
   it('refuses without --toolchain-file, saying how to produce one', async () => {
     const err = await runDeployCommand(['--local-spec', spec]);

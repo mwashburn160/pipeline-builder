@@ -629,7 +629,9 @@ publishToNpm(apiCore);
 // closed string vocabularies that cross the wire — each tuple the frontend's
 // keyed label catalogs derive their order and list from) and `./pipeline-runners`
 // (the cross-account runner contract: error codes + metadata, statuses, actions,
-// outcomes, the signed-request claims — also inlined into the runner Lambda) are
+// outcomes, the signed-request claims — also inlined into the runner Lambda) and
+// `./pipeline-naming` (the limits a pipeline's project and names must fit, which
+// the create form validates as it is typed) are
 // dependency-free and imported by the BROWSER — the frontend
 // consumes them directly instead of keeping hand-maintained mirrors. `./testing` is the test-helper entry (src/testing):
 // never part of the root barrel, and dropped from the packed package below so
@@ -658,6 +660,7 @@ setPublicSurface(apiCore, {
   './tier-limits': entry('lib/types/tier-limits'),
   './wire-vocabulary': entry('lib/types/wire-vocabulary'),
   './pipeline-runners': entry('lib/types/pipeline-runners'),
+  './pipeline-naming': entry('lib/types/pipeline-naming'),
   './testing': entry('lib/testing/index'),
   './s3': entry('lib/services/s3-client'),
   // The env readers (envInt/envBool/envStr) as a LEAF: utils/env.ts has no
@@ -684,6 +687,7 @@ apiCore.package.addField('typesVersions', {
     'tier-limits': ['lib/types/tier-limits.d.ts'],
     'wire-vocabulary': ['lib/types/wire-vocabulary.d.ts'],
     'pipeline-runners': ['lib/types/pipeline-runners.d.ts'],
+    'pipeline-naming': ['lib/types/pipeline-naming.d.ts'],
   },
 });
 // Test helpers are workspace-only: `pnpm deploy --prod` (every service image)
@@ -1353,6 +1357,7 @@ if (frontend.jest) {
     '^@pipeline-builder/api-core/tier-limits$': '<rootDir>/../packages/api-core/src/types/tier-limits.ts',
     '^@pipeline-builder/api-core/wire-vocabulary$': '<rootDir>/../packages/api-core/src/types/wire-vocabulary.ts',
     '^@pipeline-builder/api-core/pipeline-runners$': '<rootDir>/../packages/api-core/src/types/pipeline-runners.ts',
+    '^@pipeline-builder/api-core/pipeline-naming$': '<rootDir>/../packages/api-core/src/types/pipeline-naming.ts',
     // plugin-scan.ts is the one mapped subpath with RELATIVE imports — its two
     // dependency-free leaves, written with the `.js` extension the compiled lib
     // needs. Mapped to source, those specifiers name files that do not exist

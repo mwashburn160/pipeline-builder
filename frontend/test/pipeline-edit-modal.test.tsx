@@ -12,7 +12,11 @@
  *    and refuses JSON that is not an object;
  *  - plugin warnings keep the modal open (the save is reported on close);
  *  - a failed fetch shows the error and never renders an empty builder that
- *    a save could push over the real config.
+ *    a save could push over the real config;
+ *  - the project and organization are fixed at create (read-only, the stored
+ *    values — never the org identity of today), and once the pipeline is
+ *    registered as deployed its pipeline name is too (a rename would deploy a
+ *    new stack and orphan the old one); the server's refusal is shown.
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
@@ -123,6 +127,48 @@ describe('EditPipelineModal — round trip', () => {
     const body = at(apiFn('updatePipeline').mock.calls, 0)[1] as Record<string, any>;
     expect(body).toMatchObject({ keywords: ['web', 'api'], isActive: false, isDefault: true, visibility: 'private', ownerId: 'u1', ownerType: 'user' });
     expect(body.props.synth.source.options.branch).toBe('release');
+  });
+});
+
+describe('EditPipelineModal — identity', () => {
+  it('shows the project and organization read-only and sends the stored ones, whatever the org identity is now', async () => {
+    apiFn('getPipelineIdentity').mockResolvedValue({ success: true, data: { organization: 'acme-renamed' } });
+    renderModal();
+    const project = await screen.findByLabelText('Project *');
+    expect(project).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Organization')).toHaveValue('acme');
+    expect(screen.getByLabelText('Organization')).toHaveAttribute('readonly');
+    expect(screen.getByText(/Set when the pipeline is created: it is the pipeline's slot/)).toBeInTheDocument();
+    // Not registered: the pipeline name can still change.
+    expect(screen.getByLabelText('Pipeline name')).not.toHaveAttribute('readonly');
+    await toLastStep();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(apiFn('updatePipeline')).toHaveBeenCalledTimes(1));
+    expect((at(apiFn('updatePipeline').mock.calls, 0)[1] as { props: { organization: string } }).props.organization).toBe('acme');
+  });
+
+  it('a registered pipeline keeps its pipeline name: read-only, saying why', async () => {
+    apiFn('getPipelineById').mockResolvedValue({
+      success: true,
+      data: { pipeline: FULL, registration: { registered: true, hasEvents: true, lastDeployed: '2026-11-03T00:00:00Z', stackName: 'web-acme', region: 'us-east-1' } },
+    });
+    renderModal();
+    const name = await screen.findByLabelText('Pipeline name');
+    expect(name).toHaveValue('acme-web-pipeline');
+    expect(name).toHaveAttribute('readonly');
+    expect(screen.getByText(/deployed under this name: renaming it would deploy a new stack and orphan the old one/)).toBeInTheDocument();
+  });
+
+  it('the server refusing an identity change is shown', async () => {
+    apiFn('updatePipeline').mockRejectedValue(new ApiError(
+      'This pipeline is registered as deployed (stack web-acme): changing its names would deploy a new stack and orphan the old one.',
+      409, 'PIPELINE_IDENTITY_FROZEN',
+    ));
+    renderModal();
+    await screen.findByLabelText('Project *');
+    await toLastStep();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(await screen.findByText(/orphan the old one/)).toBeInTheDocument();
   });
 });
 
@@ -238,10 +284,11 @@ describe('EditPipelineModal — warnings and failures', () => {
   it('Previous walks back a step; an invalid step blocks Next', async () => {
     renderModal();
     await screen.findByLabelText('Project *');
-    fireEvent.change(screen.getByLabelText('Project *'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Pipeline name'), { target: { value: 'bad name' } });
     next();
-    expect(screen.getByText('Project is required')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Project *'), { target: { value: 'web' } });
+    expect(screen.getByText(/Pipeline name may use only letters/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Repository *')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Pipeline name'), { target: { value: 'acme-web-pipeline' } });
     next();
     await screen.findByLabelText('Repository *');
     fireEvent.click(screen.getByRole('button', { name: /Previous/ }));

@@ -11,6 +11,7 @@ import { resolveRegisterRunner } from '../utils/register-runner.js';
 import {
   buildRegistryPayload,
   clearPendingIntent,
+  identityMismatchWarning,
   readPendingIntents,
   writePendingIntent,
   type RegistryPayload,
@@ -23,8 +24,10 @@ import { extractSingleResponse, unwrapData } from '../utils/response-utils.js';
  * Two purposes — both targeted at recovering from a deploy whose registration
  * step didn't land:
  *
- *   1. Explicit re-register (`--id <pipelineId>`) — recomputes the ARN from
- *      STS + region and POSTs it to the platform. Useful when the platform
+ *   1. Explicit re-register (`--id <pipelineId>`) — POSTs the pipeline's
+ *      region and the names its synth deploys (the derivation from its stored
+ *      props; the platform reports `identityMismatch` if they differ from the
+ *      record's) to the platform. Useful when the platform
  *      was unreachable during `deploy`, when the registry row was deleted by
  *      mistake, or for any other reason a deployed stack has no registry row.
  *
@@ -121,7 +124,6 @@ export function register(program: Command): void {
           const payload = await buildRegistryPayload(
             {
               id: pipeline.id,
-              orgId: pipeline.orgId,
               pipelineName: pipeline.pipelineName,
               project: pipeline.project,
               organization: pipeline.organization,
@@ -189,6 +191,8 @@ async function postRegistration(
     if (runnerLink === 'checking') {
       printInfo('A pipeline runner is looking for it in its AWS account; `pipeline get` or the pipeline page shows whether it was linked');
     }
+    const mismatch = identityMismatchWarning(res);
+    if (mismatch) printWarning(mismatch);
     return true;
   } catch (err) {
     printWarning('Registration failed', {

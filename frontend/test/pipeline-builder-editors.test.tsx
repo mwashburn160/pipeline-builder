@@ -484,11 +484,23 @@ describe('DefaultsSection / PipelineConfigSection', () => {
     const noop = jest.fn<AnyFn>();
     render(
       <PipelineConfigSection
-        project="web" organization="acme" pipelineName="" onProjectChange={noop} onOrganizationChange={noop} onPipelineNameChange={noop}
+        project="web" organization="acme" pipelineName="" onProjectChange={noop} onPipelineNameChange={noop}
       />,
     );
     expect(screen.queryByLabelText('Description')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Keywords (comma-separated)')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Pipeline name')).toHaveAttribute('placeholder', 'acme-web-pipeline');
+    // The organization is the org identity: read-only.
+    expect(screen.getByLabelText('Organization')).toHaveAttribute('readonly');
+  });
+
+  it('PipelineConfigSection previews a lossy project\'s derived name with the hash elided', () => {
+    const noop = jest.fn<AnyFn>();
+    render(
+      <PipelineConfigSection
+        project="spring_boot" organization="acme-frontend" pipelineName="" onProjectChange={noop} onPipelineNameChange={noop}
+      />,
+    );
+    expect(screen.getByLabelText('Pipeline name')).toHaveAttribute('placeholder', 'acme-frontend-spring_boot-pipeline-…');
   });
 });

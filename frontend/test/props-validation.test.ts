@@ -36,11 +36,29 @@ describe('validateFormState', () => {
     expect(errors.project).toBe('Project is required');
   });
 
-  it('should require organization', () => {
+  it('never requires the organization: the server sets the org identity', () => {
     const state = validState();
     state.organization = '  ';
-    const errors = validateFormState(state);
-    expect(errors.organization).toBe('Organization is required');
+    expect(validateFormState(state).organization).toBeUndefined();
+  });
+
+  it('checks the project against the naming limits, and a templated one not at all', () => {
+    const state = validState();
+    state.organization = 'acme';
+    state.project = 'web app';
+    expect(validateFormState(state).project).toMatch(/letters, digits, hyphens/);
+    state.project = 'a'.repeat(87);
+    expect(validateFormState(state).project).toMatch(/at most 86 characters/);
+    state.project = '{{ vars.app }}';
+    expect(validateFormState(state).project).toBeUndefined();
+  });
+
+  it('checks a typed pipeline name against CodePipeline (empty = derived)', () => {
+    const state = validState();
+    state.pipelineName = 'bad name';
+    expect(validateFormState(state).pipelineName).toMatch(/only letters, digits/);
+    state.pipelineName = '';
+    expect(validateFormState(state).pipelineName).toBeUndefined();
   });
 
   describe('synth source validation', () => {

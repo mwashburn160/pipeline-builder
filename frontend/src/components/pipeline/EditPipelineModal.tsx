@@ -14,7 +14,8 @@ import { SuccessAlert } from '@/components/ui/SuccessAlert';
 import api from '@/lib/api';
 import { expectedUpdatedAtOf, isConcurrencyConflict } from '@/lib/api/concurrency';
 import type { PipelineSummary } from '@/lib/api/domains/pipelines';
-import { Pipeline, BuilderProps, Visibility } from '@/types';
+import { BuilderProps, Visibility } from '@/types';
+import type { PipelineWithRegistration } from './detail/pipeline-detail-model';
 import FormBuilderTab, { FormBuilderTabRef } from './FormBuilderTab';
 import { JsonPreviewPanel } from './JsonPreviewPanel';
 import { useBuilderWizard } from '@/hooks/useBuilderWizard';
@@ -101,12 +102,14 @@ export default function EditPipelineModal({ pipeline, canPublish, onClose, onSav
   // the 1.5s success-close window won't overwrite user edits.
   // No list-row fallback: the row lacks `props`, and seeding the builder with
   // an empty config would let a save wipe the pipeline's real one.
-  const fetchPipeline = useCallback(async (id: string): Promise<Pipeline> => {
+  // The registration rides along: a pipeline registered as deployed keeps its
+  // name (the server refuses a rename with PIPELINE_IDENTITY_FROZEN).
+  const fetchPipeline = useCallback(async (id: string): Promise<PipelineWithRegistration> => {
     const response = await api.getPipelineById(id);
     if (!response.data?.pipeline) throw new Error(response.message || 'Failed to load pipeline');
-    return response.data.pipeline;
+    return { ...response.data.pipeline, ...(response.data.registration ? { registration: response.data.registration } : {}) };
   }, []);
-  const { entity: fullPipeline, fetching, error: fetchError, reload } = useEntityFetch<Pipeline>(pipeline.id, fetchPipeline);
+  const { entity: fullPipeline, fetching, error: fetchError, reload } = useEntityFetch<PipelineWithRegistration>(pipeline.id, fetchPipeline);
 
   // Re-read the record after a concurrency conflict; the builder remounts on the
   // new `updatedAt` (below), so the form shows the latest version, not this edit.
@@ -335,6 +338,7 @@ export default function EditPipelineModal({ pipeline, canPublish, onClose, onSav
             currentStep={currentStep}
             onStepChange={setCurrentStep}
             accessStatusSlot={accessStatusSlot}
+            existingPipeline={{ pipelineNameLocked: p.registration?.registered === true }}
           />
         </>
       )}

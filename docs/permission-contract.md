@@ -431,6 +431,7 @@ Dropping a `gateWhen`, or weakening what it wraps, changes these rows like any o
 | pipeline | PUT | `/pipelines/bulk/update` | `any(pipelines:write) + feature(bulk_operations)` |
 | pipeline | GET | `/pipelines/deleted` | `any(pipelines:read)` |
 | pipeline | GET | `/pipelines/find` | `any(pipelines:read)` |
+| pipeline | GET | `/pipelines/identity` | `any(pipelines:read)` |
 | pipeline | POST | `/pipelines/generate` | `any(pipelines:write) + feature(ai_generation)` |
 | pipeline | POST | `/pipelines/generate/from-url` | `any(pipelines:write) + feature(ai_generation)` |
 | pipeline | POST | `/pipelines/generate/from-url/stream` | `any(pipelines:write) + feature(ai_generation)` |
@@ -554,6 +555,7 @@ Dropping a `gateWhen`, or weakening what it wraps, changes these rows like any o
 | ops-center | DELETE | `/observability/silences/:id` | `any(observability:write)` |
 | platform | POST | `/organization` | `any(org_settings:write)` |
 | platform | POST | `/organization/names` | `service-principal` |
+| platform | GET | `/organization/:id/pipeline-organization` | `service-principal` |
 | platform | DELETE | `/organization/:id` | `system-org + any(orgs:manage) + aal2 + step-up(any)` |
 | platform | PUT | `/organization/:id` | `system-org + any(orgs:manage) + aal2 + step-up(any)` |
 | platform | GET | `/organization/:id/authenticator-policy` | `any(org_settings:write)` |

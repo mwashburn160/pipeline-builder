@@ -22,6 +22,9 @@ jest.unstable_mockModule('../src/helpers/plugin-contract-check.js', () => ({
 const { createOnePipeline, preparePipelineCreate, alignPipelineUpdateIdentity } = await import('../src/helpers/pipeline-write.js');
 const { runWithTenantContext } = await import('@pipeline-builder/pipeline-data');
 const { defaultPipelineName } = await import('@pipeline-builder/api-core');
+const { setPipelineOrganizationFetch } = await import('../src/helpers/pipeline-organization.js');
+// The caller's org identity, as platform would answer it.
+setPipelineOrganizationFetch(async () => ({ organization: 'acme' }));
 
 process.env.JWT_SECRET ||= 'pipeline-identity-test-secret';
 
@@ -41,8 +44,8 @@ const synthName = (p: Record<string, unknown>) => (p.pipelineName as string | un
 
 async function create(body: Record<string, unknown>) {
   return runWithTenantContext({ orgId: ROOT, isSuperAdmin: false }, async () => {
-    const prepared = preparePipelineCreate(req(), body as never);
-    if ('error' in prepared) throw new Error(prepared.error);
+    const prepared = await preparePipelineCreate(req(), body as never, ROOT);
+    if ('rejection' in prepared) throw new Error(prepared.rejection.message);
     const outcome = await createOnePipeline(req(), body as never, prepared, { orgId: ROOT, userId: USER, serviceAuth: 'Bearer s' });
     if (outcome.status !== 'saved') throw new Error(outcome.status);
     return outcome.pipeline;
@@ -54,11 +57,11 @@ afterAll(async () => { await tdb?.close(); });
 beforeEach(async () => { await tdb.asOwner((q) => q.exec('DELETE FROM pipelines;')); });
 
 describe('create: body identity reaches props', () => {
-  it('body project / organization / pipelineName differing from props are written into props; the record name is the synth\'s', async () => {
-    const props = { project: 'old-proj', organization: 'old-org', pipelineName: 'old-name', synth: { plugin: { name: 'cdk-synth' } } };
-    const p = await create({ project: 'Shop', organization: 'Acme', pipelineName: 'shop-main', props });
+  it('body project / pipelineName differing from props, and the org identity, are written into props; the record name is the synth\'s', async () => {
+    const props = { project: 'old-proj', pipelineName: 'old-name', synth: { plugin: { name: 'cdk-synth' } } };
+    const p = await create({ project: 'Shop', pipelineName: 'shop-main', props });
     const stored = p.props as unknown as Record<string, unknown>;
-    expect(stored).toMatchObject({ project: 'Shop', organization: 'Acme', pipelineName: 'shop-main', synth: { plugin: { name: 'cdk-synth' } } });
+    expect(stored).toMatchObject({ project: 'Shop', organization: 'acme', pipelineName: 'shop-main', synth: { plugin: { name: 'cdk-synth' } } });
     expect(p.pipelineName).toBe(synthName(stored));
     expect(props.pipelineName).toBe('old-name'); // the caller's object is not mutated
   });

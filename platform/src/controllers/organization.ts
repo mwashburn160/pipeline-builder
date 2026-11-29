@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createLogger, DEFAULT_TIER, getParam, isBillingEnabled, isSystemAdmin, paginationMeta, sendError, sendSuccess, SYSTEM_ORG_ID, userHasPermission, VALID_TIERS, listPage } from '@pipeline-builder/api-core';
+import { createLogger, DEFAULT_TIER, ErrorCode, getParam, isBillingEnabled, isSystemAdmin, paginationMeta, sendError, sendSuccess, SYSTEM_ORG_ID, userHasPermission, VALID_TIERS, listPage } from '@pipeline-builder/api-core';
 import { audit } from '../helpers/audit.js';
 import {
   canAccessOrg, canManageOrgScope, ensureAuthenticated, forbid, requirePlatformPermission, withController,
@@ -11,7 +11,7 @@ import type { PlanTier } from '../models/organization.js';
 import { organizationService, orgHierarchyService, changedAiProviderFields } from '../services/index.js';
 import { exportOrg, softDeleteOrg } from '../services/org-cascade-service.js';
 import {
-  ORG_NOT_FOUND, SYSTEM_ORG_DELETE_FORBIDDEN, SYSTEM_ORG_LIMIT_FORBIDDEN, ORG_SLUG_TAKEN, ORG_AI_KEY_TOO_LONG, ORG_ALREADY_DELETED, ORG_SNAPSHOT_FAILED,
+  ORG_NOT_FOUND, SYSTEM_ORG_DELETE_FORBIDDEN, SYSTEM_ORG_LIMIT_FORBIDDEN, ORG_SLUG_IMMUTABLE, ORG_AI_KEY_TOO_LONG, ORG_ALREADY_DELETED, ORG_SNAPSHOT_FAILED,
   ORG_TEAM_NOT_FOUND, ORG_SEAT_LIMIT, ORG_RESTORE_PARENT_GONE, ORG_RESTORE_PARENT_INELIGIBLE, ORG_RESTORE_PLATFORM_DELETED,
   ORG_MOVE_SYSTEM, ORG_MOVE_DELETED, ORG_MOVE_SELF, ORG_MOVE_CYCLE, ORG_MOVE_HAS_TEAMS, ORG_MOVE_TARGET_NOT_FOUND,
   ORG_MOVE_TARGET_NOT_ROOT, ORG_MOVE_TARGET_TIER, ORG_MOVE_NOOP, ORG_MOVE_BILLED, ORG_MOVE_BILLING_UNVERIFIED,
@@ -153,10 +153,14 @@ function identityChange(
 
 /** Errors `organizationService.update` can raise, shared by both org-edit routes. */
 const ORG_UPDATE_ERROR_MAP = {
-  [ORG_SLUG_TAKEN]: { status: 409, message: 'That slug is already taken — choose another' },
+  [ORG_SLUG_IMMUTABLE]: {
+    status: 400,
+    code: ErrorCode.ORG_SLUG_IMMUTABLE,
+    message: 'An organization\'s slug is set when it is created and cannot be changed: it names the organization\'s pipelines and pipeline-runner prefixes.',
+  },
 };
 
-/** PUT /organization/:id — sysadmin org edit (name/slug/description). */
+/** PUT /organization/:id — sysadmin org edit (name/description; a slug change is refused, ORG_SLUG_IMMUTABLE). */
 export const updateOrganization = withController('Update organization', async (req, res) => {
   if (!requirePlatformPermission(req, res, 'orgs:manage')) return;
   const body = validateBody(updateOrganizationSchema, req.body, res);
@@ -178,15 +182,16 @@ export const updateOrganization = withController('Update organization', async (r
 }, ORG_UPDATE_ERROR_MAP);
 
 /**
- * PATCH /organization/:id/identity — self-serve org identity edit (name/slug).
+ * PATCH /organization/:id/identity — self-serve org identity edit (the name;
+ * a slug change is refused with 400 ORG_SLUG_IMMUTABLE — the slug is set at
+ * creation and names the org's pipelines).
  *
  * Unlike `PUT /organization/:id` (sysadmin-only), this is reachable by anyone
  * holding `org_settings:write` (the route's capability gate — an owner/admin, or a
  * custom Role delegating it) for their OWN org or a team under it, via
  * `canManageOrgScope` — the tenancy gate `exportOrganization` also uses. A
  * member without the permission is refused at the route. Reuses the shared
- * `organizationService.update` logic (name/slug), which enforces slug
- * uniqueness. Does NOT touch tier/quotas/description-via-sysadmin or DELETE.
+ * `organizationService.update` logic. Does NOT touch tier/quotas/description-via-sysadmin or DELETE.
  */
 export const updateOrganizationIdentity = withController('Update organization identity', async (req, res) => {
   if (!ensureAuthenticated(req, res)) return;

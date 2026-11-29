@@ -42,6 +42,11 @@ export interface GetEntitySpec<TEntity extends { id: string }> {
    * plugin metadata). Return `null` to omit.
    */
   extra?: (options: GetEntityOptions, entity: TEntity) => { infoLabel: string; payload: object } | null;
+  /**
+   * What is written (stdout / `--output`) in place of the raw entity — e.g. the
+   * pipeline with its identity block. Defaults to the entity as fetched.
+   */
+  exported?: (entity: TEntity) => object;
   /** Command name for error-handler context, e.g. `'get-pipeline'`. */
   commandName: string;
   /** Key under which the id is reported in error context, e.g. `'pipelineId'`. */
@@ -100,7 +105,7 @@ export async function runGetEntity<TEntity extends { id: string }>(
 
     printExecutionSummary(executionId, duration);
 
-    outputData(entity, {
+    outputData(spec.exported ? spec.exported(entity) : entity, {
       format: options.format,
       file: options.output,
       silent: false,

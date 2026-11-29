@@ -15,7 +15,8 @@ import api from '@/lib/api';
 import { useMutation } from '@/hooks/useMutation';
 import { runnerErrorCopy } from '@/lib/pipeline-runners';
 import { RunnerChoice, useRunnerChoice, type RegisterRunner } from '@/components/pipeline/RunnerChoice';
-import type { PipelineDeployment, RunnerLinkDto, RunnerLinkStatus } from '@/lib/api/domains/pipelines';
+import type { PipelineDeployment, RegistryIdentityMismatch, RunnerLinkDto, RunnerLinkStatus } from '@/lib/api/domains/pipelines';
+import { identityMismatchText } from '@/lib/pipeline-identity-mismatch';
 import type { Pipeline } from '@/types';
 import { soleEntry } from '@/lib/arrays';
 
@@ -29,8 +30,12 @@ export const LINK_POLL_TRIES = 30;
 /** What the dialog says once the registration landed and the link probe settled (or was given up on). */
 interface LinkOutcome { variant: 'success' | 'warning' | 'info'; title: string; body?: string }
 
-/** The registered state: the row, and the runner the link probe asked (null: every eligible one). */
-interface Registered { row: PipelineDeployment; runnerLink: RunnerLinkStatus | null; picked: RegisterRunner | null }
+/**
+ * The registered state: the row, the runner the link probe asked (null: every
+ * eligible one), and whether the deployment carries names other than the
+ * pipeline's (runners can't operate it then).
+ */
+interface Registered { row: PipelineDeployment; runnerLink: RunnerLinkStatus | null; picked: RegisterRunner | null; identityMismatch: RegistryIdentityMismatch | null }
 
 /**
  * The sentence for a settled link probe. A picked runner that missed while the
@@ -99,7 +104,6 @@ export function RegisterDeploymentModal({
   const [pipelineId, setPipelineId] = useState(initialPipelineId ?? '');
   const [region, setRegion] = useState('');
   const [regionTouched, setRegionTouched] = useState(false);
-  const [stackName, setStackName] = useState('');
   const [deployedElsewhere, setDeployedElsewhere] = useState(false);
   const [registered, setRegistered] = useState<Registered | null>(null);
 
@@ -112,17 +116,15 @@ export function RegisterDeploymentModal({
 
   const register = useMutation({
     fn: async (config: PipelineConfig, picked: RegisterRunner | null) => {
+      // The CodePipeline and stack names are the server's derivation from the
+      // pipeline (what its synth deploys), never typed here.
       const res = await api.registerPipelineDeployment({
         pipelineId: config.id,
-        pipelineName: config.pipelineName || config.id,
         ...(effectiveRegion.trim() ? { region: effectiveRegion.trim() } : {}),
-        ...(config.project ? { project: config.project } : {}),
-        ...(config.organization ? { organization: config.organization } : {}),
-        ...(stackName.trim() ? { stackName: stackName.trim() } : {}),
         ...(picked ? { runnerId: picked.id } : {}),
       });
       if (!res.success || !res.data) throw new Error(res.message || 'Failed to register deployment');
-      return { row: res.data.registry, runnerLink: res.data.runnerLink ?? null, picked };
+      return { row: res.data.registry, runnerLink: res.data.runnerLink ?? null, picked, identityMismatch: res.data.identityMismatch ?? null };
     },
     errorFallback: 'Failed to register deployment',
     onSuccess: (r) => { setRegistered(r); onRegistered(r.row); },
@@ -233,7 +235,7 @@ export function RegisterDeploymentModal({
           />
         )}
 
-        <div className="grid grid-cols-2 gap-4">
+        <div>
           <div>
             <label className="label" htmlFor={`${uid}-region-optional`}>Region <span className="text-fg-subtle">(optional)</span></label>
             <Input
@@ -252,21 +254,10 @@ export function RegisterDeploymentModal({
               </datalist>
             )}
           </div>
-          <div>
-            <label className="label" htmlFor={`${uid}-stack-name-optional`}>Stack name <span className="text-fg-subtle">(optional)</span></label>
-            <Input
-              id={`${uid}-stack-name-optional`}
-              type="text"
-              value={stackName}
-              onChange={(e) => setStackName(e.target.value)}
-              placeholder="my-pipeline-stack"
-              className="text-sm"
-              disabled={submitting}
-            />
-          </div>
         </div>
         <p className="text-xs text-fg-muted">
-          Registering maps this pipeline&apos;s stable id to its deployment so execution events report against it, and links it to the chosen runner once that runner finds it in its AWS account. Re-registering the same pipeline updates the existing record.
+          The stack and CodePipeline names are derived from the pipeline&apos;s project and organization — the names it
+          deploys as — so there is nothing to type. Registering maps this pipeline&apos;s stable id to its deployment so execution events report against it, and links it to the chosen runner once that runner finds it in its AWS account. Re-registering the same pipeline updates the existing record.
         </p>
         {err && (
           <ErrorAlert message={err} />
@@ -278,7 +269,7 @@ export function RegisterDeploymentModal({
 
 /** After registering: follow the link probe until it settles, then say what it found. */
 function RegisteredStep({ pipelineId, registered, onClose, onLinked }: { pipelineId: string; registered: Registered; onClose: () => void; onLinked?: () => void }) {
-  const { runnerLink, picked } = registered;
+  const { runnerLink, picked, identityMismatch } = registered;
   const [outcome, setOutcome] = useState<LinkOutcome | null>(() => {
     if (runnerLink === 'checking') return null;
     if (runnerLink === 'linked') return { variant: 'success', title: picked ? `Registered and linked to ${picked.label}.` : 'Registered; it was already linked to its runner.' };
@@ -333,6 +324,9 @@ function RegisteredStep({ pipelineId, registered, onClose, onLinked }: { pipelin
       footer={<div className="flex justify-end"><Button onClick={onClose}>Done</Button></div>}
     >
       <div className="space-y-3 text-sm">
+        {identityMismatch && (
+          <Callout variant="warning" title="Registered under other names.">{identityMismatchText(identityMismatch)}</Callout>
+        )}
         {outcome ? (
           <Callout variant={outcome.variant} title={outcome.title}>{outcome.body}</Callout>
         ) : (

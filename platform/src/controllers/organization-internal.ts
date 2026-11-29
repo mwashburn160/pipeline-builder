@@ -44,6 +44,24 @@ export const getOrganizationParent = withController('Get organization parent', a
 });
 
 /**
+ * GET /organization/:id/pipeline-organization — the organization IDENTITY the
+ * org's pipelines carry: `{ slug, rootSlug, organization }`, where
+ * `organization` is a top-level org's slug or a team's
+ * `<root-slug>-<team-slug>` (see `organizationService.getPipelineOrganization`).
+ * The pipeline service names every created pipeline after it, so a pipeline
+ * belongs to its creator's org by name too. SERVICE-PRINCIPAL ONLY (the gate
+ * rides the route); returns two slugs, nothing else about the org. 404 for an
+ * unknown or soft-deleted org.
+ */
+export const getOrganizationPipelineOrganization = withController('Get organization pipeline identity', async (req, res) => {
+  if (!ensureAuthenticated(req, res)) return;
+  const id = getParam(req.params, 'id')!;
+  const identity = await organizationService.getPipelineOrganization(id);
+  if (!identity) return sendError(res, 404, 'Organization not found');
+  sendSuccess(res, 200, identity);
+});
+
+/**
  * POST /organization/names — batch id→name resolver for internal callers.
  *
  * Body: `{ orgIds: string[] }` → `{ names: { [lowercasedOrgId]: name } }`.

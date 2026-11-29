@@ -32,6 +32,9 @@ jest.unstable_mockModule('../src/helpers/plugin-contract-check.js', () => ({
 
 const { createOnePipeline, createElectionRefusal, preparePipelineCreate } = await import('../src/helpers/pipeline-write.js');
 const { runWithTenantContext } = await import('@pipeline-builder/pipeline-data');
+const { setPipelineOrganizationFetch } = await import('../src/helpers/pipeline-organization.js');
+// The caller's org identity, as platform would answer it.
+setPipelineOrganizationFetch(async () => ({ organization: 'acme' }));
 
 process.env.JWT_SECRET ||= 'create-remediation-election-test-secret';
 
@@ -55,8 +58,8 @@ const req = () => ({
 async function create(body: Record<string, unknown>, upsert = false) {
   const full = { project: 'shop', organization: 'acme', props, ...body } as never;
   return runWithTenantContext({ orgId: ROOT, isSuperAdmin: false }, async () => {
-    const prepared = preparePipelineCreate(req(), full);
-    if ('error' in prepared) throw new Error(prepared.error);
+    const prepared = await preparePipelineCreate(req(), full, ROOT, { upsert });
+    if ('rejection' in prepared) throw new Error(prepared.rejection.message);
     const refusal = await createElectionRefusal(full, prepared, ROOT, null);
     if (refusal) return { refusal };
     return { outcome: await createOnePipeline(req(), full, prepared, { orgId: ROOT, userId: USER, serviceAuth: 'Bearer s', upsert }) };

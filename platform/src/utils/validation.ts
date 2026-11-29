@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { EMAIL_PATTERN } from './email-address.js';
 import { config } from '../config/index.js';
 import { GRANTABLE_ORG_ROLES } from '../constants/member-roles.js';
-import { ORG_SLUG_MAX, ORG_SLUG_MIN, ORG_SLUG_PATTERN } from '../constants/org-slug.js';
+import { ORG_SLUG_MAX, ORG_SLUG_MIN, ORG_SLUG_PATTERN, ORG_SLUG_PATTERN_MESSAGE } from '../constants/org-slug.js';
 import { PASSWORD_MAX_LENGTH, PASSWORD_RULES } from '../constants/password.js';
 import { DOMAIN_JOIN_MODES, IMPERSONATION_POLICIES, INVITATION_TYPES } from '../constants/vocabulary.js';
 import { MAX_ALLOWED_AAGUIDS } from '../helpers/authenticator-policy.js';
@@ -260,10 +260,11 @@ const orgSlugSchema = z
   .toLowerCase()
   .min(ORG_SLUG_MIN, `Slug must be at least ${ORG_SLUG_MIN} characters`)
   .max(ORG_SLUG_MAX, `Slug must be at most ${ORG_SLUG_MAX} characters`)
-  .regex(ORG_SLUG_PATTERN, 'Slug may contain only lowercase letters, numbers, and single hyphens');
+  .regex(ORG_SLUG_PATTERN, ORG_SLUG_PATTERN_MESSAGE);
 
-/** Sysadmin organization update (`PUT /organization/:id`): name, slug and/or
- *  description. The superset of the self-serve identity edit — description is
+/** Sysadmin organization update (`PUT /organization/:id`): name and/or
+ *  description. A `slug` is accepted only as the stored one — the service
+ *  refuses any other with 400 ORG_SLUG_IMMUTABLE (a slug is set at creation). The superset of the self-serve identity edit — description is
  *  only editable here. An empty body is refused rather than silently no-op'ing. */
 export const updateOrganizationSchema = z
   .object({
@@ -376,7 +377,8 @@ export const updateAuthenticatorPolicySchema = z.object({
   allowedAaguids: z.array(z.string().trim().min(1).max(64)).max(MAX_ALLOWED_AAGUIDS),
 }).strict();
 
-/** Owner/admin self-serve org identity update (name and/or slug). At least one
+/** Owner/admin self-serve org identity update (the name; a `slug` other than
+ *  the stored one is refused by the service with 400 ORG_SLUG_IMMUTABLE). At least one
  *  field must be present so an empty PATCH is rejected rather than silently
  *  no-op'ing. Reuses the sysadmin name bounds; adds the slug rule. */
 export const updateOrgIdentitySchema = z

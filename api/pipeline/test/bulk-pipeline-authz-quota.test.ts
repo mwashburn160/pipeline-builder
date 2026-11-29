@@ -19,6 +19,18 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import { stubModule, handlerGetter } from '@pipeline-builder/api-core/testing';
 import { apiCoreMock } from './helpers/mock-api-core.js';
 
+// The org identity (its platform lookup and the mismatch rule are covered in
+// pipeline-naming-pglite.test.ts): the identity here is `o`.
+const mockIdentity = 'o';
+jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
+  pipelineOrganizationOf: async () => mockIdentity,
+  organizationMismatch: () => null,
+}));
+// Registered? (the freeze rule) — no pipeline here is.
+jest.unstable_mockModule('../src/services/pipeline-registry-service.js', () => ({
+  pipelineRegistryService: { findByPipelineId: async () => null },
+}));
+
 const ID1 = '20000000-0000-4000-8000-000000000001';
 const ID2 = '20000000-0000-4000-8000-000000000002';
 const ID3 = '20000000-0000-4000-8000-000000000003';
@@ -93,6 +105,17 @@ jest.unstable_mockModule('@pipeline-builder/api-server', () => stubModule('@pipe
 }));
 
 jest.unstable_mockModule('@pipeline-builder/pipeline-core', () => stubModule('@pipeline-builder/pipeline-core', {
+  // The derivation's SHAPE (its rules have their own tests in api-core /
+  // pipeline-core): the props' explicit name, else <org>-<project>-pipeline.
+  resolvePipelineProps: (p: unknown) => p,
+  deployedPipelineNames: (p: { pipelineName?: string | null; project: string; organization: string; props?: Record<string, unknown> | null }) => {
+    const project = String(p.props?.project ?? p.project).toLowerCase();
+    const organization = String(p.props?.organization ?? p.organization).toLowerCase();
+    return {
+      pipelineName: (p.props?.pipelineName as string | undefined) ?? p.pipelineName ?? `${organization}-${project.replace(/[^a-z0-9]/g, '_')}-pipeline`,
+      stackName: `${project}-${organization}`,
+    };
+  },
   CoreConstants: { MAX_BULK_ITEMS: 100 },
   replaceNonAlphanumeric: (s: string, r: string) => s.replace(/[^a-zA-Z0-9]/g, r),
 }));

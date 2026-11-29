@@ -15,6 +15,18 @@ import type { AnyFn } from '@pipeline-builder/api-core/testing';
 import { stubModule } from '@pipeline-builder/api-core/testing';
 import { apiCoreMock } from './helpers/mock-api-core.js';
 
+// The org identity (its platform lookup and the mismatch rule are covered in
+// pipeline-naming-pglite.test.ts): every create here is under `my-org`.
+let mockIdentity = 'my-org';
+jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
+  pipelineOrganizationOf: async () => mockIdentity,
+  organizationMismatch: () => null,
+}));
+// Registered? (the freeze rule) — no pipeline here is.
+jest.unstable_mockModule('../src/services/pipeline-registry-service.js', () => ({
+  pipelineRegistryService: { findByPipelineId: async () => null },
+}));
+
 const mockCreateAsDefault = jest.fn<AnyFn>();
 // The route calls createAsDefaultReportInserted, which returns {pipeline, inserted}.
 // Existing tests set the resolved *pipeline* on mockCreateAsDefault, so the mock
@@ -82,10 +94,10 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
     res.status(500).json({ success: false, statusCode: 500, message: msg, ...details });
   }),
   validateBody: jest.fn((req: any) => {
-    if (!req.body || !req.body.project || !req.body.organization) {
-      return { ok: false, error: 'project and organization are required' };
+    if (!req.body || !req.body.project) {
+      return { ok: false, error: 'project is required' };
     }
-    return { ok: true, value: req.body };
+    return { ok: true, value: { props: {}, ...req.body } };
   }),
   PipelineCreateSchema: {},
   incrementQuota: jest.fn<AnyFn>(),
@@ -150,6 +162,17 @@ jest.unstable_mockModule('@pipeline-builder/pipeline-core', () => stubModule('@p
   describeDeployAttribution: () => ({ deploys: [], warnings: [] }),
   previewStructure: () => ({ stages: [], deploys: [], iam: { roleType: 'default', callerSupplied: false }, plugins: [] }),
   diffStructure: () => ({ stagesAdded: [], stagesRemoved: [], stagesChanged: [], pluginsAdded: [], pluginsRemoved: [], unchanged: true }),
+  // The derivation's SHAPE (its rules have their own tests in api-core /
+  // pipeline-core): the props' explicit name, else <org>-<project>-pipeline.
+  resolvePipelineProps: (p: unknown) => p,
+  deployedPipelineNames: (p: { pipelineName?: string | null; project: string; organization: string; props?: Record<string, unknown> | null }) => {
+    const project = String(p.props?.project ?? p.project).toLowerCase();
+    const organization = String(p.props?.organization ?? p.organization).toLowerCase();
+    return {
+      pipelineName: (p.props?.pipelineName as string | undefined) ?? p.pipelineName ?? `${organization}-${project.replace(/[^a-z0-9]/g, '_')}-pipeline`,
+      stackName: `${project}-${organization}`,
+    };
+  },
 }));
 
 const { sendBadRequest, validateBody, ConflictError, ForbiddenError } = await import('@pipeline-builder/api-core') as any;
@@ -326,30 +349,19 @@ describe('POST /pipelines (create)', () => {
     expect(sendBadRequest).toHaveBeenCalledWith(res, 'project is required', 'VALIDATION_ERROR');
   });
 
-  it('returns 400 when project contains only special characters', async () => {
-    const req = mockReq({
-      body: { project: '!!!', organization: 'my-org' },
-    });
+  it('returns 400 PIPELINE_NAME_INVALID for a project the derived names cannot carry, before reserving quota', async () => {
     const res = mockRes();
-    await handler(req, res);
-
-    expect(sendBadRequest).toHaveBeenCalledWith( res,
-      'Project and organization must contain alphanumeric characters',
-      'VALIDATION_ERROR',
-    );
+    await handler(mockReq({ body: { project: '!!!', props: {} } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PIPELINE_NAME_INVALID', field: 'project' }));
+    expect(mockReserveQuota).not.toHaveBeenCalled();
+    expect(mockCreateAsDefault).not.toHaveBeenCalled();
   });
 
-  it('returns 400 when organization contains only special characters', async () => {
-    const req = mockReq({
-      body: { project: 'my-project', organization: '---' },
-    });
-    const res = mockRes();
-    await handler(req, res);
-
-    expect(sendBadRequest).toHaveBeenCalledWith( res,
-      'Project and organization must contain alphanumeric characters',
-      'VALIDATION_ERROR',
-    );
+  it('stores the caller\'s org identity as the organization, whatever the body omits', async () => {
+    mockCreateAsDefault.mockResolvedValue({ id: 'uuid-1', visibility: 'org' });
+    await handler(mockReq({ body: { project: 'my-project', props: {} } }), mockRes());
+    expect(mockCreateAsDefault.mock.calls[0]![0]).toMatchObject({ organization: 'my-org', props: { organization: 'my-org' } });
   });
 
   it('returns 400 when orgId is missing', async () => {
@@ -484,7 +496,7 @@ describe('POST /pipelines (create)', () => {
     mockCreateAsDefault.mockResolvedValue({ id: 'uuid-1', visibility: 'org' });
     await handler(mockReq(), mockRes());
     expect(mockCreateAsDefault).toHaveBeenCalledWith(
-      expect.anything(), 'user-1', 'my_project', 'my_org',
+      expect.anything(), 'user-1', 'my_project', 'my-org',
       { isSystemAdmin: false, canPublish: false },
       { upsert: false },
     );
@@ -615,13 +627,23 @@ describe('POST /pipelines — the plugin security fixes election (remediationUpg
   });
 
   it('checks against the stored election on an upsert: re-sending the same value is not a change, so it is not re-checked', async () => {
-    mockFindOneBySlot.mockResolvedValueOnce({ id: 'p-1', pipelineName: 'x', visibility: 'org', deletedAt: null, remediationUpgrades: 'apply' });
+    // The same slot row answers the create's collision check and the election check.
+    mockFindOneBySlot.mockResolvedValue({
+      id: 'p-1',
+      project: 'my_project',
+      organization: 'my-org',
+      props: { project: 'my-project', organization: 'my-org' },
+      pipelineName: 'x',
+      visibility: 'org',
+      deletedAt: null,
+      remediationUpgrades: 'apply',
+    });
     mockCreateAsDefault.mockResolvedValue({ id: 'p-1', project: 'my_project', organization: 'my_org', visibility: 'org', remediationUpgrades: 'apply' });
     insertedResult = false;
     const res = mockRes();
     await handler(mockReq({ query: { upsert: 'true' }, body: { project: 'my-project', organization: 'my-org', props, remediationUpgrades: 'apply' } }), res);
 
-    expect(mockFindOneBySlot).toHaveBeenCalledWith('my_project', 'my_org', 'org-1');
+    expect(mockFindOneBySlot).toHaveBeenCalledWith('my_project', 'my-org', 'org-1');
     expect(mockElectionRefusal).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
   });
@@ -633,10 +655,13 @@ describe('POST /pipelines — the plugin security fixes election (remediationUpg
 
     mockCreateAsDefault.mockClear();
     mockFindOneBySlot.mockClear();
+    mockElectionRefusal.mockClear();
     mockCreateAsDefault.mockResolvedValue({ id: 'p-2', project: 'my_project', organization: 'my_org', visibility: 'org' });
     await handler(mockReq({ body: { project: 'my-project', organization: 'my-org', props } }), mockRes());
     expect('remediationUpgrades' in (mockCreateAsDefault.mock.calls[0]![0] as object)).toBe(false);
-    // No election sent → no slot read and no settings read.
-    expect(mockFindOneBySlot).not.toHaveBeenCalled();
+    // No election sent → no settings read (the slot is read once, by the
+    // create's collision check, never again for an election).
+    expect(mockFindOneBySlot).toHaveBeenCalledTimes(1);
+    expect(mockElectionRefusal).not.toHaveBeenCalled();
   });
 });
