@@ -97,6 +97,13 @@ describe('POST /observability/oncall-webhook', () => {
     expect(res.body!.data).toEqual({ paged: 2, resolved: 1, ignored: 3 });
   });
 
+  it('counts a malformed (non-object) alert entry as ignored instead of 500ing the batch', async () => {
+    // A 500 makes Alertmanager re-send the whole group, re-paging the valid alerts.
+    const res = await webhook({ alerts: [null, 'x', alert(SUPPORT_CRIT)] });
+    expect(res.statusCode).toBe(200);
+    expect(res.body!.data).toEqual({ paged: 1, resolved: 0, ignored: 2 });
+  });
+
   it('a dispatch the client refuses (ON with no routing key) is logged and the answer stays 200', async () => {
     process.env.ONCALL_ENABLED = 'true';
     const res = await webhook({ alerts: [alert(SUPPORT_CRIT)] });

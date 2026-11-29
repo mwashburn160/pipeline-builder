@@ -277,6 +277,11 @@ export async function promoteKeptSetupImage(id: string, actor: { orgId: string; 
     ? await withTenantTx((tx) => tx.select().from(T).where(and(eq(T.id, id), eq(T.orgId, actor.orgId))).limit(1)) as PluginKeptSetupImage[]
     : [];
   if (!row) throw new AppError(404, ErrorCode.NOT_FOUND, 'Kept setup image not found');
+  // Past its expiry the image belongs to the TTL sweep, which may already be
+  // deleting it from the registry: a version promoted now could pin an image
+  // that is gone a moment later. Expired is gone, whether or not the sweep has
+  // reached the row yet.
+  if (row.expiresAt.getTime() <= Date.now()) throw new AppError(404, ErrorCode.NOT_FOUND, 'Kept setup image not found (it expired)');
   const build = row.build as unknown as KeptBuild;
   const subject = { pluginName: row.pluginName, pluginVersion: row.pluginVersion, imageDigest: row.imageDigest, keptSetupImageId: row.id };
 

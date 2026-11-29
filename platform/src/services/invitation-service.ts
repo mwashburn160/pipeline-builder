@@ -907,8 +907,8 @@ class InvitationService {
    * Re-send an invitation email and reset its expiry — one in the caller's org
    * or one of its teams. Verifies caller authz against the invitation's org.
    * Returns the new expiry, the new plaintext token (the previous link is dead),
-   * the org it belongs to, and what became of the email (the caller surfaces a
-   * 500 for a transport that refused).
+   * the org it belongs to, and what became of the email (when it did not go,
+   * the caller hands the new link over instead — the old one is dead).
    */
   async resend(invitationId: string, orgId: string, userId: string, canManage: boolean): Promise<{ expiresAt: Date; delivery: InvitationDelivery; token: string; email: string; role: string; organizationId: string }> {
     const invitation = await this.findManageable(invitationId, orgId, { status: 'pending' });

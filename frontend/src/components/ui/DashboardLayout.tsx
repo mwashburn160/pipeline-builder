@@ -233,6 +233,18 @@ export function DashboardLayout({
   // to the hamburger on close.
   useDialogBehavior({ panelRef: mobileDrawerRef, onClose: closeMobile, active: mobileOpen });
 
+  // The drawer is `lg:hidden`: widened past `lg` (a tablet rotated to
+  // landscape) it vanishes behind the desktop sidebar while still open —
+  // trapping Tab and locking page scroll. Close it at that breakpoint.
+  useEffect(() => {
+    if (!mobileOpen || typeof window.matchMedia !== 'function') return;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    if (desktop.matches) { closeMobile(); return; }
+    const onChange = (e: { matches: boolean }) => { if (e.matches) closeMobile(); };
+    desktop.addEventListener('change', onChange);
+    return () => desktop.removeEventListener('change', onChange);
+  }, [mobileOpen, closeMobile]);
+
   if (!isReady || !user || !featuresLoaded) return <LoadingPage />;
 
   const sidebarWidth = collapsed ? 'lg:w-16' : 'lg:w-64';
@@ -286,6 +298,7 @@ export function DashboardLayout({
             >
               <Sidebar {...sidebarProps} />
               <button
+                type="button"
                 onClick={closeMobile}
                 className="absolute top-2 right-[-52px] p-3 rounded-lg bg-surface/90 text-fg-muted hover:text-fg shadow-lg"
                 aria-label="Close sidebar"
@@ -313,6 +326,7 @@ export function DashboardLayout({
                   rather than push the right-hand controls off-screen. */}
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <button
+                  type="button"
                   onClick={toggleMobile}
                   className="lg:hidden shrink-0 p-1.5 max-sm:p-3 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-muted transition-colors"
                   aria-label="Open menu"
@@ -330,6 +344,7 @@ export function DashboardLayout({
                     discoverable only by hovering it. Below `sm` it falls back to
                     the icon, where a 256px pill would not fit. */}
                 <button
+                  type="button"
                   onClick={() => cmdkRef.current?.()}
                   // Named by exactly what it shows (WCAG 2.5.3 Label in Name),
                   // so "click Search" in voice control finds it; what it opens
@@ -344,6 +359,7 @@ export function DashboardLayout({
                   <kbd className="shrink-0 rounded border border-default bg-surface px-1.5 py-0.5 text-2xs font-medium text-fg-subtle">⌘K</kbd>
                 </button>
                 <button
+                  type="button"
                   onClick={() => cmdkRef.current?.()}
                   aria-label="Open command palette"
                   title="Search & commands (⌘K)"
@@ -375,6 +391,7 @@ export function DashboardLayout({
                     people unaware the assistant exists. */}
                 {askGate.entitled || askIsHelpOnly ? (
                   <button
+                    type="button"
                     onClick={() => setAskOpen(true)}
                     aria-label={askIsHelpOnly ? 'Help' : 'Ask'}
                     title={askIsHelpOnly ? 'Browse help topics' : 'Ask the platform assistant'}

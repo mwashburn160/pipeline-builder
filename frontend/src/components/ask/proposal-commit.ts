@@ -127,17 +127,23 @@ function body<T>(payload: Row): T {
  * `null` means nothing is being overwritten — a remediation request creates a
  * new queue row, so there is no prior state to go stale.
  */
-async function readLiveState(p: Proposal): Promise<Row | null> {
+async function readLiveState(p: Proposal, id: string): Promise<Row | null> {
+  // An edit whose entity reads back as nothing is refused: skipping the
+  // re-read would send the write with half of rule 7 silently switched off.
+  const found = (row: unknown): Row => {
+    if (!row || typeof row !== 'object') throw new Error('That no longer exists, so nothing was applied.');
+    return row as Row;
+  };
   switch (p.kind) {
     case 'pipeline-edit':
-      return (await api.getPipelineById(p.id as string)).data?.pipeline as unknown as Row;
+      return found((await api.getPipelineById(id)).data?.pipeline);
     case 'plugin-edit':
-      return (await api.getPluginById(p.id as string)).data?.plugin as unknown as Row;
+      return found((await api.getPluginById(id)).data?.plugin);
     case 'template-edit':
-      return (await api.getPipelineTemplate(p.id as string)).data?.template as unknown as Row;
+      return found((await api.getPipelineTemplate(id)).data?.template);
     case 'install-change-request': {
       const installs = (await api.listPluginInstalls()).data?.installs ?? [];
-      const live = installs.find((i) => i.id === p.id);
+      const live = installs.find((i) => i.id === id);
       if (!live) throw new Error('That install no longer exists, so nothing was requested.');
       // Normalized into the field names the change-request body uses, which are
       // the names the diff compared — `pinnedVersion` is the install's baseline.
@@ -180,21 +186,21 @@ async function commitOrgSettings(p: Proposal): Promise<void> {
 }
 
 /** Apply (or file) the reviewed payload for a non-org-settings kind. */
-async function applyPayload(p: Proposal, payload: Row): Promise<void> {
+async function applyPayload(p: Proposal, id: string, payload: Row): Promise<void> {
   // The payload's keys are constrained by the proposal allowlist and by the
   // rendered rows, not by these signatures, so each call site is where a
   // dynamic object meets a per-route body type.
   switch (p.kind) {
     case 'pipeline-edit':
-      await api.updatePipeline(p.id as string, body<Parameters<typeof api.updatePipeline>[1]>(withBaseToken(p, payload)), PROPOSED_BY_AGENT);
+      await api.updatePipeline(id, body<Parameters<typeof api.updatePipeline>[1]>(withBaseToken(p, payload)), PROPOSED_BY_AGENT);
       invalidate.pipelines();
       return;
     case 'plugin-edit':
-      await api.updatePlugin(p.id as string, body<Parameters<typeof api.updatePlugin>[1]>(withBaseToken(p, payload)), PROPOSED_BY_AGENT);
+      await api.updatePlugin(id, body<Parameters<typeof api.updatePlugin>[1]>(withBaseToken(p, payload)), PROPOSED_BY_AGENT);
       invalidate.plugins();
       return;
     case 'template-edit':
-      await api.updatePipelineTemplate(p.id as string, body<Parameters<typeof api.updatePipelineTemplate>[1]>(withBaseToken(p, payload)), PROPOSED_BY_AGENT);
+      await api.updatePipelineTemplate(id, body<Parameters<typeof api.updatePipelineTemplate>[1]>(withBaseToken(p, payload)), PROPOSED_BY_AGENT);
       return;
     // These two FILE A REQUEST that a different person decides, under a
     // different permission (`plugin_installs:manage`, `compliance:write`). They
@@ -202,7 +208,7 @@ async function applyPayload(p: Proposal, payload: Row): Promise<void> {
     // the approver is the one reader who cannot otherwise tell that an
     // assistant drafted what they are being asked to approve.
     case 'install-change-request':
-      await api.requestInstallChange(p.id as string, body<Parameters<typeof api.requestInstallChange>[1]>(payload), PROPOSED_BY_AGENT);
+      await api.requestInstallChange(id, body<Parameters<typeof api.requestInstallChange>[1]>(payload), PROPOSED_BY_AGENT);
       invalidate.plugins();
       return;
     case 'compliance-exemption-request':
@@ -266,15 +272,18 @@ export async function commitProposal(p: Proposal): Promise<void> {
   const diff = proposalDiff(p);
   const payload = commitPayload(proposalSides(p).proposed, diff.rows);
   if (Object.keys(payload).length === 0) throw incomplete('nothing in this draft can be applied');
+  // Every kind past this point but the exemption writes to (or files against) `:id`.
+  if (p.kind !== 'compliance-exemption-request' && !p.id) throw incomplete('missing id');
+  const id = p.id ?? '';
 
-  const live = await readLiveState(p);
+  const live = await readLiveState(p, id);
   if (live) {
     const moved = staleFields(p.current, live, diff.rows);
     if (moved.length > 0) throw new StaleDraftError(moved);
   }
 
   try {
-    await applyPayload(p, payload);
+    await applyPayload(p, id, payload);
   } catch (err) {
     // The server's half of rule 7: the entity moved after the draft (even in a
     // field the diff does not show), so the write was refused and nothing landed.

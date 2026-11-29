@@ -162,6 +162,27 @@ export function createPromotionRoutes(): Router {
     if (body.endsAt !== undefined) update.endsAt = new Date(body.endsAt);
     if (body.budgetCents !== undefined) update.budgetCents = body.budgetCents;
     if (body.maxGrants !== undefined) update.maxGrants = body.maxGrants;
+    // An empty `$set` audited a change that never happened (the campaign and
+    // discount edits refuse it the same way).
+    if (Object.keys(update).length === 0) return sendError(res, 400, 'No updatable fields provided', ErrorCode.VALIDATION_ERROR);
+
+    // The same commitments a campaign edit holds (routes/campaigns.ts): a budget
+    // or grant cap below what was already granted would read as "remaining: 0"
+    // while describing a promotion that overran, and an end before the start is
+    // a window no grant can fall inside. Refused, not clamped.
+    if (body.budgetCents !== undefined || body.maxGrants !== undefined || body.endsAt !== undefined) {
+      const current = await Promotion.findById(id);
+      if (!current) return sendError(res, 404, 'Promotion not found', ErrorCode.NOT_FOUND);
+      if (body.budgetCents !== undefined && body.budgetCents < current.spentCents) {
+        return sendError(res, 400, `Budget cannot be set below the ${current.spentCents}c already granted`, ErrorCode.VALIDATION_ERROR);
+      }
+      if (body.maxGrants !== undefined && body.maxGrants < current.grantsCount) {
+        return sendError(res, 400, `maxGrants cannot be set below the ${current.grantsCount} grants already made`, ErrorCode.VALIDATION_ERROR);
+      }
+      if (body.endsAt !== undefined && current.startsAt && new Date(body.endsAt).getTime() < current.startsAt.getTime()) {
+        return sendError(res, 400, 'endsAt must be after startsAt', ErrorCode.VALIDATION_ERROR);
+      }
+    }
 
     const promo = await Promotion.findByIdAndUpdate(id, { $set: update }, { new: true });
     if (!promo) return sendError(res, 404, 'Promotion not found', ErrorCode.NOT_FOUND);

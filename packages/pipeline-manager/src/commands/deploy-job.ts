@@ -94,8 +94,6 @@ import { PluginResolutionError } from '../utils/plugin-resolver.js';
 import { withPropsFile } from '../utils/props-file.js';
 import { readStepManifest } from '../utils/registry.js';
 
-export { MIN_CDK_BOOTSTRAP_VERSION };
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // ─── Dependencies (all injectable) ───────────────────────────────────────────

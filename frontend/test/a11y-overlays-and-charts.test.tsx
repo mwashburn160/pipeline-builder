@@ -71,16 +71,18 @@ describe('useDialogBehavior', () => {
     expect(screen.getByRole('button', { name: 'first' })).toHaveFocus();
   });
 
-  it('closes on Escape only when focus is inside (so stacked overlays close one at a time)', () => {
+  it('closes on Escape with focus inside, and (as the topmost overlay) with focus in no overlay', () => {
     const onClose = jest.fn<AnyFn>();
     render(<Overlay onClose={onClose} />);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
 
+    // Focus outside every overlay: the topmost one still takes Escape (stacked
+    // overlays closing one at a time is pinned in dialog-escape-focus-lost).
     onClose.mockClear();
     screen.getByRole('button', { name: 'outside' }).focus();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

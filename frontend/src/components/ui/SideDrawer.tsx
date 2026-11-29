@@ -1,6 +1,6 @@
-import { type ReactNode, useId, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import { ModalPortal } from './ModalPortal';
 import { useDialogBehavior } from '@/hooks/useDialogBehavior';
 
 interface SideDrawerProps {
@@ -28,11 +28,18 @@ export function SideDrawer({ title, subtitle, onClose, children, ariaLabel }: Si
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
-  // Escape / Tab trap / focus-in / focus-restore / scroll-lock (shared hook).
-  useDialogBehavior({ panelRef, onClose, initialFocusRef: closeRef });
+  // Portaled to <body> once mounted (no `document` during SSR). The dialog
+  // behaviour waits for the portal: run before the panel exists, focus-in
+  // finds nothing to focus and never retries.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
-  return (
-    <ModalPortal>
+  // Escape / Tab trap / focus-in / focus-restore / scroll-lock (shared hook).
+  useDialogBehavior({ panelRef, onClose, initialFocusRef: closeRef, active: mounted });
+
+  if (!mounted) return null;
+
+  return createPortal(
       <div className="fixed inset-0 z-40" role="presentation" onClick={onClose}>
         <div className="absolute inset-0 bg-black/30" />
         {/* A <div>: `dialog` is not an allowed role on <aside> (a complementary landmark). */}
@@ -54,6 +61,7 @@ export function SideDrawer({ title, subtitle, onClose, children, ariaLabel }: Si
             </div>
             <button
               ref={closeRef}
+              type="button"
               onClick={onClose}
               aria-label="Close details"
               className="text-fg-subtle hover:text-fg transition-colors flex-shrink-0"
@@ -63,7 +71,7 @@ export function SideDrawer({ title, subtitle, onClose, children, ariaLabel }: Si
           </div>
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">{children}</div>
         </div>
-      </div>
-    </ModalPortal>
+      </div>,
+    document.body,
   );
 }

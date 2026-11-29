@@ -100,6 +100,32 @@ describe('RequestMfaResetModal', () => {
   });
 });
 
+describe('MfaResetModal double-submit', () => {
+  it('RequestMfaResetModal cannot be re-submitted while the request is in flight', async () => {
+    let resolve: (v: unknown) => void = () => undefined;
+    requestMfaReset.mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<RequestMfaResetModal orgId="org-1" member={member} onClose={jest.fn<AnyFn>()} onRequested={jest.fn<AnyFn>()} />);
+    fireEvent.change(screen.getByLabelText(/reason for the reset/i), { target: { value: 'Phone stolen; confirmed on a call' } });
+    fireEvent.click(screen.getByRole('button', { name: /request reset/i }));
+    await act(async () => { fireEvent.click(screen.getByTestId('stepup-modal')); });
+    expect(screen.getByRole('button', { name: /request reset/i })).toBeDisabled();
+    await act(async () => { resolve({ success: false, message: 'nope' }); });
+    expect(screen.getByRole('button', { name: /request reset/i })).not.toBeDisabled();
+  });
+
+  it('DirectMfaResetModal cannot be re-submitted while the reset is in flight', async () => {
+    let resolve: (v: unknown) => void = () => undefined;
+    resetUserMfa.mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<DirectMfaResetModal target={{ id: 'u9', email: 'solo@example.com' }} onClose={jest.fn<AnyFn>()} onDone={jest.fn<AnyFn>()} />);
+    fireEvent.change(screen.getByLabelText(/reason for the reset/i), { target: { value: 'Sole admin; verified via ticket 1234' } });
+    fireEvent.click(screen.getByRole('button', { name: /reset two-factor/i }));
+    await act(async () => { fireEvent.click(screen.getByTestId('stepup-modal')); });
+    expect(screen.getByRole('button', { name: /reset two-factor/i })).toBeDisabled();
+    await act(async () => { resolve({ success: false, message: 'nope' }); });
+    expect(screen.getByRole('button', { name: /reset two-factor/i })).not.toBeDisabled();
+  });
+});
+
 describe('MfaResetPanel', () => {
   it('renders nothing when there is nothing to show', async () => {
     listMfaResets.mockResolvedValue({ success: true, data: { requests: [] } });

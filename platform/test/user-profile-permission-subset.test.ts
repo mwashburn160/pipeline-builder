@@ -43,7 +43,7 @@ jest.unstable_mockModule('../src/models/index.js', () => ({
   User: { findById: () => ({ select: () => ({ lean: async () => ({ _id: 'u1', lastActiveOrgId: 'org-1' }) }) }) },
 }));
 jest.unstable_mockModule('../src/services/session/membership-context.js', () => ({
-  membershipForOrg: async () => ({ organizationId: 'org-1', role: 'member', rolePermissions }),
+  resolveOrgMembership: async () => ({ organizationId: 'org-1', role: 'member', rolePermissions }),
 }));
 jest.unstable_mockModule('../src/services/session/access-tokens.js', () => ({
   enforceOrgAssurance: async (_u: unknown, _m: unknown, a: unknown) => a,

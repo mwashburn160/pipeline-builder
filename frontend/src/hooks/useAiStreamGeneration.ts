@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState, type MutableRefObject } from 'react';
+import { useRef, useState, type MutableRefObject } from 'react';
 import type { StreamEvent } from '@/lib/api/client/stream';
 import { formatAIError, streamEventError } from '@/lib/ai-errors';
 import { formatJSON } from '@/lib/constants';
@@ -48,7 +48,11 @@ export interface UseAiStreamGenerationResult {
   setError: (message: string | null) => void;
   /** Set the preview string directly (e.g. from a tab-specific `onDone`). */
   setPreview: (value: string | null) => void;
-  /** Consume an SSE stream, driving generating/error/preview state. */
+  /**
+   * Consume an SSE stream, driving generating/error/preview state. A newer call
+   * supersedes the one in flight: the older stream is stopped and nothing it
+   * produces afterwards (events, `onDone`, `onSettled`) is applied.
+   */
   generate: <TDone>(run: AiStreamRun<TDone>) => Promise<void>;
 }
 
@@ -68,9 +72,17 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
+  // The run whose events may still be applied, and its stream (stopped when a
+  // newer run replaces it — a double-click on Generate, or a retry).
+  const currentRunRef = useRef<{ stream: AsyncGenerator<StreamEvent> } | null>(null);
+
   const generate = async <TDone>(run: AiStreamRun<TDone>): Promise<void> => {
     const { stream, onDone, onPartial, onEvent, cancelledRef, onSettled } = run;
-    const isCancelled = () => cancelledRef?.current ?? false;
+    const previous = currentRunRef.current;
+    const self = { stream };
+    currentRunRef.current = self;
+    if (previous) void previous.stream.return(undefined).catch(() => undefined);
+    const isCancelled = () => (cancelledRef?.current ?? false) || currentRunRef.current !== self;
 
     setError(null);
     setGenerating(true);
@@ -101,6 +113,7 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
       if (!isCancelled()) setError(formatAIError(err, 'Generation failed'));
     } finally {
       if (!isCancelled()) {
+        currentRunRef.current = null;
         setGenerating(false);
         onSettled?.();
       }

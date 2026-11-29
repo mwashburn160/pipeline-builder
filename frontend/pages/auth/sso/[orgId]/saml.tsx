@@ -119,15 +119,18 @@ export default function SamlLandingPage() {
       window.close();
       return;
     }
-    if (code) {
-      setError(ERROR_MESSAGES[code] ?? GENERIC_ERROR);
-      return;
-    }
     // Only a sign-in THIS tab started completes here (login CSRF). The SAML
     // state never comes back to this page (the IdP posted it to the ACS), so the
     // check is that one was started at all; the platform also verifies the
-    // browser binding cookie when the handoff is redeemed.
+    // browser binding cookie when the handoff is redeemed. Consumed BEFORE the
+    // refusal branch: a refused sign-in must not leave a live intent behind for
+    // a handoff planted in this tab later.
     const intent = takeSsoIntent();
+    if (code) {
+      // Own keys only: `?error=__proto__` would otherwise index Object.prototype.
+      setError(Object.hasOwn(ERROR_MESSAGES, code) ? ERROR_MESSAGES[code] ?? GENERIC_ERROR : GENERIC_ERROR);
+      return;
+    }
     if (!orgId || !handoff || !intent) {
       // Somebody bookmarked or reloaded this page, or the handoff came from a
       // sign-in another browser started: there is nothing to complete here.

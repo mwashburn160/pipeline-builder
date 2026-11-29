@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { AlertTriangle, XCircle } from 'lucide-react';
 import { FailedJobsTable } from '@/components/build-queue/FailedJobsTable';
 import { toServerPage } from '@/components/build-queue/server-page';
@@ -47,6 +47,9 @@ export function OrgFailedBuildsPanel({ seesEveryOrg = false }: {
   const toast = useToast();
   const [target, setTarget] = useState<Target | null>(null);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
+  // Synchronous twin of `pendingIds`: a second confirm landing before the
+  // dialog re-renders into its loading state would re-enqueue the build twice.
+  const inFlightRef = useRef(new Set<string>());
 
   const failed = useServerPagination<FailedJob, Record<string, never>>(
     async ({ offset, limit, signal }) => {
@@ -68,6 +71,8 @@ export function OrgFailedBuildsPanel({ seesEveryOrg = false }: {
   const { refetch: refetchDlq } = dlq;
 
   const run = useCallback(async (t: Target) => {
+    if (inFlightRef.current.has(t.jobId)) return;
+    inFlightRef.current.add(t.jobId);
     setPendingIds((prev) => new Set(prev).add(t.jobId));
     try {
       // Name the tier queue: the same job id can exist in several tiers.
@@ -82,6 +87,7 @@ export function OrgFailedBuildsPanel({ seesEveryOrg = false }: {
     } catch (err) {
       toast.error(actionError(err, t.kind));
     } finally {
+      inFlightRef.current.delete(t.jobId);
       setPendingIds((prev) => {
         const next = new Set(prev);
         next.delete(t.jobId);

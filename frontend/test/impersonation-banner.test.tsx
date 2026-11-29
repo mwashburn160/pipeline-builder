@@ -84,6 +84,23 @@ describe('ImpersonationBanner', () => {
     expect(stopImpersonation).not.toHaveBeenCalled();
   });
 
+  it('still leaves when the server revoke fails, without an unhandled rejection', async () => {
+    jest.useRealTimers();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      endImpersonation.mockRejectedValue(new Error('network down'));
+      render(<ImpersonationBanner />);
+      fireEvent.click(screen.getByRole('button', { name: /stop impersonating/i }));
+      await waitFor(() => expect(endImpersonation).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('shows progress while ending, so a slow revoke isn\'t mistaken for a dead button', async () => {
     jest.useRealTimers();
     endImpersonation.mockReturnValue(new Promise(() => { /* pending */ }));

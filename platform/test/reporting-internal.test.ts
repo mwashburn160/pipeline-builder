@@ -87,7 +87,7 @@ jest.unstable_mockModule('../src/models/index.js', () => ({
 }));
 
 jest.unstable_mockModule('../src/services/session/membership-context.js', () => ({
-  membershipForOrg: (...a: unknown[]) => mockMembership(...a),
+  resolveOrgMembership: (...a: unknown[]) => mockMembership(...a),
 }));
 
 const { getReportAuthority, getRecipientCheck, getAccessPosture, getReportReaders, getReportOrgEntitlement, REPORT_READERS_CAP, REPORT_PERMISSIONS } = await import('../src/controllers/reporting-internal.js');
@@ -163,7 +163,7 @@ describe('GET /internal/reporting/report-authority/:orgId/:userId', () => {
   });
 
   /**
-   * One flat `active: false` for every stop condition. `membershipForOrg` already
+   * One flat `active: false` for every stop condition. `resolveOrgMembership` already
    * collapses them — no membership row, a deactivated membership, a soft-deleted
    * org — and the caller's behaviour is identical for all of them (pause the
    * definition), so distinguishing them here would only disclose more.
@@ -385,7 +385,7 @@ describe('GET /internal/reporting/report-readers/:orgId', () => {
     const res = mockRes();
     return (getReportReaders as any)({ params: { orgId }, query: {}, user, headers: {} }, res).then(() => res);
   };
-  /** userId -> the permissions membershipForOrg resolves for them (undefined = no live membership). */
+  /** userId -> the permissions resolveOrgMembership resolves for them (undefined = no live membership). */
   const perms = new Map<string, string[] | undefined>();
 
   beforeEach(() => {
@@ -407,7 +407,7 @@ describe('GET /internal/reporting/report-readers/:orgId', () => {
     expect(data(res)).toEqual({ userIds: ['u-reader', 'u-writer'], truncated: false });
   });
 
-  it('reads ACTIVE memberships of the path org only, and resolves each through membershipForOrg', async () => {
+  it('reads ACTIVE memberships of the path org only, and resolves each through resolveOrgMembership', async () => {
     perms.set('u-reader', ['reports:read']);
     await call(ORG.toUpperCase(), svc(ORG));
     expect(mockMemberFind).toHaveBeenCalledWith(expect.objectContaining({ isActive: true }));
@@ -471,7 +471,7 @@ describe('GET /internal/reporting/org-entitlement/:orgId', () => {
     const res = mockRes();
     return (getReportOrgEntitlement as any)({ params: { orgId }, query: {}, user, headers: {} }, res).then(() => res);
   };
-  /** userId -> what membershipForOrg resolves (undefined = no live membership). */
+  /** userId -> what resolveOrgMembership resolves (undefined = no live membership). */
   const members = new Map<string, { role: string; featureEntitlements: string[] } | undefined>();
 
   beforeEach(() => {

@@ -21,8 +21,8 @@ export interface SubscriptionDocument extends Document {
   /** UTC day of month (1-31) the billing period is anchored to, set whenever
    *  the period is started or restarted. Each period end is computed from it
    *  (see `calculatePeriodEnd`), so a short month clamps one period without
-   *  moving the anchor. A row without it takes `currentPeriodStart`'s UTC day. */
-  billingAnchorDay?: number;
+   *  moving the anchor. Every creation path stamps it. */
+  billingAnchorDay: number;
   cancelAtPeriodEnd: boolean;
   externalId?: string;
   externalCustomerId?: string;
@@ -33,9 +33,6 @@ export interface SubscriptionDocument extends Document {
   /** Purchased add-on bundles (docs/billing-bundles.md). Each stacks its grants
    *  onto the account's effective limits; defaults to `[]`. */
   addons: Array<{ bundleId: string; quantity: number }>;
-  /** The single active price DISCOUNT coupon (onetime XOR recurring), if any.
-   *  Stripe permits one coupon per subscription, so this is a scalar — usage
-   *  credits are tracked separately below and coexist with a coupon. */
   /** A standing RECURRING discount rule — grants a usage credit EACH period until
    *  removed (onetime/credit discounts don't persist here; they grant once into
    *  the balance below). Price-only; realized as a customer-balance credit. */
@@ -181,7 +178,7 @@ const subscriptionSchema = new Schema<SubscriptionDocument>(
     },
     currentPeriodStart: { type: Date, required: true },
     currentPeriodEnd: { type: Date, required: true },
-    billingAnchorDay: { type: Number, min: 1, max: 31 },
+    billingAnchorDay: { type: Number, required: true, min: 1, max: 31 },
     cancelAtPeriodEnd: { type: Boolean, default: false },
     externalId: { type: String, default: null },
     externalCustomerId: { type: String, default: null },

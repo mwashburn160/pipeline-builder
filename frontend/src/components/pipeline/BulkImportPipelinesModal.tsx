@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
@@ -59,6 +59,7 @@ export default function BulkImportPipelinesModal({ onClose, onImported }: {
   /** Called after a request that created or updated at least one pipeline. */
   onImported: () => void;
 }) {
+  const uid = useId();
   const toast = useToast();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -131,7 +132,9 @@ export default function BulkImportPipelinesModal({ onClose, onImported }: {
         <p className="text-fg-muted">
           Paste a JSON array of pipeline specs (each with <code className="font-mono">project</code> and <code className="font-mono">props</code>; optional <code className="font-mono">pipelineName</code>, <code className="font-mono">description</code>, <code className="font-mono">keywords</code>, <code className="font-mono">visibility</code>). The organization is set for you (your organization&apos;s pipeline name); a spec naming a different one fails. A <code className="font-mono">{'{ "pipelines": [...] }'}</code> wrapper is also accepted.
         </p>
+        <label className="label" htmlFor={`${uid}-specs`}>Pipeline specs (JSON)</label>
         <Textarea
+          id={`${uid}-specs`}
           value={text}
           onChange={(e) => { setText(e.target.value); setError(null); }}
           placeholder={'[\n  { "project": "web", "props": { /* BuilderProps */ } }\n]'}

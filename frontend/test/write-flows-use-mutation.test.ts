@@ -50,10 +50,12 @@ const FLAG_STATE = /const\s*\[\s*(\w+)\s*,\s*set\w+\s*\]\s*=\s*useState(?:<boole
 /** `const nameRef = useRef(false)` / `useRef<boolean>(false)`. */
 const FLAG_REF = /const\s+(\w+)\s*=\s*useRef(?:<boolean>)?\(\s*false\s*\)/g;
 
-const VERBS = 'busy|submitting|saving|deleting|sending|creating|uploading|exporting|generating|claiming|cancell?ing|applying|verifying|retrying|resetting|resending|purging|revoking|removing|publishing|installing|posting|updating';
+const VERBS = 'busy|submitting|saving|deleting|sending|creating|uploading|exporting|generating|claiming|cancell?ing|applying|verifying|retrying|resetting|resending|purging|revoking|removing|publishing|installing|posting|updating|committing|testing|redeeming';
+/** The same verbs after an `is` prefix: `isSaving`, `isRedeeming`. */
+const IS_VERBS = VERBS.split('|').map((v) => `${v.charAt(0).toUpperCase()}${v.slice(1)}`).join('|');
 /** A name that says "a write is in flight": `saving`, `isSaving`, `savingEdit`, `deleteBusy`. */
 const WRITE_FLAG_NAME = new RegExp(
-  `^(?:is)?(?:${VERBS})(?:[A-Z]\\w*)?$|(?:Busy|Saving|Submitting|Deleting|Sending|Creating|Uploading|Revoking|Removing|Publishing)$`,
+  `^(?:${VERBS}|is(?:${IS_VERBS}))(?:[A-Z]\\w*)?$|(?:Busy|Saving|Submitting|Deleting|Sending|Creating|Uploading|Revoking|Removing|Publishing|Running)$`,
 );
 /** An in-flight ref: `inFlightRef`, `submittingRef`, `savingRef`, `busyRef`. */
 const WRITE_REF_NAME = new RegExp(`^(?:inFlight|${VERBS})(?:[A-Z]\\w*)?Ref$|(?:InFlight|Busy|Saving|Submitting)Ref$`);
@@ -101,7 +103,7 @@ describe('write flows use useMutation', () => {
   });
 
   it('the detector recognises the shapes it is meant to catch', () => {
-    for (const n of ['saving', 'busy', 'isSubmitting', 'savingEdit', 'deleteBusy', 'bulkDeleting', 'revokingAll']) {
+    for (const n of ['saving', 'busy', 'isSubmitting', 'savingEdit', 'deleteBusy', 'bulkDeleting', 'revokingAll', 'committing', 'testingConnection', 'isRedeeming', 'scanRunning']) {
       expect(WRITE_FLAG_NAME.test(n)).toBe(true);
     }
     for (const n of ['open', 'confirmOpen', 'composing', 'showSaveTemplate', 'expanded', 'pendingDelete']) {

@@ -26,7 +26,6 @@ import { routesViaAskAgent } from '@/lib/ai-constants';
 import { streamAgentDraft } from '@/lib/ask-agent-draft';
 import { AI_MAX_PROMPT_LENGTH, formatError, formatJSON } from '@/lib/constants';
 import type { PluginGenerationDone, SimilarPlugin, Visibility } from '@/types';
-import { useUnmountedRef } from '@/hooks/useUnmountedRef';
 import { useAutoCloseTimer } from '@/hooks/useAutoCloseTimer';
 import { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
 
@@ -40,6 +39,9 @@ interface AIPluginBuilderTabProps {
   onCreated: () => void;
   /** Callback to close the parent modal. */
   onClose: () => void;
+  /** Told when a deploy (its request, then its build) starts and stops running,
+   *  so the parent keeps this tab — and the build's SSE subscription — mounted. */
+  onBuildingChange?: (building: boolean) => void;
 }
 
 /** Shape of the AI-generated plugin configuration (without Dockerfile). */
@@ -106,7 +108,7 @@ export function DockerfileViolationsNotice({ violations }: { violations: string[
 }
 
 /** AI-powered plugin builder that generates config and Dockerfile from a natural language prompt. */
-export default function AIPluginBuilderTab({ canPublish, disabled, onCreated, onClose }: AIPluginBuilderTabProps) {
+export default function AIPluginBuilderTab({ canPublish, disabled, onCreated, onClose, onBuildingChange }: AIPluginBuilderTabProps) {
   const uid = useId();
   const [prompt, setPrompt] = useState('');
   const [deploying, setDeploying] = useState(false);
@@ -140,7 +142,6 @@ export default function AIPluginBuilderTab({ canPublish, disabled, onCreated, on
   const { quota } = useAIQuota(generating);
   const keySource = aiKeySource(ai);
   const quotaBlocked = aiQuotaBlocked(quota?.summary, keySource);
-  const unmountedRef = useUnmountedRef();
   const autoClose = useAutoCloseTimer();
   // What became of each generated draft (the AI usage report's acceptance rate).
   const draftOutcome = useAiDraftOutcome();
@@ -150,10 +151,7 @@ export default function AIPluginBuilderTab({ canPublish, disabled, onCreated, on
   const completeBuild = useEffectEvent(() => {
     setSuccess(`Plugin "${generatedConfig?.name}" deployed successfully!`);
     onCreated();
-    setTimeout(() => {
-      if (unmountedRef.current) return;
-      onClose();
-    }, 2000);
+    autoClose.schedule(onClose, 2000);
   });
   useEffect(() => {
     if (buildStatus === 'completed') completeBuild();
@@ -234,6 +232,12 @@ export default function AIPluginBuilderTab({ canPublish, disabled, onCreated, on
 
   const isBuilding = requestId !== null && buildStatus === 'building';
   const isWorking = generating || deploying || isBuilding;
+
+  // Queueing or building: the parent must not unmount this tab (a tab switch or
+  // Cancel would drop the build's progress and its completion refresh).
+  const deployRunning = deploying || isBuilding;
+  const reportBuilding = useEffectEvent((building: boolean) => onBuildingChange?.(building));
+  useEffect(() => { reportBuilding(deployRunning); }, [deployRunning]);
 
   if (ai.loading) {
     return (

@@ -81,7 +81,7 @@ A pipeline's names come from its project and its organization identity (see [Pip
 | `PIPELINE_ORGANIZATION_MISMATCH` | 400 | A create (or template instantiate) named an organization other than the caller's org identity, or an update one other than the pipeline's stored one. `details.expected` is the identity; omit `organization` to get it |
 | `PIPELINE_NAME_INVALID` | 400 | The project (its resolved value) holds a character outside letters, digits, `-`, `_`, `.`, or is too long for the 100-character CodePipeline name; or an explicit `pipelineName` is not a CodePipeline name. `details.field`, `details.maxLength` |
 | `PIPELINE_PROJECT_IMMUTABLE` | 400 | An update changed the pipeline's project (case aside): it is fixed at create |
-| `PIPELINE_IDENTITY_FROZEN` | 409 | A write would change the CodePipeline or stack name of a pipeline already registered as deployed — a second stack would be deployed and the first orphaned. `details.current`, `details.next` |
+| `PIPELINE_IDENTITY_FROZEN` | 409 | A write would change the CodePipeline or stack name of a pipeline already registered as deployed, or being deployed through a pipeline runner — a second stack would be deployed and the first orphaned. `details.current`, `details.next`, `details.lock` (`registered` \| `deploying`) |
 | `PIPELINE_PROJECT_COLLISION` | 409 | A create's project maps to the same slot as an existing pipeline's different project (`spring-boot` vs `spring_boot`). `details.existingProject` |
 | `ORG_SLUG_IMMUTABLE` | 400 | An organization update tried to change its slug, which is set once at creation |
 

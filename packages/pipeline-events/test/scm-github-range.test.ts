@@ -203,3 +203,12 @@ describe('resolveCommitInfo — GitHub', () => {
     await expect(resolveCommitInfo('p1', 'org-1', 'us-east-1', GH)).resolves.toEqual(first);
   });
 });
+
+describe('GitHub request URLs', () => {
+  it('percent-encodes every path segment, so an event-supplied sha cannot rewrite the request', async () => {
+    const spy = routeFetch([[/api\.github\.com/, { body: commit('2026-01-01T00:00:00Z') }], [/platform\.test/, { body: { data: { commitSha: null } } }]]);
+    await resolveCommitInfo('p-enc', null, 'us-east-1', { ...GH, sha: 'abc?per_page=1#x' });
+    const urls = spy.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('api.github.com'));
+    expect(urls).toEqual(['https://api.github.com/repos/acme/app/commits/abc%3Fper_page%3D1%23x']);
+  });
+});

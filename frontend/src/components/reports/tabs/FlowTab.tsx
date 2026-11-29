@@ -11,7 +11,7 @@ import { formatError } from '@/lib/constants';
 import { FEATURE_METADATA } from '@/lib/feature-flags';
 import { useFetch } from '@/hooks/useFetch';
 import type { ApprovalWaitReport, QueueTrendPoint, QueueWaitReport } from '@/lib/api/domains/reporting-flow';
-import { ExportCSVButton, ReportEmpty, SectionCardSkeleton, SectionHeading, StatCardSkeleton } from '../ReportHelpers';
+import { ExportCSVButton, ReportEmpty, SectionCardSkeleton, SectionHeading, StatCardSkeleton, fmtWait, periodLabel } from '../ReportHelpers';
 import { useReportBucketing, type SharedFilters, type TabDataStatus } from '../useReportData';
 
 interface FlowTabProps {
@@ -21,17 +21,6 @@ interface FlowTabProps {
   onStatus: (status: TabDataStatus) => void;
 }
 
-/** A wait in seconds as the largest sensible unit (waits are often seconds, so seconds are kept). */
-export function fmtWait(s: number | null): string {
-  if (s === null) return '—';
-  if (s < 120) return `${Math.round(s)}s`;
-  if (s < 3600) return `${Math.round(s / 60)}m`;
-  if (s < 86_400) return `${(s / 3600).toFixed(1)}h`;
-  return `${(s / 86_400).toFixed(1)}d`;
-}
-
-/** The bucket label without the midnight time part. */
-const periodLabel = (p: string) => p.replace(/ 00:00:00$/, '');
 
 /** Why a panel can be empty although pipelines ran: the data is new. */
 const NEW_DATA_NOTE = 'This is collected for runs after this release; earlier runs are not included.';

@@ -36,6 +36,7 @@ export function PrivateRepoFields({ value, onChange, disabled }: PrivateRepoFiel
             autoComplete="off"
             value={value}
             onChange={(e) => onChange(e.target.value)}
+            aria-label="Personal access token"
             placeholder="Personal access token for private repos"
             className="text-sm"
             disabled={disabled}

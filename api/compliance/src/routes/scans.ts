@@ -104,13 +104,13 @@ export function createScanRoutes(): Router {
     return sendSuccess(res, 201, { scan });
   }));
 
-  // POST /:id/cancel — cancel a running scan (mutation → compliance:write)
+  // POST /:id/cancel — cancel a queued or running scan (mutation → compliance:write)
   router.post('/:id/cancel', requirePermission('compliance:write'), audited('compliance.scan.cancel'), withRoute(async ({ req, res, ctx, orgId, userId }) => {
     const id = uuidParam(req, res, 'id');
     if (!id) return;
 
     const updated = await complianceScanService.cancel(id, orgId, userId);
-    if (!updated) return sendEntityNotFound(res, 'Running scan');
+    if (!updated) return sendEntityNotFound(res, 'Pending or running scan');
 
     ctx.log('COMPLETED', 'Cancelled compliance scan', { scanId: id });
 

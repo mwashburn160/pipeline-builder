@@ -73,7 +73,7 @@ export const GENERATION_BUDGET_SPENT =
   + 'Finish with the drafts you have; the user can ask for more in a new message.';
 
 export function createTools(deps: AgentToolDeps): ToolSet {
-  const { pipeline, plugin, selection, defaults, orgId, chargeAiCall, maxOutputTokens, abortSignal, generations } = deps;
+  const { pipeline, plugin, selection, defaults, chargeAiCall, maxOutputTokens, abortSignal, generations } = deps;
 
   /**
    * Run one DELEGATED generation (a peer's `/generate` route, which reserves its
@@ -172,7 +172,7 @@ export function createTools(deps: AgentToolDeps): ToolSet {
           props: data.props,
           description: data.description,
           keywords: data.keywords,
-          compliance: await checkDraft(deps, 'pipeline', pipelineAttributes(data.props, orgId)),
+          compliance: await checkDraft(deps, 'pipeline', await pipelineAttributes(deps, data.props)),
           refusedFields: [],
           provenance: ASK_PROVENANCE,
         };
@@ -199,7 +199,7 @@ export function createTools(deps: AgentToolDeps): ToolSet {
           description: data.description,
           keywords: data.keywords,
           analysis: data.analysis,
-          compliance: await checkDraft(deps, 'pipeline', pipelineAttributes(data.props, orgId)),
+          compliance: await checkDraft(deps, 'pipeline', await pipelineAttributes(deps, data.props)),
           refusedFields: [],
           provenance: ASK_PROVENANCE,
         };
@@ -314,7 +314,7 @@ export function createTools(deps: AgentToolDeps): ToolSet {
           validation,
           // A template renders into a pipeline, so it is judged by the PIPELINE
           // rule set — the same rules the instantiated pipeline will face.
-          compliance: await checkDraft(deps, 'pipeline', pipelineAttributes(asRecord(object).props, orgId)),
+          compliance: await checkDraft(deps, 'pipeline', await pipelineAttributes(deps, asRecord(object).props)),
           refusedFields: [],
           provenance: ASK_PROVENANCE,
         };
@@ -360,7 +360,7 @@ export function createTools(deps: AgentToolDeps): ToolSet {
           kind: 'pipeline' as const,
           props: data.props,
           description: data.description,
-          compliance: await checkDraft(deps, 'pipeline', pipelineAttributes(data.props, orgId)),
+          compliance: await checkDraft(deps, 'pipeline', await pipelineAttributes(deps, data.props)),
           refusedFields: [],
           provenance: ASK_PROVENANCE,
         };

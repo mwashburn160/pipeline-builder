@@ -79,6 +79,9 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
     useImperativeHandle(ref, () => ({
       getProps: async (): Promise<BuilderProps | null> => {
         setPropsError(null);
+        // Description/keywords come from the config being read now, not an earlier one.
+        descriptionRef.current = '';
+        keywordsRef.current = '';
         let propsData: BuilderProps;
 
         try {
@@ -124,11 +127,13 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
             setPropsError('Props must include "project" (string)');
             return null;
           }
-          const projectError = projectFieldError(propsData.project.trim(), identity);
+          const project = propsData.project.trim();
+          const projectError = projectFieldError(project, identity);
           if (projectError) {
             setPropsError(projectError);
             return null;
           }
+          propsData = { ...propsData, project };
           if (propsData.organization !== undefined) {
             if (typeof propsData.organization !== 'string') {
               setPropsError('"organization" must be a string (or left out: it is set for you)');
@@ -166,6 +171,8 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
         setPropsInput('');
         setPropsError(null);
       }
+      // Clear the input so choosing the same file again (after pasting) still fires onChange.
+      e.target.value = '';
     };
 
     return (
@@ -177,8 +184,8 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
         {/* File Upload */}
         <div className="mb-3">
           <label
-            htmlFor="propsFile"
-            className="flex items-center justify-center w-full px-4 py-3 border-2 border-dashed border-default rounded-xl cursor-pointer hover:border-brand transition-colors bg-gray-50/50 dark:bg-gray-800/50"
+            htmlFor={`${uid}-props-file`}
+            className="flex items-center justify-center w-full px-4 py-3 border-2 border-dashed border-default rounded-xl cursor-pointer hover:border-brand focus-within:border-brand focus-within:ring-2 focus-within:ring-brand transition-colors bg-gray-50/50 dark:bg-gray-800/50"
           >
             <div className="text-center">
               <Upload className="mx-auto h-8 w-8 text-fg-subtle" />
@@ -187,11 +194,11 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
               </p>
             </div>
             <input
-              id="propsFile"
+              id={`${uid}-props-file`}
               type="file"
               accept=".json"
               onChange={handleFileUpload}
-              className="hidden"
+              className="sr-only"
               disabled={disabled}
             />
           </label>
@@ -207,7 +214,7 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
         </div>
 
         <textarea
-            id={`${uid}-props-json`}
+          id={`${uid}-props-json`}
           value={propsInput}
           onChange={(e) => {
             setPropsInput(e.target.value);

@@ -235,6 +235,19 @@ describe('TotpSection — once it is on', () => {
     expect(await screen.findByText('AAAAA-BBBBB')).toBeInTheDocument();
     expect(screen.getByText(/your new recovery codes/i)).toBeInTheDocument();
   });
+
+  it('keeps the new recovery codes on screen when the status re-read after them fails', async () => {
+    await renderSection(enabled());
+    getTotpStatus.mockRejectedValue(new Error('network down'));
+
+    fireEvent.click(screen.getByRole('button', { name: /new recovery codes/i }));
+    await act(async () => { fireEvent.click(screen.getByTestId('stepup-modal')); });
+
+    // The codes are shown once: a failed background re-read must not hide them behind a retry.
+    expect(await screen.findByText('AAAAA-BBBBB')).toBeInTheDocument();
+    await waitFor(() => expect(getTotpStatus).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('AAAAA-BBBBB')).toBeInTheDocument();
+  });
 });
 
 describe('TotpSection — keeping the posture strip honest', () => {

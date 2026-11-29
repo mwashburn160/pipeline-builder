@@ -121,7 +121,9 @@ export function withTenantContext(resolve: TenantScopeResolver = identityScope) 
           });
           next();
         },
-      );
+      // A synchronous throw from the downstream chain goes to Express's error
+      // handling rather than surfacing as an unhandled rejection.
+      ).catch(next);
     });
   };
 }

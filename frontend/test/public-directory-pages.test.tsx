@@ -256,6 +256,14 @@ describe('/plugins/[publisher]/[name]', () => {
     expect(await pluginGssp(ctx({ params: { publisher: 'x', name: 'y' } }).c)).toEqual({ notFound: true });
   });
 
+  it('an unknown ?tab= — inherited object keys included — falls back to the overview', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { listing: detail() }));
+    for (const tab of ['constructor', 'toString', '__proto__', 'nope']) {
+      expect(await pluginGssp(ctx({ params: { publisher: 'pipeline-builder', name: 'trivy' }, query: { tab } }).c))
+        .toMatchObject({ props: { tab: 'overview' } });
+    }
+  });
+
   it('rejects malformed path segments before calling the API', async () => {
     expect(await pluginGssp(ctx({ params: { publisher: '../x', name: 'y' } }).c)).toEqual({ notFound: true });
     expect(fetchMock).not.toHaveBeenCalled();

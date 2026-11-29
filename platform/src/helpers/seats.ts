@@ -7,6 +7,32 @@ import { toOrgId } from './org-id.js';
 import { Invitation, Organization, UserOrganization } from '../models/index.js';
 
 /**
+ * Seats used across `orgIds`: distinct ACTIVE members plus the distinct emails of
+ * LIVE pending invitations (each reserves a seat until accepted or expired).
+ *
+ * Only GENUINELY-LIVE invites count. Invitations expire lazily (status flips to
+ * 'expired' on re-invite/view/accept or via the reaper), so a `status:'pending'`
+ * row can outlive its `expiresAt`; the `expiresAt > now` guard keeps an org
+ * whose invites are never accepted from sitting at its seat ceiling forever.
+ *
+ * Inside a transaction (`session` given) the two reads run ONE AT A TIME:
+ * Mongoose leaves operations run in parallel on one transaction session
+ * undefined. Outside one they run together.
+ */
+export async function seatsUsedAcross(orgIds: readonly string[], session?: ClientSession | null): Promise<number> {
+  const ids = orgIds.map(toOrgId);
+  const members = () => UserOrganization.distinct('userId', { organizationId: { $in: ids }, isActive: true }).session(session ?? null);
+  const invites = () => Invitation.distinct('email', { organizationId: { $in: ids }, status: 'pending', expiresAt: { $gt: new Date() } }).session(session ?? null);
+  if (session) {
+    const memberIds = await members();
+    const pendingEmails = await invites();
+    return memberIds.length + pendingEmails.length;
+  }
+  const [memberIds, pendingEmails] = await Promise.all([members(), invites()]);
+  return memberIds.length + pendingEmails.length;
+}
+
+/**
  * Whether an org's account has room for `addCount` more member(s).
  *
  * Seats POOL AT THE ROOT (docs/billing-bundles.md "Pooling across teams"): the limit is the
@@ -44,19 +70,7 @@ export async function seatCapacityAvailable(
   // Every org-id field is now a plain ObjectId, and `.map(toOrgId)` casts the
   // 24-hex scope ids accordingly, so the same id set feeds both the membership
   // and (strict-ObjectId) Invitation queries directly.
-  const scopeIds = (await expandOrgScope(rootOrgId)).map(toOrgId);
-  const [memberIds, pendingEmails] = await Promise.all([
-    UserOrganization.distinct('userId', { organizationId: { $in: scopeIds }, isActive: true }).session(session ?? null),
-    // Only GENUINELY-LIVE invites reserve a seat. Invitations expire lazily
-    // (status flips to 'expired' on re-invite/view/accept or via the reaper),
-    // so a `status:'pending'` row can outlive its `expiresAt`. Guard on
-    // `expiresAt > now` here so an org whose invites are never accepted doesn't
-    // stay pinned at its seat ceiling forever — the reaper backstops the data,
-    // but this query is the load-bearing correctness fix.
-    Invitation.distinct('email', { organizationId: { $in: scopeIds }, status: 'pending', expiresAt: { $gt: new Date() } }).session(session ?? null),
-  ]);
-
-  const used = memberIds.length + pendingEmails.length;
+  const used = await seatsUsedAcross(await expandOrgScope(rootOrgId), session);
   return used + addCount <= seatLimit;
 }
 
@@ -172,15 +186,8 @@ export async function pooledSeatUsage(
 
   // Org-id fields are plain ObjectId now (see seatCapacityAvailable): the cast
   // scope id set feeds both queries directly.
-  const scopeIds = (await expandOrgScope(rootOrgId)).map(toOrgId);
-  const [memberIds, pendingEmails] = await Promise.all([
-    UserOrganization.distinct('userId', { organizationId: { $in: scopeIds }, isActive: true }),
-    // Same live-invite guard as seatCapacityAvailable: expired-but-unswept
-    // pending rows must NOT count as used seats (would strand the billing
-    // over-cap gate on phantom usage).
-    Invitation.distinct('email', { organizationId: { $in: scopeIds }, status: 'pending', expiresAt: { $gt: new Date() } }),
-  ]);
-  return { limit, used: memberIds.length + pendingEmails.length, ...(tier ? { tier } : {}) };
+  const used = await seatsUsedAcross(await expandOrgScope(rootOrgId));
+  return { limit, used, ...(tier ? { tier } : {}) };
 }
 
 /**

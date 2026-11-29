@@ -160,7 +160,8 @@ const NAME_KINDS: Readonly<Record<string, string>> = Object.freeze({
  * such as the failure category. A null error stays null, so "no error" never reads as
  * a hidden one.
  */
-export function redactNames(value: unknown, seen = new Map<string, string>()): unknown {
+export function redactNames(value: unknown): unknown {
+  const seen = new Map<string, string>();
   const counts = new Map<string, number>();
   const placeholder = (kind: string, original: string): string => {
     const key = `${kind}\u0000${original}`;

@@ -4,7 +4,7 @@
 import { defaultPipelineName, pipelineIdentityHash } from '@pipeline-builder/api-core';
 import type { BuilderProps } from './pipeline-builder.js';
 import type { CodeCommitOptions, CodeStarOptions, GitHubOptions, S3Options, SourceType } from './source-types.js';
-import type { PluginOptions, StageOptions, StepCustomization } from './step-types.js';
+import type { PluginOptions, StepCustomization } from './step-types.js';
 import { CoreConstants } from '../config/app-config.js';
 import { replaceNonAlphanumeric } from '../core/metadata-helpers.js';
 import type { CodeBuildDefaults, NetworkConfig } from '../core/network-types.js';
@@ -21,13 +21,13 @@ import { pipelineScopeMetadata } from '../core/plugin-contract.js';
  *
  * 1. `BuilderProps.global` — base metadata inherited by all steps
  * 2. `BuilderProps.defaults.metadata` — pipeline-level CodeBuild defaults metadata
- * 3. `BuilderProps.synth.metadata` or `StageStepOptions.metadata` — per-step metadata
- * 4. `plugin.metadata` — plugin's own metadata (merged in `createCodeBuildStep`)
- * 5. `metadataForXxx()` — extracted CDK props spread last into construct calls
+ * 3. `BuilderProps.synth.metadata` — synth-step metadata
  *
- * Steps 1–3 are merged here into `this.metadata.merged`.
- * Step 4 happens in `createCodeBuildStep` via `merge(metadata, plugin.metadata)`.
- * Step 5 is spread last in the CDK constructor call, giving metadata full override authority.
+ * Steps 1–3 are merged here into `this.metadata.merged` (the `pipeline.metadata`
+ * template scope). `createCodeBuildStep` then layers each step's metadata OVER
+ * the plugin's catalog defaults (`merge(plugin.metadata, metadata)` — the step
+ * wins), and the extracted `metadataForXxx()` CDK props are spread last into the
+ * construct calls, giving metadata full override authority.
  */
 export class PipelineConfiguration {
   public readonly project: string;
@@ -41,8 +41,6 @@ export class PipelineConfiguration {
    */
   public readonly identityHash: string | null;
   public readonly metadata: {
-    readonly global: MetaDataType;
-    readonly synth: MetaDataType;
     readonly merged: MetaDataType;
   };
   public readonly source: SourceType;
@@ -50,7 +48,6 @@ export class PipelineConfiguration {
   public readonly network: NetworkConfig | undefined;
   public readonly defaults: CodeBuildDefaults | undefined;
   public readonly synthCustomization: StepCustomization;
-  public readonly stages: StageOptions[] | undefined;
   /** Pipeline-level template variables, exposed to `{{ pipeline.vars.* }}`. */
   public readonly vars: Record<string, unknown>;
 
@@ -69,12 +66,7 @@ export class PipelineConfiguration {
 
     // Metadata merging: global → defaults → synth-specific. The one definition
     // of `pipeline.metadata` — the API's plugin-contract check reads it too.
-    const global = { ...(props.global ?? {}) };
-    this.metadata = {
-      global,
-      synth: props.synth.metadata ?? {},
-      merged: pipelineScopeMetadata(props),
-    };
+    this.metadata = { merged: pipelineScopeMetadata(props) };
 
     // Expose synth/builder properties directly
     this.source = props.synth.source;
@@ -88,7 +80,6 @@ export class PipelineConfiguration {
       postCommands: props.synth.postCommands,
       env: props.synth.env,
     };
-    this.stages = props.stages;
     this.vars = props.vars ?? {};
   }
 

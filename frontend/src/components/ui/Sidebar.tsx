@@ -80,7 +80,10 @@ export function Sidebar({
     let stored: string[] = [];
     try {
       const raw = localStorage.getItem(NAV_SECTIONS_KEY);
-      if (raw) stored = JSON.parse(raw) as string[];
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      // Anything but a list of keys (hand-edited or corrupt storage) is ignored:
+      // `new Set({})` would throw and take the whole navigation down.
+      if (Array.isArray(parsed)) stored = parsed.filter((k): k is string => typeof k === 'string');
     } catch { /* ignore unavailable/corrupt storage */ }
     setCollapsedKeys(new Set(stored));
   }, []);
@@ -215,6 +218,7 @@ export function Sidebar({
         {onToggleCollapsed && !collapsed && (
           <Tooltip content="Collapse sidebar">
             <button
+              type="button"
               onClick={onToggleCollapsed}
               className="shrink-0 rounded-lg p-1.5 text-fg-subtle hover:bg-surface-muted hover:text-fg transition-colors"
               aria-label="Collapse sidebar"
@@ -293,6 +297,7 @@ export function Sidebar({
         <div className="border-t border-default p-3 flex justify-center">
           <Tooltip content="Expand sidebar">
             <button
+              type="button"
               onClick={onToggleCollapsed}
               className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-muted hover:text-fg transition-colors"
               aria-label="Expand sidebar"

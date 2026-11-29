@@ -347,6 +347,18 @@ describe('active row', () => {
   });
 });
 
+describe('persisted section collapse', () => {
+  it.each([['{}'], ['5'], ['null'], ['[1,"Build"]']])('ignores a stored value that is not a list of keys (%s)', (raw) => {
+    localStorage.setItem('pb-nav-collapsed-sections:v1', raw);
+    try {
+      render(<Sidebar {...sidebarProps} />);
+      expect(screen.getByRole('navigation')).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('pb-nav-collapsed-sections:v1');
+    }
+  });
+});
+
 describe('unread count', () => {
   it('rides the Inbox row', () => {
     render(<Sidebar {...sidebarProps} unreadCount={4} />);

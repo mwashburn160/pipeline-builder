@@ -29,6 +29,13 @@ import { readFile } from 'fs/promises';
 /** Where the kubelet projects the pod's ServiceAccount token. */
 const SA_DIR = '/var/run/secrets/kubernetes.io/serviceaccount';
 
+/**
+ * Per-request bound (headers AND body). The callers run inside an Alertmanager
+ * webhook holding a Redis cooldown; a stalled API server must fail the call,
+ * not park the handler indefinitely.
+ */
+export const K8S_REQUEST_TIMEOUT_MS = 10_000;
+
 export interface K8sWrite {
   method: string;
   body: string;
@@ -66,6 +73,7 @@ export async function k8sRequest(path: string, init?: K8sWrite): Promise<unknown
     method: init?.method ?? 'GET',
     headers,
     body: init?.body,
+    signal: AbortSignal.timeout(K8S_REQUEST_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new Error(`k8s ${init?.method ?? 'GET'} ${path} -> ${res.status} ${(await res.text()).slice(0, 300)}`);

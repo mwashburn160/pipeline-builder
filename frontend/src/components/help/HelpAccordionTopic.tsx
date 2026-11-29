@@ -32,27 +32,33 @@ export function HelpAccordionTopic({ topic, defaultOpen = false, bare = false }:
 
   const body = (
     <>
-      {/* Clickable header */}
-      <button
-        onClick={() => { setToggled(true); setIsOpen((prev) => !prev); }}
-        aria-expanded={isOpen}
-        className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-muted/30 transition-colors"
-      >
-        <div className="p-1.5 rounded-lg bg-info-bg flex-shrink-0">
-          <Icon className="w-4 h-4 text-brand" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-semibold text-fg">
-            {topic.title}
-          </h3>
-          <p className="text-xs text-fg-muted truncate">
-            {topic.description}
-          </p>
-        </div>
-        <div className={`flex-shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}>
-          <ChevronDown className="w-5 h-5 text-fg-subtle" />
-        </div>
-      </button>
+      {/* The heading holds the toggle (disclosure pattern): a heading inside a
+          button drops out of the headings list, and a button takes phrasing
+          content only — hence spans throughout. */}
+      <h3 className="m-0">
+        <button
+          type="button"
+          onClick={() => { setToggled(true); setIsOpen((prev) => !prev); }}
+          aria-expanded={isOpen}
+          className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-muted/30 transition-colors"
+        >
+          <span className="p-1.5 rounded-lg bg-info-bg flex-shrink-0">
+            <Icon className="w-4 h-4 text-brand" aria-hidden />
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-semibold text-fg">
+              {topic.title}
+            </span>
+            {/* The h3 sets the serif on the title; the description stays in the body sans. */}
+            <span className="block text-xs font-normal tracking-normal text-fg-muted truncate [font-family:var(--pb-font-sans),ui-sans-serif,system-ui,sans-serif]">
+              {topic.description}
+            </span>
+          </span>
+          <span className={`flex-shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}>
+            <ChevronDown className="w-5 h-5 text-fg-subtle" aria-hidden />
+          </span>
+        </button>
+      </h3>
 
       {/* Expandable body */}
       {isOpen && (

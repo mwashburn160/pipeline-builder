@@ -438,40 +438,47 @@ async function queueToolchainRelease(
 
 /** The owner's newer clean version supersedes; a fixed version no pipeline uses any more is deactivated. */
 async function sweepLive(result: QueuePassResult, deps: Pick<QueueDeps, 'discardToolchainCandidate' | 'enqueue' | 'hasLiveJob'>, now: Date): Promise<void> {
+  // Each row on its own: one row the sweep fails on (a DB blip, the pipeline
+  // service refusing a rollout move) must not leave every row after it unswept
+  // — stranded rows unrecovered, superseded ones live — night after night.
   for (const row of await liveRemediations()) {
-    // An approved toolchain candidate is publishing (or resumes): a newer release never cancels it half-way.
-    if (row.kind === 'toolchain' && row.toolchainCandidate?.publish) continue;
-    const owner = await newestCleanOwnerVersion(row.orgId, row.pluginName, row.fromVersion, row.toVersion ? [row.toVersion] : []);
-    if (owner) {
-      const p = schema.plugin;
-      const [ownerRow] = await elevatedTx((tx) => tx.select({ id: p.id }).from(p).where(and(eq(p.orgId, row.orgId), eq(p.name, row.pluginName), eq(p.version, owner))).limit(1)) as Array<{ id: string }>;
-      const done = await updateRemediation(row.id, { stage: 'done', outcome: 'superseded', finishedAt: new Date(), error: null }, [row.stage]);
-      if (!done) continue;
-      result.superseded++;
-      countStage('done', 'superseded');
-      await removeQueuedRemediationJobs(row.id);
-      // A toolchain candidate superseded by a newer release: its images go; it never rolls out.
-      if (row.kind === 'toolchain') {
-        await (deps.discardToolchainCandidate ?? liveDiscardToolchainCandidate)(row).catch((err) => logger.warn('Superseded toolchain candidate not discarded', { remediationId: row.id, error: errorMessage(err) }));
-        continue;
-      }
-      // A rollout already under way moves to the owner's version instead (supersedes the open proposals).
-      if (ownerRow && isRolloutStage(row.stage)) {
-        await startTenantRollout(row, { toVersion: owner, toPluginId: ownerRow.id });
-      }
-      continue;
-    }
-    if (row.stage === 'published' && !row.toPluginId) {
-      if (await finishPurgedFix(row).catch((err) => { logger.warn('Purged-fix remediation not closed', { remediationId: row.id, error: errorMessage(err) }); return false; })) result.fixPurged++;
-      continue;
-    }
-    if (row.toPluginId && (row.stage === 'rolling_out' || row.stage === 'published')) {
-      if (row.stage === 'published') await retryRolloutStart(row, result, now).catch((err) => logger.warn('Remediation rollout start not retried', { remediationId: row.id, error: errorMessage(err) }));
-      if (await deactivateIfUnreferenced(row)) result.deactivated++;
-      continue;
-    }
-    await recoverStranded(row, result, deps, now).catch((err) => logger.warn('Stranded remediation not recovered', { remediationId: row.id, error: errorMessage(err) }));
+    await sweepOne(row, result, deps, now).catch((err) => logger.warn('Live remediation not swept', { remediationId: row.id, error: errorMessage(err) }));
   }
+}
+
+async function sweepOne(row: PluginRemediation, result: QueuePassResult, deps: Pick<QueueDeps, 'discardToolchainCandidate' | 'enqueue' | 'hasLiveJob'>, now: Date): Promise<void> {
+  // An approved toolchain candidate is publishing (or resumes): a newer release never cancels it half-way.
+  if (row.kind === 'toolchain' && row.toolchainCandidate?.publish) return;
+  const owner = await newestCleanOwnerVersion(row.orgId, row.pluginName, row.fromVersion, row.toVersion ? [row.toVersion] : []);
+  if (owner) {
+    const p = schema.plugin;
+    const [ownerRow] = await elevatedTx((tx) => tx.select({ id: p.id }).from(p).where(and(eq(p.orgId, row.orgId), eq(p.name, row.pluginName), eq(p.version, owner))).limit(1)) as Array<{ id: string }>;
+    const done = await updateRemediation(row.id, { stage: 'done', outcome: 'superseded', finishedAt: new Date(), error: null }, [row.stage]);
+    if (!done) return;
+    result.superseded++;
+    countStage('done', 'superseded');
+    await removeQueuedRemediationJobs(row.id);
+    // A toolchain candidate superseded by a newer release: its images go; it never rolls out.
+    if (row.kind === 'toolchain') {
+      await (deps.discardToolchainCandidate ?? liveDiscardToolchainCandidate)(row).catch((err) => logger.warn('Superseded toolchain candidate not discarded', { remediationId: row.id, error: errorMessage(err) }));
+      return;
+    }
+    // A rollout already under way moves to the owner's version instead (supersedes the open proposals).
+    if (ownerRow && isRolloutStage(row.stage)) {
+      await startTenantRollout(row, { toVersion: owner, toPluginId: ownerRow.id });
+    }
+    return;
+  }
+  if (row.stage === 'published' && !row.toPluginId) {
+    if (await finishPurgedFix(row).catch((err) => { logger.warn('Purged-fix remediation not closed', { remediationId: row.id, error: errorMessage(err) }); return false; })) result.fixPurged++;
+    return;
+  }
+  if (row.toPluginId && (row.stage === 'rolling_out' || row.stage === 'published')) {
+    if (row.stage === 'published') await retryRolloutStart(row, result, now).catch((err) => logger.warn('Remediation rollout start not retried', { remediationId: row.id, error: errorMessage(err) }));
+    if (await deactivateIfUnreferenced(row)) result.deactivated++;
+    return;
+  }
+  await recoverStranded(row, result, deps, now).catch((err) => logger.warn('Stranded remediation not recovered', { remediationId: row.id, error: errorMessage(err) }));
 }
 
 /**

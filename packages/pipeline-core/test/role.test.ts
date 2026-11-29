@@ -512,6 +512,14 @@ describe('resolveRole', () => {
       expect(() => resolveRole(stack, id, config)).toThrow(/bare '\*' wildcard/);
     });
 
+    it('refuses a sub list that includes a bare wildcard (any-of matches every subject)', () => {
+      const config: RoleConfig = {
+        type: 'oidc',
+        options: { issuer: GH, conditionsLike: { 'token.actions.githubusercontent.com:sub': ['repo:acme/app:*', '*'] } },
+      };
+      expect(() => resolveRole(stack, id, config)).toThrow(/bare '\*' wildcard/);
+    });
+
     it('accepts a sub in conditionsLike and auto-pins aud in StringEquals', () => {
       resolveRole(stack, id, {
         type: 'oidc',

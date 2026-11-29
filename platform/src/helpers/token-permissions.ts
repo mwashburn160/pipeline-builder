@@ -126,14 +126,14 @@ async function creatorPermissions(req: Request, userId: string): Promise<Set<str
   // Loaded on demand: `callerRestriction` (the pure half of this module) is on
   // the switch-org / sign-out paths, which must not drag the model + token
   // graph in just to read two claims.
-  const [{ User }, { membershipForOrg }] = await Promise.all([
+  const [{ User }, { resolveOrgMembership }] = await Promise.all([
     import('../models/index.js'),
     import('../services/session/membership-context.js'),
   ]);
   const user = await User.findById(userId).select('+isSuperAdmin lastActiveOrgId').lean();
   const sessionOrg = (req.user as { organizationId?: string } | undefined)?.organizationId;
   const orgId = sessionOrg ?? (user?.lastActiveOrgId ? String(user.lastActiveOrgId) : undefined);
-  const membership = orgId ? await membershipForOrg(userId, orgId) : undefined;
+  const membership = orgId ? await resolveOrgMembership(userId, orgId) : undefined;
   const fresh = resolveUserPermissions(membership?.rolePermissions, (user as { isSuperAdmin?: boolean } | null)?.isSuperAdmin === true);
   const claimed = new Set((req.user as { permissions?: string[] } | undefined)?.permissions ?? []);
   return new Set(fresh.filter((p) => claimed.has(p)));

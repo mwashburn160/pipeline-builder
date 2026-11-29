@@ -71,6 +71,12 @@ export function preferencesStorageKey(userId: string | undefined, orgId: string 
 
 /** Fallback when localStorage is unavailable. */
 const memory = new Map<string, StoredRecord>();
+/**
+ * Keys whose latest write localStorage REFUSED (quota): storage still holds the
+ * record from before it, so memory is the newer copy until a write lands or a
+ * sibling tab writes the key.
+ */
+const unpersisted = new Set<string>();
 
 /** A missing or non-boolean key falls back to its default. */
 function normalizeEcosystem(raw: Partial<NotificationPrefs['ecosystem']> | null | undefined): NotificationPrefs['ecosystem'] {
@@ -122,8 +128,10 @@ function readRecord(key: string): StoredRecord {
   if (typeof window === 'undefined') return emptyRecord();
   try {
     const raw = window.localStorage.getItem(key);
-    // A write localStorage refused (quota) lives only in memory.
-    return raw === null && memory.has(key) ? memory.get(key)! : parseRecord(raw);
+    // A write localStorage refused lives only in memory — whether storage
+    // holds nothing or an older copy of the record.
+    if ((raw === null || unpersisted.has(key)) && memory.has(key)) return memory.get(key)!;
+    return parseRecord(raw);
   } catch {
     return memory.get(key) ?? emptyRecord();
   }
@@ -133,7 +141,9 @@ function writeRecord(key: string, record: StoredRecord): void {
   memory.set(key, record);
   try {
     window.localStorage.setItem(key, JSON.stringify(record));
+    unpersisted.delete(key);
   } catch {
+    unpersisted.add(key);
     // localStorage may be unavailable (Safari private mode, quota exceeded) —
     // the in-memory copy keeps this tab correct.
   }
@@ -232,6 +242,7 @@ export function setPreference<S extends PreferenceSlice>(
 export function __resetPreferencesStoreForTests(): void {
   loads.clear();
   memory.clear();
+  unpersisted.clear();
 }
 
 // ── Hook ───────────────────────────────────────────────────
@@ -253,7 +264,8 @@ export function usePreferences(userId: string | undefined, orgId: string | undef
     const refresh = () => setPrefs(readRecord(key).prefs);
     refresh();
     const onChange = (changed: string) => { if (changed === key) refresh(); };
-    const onStorage = (e: StorageEvent) => { if (e.key === key) refresh(); };
+    // A sibling's write is newer than anything this tab failed to persist.
+    const onStorage = (e: StorageEvent) => { if (e.key === key) { unpersisted.delete(key); refresh(); } };
     listeners.add(onChange);
     window.addEventListener('storage', onStorage);
     void loadPreferences(userId, orgId);

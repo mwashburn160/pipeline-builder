@@ -287,6 +287,17 @@ describe('generateToken — machine sessions', () => {
     expect(mockIssueTokens).not.toHaveBeenCalled();
   });
 
+  it('refuses an expiresIn that is not whole seconds instead of reading its leading digits', async () => {
+    mockFindForTokenIssue.mockResolvedValue(user);
+    mockFindRefreshSession.mockResolvedValue({ id: 's1', kind: 'interactive' });
+    for (const expiresIn of ['86400abc', 1.5, 1e21]) {
+      const res = await run({ user: { sub: 'u1', sid: 's1' }, body: { expiresIn } });
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json.mock.calls[0][0]).toMatchObject({ code: 'INVALID_EXPIRES_IN' });
+    }
+    expect(mockIssueTokens).not.toHaveBeenCalled();
+  });
+
   it('opens a NEW machine slot for an INTERACTIVE caller, leaving their login alone', async () => {
     mockFindForTokenIssue.mockResolvedValue(user);
     mockFindRefreshSession.mockResolvedValue({ id: 's1', kind: 'interactive' });

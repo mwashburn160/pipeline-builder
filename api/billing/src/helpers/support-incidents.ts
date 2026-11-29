@@ -30,12 +30,9 @@
  * subscription revenue to amortise against.
  *
  * So the use is goodwill after an outage, a trial for a prospect evaluating
- * support, or a make-good for a missed response target. If a sellable
- * per-incident SKU is ever wanted it needs BOTH a one-off charge path (billing
- * has no invoice-item or one-off concept; bundles bill as recurring line items)
- * and a reason not to be dominated — a minimum term on monthly support, or a
- * service level no tier offers. `grantSupportIncidents` is the seam either would
- * call.
+ * support, or a make-good for a missed response target. A sellable
+ * per-incident SKU would need a reason not to be dominated — a minimum term on
+ * monthly support, or a service level no tier offers — and is not offered.
  */
 
 import { createLogger } from '@pipeline-builder/api-core';
@@ -74,7 +71,7 @@ export async function grantSupportIncidents(
   const updated = await Subscription.findOneAndUpdate(
     {
       orgId,
-      status: { $in: [...MANAGEABLE_SUBSCRIPTION_STATUSES] },
+      status: MANAGEABLE,
       ...(idempotencyKey ? { 'supportIncidentGrants.key': { $ne: idempotencyKey } } : {}),
     },
     {
@@ -220,7 +217,7 @@ export async function refundSupportIncident(
 /** The org's remaining incidents; 0 when it has no manageable subscription. */
 export async function supportIncidentsRemaining(orgId: string): Promise<number> {
   const sub = await Subscription.findOne(
-    { orgId, status: { $in: [...MANAGEABLE_SUBSCRIPTION_STATUSES] } },
+    { orgId, status: MANAGEABLE },
     { supportIncidentBalance: 1 },
   ).lean();
   return sub?.supportIncidentBalance ?? 0;

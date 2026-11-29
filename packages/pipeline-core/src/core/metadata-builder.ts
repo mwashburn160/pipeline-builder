@@ -112,12 +112,16 @@ function normalizeRolePolicyStatements(raw: unknown, allowBroad: boolean): Polic
   if (!allowBroad) {
     const issues = findBroadRolePermissions({
       policyStatements: statements.map((st) => {
-        const json = st.toStatementJson() as { Effect?: string; Action?: string | string[]; Resource?: string | string[] };
+        const json = st.toStatementJson() as {
+          Action?: string | string[]; NotAction?: string | string[]; Resource?: string | string[]; NotResource?: string | string[];
+        };
         const arr = (v: string | string[] | undefined) => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
+        // NotAction / NotResource grant everything EXCEPT the listed values, so for
+        // the breadth rule they read as `*`: an Allow with NotAction is any action.
         return {
           effect: st.effect === Effect.DENY ? 'Deny' : 'Allow',
-          actions: arr(json.Action).filter((a) => !Token.isUnresolved(a)),
-          resources: arr(json.Resource).filter((r) => !Token.isUnresolved(r)),
+          actions: json.NotAction !== undefined ? ['*'] : arr(json.Action).filter((a) => !Token.isUnresolved(a)),
+          resources: json.NotResource !== undefined ? ['*'] : arr(json.Resource).filter((r) => !Token.isUnresolved(r)),
         };
       }),
     });

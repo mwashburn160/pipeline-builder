@@ -69,7 +69,7 @@ import {
   UserTotp,
   WebAuthnCredential,
 } from '../models/index.js';
-import { membershipForOrg } from '../services/session/membership-context.js';
+import { resolveOrgMembership } from '../services/session/membership-context.js';
 
 /**
  * Params and query are validated by the endpoints' contracts (api-core
@@ -113,10 +113,10 @@ export const getReportAuthority = withController('Report authority', async (req,
   const { orgId, userId } = params.value;
 
   const user = await User.findById(userId).select('+isSuperAdmin featureOverrides').lean();
-  // `membershipForOrg` is the authority on "may this person act in this org": it
+  // `resolveOrgMembership` is the authority on "may this person act in this org": it
   // requires a LIVE membership (or inherited admin authority) and refuses a
   // soft-deleted org outright, which is every reason a run should stop.
-  const membership = user ? await membershipForOrg(userId, orgId) : undefined;
+  const membership = user ? await resolveOrgMembership(userId, orgId) : undefined;
   if (!user || !membership) {
     return sendSuccess(res, 200, { active: false, permissions: [], features: [] });
   }
@@ -279,7 +279,7 @@ const READER_RESOLVE_BATCH = 25;
  *
  * The members of this org who may READ its reports: an ACTIVE membership row here,
  * an account that still exists, and `reports:read` among the permissions
- * `membershipForOrg` + `resolveUserPermissions` resolve — the exact resolution
+ * `resolveOrgMembership` + `resolveUserPermissions` resolve — the exact resolution
  * `report-authority` uses, so "may read the report" means the same thing on both.
  * A published report's in-app notice goes to exactly these people; without this,
  * the notice went org-wide and announced a report to members who could not open it.
@@ -315,7 +315,7 @@ export const getReportReaders = withController('Report readers', async (req, res
   for (let i = 0; i < memberIds.length && readers.length <= REPORT_READERS_CAP; i += READER_RESOLVE_BATCH) {
     const batch = memberIds.slice(i, i + READER_RESOLVE_BATCH).filter((id) => superAdmin.has(id));
     const resolved = await Promise.all(batch.map(async (userId) => {
-      const membership = await membershipForOrg(userId, orgId);
+      const membership = await resolveOrgMembership(userId, orgId);
       if (!membership) return null;
       const held = resolveUserPermissions(membership.rolePermissions, superAdmin.get(userId) === true);
       return held.includes('reports:read') ? userId : null;
@@ -340,12 +340,12 @@ const ORG_ENTITLEMENT_ADMIN_CAP = 50;
  * For a shared report link whose OWNER has left: the account still holds the
  * reporting add-on if any ACTIVE owner/admin of the org resolves
  * `stakeholder_reports` — resolved exactly as `report-authority` resolves it
- * (`membershipForOrg`, this org's overrides, the account's entitlements), except
+ * (`resolveOrgMembership`, this org's overrides, the account's entitlements), except
  * that a superadmin's all-features bypass is NOT applied: a sysadmin holding an
  * admin seat must not make a lapsed account look paid-for.
  *
  * The resolved role must still be owner/admin, the account must still exist,
- * and the org must not be torn down (`membershipForOrg` refuses that). Capped,
+ * and the org must not be torn down (`resolveOrgMembership` refuses that). Capped,
  * in a stable order. A boolean only — never which admin, a role or a feature list.
  *
  * SCOPED to the path org: the service token's org claim must equal `:orgId` (403
@@ -374,7 +374,7 @@ export const getReportOrgEntitlement = withController('Report org entitlement', 
 
   for (const userId of adminIds) {
     if (!overridesOf.has(userId)) continue;
-    const membership = await membershipForOrg(userId, orgId);
+    const membership = await resolveOrgMembership(userId, orgId);
     if (!membership || !isAdminOrgRole(membership.role)) continue;
     const features = resolveUserFeatures(membership.tier ?? 'developer', {
       overrides: orgFeatureOverrides(overridesOf.get(userId), orgId) ?? null,

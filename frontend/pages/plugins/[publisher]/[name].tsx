@@ -99,8 +99,6 @@ function PluginPageBody({ listing, tab, siteUrl, initialReviews, nonce }: { list
   const disclaimer = vendorDisclaimer(listing);
   const homepage = safeExternalUrl(listing.homepageUrl);
   const source = safeExternalUrl(listing.sourceUrl);
-  const tabs = LISTING_TABS;
-  const active: ListingTab = tabs.includes(tab) ? tab : 'overview';
 
   return (
     <>
@@ -182,15 +180,15 @@ function PluginPageBody({ listing, tab, siteUrl, initialReviews, nonce }: { list
 
       <TabBar
         ariaLabel="Plugin details"
-        activeId={active}
-        items={tabs.map((t) => ({ id: t, label: LISTING_TAB_LABELS[t], href: t === 'overview' ? path : `${path}?tab=${t}` }))}
+        activeId={tab}
+        items={LISTING_TABS.map((t) => ({ id: t, label: LISTING_TAB_LABELS[t], href: t === 'overview' ? path : `${path}?tab=${t}` }))}
       />
       <div id="tab-content">
-        {active === 'overview' && <OverviewPanel listing={listing} />}
-        {active === 'versions' && <VersionsPanel listing={listing} />}
-        {active === 'configuration' && <ConfigurationPanel listing={listing} />}
-        {active === 'supply-chain' && <SupplyChainPanel listing={listing} />}
-        {active === 'reviews' && <ReviewsPanel listing={listing} initialReviews={initialReviews} />}
+        {tab === 'overview' && <OverviewPanel listing={listing} />}
+        {tab === 'versions' && <VersionsPanel listing={listing} />}
+        {tab === 'configuration' && <ConfigurationPanel listing={listing} />}
+        {tab === 'supply-chain' && <SupplyChainPanel listing={listing} />}
+        {tab === 'reviews' && <ReviewsPanel listing={listing} initialReviews={initialReviews} />}
       </div>
     </>
   );
@@ -219,7 +217,8 @@ export default function PluginPage(props: PluginPageProps) {
 
 function parseTab(raw: unknown): ListingTab {
   const t = Array.isArray(raw) ? raw[0] : raw;
-  return typeof t === 'string' && t in LISTING_TAB_LABELS ? (t as ListingTab) : 'overview';
+  // `includes`, not `in`: `?tab=constructor` is "in" every object.
+  return (LISTING_TABS as readonly unknown[]).includes(t) ? (t as ListingTab) : 'overview';
 }
 
 const SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;

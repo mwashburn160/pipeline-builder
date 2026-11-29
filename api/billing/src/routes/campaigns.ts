@@ -100,18 +100,28 @@ export function createCampaignRoutes(): Router {
       return sendBadRequest(res, 'startsAt must be before endsAt', ErrorCode.VALIDATION_ERROR);
     }
 
-    const campaign = await Campaign.create({
-      _id: id,
-      name: body.name,
-      budgetCents: body.budgetCents,
-      exclusive: body.exclusive,
-      startsAt: body.startsAt ? new Date(body.startsAt) : undefined,
-      endsAt: body.endsAt ? new Date(body.endsAt) : undefined,
-      spentCents: 0,
-      grantsCount: 0,
-      isActive: true,
-      createdBy: req.user?.sub,
-    });
+    let campaign;
+    try {
+      campaign = await Campaign.create({
+        _id: id,
+        name: body.name,
+        budgetCents: body.budgetCents,
+        exclusive: body.exclusive,
+        startsAt: body.startsAt ? new Date(body.startsAt) : undefined,
+        endsAt: body.endsAt ? new Date(body.endsAt) : undefined,
+        spentCents: 0,
+        grantsCount: 0,
+        isActive: true,
+        createdBy: req.user?.sub,
+      });
+    } catch (err) {
+      // The exists() check above is a read: two concurrent creates of one slug
+      // both pass it, and the loser hits the `_id` unique key — the same 409.
+      if ((err as { code?: number }).code === 11000) {
+        return sendError(res, 409, `Campaign '${id}' already exists`, ErrorCode.DUPLICATE_ENTRY);
+      }
+      throw err;
+    }
 
     recordAudit({
       action: 'billing.campaign.create',

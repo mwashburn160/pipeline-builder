@@ -29,6 +29,7 @@ import {
   type DeployStartBody, type DeployTargetReason, type DeployTargetRunnerDto, type DeployTargetsBaseDto, type DeployTargetsDto,
   type NewPipelineDeployTargetsDto, type QueuedDeployDto,
 } from '@pipeline-builder/api-core/pipeline-runners';
+import { isUniqueViolation } from '@pipeline-builder/pipeline-data';
 import { runnerEnableDeploy } from './admin.js';
 import { newDeployRow } from './deploys.js';
 import type { RunnerDeps } from './deps.js';
@@ -139,12 +140,6 @@ async function reuseActive(deps: RunnerDeps, active: RunRequestRow): Promise<Que
     reused: true,
     runnerId: active.runnerId ?? '',
   };
-}
-
-/** A Postgres unique violation (drizzle wraps the driver error as `cause`). */
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
-  return e?.code === '23505' || e?.cause?.code === '23505';
 }
 
 const unsupported = (label: string) => new RunnerRouteError('RUNNER_DEPLOY_UNSUPPORTED',

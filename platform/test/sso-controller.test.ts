@@ -100,7 +100,7 @@ jest.unstable_mockModule('../src/services/sso-jit-service.js', () => ({
 }));
 
 jest.unstable_mockModule('../src/services/session/membership-context.js', () => ({
-  membershipForOrg: jest.fn(async () => undefined),
+  resolveOrgMembership: jest.fn(async () => undefined),
 }));
 jest.unstable_mockModule('../src/services/session/access-tokens.js', () => ({
   enforceOrgAssurance: async (_u: unknown, _m: unknown, a: unknown) => a,

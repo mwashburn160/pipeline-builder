@@ -28,7 +28,7 @@ jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
 }));
 // Registered? (the freeze rule) — no pipeline here is.
 jest.unstable_mockModule('../src/services/pipeline-registry-service.js', () => ({
-  pipelineRegistryService: { findByPipelineId: async () => null },
+  pipelineRegistryService: { findByPipelineId: async () => null, deployInFlight: async () => false },
 }));
 
 const ID1 = '20000000-0000-4000-8000-000000000001';

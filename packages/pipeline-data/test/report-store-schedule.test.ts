@@ -103,6 +103,16 @@ describe('claimDefinition', () => {
     expect(set.lastRunAt).toBe(NOW);
   });
 
+  it('never claims a definition deleted or deactivated after the scan saw it', async () => {
+    // deleteDefinition tombstones without clearing next_run_at, so the next_run_at
+    // predicate alone would still win the claim and deliver a deleted report.
+    tx.queue([{ id: 'def-1' }]);
+    await store.claimDefinition('def-1', SEEN, NEXT, NOW);
+    const where = tx.of('update')[0]?.whereSql() ?? '';
+    expect(where).toContain('is_active');
+    expect(where).toContain('deleted_at');
+  });
+
   it('reports a LOST race rather than throwing', async () => {
     tx.queue([]); // 0 rows updated ⇒ another runner claimed it
     await expect(store.claimDefinition('def-1', SEEN, NEXT, NOW)).resolves.toBe(false);

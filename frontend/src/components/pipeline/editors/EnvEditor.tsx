@@ -37,6 +37,7 @@ export default function EnvEditor({ value, onChange, disabled }: EnvEditorProps)
               type="text"
               value={entry.key}
               onChange={(e) => handleChange(idx, 'key', e.target.value)}
+              aria-label={`Variable ${idx + 1} name`}
               placeholder="KEY"
               disabled={disabled}
               className="flex-1 font-mono"
@@ -46,6 +47,7 @@ export default function EnvEditor({ value, onChange, disabled }: EnvEditorProps)
               type="text"
               value={entry.value}
               onChange={(e) => handleChange(idx, 'value', e.target.value)}
+              aria-label={`Variable ${idx + 1} value`}
               placeholder="value"
               disabled={disabled}
               className="flex-1 font-mono"

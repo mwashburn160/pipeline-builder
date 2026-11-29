@@ -54,9 +54,15 @@ jest.unstable_mockModule('../src/helpers/promotion-engine.js', () => ({
 const promoStore = new Map<string, Record<string, unknown>>();
 const mockPromoCreate = jest.fn(async (doc: Record<string, unknown>) => { promoStore.set(doc._id as string, { ...doc, createdAt: new Date(), updatedAt: new Date() }); return promoStore.get(doc._id as string); });
 const mockPromoFindById = jest.fn(async (id: string) => promoStore.get(id) ?? null);
+const mockPromoFindByIdAndUpdate = jest.fn(async (id: string, u: { $set: Record<string, unknown> }, _opts?: unknown) => {
+  const row = promoStore.get(id);
+  if (!row) return null;
+  Object.assign(row, u.$set);
+  return row;
+});
 const mockPromoFind = jest.fn(() => ({ sort: () => ({ limit: async () => [...promoStore.values()] }) }));
 jest.unstable_mockModule('../src/models/promotion.js', () => ({
-  Promotion: { create: mockPromoCreate, findById: mockPromoFindById, find: mockPromoFind, findByIdAndUpdate: jest.fn() },
+  Promotion: { create: mockPromoCreate, findById: mockPromoFindById, find: mockPromoFind, findByIdAndUpdate: mockPromoFindByIdAndUpdate },
 }));
 jest.unstable_mockModule('../src/models/plan.js', () => ({
   Plan: { findById: (_id: string) => ({ lean: async () => ({ tier: 'pro', prices: { monthly: 4900, annual: 49000 } }) }) },
@@ -115,6 +121,79 @@ describe('POST /admin/promotions (mint)', () => {
       body: { name: 'x', value: 150, unit: 'percent', budgetCents: 50000, trigger: { event: 'subscription_created' } },
     }));
     expect(mockSendError).toHaveBeenCalledWith({}, 400, expect.any(String), 'VALIDATION_ERROR');
+  });
+});
+
+describe('POST /admin/promotions — window', () => {
+  it('rejects an inverted window (a promotion no instant could be inside)', async () => {
+    await call(handler('post', '/admin/promotions'), adminReq({
+      body: {
+        name: 'x',
+        value: 500,
+        unit: 'dollar',
+        budgetCents: 50000,
+        trigger: { event: 'manual' },
+        startsAt: '2026-12-01T00:00:00Z',
+        endsAt: '2026-11-01T00:00:00Z',
+      },
+    }));
+    expect(mockSendError).toHaveBeenCalledWith({}, 400, expect.stringContaining('startsAt must be before endsAt'), 'VALIDATION_ERROR');
+    expect(mockPromoCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /admin/promotions/:id', () => {
+  const seedPromo = (over: Record<string, unknown> = {}) => {
+    promoStore.set('promo_1', {
+      _id: 'promo_1',
+      name: 'p',
+      value: 500,
+      unit: 'dollar',
+      kind: 'onetime',
+      trigger: { event: 'manual' },
+      budgetCents: 10_000,
+      spentCents: 4_000,
+      grantsCount: 8,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...over,
+    });
+  };
+
+  it('refuses a budget below what was already granted', async () => {
+    seedPromo();
+    await call(handler('put', '/admin/promotions/:id'), adminReq({ params: { id: 'promo_1' }, body: { budgetCents: 3_000 } }));
+    expect(mockSendError).toHaveBeenCalledWith({}, 400, expect.stringContaining('4000c already granted'), 'VALIDATION_ERROR');
+    expect(mockPromoFindByIdAndUpdate).not.toHaveBeenCalled();
+    expect(mockAuditRecord).not.toHaveBeenCalled();
+  });
+
+  it('refuses a grant cap below the grants already made', async () => {
+    seedPromo();
+    await call(handler('put', '/admin/promotions/:id'), adminReq({ params: { id: 'promo_1' }, body: { maxGrants: 5 } }));
+    expect(mockSendError).toHaveBeenCalledWith({}, 400, expect.stringContaining('8 grants already made'), 'VALIDATION_ERROR');
+    expect(mockPromoFindByIdAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses an end before the stored start', async () => {
+    seedPromo({ startsAt: new Date('2026-12-01T00:00:00Z') });
+    await call(handler('put', '/admin/promotions/:id'), adminReq({ params: { id: 'promo_1' }, body: { endsAt: '2026-11-01T00:00:00Z' } }));
+    expect(mockSendError).toHaveBeenCalledWith({}, 400, 'endsAt must be after startsAt', 'VALIDATION_ERROR');
+  });
+
+  it('refuses an empty update instead of auditing a no-op', async () => {
+    seedPromo();
+    await call(handler('put', '/admin/promotions/:id'), adminReq({ params: { id: 'promo_1' }, body: {} }));
+    expect(mockSendError).toHaveBeenCalledWith({}, 400, 'No updatable fields provided', 'VALIDATION_ERROR');
+    expect(mockAuditRecord).not.toHaveBeenCalled();
+  });
+
+  it('applies a valid edit and audits it', async () => {
+    seedPromo();
+    await call(handler('put', '/admin/promotions/:id'), adminReq({ params: { id: 'promo_1' }, body: { budgetCents: 20_000, maxGrants: 50 } }));
+    expect(mockPromoFindByIdAndUpdate).toHaveBeenCalledWith('promo_1', { $set: { budgetCents: 20_000, maxGrants: 50 } }, { new: true });
+    expect(mockAuditRecord).toHaveBeenCalledWith(expect.objectContaining({ action: 'billing.promotion.update' }));
   });
 });
 

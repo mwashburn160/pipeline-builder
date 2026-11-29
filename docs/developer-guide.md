@@ -495,7 +495,8 @@ for a team's own runner) can't match another org's or team's pipelines.
 
 The project and organization never change on update (`400
 PIPELINE_PROJECT_IMMUTABLE`, `400 PIPELINE_ORGANIZATION_MISMATCH`), and once a
-pipeline is registered as deployed, nothing that changes its CodePipeline or
+pipeline is registered as deployed, or while a pipeline runner is
+deploying it, nothing that changes its CodePipeline or
 stack name may change either (`409 PIPELINE_IDENTITY_FROZEN`): the new names
 would deploy a second stack and orphan the first. The registry records the
 names a pipeline actually deployed as and flags any that differ from these

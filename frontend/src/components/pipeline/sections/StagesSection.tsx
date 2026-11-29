@@ -66,7 +66,7 @@ export default function StagesSection({
             </div>
 
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField label="Stage name *" error={errors[`stages.${stageIdx}.stageName`]}>
                   <Input
                     type="text"
@@ -91,7 +91,7 @@ export default function StagesSection({
                   into the `pb.deploys` tag, marking this stage a deployment for DORA
                   (frequency / change-failure). Blank = not a deploy stage.
                   `production` is the DORA headline environment. */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField
                   label="Environment"
                   hint="Set to mark this stage a deployment (e.g. production). Blank = not a deploy stage."

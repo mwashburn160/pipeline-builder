@@ -200,6 +200,16 @@ describe('ApiCore token refresh', () => {
     expect(core.getAccessToken()).toBe(ROTATED.accessToken);
   });
 
+  it.each([null, 'ok', 42])('a 2xx whose body is %p (no token) reports false and keeps the session, never rejects', async (body) => {
+    const core = signedInCore();
+    fetchMock.mockResolvedValue(res(200, body));
+
+    await expect(settle(refresh(core))).resolves.toBe(false);
+
+    expect(core.getAccessToken()).toBe(FIRST.accessToken);
+    expect(localStorage.getItem('pb.session')).toBe('1');
+  });
+
   it('backs off after giving up: no refresh storm, then retries once the cooldown ends', async () => {
     const core = signedInCore();
     fetchMock.mockResolvedValue(res(503));

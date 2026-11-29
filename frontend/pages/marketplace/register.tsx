@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import Head from 'next/head';
-import Link from 'next/link';
+import { LinkButton } from '@/components/ui/LinkButton';
 import { useRouter } from 'next/router';
 import type { GetServerSideProps } from 'next';
 import type { IncomingMessage } from 'http';
@@ -17,13 +17,27 @@ import { hasPermission } from '@/lib/auth-helpers';
 import { stashMarketplaceRef, readMarketplaceRef, clearMarketplaceRef } from '@/hooks/usePendingMarketplaceClaim';
 import { resolveRegistrationToken, type ResolveOutcome } from '@/lib/marketplace/resolve';
 
-/** Read the raw request body (Next doesn't parse it for page requests). */
+/** The fulfillment form is one token field; anything this big is not it. */
+const MAX_BODY_CHARS = 1_000_000;
+
+/** Read the raw request body (Next doesn't parse it for page requests). An
+ *  oversized or broken body reads as empty. `close` settles it too: a destroyed
+ *  stream emits neither `end` nor `error`, which left the render hanging. The
+ *  promise settles once, so the `resolve('')` on overflow wins over the later
+ *  `close`. */
 function readRawBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
     let data = '';
-    req.on('data', (chunk) => { data += chunk; if (data.length > 1_000_000) req.destroy(); });
+    req.on('data', (chunk) => {
+      data += chunk;
+      if (data.length > MAX_BODY_CHARS) {
+        resolve('');
+        req.destroy();
+      }
+    });
     req.on('end', () => resolve(data));
     req.on('error', () => resolve(''));
+    req.on('close', () => resolve(data));
   });
 }
 
@@ -154,7 +168,7 @@ export default function MarketplaceRegisterPage({ outcome }: Props) {
       return (
         <>
           <p className="text-sm text-fg-muted">This AWS Marketplace subscription is already linked to an organization.</p>
-          <Link href="/" className="inline-block mt-4"><Button>Sign in</Button></Link>
+          <LinkButton href="/" className="mt-4">Sign in</LinkButton>
         </>
       );
     }

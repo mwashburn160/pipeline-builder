@@ -141,6 +141,12 @@ describe('POST /reports/incidents', () => {
     expect(mockRecordIncident).not.toHaveBeenCalled();
   });
 
+  it('400s a resolvedAt before openedAt (a negative time-to-restore) and does not write', async () => {
+    await getHandler()({ __orgId: 'acme', user: { scope: 'reporting:ingest' }, body: { ...validBody, resolvedAt: '2026-07-04T23:00:00Z' } }, res());
+    expect(mockSendBadRequest).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('resolvedAt'), 'VALIDATION_ERROR');
+    expect(mockRecordIncident).not.toHaveBeenCalled();
+  });
+
   it('400s a missing severity and does not write', async () => {
     const { severity: _drop, ...bad } = validBody;
     await getHandler()({ __orgId: 'acme', user: { scope: 'reporting:ingest' }, body: bad }, res());
@@ -205,6 +211,16 @@ describe('POST /reports/incidents/alertmanager (native adapter)', () => {
       resolvedAt: '2026-07-05T01:00:00Z',
       severity: 'critical',
     });
+  });
+
+  it('skips a resolved alert whose endsAt precedes its startsAt (it would record a negative time-to-restore)', async () => {
+    const payload = {
+      status: 'resolved',
+      alerts: [{ status: 'resolved', labels: { environment: 'production' }, startsAt: '2026-07-05T01:00:00Z', endsAt: '2026-07-05T00:00:00Z', fingerprint: 'fp-4' }],
+    };
+    await getHandler('/alertmanager')({ __orgId: 'acme', user: { scope: 'reporting:ingest' }, query: {}, body: payload }, res());
+    expect(mockRecordIncident).not.toHaveBeenCalled();
+    expect(mockSendSuccess).toHaveBeenCalledWith(expect.anything(), 200, { received: 1, ingested: 0, skipped: 1, ok: true });
   });
 
   it('honors a configurable environment label via ?environmentLabel=', async () => {

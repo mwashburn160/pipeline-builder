@@ -14,6 +14,7 @@
 import {
   DEPLOY_CAPABILITY, enableDeployLink, IN_PROGRESS_RUN_REQUEST_STATUSES, runnerJwksPath, type EnableDeployLinkDto, type RunnerCapability,
 } from '@pipeline-builder/api-core/pipeline-runners';
+import { isUniqueViolation } from '@pipeline-builder/pipeline-data';
 import { deliverPush, verdictCode } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
 import { finishRequest, notifyUpdateRequired, recordRunnerFailure, recordRunnerSuccess, versionPatch } from './lifecycle.js';
@@ -108,12 +109,6 @@ export async function listRunners(deps: RunnerDeps, orgId: string, parentOrgId?:
       fromOrgName: names[e.runner.orgId.toLowerCase()] ?? e.runner.orgId,
     })),
   };
-}
-
-/** A Postgres unique violation (drizzle wraps the driver error as `cause`). */
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
-  return e?.code === '23505' || e?.cause?.code === '23505';
 }
 
 const labelTaken = (label: string) => new RunnerRouteError('RUNNER_LABEL_TAKEN',

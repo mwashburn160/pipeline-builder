@@ -103,7 +103,7 @@ export default function PluginOptionsEditor({
         version={value.filter.version}
         id={value.filter.id}
       />
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="label" htmlFor={`${uid}-publisher`}>{label} Publisher</label>
           <Input
@@ -136,7 +136,7 @@ export default function PluginOptionsEditor({
               pipeline&apos;s toolchain release (Pipeline settings → Toolchain), so it has no version or ID filter.
             </p>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {!managed && (
               <div>
                 <label className="label" htmlFor={`${uid}-plugin-id`}>Plugin ID</label>
@@ -162,7 +162,7 @@ export default function PluginOptionsEditor({
               />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="label" htmlFor={`${uid}-visibility`}>Visibility</label>
               <Select
@@ -204,7 +204,7 @@ export default function PluginOptionsEditor({
               </Select>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="label" htmlFor={`${uid}-filter-name`}>Filter name</label>
               <Input

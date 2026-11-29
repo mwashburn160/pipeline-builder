@@ -168,6 +168,7 @@ export default function NetworkConfigEditor({
                     type="text"
                     value={tag.key}
                     onChange={(e) => handleTagChange(idx, 'key', e.target.value)}
+                    aria-label={`Tag ${idx + 1} key`}
                     placeholder="Tag Key"
                     disabled={disabled}
                     className="flex-1"
@@ -176,6 +177,7 @@ export default function NetworkConfigEditor({
                     type="text"
                     value={tag.value}
                     onChange={(e) => handleTagChange(idx, 'value', e.target.value)}
+                    aria-label={`Tag ${idx + 1} value`}
                     placeholder="Tag Value"
                     disabled={disabled}
                     className="flex-1"

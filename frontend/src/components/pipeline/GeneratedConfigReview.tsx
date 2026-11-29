@@ -203,7 +203,7 @@ export function GeneratedConfigReview({
   return (
     <>
       {generatedProps && (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label="Project" error={projectError}>
             <Input
               type="text"
@@ -251,7 +251,7 @@ export function GeneratedConfigReview({
             {previewJson}
           </pre>
           <p className="mt-2 text-xs text-fg-muted">
-            Review the configuration above. Click &quot;Create&quot; to submit, {regenerateHint}
+            Review the configuration above. Click &quot;Create only&quot; or &quot;Create and deploy&quot; to submit, {regenerateHint}
           </p>
         </div>
       )}

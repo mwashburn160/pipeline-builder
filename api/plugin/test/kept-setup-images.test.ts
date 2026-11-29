@@ -210,6 +210,14 @@ describe('promoteKeptSetupImage', () => {
     await expect(kept.promoteKeptSetupImage(id, { orgId: 'org-acme', userId: 'u' })).rejects.toMatchObject({ statusCode: 404 });
   });
 
+  it('404 for a kept image past its expiry: the sweep may be discarding it, so it is never promoted', async () => {
+    const id = await keep({ now: new Date(Date.now() - 40 * 86_400_000) }); // expired (30-day TTL), not yet swept
+    process.env.PLUGIN_VULN_WAIVERS = 'trivy@1.0.0:2099-12-31:CVE-2026-1';
+    await expect(kept.promoteKeptSetupImage(id, SYSTEM)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockEstablishImageFacts).not.toHaveBeenCalled();
+    expect(mockDeployVersion).not.toHaveBeenCalled();
+  });
+
   it('503 on a stale vulnerability DB or an unscannable image; 409 on a signature that no longer verifies — the row stays', async () => {
     const id = await keep();
     mockAssertVulnDbFresh.mockRejectedValueOnce(new MockVulnDbStaleError('DB is 50h old'));

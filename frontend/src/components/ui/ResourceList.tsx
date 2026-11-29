@@ -257,7 +257,7 @@ export function ResourceList<T>({
           <div className="m-3 p-3 text-sm border border-danger-border bg-danger-bg text-danger-strong rounded">
             <div className="font-medium mb-1">{errorTitle}</div>
             {errorMessage && <div className="text-xs mb-2">{errorMessage}</div>}
-            <button onClick={onRefresh} className="text-xs underline">Retry</button>
+            <button type="button" onClick={onRefresh} className="text-xs underline">Retry</button>
           </div>
         )}
 
@@ -295,6 +295,7 @@ export function ResourceList<T>({
         {/* Cursor-paged "Load more" — only shown when we actually have a body. */}
         {hasMore && !error && onLoadMore && (
           <button
+            type="button"
             onClick={onLoadMore}
             disabled={loading}
             className="w-full p-3 text-xs text-info hover:bg-info-bg disabled:opacity-50"

@@ -8,6 +8,7 @@ import {
   ErrorCode,
   parsePaginationParams,
   validateBody,
+  validateQuery,
   audited,
   requireFeature,
   requirePermission,
@@ -18,8 +19,8 @@ import {
   contractRoute,
   type FeatureFlag,
   recordAudit,
-  type RuleSeverity,
-  type RuleTarget,
+  RULE_SEVERITIES,
+  RULE_TARGETS,
 } from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -101,6 +102,21 @@ const BulkSetActiveSchema = z.object({
   isActive: z.boolean(),
 });
 
+// The catalog/enforced filters are validated like every other list query: an
+// out-of-vocabulary `target`/`severity` 400s instead of silently returning an
+// empty page, and a repeated `?name=a&name=b` (an array) never reaches the
+// query builder.
+const CatalogQuerySchema = z.object({
+  name: z.string().max(255).optional(),
+  target: z.enum(RULE_TARGETS).optional(),
+  severity: z.enum(RULE_SEVERITIES).optional(),
+  tag: z.string().max(255).optional(),
+});
+
+const EnforcedQuerySchema = z.object({
+  target: z.enum(RULE_TARGETS).optional(),
+});
+
 const PreviewSchema = z.object({
   ruleId: z.string().uuid(),
   sampleAttributes: z.record(z.string(), z.unknown()).optional(),
@@ -116,14 +132,10 @@ export function createPublishedRulesCatalogRoutes(): Router {
   // GET / — browse available published rules with subscription status
   router.get('/', requireComplianceRead, withRoute(async ({ req, res, ctx, orgId }) => {
     const { limit, offset } = parsePaginationParams(req.query);
-    const filter = {
-      name: req.query.name as string | undefined,
-      target: req.query.target as RuleTarget | undefined,
-      severity: req.query.severity as RuleSeverity | undefined,
-      tag: req.query.tag as string | undefined,
-    };
+    const r = validateQuery(req, CatalogQuerySchema);
+    if (!r.ok) return sendBadRequest(res, r.error, ErrorCode.VALIDATION_ERROR);
 
-    const { rules, total } = await complianceRuleService.listPublishedCatalog(filter, limit, offset);
+    const { rules, total } = await complianceRuleService.listPublishedCatalog(r.value, limit, offset);
 
     // Attach subscription status for calling org
     const subscribedIds = new Set(await subscriptionService.getSubscribedRuleIds(orgId));
@@ -377,7 +389,9 @@ export function createSubscriptionRoutes(): Router {
 
   // GET /enforced — merged view of all enforced rules (org + active subscriptions)
   router.get('/enforced', requireComplianceRead, withRoute(async ({ req, res, ctx, orgId }) => {
-    const target = req.query.target as RuleTarget | undefined;
+    const q = validateQuery(req, EnforcedQuerySchema);
+    if (!q.ok) return sendBadRequest(res, q.error, ErrorCode.VALIDATION_ERROR);
+    const { target } = q.value;
     // Include the parent's `propagateToChildren` rules for a team, matching what
     // actually blocks at upload/validate time (validate.ts reads the same claim).
     const parentOrgId = (req.user as { parentOrganizationId?: string } | undefined)?.parentOrganizationId;

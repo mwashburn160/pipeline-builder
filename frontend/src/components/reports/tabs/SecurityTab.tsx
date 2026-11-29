@@ -11,7 +11,7 @@ import { formatError } from '@/lib/constants';
 import { FEATURE_METADATA } from '@/lib/feature-flags';
 import { useFetch } from '@/hooks/useFetch';
 import type { ComplianceTrendReport, VulnerabilityExposureReport } from '@/lib/api/domains/reporting-security';
-import { ExportCSVButton, ReportEmpty, SectionCardSkeleton, SectionHeading, StatCardSkeleton, fmtDate } from '../ReportHelpers';
+import { ExportCSVButton, ReportEmpty, SectionCardSkeleton, SectionHeading, StatCardSkeleton, fmtDate, periodLabel } from '../ReportHelpers';
 import { useReportBucketing, type SharedFilters, type TabDataStatus } from '../useReportData';
 
 interface SecurityTabProps {
@@ -29,8 +29,6 @@ export function fmtSeconds(s: number | null): string {
   return `${(s / 86_400).toFixed(1)}d`;
 }
 
-/** The bucket label without the midnight time part. */
-const periodLabel = (p: string) => p.replace(/ 00:00:00$/, '');
 
 /**
  * The locked state, matching the DORA upsell: same lock, same CTA, same billing

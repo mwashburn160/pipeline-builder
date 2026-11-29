@@ -57,6 +57,18 @@ const mockBillingGet = jest.fn(async (..._a: unknown[]): Promise<unknown> => ({ 
 
 const idsIn = (q: any): string[] => (q.organizationId?.$in ?? [q.organizationId]).map(String);
 
+/** Session-bound reads in flight at once, and the most ever seen — Mongoose
+ *  leaves operations run in parallel on one transaction session undefined. */
+let inFlight = 0;
+let maxInFlight = 0;
+async function sessionRead<T>(value: () => T): Promise<T> {
+  inFlight += 1;
+  maxInFlight = Math.max(maxInFlight, inFlight);
+  await new Promise((resolve) => setImmediate(resolve));
+  inFlight -= 1;
+  return value();
+}
+
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   SYSTEM_ORG_ID: 'sys',
   DEFAULT_TIER: 'developer',
@@ -107,6 +119,7 @@ jest.unstable_mockModule('../src/helpers/org-hierarchy.js', () => ({
   // Live scope: self + live direct children.
   expandOrgScope: async (id: string) => [id, ...[...orgs.values()].filter((o) => o.parentOrgId === id && !o.deletedAt).map((o) => o._id)],
   hasAnyChildOrg: async (id: string) => [...orgs.values()].some((o) => o.parentOrgId === id),
+  resolveOrgLineage: async (id: string) => ({ rootOrgId: orgs.get(id)?.parentOrgId ?? id }),
   isAncestorOrg: async (a: string, b: string) => {
     let cur = orgs.get(b)?.parentOrgId;
     while (cur) { if (cur === a) return true; cur = orgs.get(cur)?.parentOrgId; }
@@ -130,13 +143,17 @@ jest.unstable_mockModule('../src/models/index.js', () => ({
     updateOne: (filter: unknown, ...a: unknown[]) => mockOrgUpdateOne(filter, ...a),
   },
   UserOrganization: {
-    distinct: (_f: string, q: any) => ({ session: async () => [...new Set(idsIn(q).flatMap((id) => members.get(id) ?? []))] }),
+    distinct: (_f: string, q: any) => ({ session: () => sessionRead(() => [...new Set(idsIn(q).flatMap((id) => members.get(id) ?? []))]) }),
   },
   Invitation: {
-    distinct: (_f: string, q: any) => ({ session: async () => [...new Set(idsIn(q).flatMap((id) => invites.get(id) ?? []))] }),
+    distinct: (_f: string, q: any) => ({ session: () => sessionRead(() => [...new Set(idsIn(q).flatMap((id) => invites.get(id) ?? []))]) }),
   },
   User: {
-    find: (q: { lastActiveOrgId: string }) => queryChain([...lastActive].filter(([, org]) => org === q.lastActiveOrgId).map(([_id]) => ({ _id }))),
+    find: (q: { lastActiveOrgId: string }) => {
+      const rows = () => [...lastActive].filter(([, org]) => org === q.lastActiveOrgId).map(([_id]) => ({ _id }));
+      const chain = { select: () => chain, session: () => chain, lean: () => sessionRead(rows) };
+      return chain;
+    },
     updateMany: (...a: unknown[]) => mockUserUpdateMany(...a),
   },
 }));
@@ -151,6 +168,8 @@ const SOLO = 'dddddddddddddddddddddddd';
 beforeEach(() => {
   jest.clearAllMocks();
   concurrentWrite = null;
+  inFlight = 0;
+  maxInFlight = 0;
   orgs.clear(); members.clear(); invites.clear(); lastActive.clear();
   orgs.set(ROOT_A, { _id: ROOT_A, name: 'A', tier: 'team', featureEntitlements: ['sso'], quotas: { seats: 10 } });
   orgs.set(ROOT_B, { _id: ROOT_B, name: 'B', tier: 'enterprise', featureEntitlements: ['audit_log'], quotas: { seats: 5 } });
@@ -267,6 +286,14 @@ describe('move — re-sync', () => {
     expect(uUpdate).toEqual({ $inc: { claimsVersion: 1 } });
     expect(mockPublish).toHaveBeenCalled();
     expect(result).toEqual({ orgId: TEAM, fromParentOrgId: ROOT_A, toParentOrgId: ROOT_B, tier: 'enterprise', membersInvalidated: 3 });
+  });
+
+  it('issues its in-transaction reads one at a time (seat counts, the session cut)', async () => {
+    lastActive.set('parent-admin', TEAM);
+    invites.set(ROOT_B, ['pending@x.io']);
+    await orgHierarchyService.move(TEAM, ROOT_B);
+    expect(mockUserUpdateMany).toHaveBeenCalled();
+    expect(maxInFlight).toBe(1);
   });
 
   it('team → standalone: drops to the default tier (no subscription follows it — no free paid tier), reseeds its root quotas, clears entitlements', async () => {

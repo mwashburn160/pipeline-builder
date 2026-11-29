@@ -351,6 +351,25 @@ describe('notice settings', () => {
     expect(recordAudit).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'quota.notice_settings.update' }));
   });
 
+  it('an operator holding `billing:manage` in ANOTHER org sees only the webhook host (it cannot change it)', async () => {
+    // `billing:manage` is the caller's grant in its OWN active org; the PUT is
+    // same-org or system admin only, so it is no reason to reveal another
+    // account's webhook URL (which can embed a token).
+    resolveRootOrgId.mockResolvedValue('root');
+    settingsFindOne.mockResolvedValue({ orgId: 'root', enabled: true, webhookUrl: 'https://hooks.example.com/services/T0/B0/SECRET' });
+    const res = makeRes();
+    await run('get', '/:orgId/notice-settings', { user: member('ops-org', ['orgs:read', 'quotas:read', 'billing:manage']), params: { orgId: 'root' }, query: {} }, res);
+    expect(res.json.mock.calls[0][0].data.settings.webhookUrl).toBe('https://hooks.example.com/…');
+  });
+
+  it('a TEAM member holding `billing:manage` sees only the host of the ROOT\'s webhook (a team cannot change it)', async () => {
+    resolveRootOrgId.mockResolvedValue('root');
+    settingsFindOne.mockResolvedValue({ orgId: 'root', enabled: true, webhookUrl: 'https://hooks.example.com/services/T0/B0/SECRET' });
+    const res = makeRes();
+    await run('get', '/:orgId/notice-settings', { user: member('team-a', ['quotas:read', 'billing:manage']), params: { orgId: 'team-a' }, query: {} }, res);
+    expect(res.json.mock.calls[0][0].data.settings.webhookUrl).toBe('https://hooks.example.com/…');
+  });
+
   it('PUT on a TEAM is refused — notices belong to the account', async () => {
     resolveRootOrgId.mockResolvedValue('root');
     const res = makeRes();

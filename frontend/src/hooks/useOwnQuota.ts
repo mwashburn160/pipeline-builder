@@ -32,20 +32,25 @@ export function useOwnQuota(type: DisplayedQuotaType, busy = false): { quota: Ow
   const [quota, setQuota] = useState<OwnQuota | null>(null);
   const unmountedRef = useUnmountedRef();
 
+  // Only the newest read may publish: the read from when the surface opened
+  // must not land after the post-operation one with the pre-spend figure.
+  const readGenRef = useRef(0);
   const refresh = useCallback(() => {
+    const gen = ++readGenRef.current;
+    const stale = () => unmountedRef.current || gen !== readGenRef.current;
     // An async IIFE, so a SYNCHRONOUS throw (a client missing the method) is
     // caught as well as a rejected promise.
     void (async () => {
       try {
         const q = (await api.getOwnQuotas()).data?.quota;
-        if (unmountedRef.current) return;
+        if (stale()) return;
         const summary = q?.quotas?.[type];
         setQuota(summary ? { summary, tier: q?.tier } : null);
       } catch {
         // Fail open — see above. That includes dropping an earlier read: a
         // stale "0 left" kept past a failed re-read would go on locking the
         // control on a figure nobody can vouch for any more.
-        if (!unmountedRef.current) setQuota(null);
+        if (!stale()) setQuota(null);
       }
     })();
   }, [type, unmountedRef]);

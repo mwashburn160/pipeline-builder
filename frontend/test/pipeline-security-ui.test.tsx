@@ -17,7 +17,7 @@
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const toast = { success: jest.fn<AnyFn>(), error: jest.fn<AnyFn>(), warning: jest.fn<AnyFn>(), info: jest.fn<AnyFn>() };
 jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule(() => toast));
@@ -467,10 +467,20 @@ describe('KeptSetupImagesPanel', () => {
     api.listKeptSetupImages.mockReturnValue(ok({ images: [IMG] }));
     api.promoteKeptSetupImage.mockReturnValue(ok({ plugin: { id: 'v1', name: 'trivy', version: '0.74.0', imageDigest: IMG.imageDigest }, messages: [{ level: 'WARN', message: 'waiver applied' }] }));
     render(<KeptSetupImagesPanel can={() => true} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Promote' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Promote trivy@0.74.0' }));
     expect(await screen.findByText('Promoted trivy@0.74.0')).toBeInTheDocument();
     expect(screen.getByText(/waiver applied/)).toBeInTheDocument();
     expect(api.promoteKeptSetupImage).toHaveBeenCalledWith('k1');
+  });
+
+  it('a double click promotes once', async () => {
+    api.listKeptSetupImages.mockReturnValue(ok({ images: [IMG] }));
+    api.promoteKeptSetupImage.mockReturnValue(ok({ plugin: { id: 'v1', name: 'trivy', version: '0.74.0', imageDigest: IMG.imageDigest }, messages: [] }));
+    render(<KeptSetupImagesPanel can={() => true} />);
+    const button = await screen.findByRole('button', { name: 'Promote trivy@0.74.0' });
+    act(() => { button.click(); button.click(); });
+    expect(await screen.findByText('Promoted trivy@0.74.0')).toBeInTheDocument();
+    expect(api.promoteKeptSetupImage).toHaveBeenCalledTimes(1);
   });
 
   it('shows the findings a 409 says remain, and locks Promote without plugins:moderate', async () => {
@@ -479,11 +489,11 @@ describe('KeptSetupImagesPanel', () => {
       findings: [{ id: 'CVE-2026-7', severity: 'critical', packageName: 'openssl', packageVersion: '3.0.1', packageType: 'deb', purl: 'pkg:deb/debian/openssl@3.0.1', locations: [{ path: '/var/lib/dpkg/status', layerID: 'sha256:base' }], fixedIn: ['3.0.2'] }],
     }));
     const { unmount } = render(<KeptSetupImagesPanel can={() => true} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Promote' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Promote trivy@0.74.0' }));
     expect(await screen.findByText('Not promoted (PLUGIN_VULN_GATE)')).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Remaining findings' })).toHaveTextContent('CVE-2026-7 (openssl@3.0.1 → 3.0.2)');
     unmount();
     render(<KeptSetupImagesPanel can={() => false} />);
-    expect(await screen.findByRole('button', { name: 'Promote' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Promote trivy@0.74.0' })).toBeDisabled();
   });
 });

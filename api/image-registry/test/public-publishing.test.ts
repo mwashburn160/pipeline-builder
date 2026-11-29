@@ -713,12 +713,20 @@ describe('verifyPublication', () => {
     expect((await verifyPublication(TARGET, DIGEST)).signed).toBe(false);
   });
 
-  it('accepts a bare-repository docker-reference and a payload without critical fields', async () => {
+  it('accepts a bare-repository docker-reference', async () => {
     verifyPluginSignature.mockResolvedValue([
       sig({ 'pb.trust': 'community', 'pb.publisher': 'acme' }, { dockerReference: TARGET }),
-      { annotations: { 'pb.trust': 'community', 'pb.publisher': 'acme' } },
     ]);
     expect(await verifyPublication(TARGET, DIGEST)).toEqual({ signed: true, tier: 'community', publisher: 'acme' });
+  });
+
+  it('ignores a payload that does not NAME this repository and digest — it cannot be bound to them', async () => {
+    verifyPluginSignature.mockResolvedValue([
+      { annotations: { 'pb.trust': 'official', 'pb.publisher': 'acme' } },
+      sig({ 'pb.trust': 'official', 'pb.publisher': 'acme' }, { dockerReference: undefined }),
+      sig({ 'pb.trust': 'official', 'pb.publisher': 'acme' }, { manifestDigest: undefined }),
+    ]);
+    expect(await verifyPublication(TARGET, DIGEST)).toEqual({ signed: false, tier: null, publisher: null });
   });
 
   it.each([

@@ -440,7 +440,12 @@ export async function runRemediationEngine(input: EngineInput, ports: Remediatio
           pushed.push(fromRef);
           dockerfile = df;
           // The overlay context rides along inside the patched context (or is it, without a source).
-          if (dir) { fs.mkdirSync(path.join(dir, '.remediation'), { recursive: true }); fs.writeFileSync(path.join(dir, '.remediation', 'Dockerfile.overlay'), df); } else {dir = odir;}
+          if (dir) {
+            fs.mkdirSync(path.join(dir, '.remediation'), { recursive: true });
+            fs.writeFileSync(path.join(dir, '.remediation', 'Dockerfile.overlay'), df);
+          } else {
+            dir = odir;
+          }
         }
       } catch (err) {
         return fail('build_failed', errorCode(err));
@@ -469,14 +474,14 @@ export async function runRemediationEngine(input: EngineInput, ports: Remediatio
 
     if (final) {
       selected = final.ref;
-      const methodOf = new Map<string, { method: RemediationFixMethod; to: string }>();
+      const methodOf = new Map<string, { method: RemediationFixMethod; to: string | null }>();
       for (const p of final.plans) {
         const method: RemediationFixMethod = p.kind === 'source' ? 'source_patch' : p.kind === 'overlay' ? 'overlay' : 'ask_agent';
         for (const t of p.targets) methodOf.set(t.purl, { method, to: t.fixVersion });
       }
       for (const f of final.verify.cleared) {
-        const m = methodOf.get(keyOf(f)) ?? { method: 'source_patch' as const, to: null as unknown as string };
-        out.cleared.push({ id: f.id, purl: f.purl, packageName: f.packageName, packageType: f.packageType, fromVersion: f.packageVersion, toVersion: m.to ?? null, method: m.method });
+        const m = methodOf.get(keyOf(f)) ?? { method: 'source_patch' as const, to: null };
+        out.cleared.push({ id: f.id, purl: f.purl, packageName: f.packageName, packageType: f.packageType, fromVersion: f.packageVersion, toVersion: m.to, method: m.method });
         if (!out.fixMethods.includes(m.method)) out.fixMethods.push(m.method);
       }
       for (const f of final.verify.stillPresent) out.remaining.push(remainingOf(f, 'still_present'));

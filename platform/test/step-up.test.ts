@@ -45,7 +45,7 @@ jest.unstable_mockModule('../src/observability/metrics.js', () => ({ incCounter:
 jest.unstable_mockModule('../src/helpers/controller-helper.js', () => controllerHelperMock());
 
 jest.unstable_mockModule('../src/services/session/membership-context.js', () => ({
-  membershipForOrg: jest.fn(async () => undefined),
+  resolveOrgMembership: jest.fn(async () => undefined),
 }));
 jest.unstable_mockModule('../src/services/session/access-tokens.js', () => ({
   enforceOrgAssurance: async (_u: unknown, _m: unknown, a: unknown) => a,

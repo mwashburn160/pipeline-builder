@@ -75,22 +75,29 @@ export function LinePanel({ queryKey, title, span = 6, groupBy, format = default
           );
         })}
         {/* Series polylines — colour AND dash, so series stay distinguishable
-            without colour vision. */}
-        {prepared.map((s) => (
-          <polyline
-            key={s.label}
-            points={s.points.map((p) => `${xFor(p.x)},${yFor(p.y)}`).join(' ')}
-            fill="none"
-            stroke={s.color}
-            strokeDasharray={s.dash || undefined}
-            strokeWidth="1.5"
-          />
-        ))}
+            without colour vision. A one-sample series gets a dot: a polyline
+            needs two points to draw anything. */}
+        {prepared.map((s, i) => {
+          const [only] = s.points;
+          if (s.points.length === 1 && only) {
+            return <circle key={i} cx={xFor(only.x)} cy={yFor(only.y)} r="2.5" fill={s.color} />;
+          }
+          return (
+            <polyline
+              key={i}
+              points={s.points.map((p) => `${xFor(p.x)},${yFor(p.y)}`).join(' ')}
+              fill="none"
+              stroke={s.color}
+              strokeDasharray={s.dash || undefined}
+              strokeWidth="1.5"
+            />
+          );
+        })}
       </svg>
       {/* Legend */}
       <div className="flex flex-wrap gap-3 mt-2 text-xs text-fg-muted">
-        {prepared.map((s) => (
-          <span key={s.label} className="inline-flex items-center gap-1.5">
+        {prepared.map((s, i) => (
+          <span key={i} className="inline-flex items-center gap-1.5">
             {/* Legend swatch mirrors the line's dash, not just its colour. */}
             <svg width="12" height="2" aria-hidden="true" className="block">
               <line x1="0" y1="1" x2="12" y2="1" stroke={s.color} strokeWidth="2" strokeDasharray={s.dash || undefined} />
@@ -108,8 +115,8 @@ export function LinePanel({ queryKey, title, span = 6, groupBy, format = default
           <tr><th scope="col">Series</th><th scope="col">Latest value</th></tr>
         </thead>
         <tbody>
-          {prepared.map((s) => (
-            <tr key={s.label}>
+          {prepared.map((s, i) => (
+            <tr key={i}>
               <td>{s.label}</td>
               <td>{lastPointLabel(s.points, format)}</td>
             </tr>

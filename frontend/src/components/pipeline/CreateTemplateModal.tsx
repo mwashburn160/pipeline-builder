@@ -298,7 +298,7 @@ export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }
           <p className="text-xs text-fg-subtle flex items-center gap-1.5"><LoadingSpinner size="sm" /> Loading pipeline config…</p>
         )}
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label="Template name">
             <Input value={name} onChange={(e) => { setName(e.target.value); setError(null); }} placeholder="node-service" disabled={saving} />
           </FormField>

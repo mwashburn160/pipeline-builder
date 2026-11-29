@@ -236,26 +236,11 @@ describe('PUT /quotas/:orgId (update org)', () => {
   /** The (filter, update, options) of the one atomic write. */
   const writeOf = () => mockFindOneAndUpdate.mock.calls[0] as [Record<string, any>, Record<string, any>, Record<string, any>];
 
-  it('updates org name and slug with a field-level $set (never a whole-document save)', async () => {
-    mockFindOneAndUpdate.mockResolvedValue(makeSaveableOrg({ name: 'New Name', slug: 'new-name' }));
-
-    const req = mockReq({
-      params: { orgId: 'org-123' },
-      body: { name: 'New Name', slug: 'new-name' },
-      user: { organizationId: 'org-123' },
-    });
+  it('refuses a name or slug edit with 400 (platform-owned identity; the slug is immutable)', async () => {
     const res = mockRes();
-    await handler(req, res);
-
-    const [filter, update, options] = writeOf();
-    expect(filter).toEqual({ _id: 'org-123' }); // name-only: no team guard
-    expect(update).toEqual({ $set: { name: 'New Name', slug: 'new-name' } });
-    expect(options).toMatchObject({ returnDocument: 'after', runValidators: true });
-    expect(mockFindById).not.toHaveBeenCalled();
-    expect(mockSendSuccess).toHaveBeenCalledWith( res, 200,
-      expect.objectContaining({ quota: expect.objectContaining({ name: 'New Name' }) }),
-      'Updated successfully',
-    );
+    await handler(mockReq({ params: { orgId: 'org-123' }, body: { slug: 'new-name' }, user: { organizationId: 'org-123' } }), res);
+    expect(mockSendError).toHaveBeenCalledWith(res, 400, expect.stringContaining('slug'), 'VALIDATION_ERROR');
+    expect(mockFindOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('updates tier and applies tier defaults; explicit quotas win; usage is never written', async () => {
@@ -300,31 +285,6 @@ describe('PUT /quotas/:orgId (update org)', () => {
     expect(mockSendError).toHaveBeenCalledWith(res, 400, expect.stringContaining('pooled at its root'), 'VALIDATION_ERROR');
   });
 
-  it('still allows a name-only edit on a TEAM org', async () => {
-    mockFindOneAndUpdate.mockResolvedValue({ ...makeSaveableOrg(), parentOrgId: 'root-1' });
-
-    const req = mockReq({ params: { orgId: 'team-1' }, body: { name: 'Renamed' }, user: { organizationId: 'team-1' } });
-    const res = mockRes();
-    await handler(req, res);
-
-    expect(writeOf()[0]).toEqual({ _id: 'team-1' });
-    expect(mockSendSuccess).toHaveBeenCalled();
-  });
-
-  it('returns 404 when org not found', async () => {
-    mockFindOneAndUpdate.mockResolvedValue(null);
-
-    const req = mockReq({
-      params: { orgId: 'missing' },
-      body: { name: 'Test' },
-      user: { organizationId: 'missing' },
-    });
-    const res = mockRes();
-    await handler(req, res);
-
-    expect(mockSendError).toHaveBeenCalledWith(res, 404, 'Organization not found.', 'NOT_FOUND');
-  });
-
   it('returns 404 (not a team 400) when a limits write misses a missing org', async () => {
     mockFindOneAndUpdate.mockResolvedValue(null);
     mockFindById.mockResolvedValue(null);
@@ -349,7 +309,7 @@ describe('PUT /quotas/:orgId (update org)', () => {
 
     const req = mockReq({
       params: { orgId: 'org-123' },
-      body: { name: 'Test' },
+      body: { tier: 'pro' },
       user: { organizationId: 'org-123' },
     });
     const res = mockRes();
@@ -384,16 +344,38 @@ describe('PUT /quotas/entitlement-sync/:orgId (internal, billing only)', () => {
 
   const billing = { organizationId: 'org-123', principalType: 'service', sub: 'service:billing' };
 
+  const occurredAt = '2026-11-02T00:00:00.000Z';
+
   it('applies billing\'s tier sync and audits it FOR the target org, not the system org', async () => {
     mockFindOneAndUpdate.mockResolvedValue(makeSaveableOrg({ tier: 'pro' }));
     const res = mockRes();
-    await runChain('put', '/entitlement-sync/:orgId', mockReq({ params: { orgId: 'org-123' }, body: { tier: 'pro' }, user: billing }), res);
+    await runChain('put', '/entitlement-sync/:orgId', mockReq({ params: { orgId: 'org-123' }, body: { tier: 'pro', occurredAt }, user: billing }), res);
 
-    expect((mockFindOneAndUpdate.mock.calls[0] as any[])[1].$set).toMatchObject({ tier: 'pro' });
+    const [filter, update] = mockFindOneAndUpdate.mock.calls[0] as any[];
+    expect(update.$set).toMatchObject({ tier: 'pro', entitlementSyncedAt: new Date(occurredAt) });
+    // The watermark is part of the ONE conditional write.
+    expect(filter.entitlementSyncedAt).toEqual({ $not: { $gt: new Date(occurredAt) } });
     expect(mockSendSuccess).toHaveBeenCalledWith(res, 200, expect.objectContaining({ quota: expect.any(Object) }), 'Updated successfully');
     expect(mockEmitQuotaAudit).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'quota.limit.update', orgId: 'org-123', affectedOrgId: 'org-123', details: expect.objectContaining({ tier: 'pro' }),
+      action: 'quota.limit.update', orgId: 'org-123', affectedOrgId: 'org-123', details: expect.objectContaining({ tier: 'pro', billingOccurredAt: occurredAt }),
     }));
+  });
+
+  it('answers a stale retry 200 `skipped` without writing or auditing', async () => {
+    mockFindOneAndUpdate.mockResolvedValue(null); // the watermark refused it
+    mockFindById.mockResolvedValue(makeSaveableOrg({ tier: 'enterprise', parentOrgId: null, entitlementSyncedAt: new Date('2026-11-03T00:00:00Z') }));
+    const res = mockRes();
+    await runChain('put', '/entitlement-sync/:orgId', mockReq({ params: { orgId: 'org-123' }, body: { tier: 'pro', occurredAt }, user: billing }), res);
+
+    expect(mockSendSuccess).toHaveBeenCalledWith(res, 200, expect.objectContaining({ skipped: true }), 'Stale sync skipped');
+    expect(mockEmitQuotaAudit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a sync without `occurredAt` (400)', async () => {
+    const res = mockRes();
+    await runChain('put', '/entitlement-sync/:orgId', mockReq({ params: { orgId: 'org-123' }, body: { tier: 'pro' }, user: billing }), res);
+    expect(mockSendError).toHaveBeenCalledWith(res, 400, expect.stringContaining('occurredAt'), 'VALIDATION_ERROR');
+    expect(mockFindOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('refuses every user token, even a system-org superadmin\'s', async () => {

@@ -27,7 +27,7 @@ export interface SNSMessage {
 
 // SNS Signature Verification
 
-/** Pin signing cert URLs to the SNS-owned hostname pattern, not any *.amazonaws.com. */
+/** Pin signing-cert and SubscribeURL hosts to the SNS-owned pattern, not any *.amazonaws.com. */
 const SNS_CERT_HOST_RE = /^sns\.[a-z0-9-]+\.amazonaws\.com$/;
 
 /** Cap the body size we accept from the signing-cert endpoint (PEM files are ~2 KB). */
@@ -39,18 +39,19 @@ const HTTP_TIMEOUT_MS = 5000;
 /** In-process cache: cert URL → PEM. Certs rotate on a multi-year cadence. */
 const certCache = new Map<string, string>();
 
-/** Validate the signing certificate URL — must be HTTPS from sns.<region>.amazonaws.com. */
-function isValidCertUrl(certUrl: string): boolean {
+/** The URL when it is HTTPS on sns.<region>.amazonaws.com, else null. */
+function snsHostUrl(raw: string): URL | null {
   try {
-    const url = new URL(certUrl);
-    return (
-      url.protocol === 'https:'
-      && SNS_CERT_HOST_RE.test(url.hostname)
-      && url.pathname.endsWith('.pem')
-    );
+    const url = new URL(raw);
+    return url.protocol === 'https:' && SNS_CERT_HOST_RE.test(url.hostname) ? url : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Validate the signing certificate URL — must be an HTTPS `.pem` from sns.<region>.amazonaws.com. */
+function isValidCertUrl(certUrl: string): boolean {
+  return snsHostUrl(certUrl)?.pathname.endsWith('.pem') ?? false;
 }
 
 /** Cheap sanity check that a body looks like a PEM certificate before trusting/caching it. */
@@ -176,9 +177,15 @@ export async function verifySNSSignature(message: SNSMessage): Promise<boolean> 
 }
 
 /**
- * Confirm an SNS subscription by fetching the SubscribeURL.
+ * Confirm an SNS subscription by fetching the SubscribeURL. The URL arrives in
+ * a signed, topic-checked message, but it is still a server-side GET of a URL
+ * taken from a request body, so it is pinned to the SNS host like the signing
+ * cert — never an internal address.
  */
 export async function confirmSNSSubscription(subscribeUrl: string): Promise<void> {
+  if (!snsHostUrl(subscribeUrl)) {
+    throw new Error('SubscribeURL is not an HTTPS URL on an SNS host');
+  }
   return new Promise((resolve, reject) => {
     const req = https
       .get(subscribeUrl, (res) => {

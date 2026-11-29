@@ -53,8 +53,9 @@ import {
 import { config } from '../config/index.js';
 import { expandOrgScope } from '../helpers/org-hierarchy.js';
 import { toOrgId } from '../helpers/org-id.js';
+import { seatsUsedAcross } from '../helpers/seats.js';
 import { publishUsersRevocation } from '../helpers/session-revocation.js';
-import { Invitation, Organization, User, UserOrganization } from '../models/index.js';
+import { Organization, User, UserOrganization } from '../models/index.js';
 import type { PlanTier } from '../models/organization.js';
 import { withMongoTransaction } from '../utils/mongo-tx.js';
 
@@ -149,19 +150,6 @@ function expandOrgScopeInSession(orgId: string, session: ClientSession): Promise
 }
 
 /**
- * Pooled seat usage (distinct active humans + live pending invites) across
- * `orgIds`, the same count `seatCapacityAvailable` makes for one account.
- */
-async function seatUsageAcross(orgIds: string[], session?: ClientSession | null): Promise<number> {
-  const ids = orgIds.map(toOrgId);
-  const [memberIds, pendingEmails] = await Promise.all([
-    UserOrganization.distinct('userId', { organizationId: { $in: ids }, isActive: true }).session(session ?? null),
-    Invitation.distinct('email', { organizationId: { $in: ids }, status: 'pending', expiresAt: { $gt: new Date() } }).session(session ?? null),
-  ]);
-  return memberIds.length + pendingEmails.length;
-}
-
-/**
  * Whether `joiningOrgId` joining the account whose live subtree is `scope` puts
  * it over `seatLimit`. Refused only when the join ADDS seats past the cap: a
  * join whose people already hold seats in the account (or an account already
@@ -174,9 +162,9 @@ async function joiningExceedsCap(
   seatLimit: number,
   session: ClientSession,
 ): Promise<boolean> {
-  const after = await seatUsageAcross([...scope, joiningOrgId], session);
+  const after = await seatsUsedAcross([...scope, joiningOrgId], session);
   if (after <= seatLimit) return false;
-  const before = scope.length > 0 ? await seatUsageAcross(scope, session) : 0;
+  const before = scope.length > 0 ? await seatsUsedAcross(scope, session) : 0;
   return after > before;
 }
 
@@ -187,10 +175,10 @@ async function joiningExceedsCap(
  * which a move or restore just changed. Returns the ids for post-commit publish.
  */
 async function bumpSessionsScopedTo(orgId: string, session: ClientSession): Promise<Types.ObjectId[]> {
-  const [memberIds, pinned] = await Promise.all([
-    UserOrganization.distinct('userId', { organizationId: toOrgId(orgId), isActive: true }).session(session),
-    User.find({ lastActiveOrgId: String(orgId) }).select('_id').session(session).lean(),
-  ]);
+  // One read at a time: Mongoose leaves parallel operations on one
+  // transaction session undefined.
+  const memberIds = await UserOrganization.distinct('userId', { organizationId: toOrgId(orgId), isActive: true }).session(session);
+  const pinned = await User.find({ lastActiveOrgId: String(orgId) }).select('_id').session(session).lean();
   const byId = new Map<string, Types.ObjectId>();
   for (const id of memberIds as Types.ObjectId[]) byId.set(String(id), id);
   for (const u of pinned) byId.set(String(u._id), u._id as Types.ObjectId);

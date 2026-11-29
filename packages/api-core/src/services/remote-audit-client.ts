@@ -159,13 +159,13 @@ const RETRYABLE_4XX = new Set([408, 429]);
 
 /**
  * Client for POSTing audit events to the platform's `/audit/events` ingest
- * endpoint. Mints a fresh service token per call (5 min TTL)  there's no
+ * endpoint. Mints a fresh service token per call (5 min TTL) — there's no
  * meaningful caching benefit when emissions are sparse.
  */
 export interface RemoteAuditClient {
   /**
    * Fire-and-forget audit emission. Failures are logged at warn level but
-   * never thrown  the originating action (e.g. a plugin build) has its
+   * never thrown — the originating action (e.g. a plugin build) has its
    * own success/failure path that shouldn't get polluted by a flaky audit
    * downstream. When a {@link AuditSpool} is configured, an emission that
    * exhausts its live retries is buffered and re-delivered later instead of

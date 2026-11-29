@@ -8,6 +8,21 @@ import { z } from 'zod';
 
 const OperatorEnum = z.enum(RULE_OPERATORS);
 
+/** The refusal for an inverted effective window (a rule that is never in force). */
+export const INVERTED_WINDOW_MESSAGE = 'effectiveUntil must be on or after effectiveFrom';
+
+/** True when both bounds are set and `until` precedes `from`. Equal bounds are allowed. */
+export function isWindowInverted(
+  from: string | Date | null | undefined,
+  until: string | Date | null | undefined,
+): boolean {
+  return !!from && !!until && new Date(until).getTime() < new Date(from).getTime();
+}
+
+const windowOrdered = (v: { effectiveFrom?: string | null; effectiveUntil?: string | null }) =>
+  !isWindowInverted(v.effectiveFrom, v.effectiveUntil);
+const WINDOW_REFINEMENT = { message: INVERTED_WINDOW_MESSAGE, path: ['effectiveUntil'] };
+
 const ConditionSchema = z.object({
   field: z.string().min(1).max(100),
   operator: OperatorEnum,
@@ -34,7 +49,7 @@ export const ComplianceRuleCreateSchema = z.object({
   value: z.unknown().optional(),
   conditions: z.array(ConditionSchema).optional(),
   conditionMode: z.enum(RULE_CONDITION_MODES).default('all'),
-});
+}).refine(windowOrdered, WINDOW_REFINEMENT);
 
 export const ComplianceRuleUpdateSchema = z.object({
   name: z.string().min(1).max(255).optional(),
@@ -59,4 +74,6 @@ export const ComplianceRuleUpdateSchema = z.object({
    * PRECONDITION_FAILED); absent → last write wins.
    */
   expectedUpdatedAt: z.iso.datetime({ offset: true }).optional(),
-});
+// Both bounds in the body. A single bound is checked against the stored rule
+// in the update route, where that rule is loaded.
+}).refine(windowOrdered, WINDOW_REFINEMENT);

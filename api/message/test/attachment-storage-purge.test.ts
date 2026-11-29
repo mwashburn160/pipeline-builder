@@ -214,6 +214,50 @@ describe('generateThumbnail + key helpers', () => {
     expect(await generateThumbnail(Buffer.from(src), 'image/png')).toBeNull();
   });
 
+  /** A real PNG whose IHDR claims `w`x`h` (CRC fixed up so the header itself is valid). */
+  async function pngClaiming(w: number, h: number): Promise<Buffer> {
+    const { crc32 } = await import('node:zlib');
+    const buf = Buffer.from(await new Jimp({ width: 400, height: 400, color: 0x0000ffff }).getBuffer('image/png'));
+    buf.writeUInt32BE(w, 16);
+    buf.writeUInt32BE(h, 20);
+    // IHDR chunk: type+data are bytes 12..29, CRC at 29.
+    buf.writeUInt32BE(crc32(buf.subarray(12, 29)), 29);
+    return buf;
+  }
+
+  it('never DECODES a source whose header claims more pixels than the cap (decompression bomb)', async () => {
+    // A small file can declare a huge canvas; decoding it allocates w*h*4 bytes
+    // (60000x60000 is ~14 GB) before any downscale, so one upload could take the
+    // pod down. The header is read first and such a source is not thumbnailed.
+    const read = jest.spyOn(Jimp, 'read');
+    try {
+      expect(await generateThumbnail(await pngClaiming(60_000, 60_000), 'image/png')).toBeNull();
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('never decodes bytes that are not a PNG / JPEG / GIF, whatever type the client claimed', async () => {
+    // The content type is the uploader's claim; the decoder sniffs the bytes.
+    // A BMP labelled image/png would otherwise be decoded with no size check.
+    const bmp = Buffer.from(await new Jimp({ width: 800, height: 400, color: 0xff0000ff }).getBuffer('image/bmp'));
+    const read = jest.spyOn(Jimp, 'read');
+    try {
+      expect(await generateThumbnail(bmp, 'image/png')).toBeNull();
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('still thumbnails a JPEG and a GIF within the cap', async () => {
+    const jpeg = Buffer.from(await new Jimp({ width: 800, height: 400, color: 0xff0000ff }).getBuffer('image/jpeg'));
+    expect((await generateThumbnail(jpeg, 'image/jpeg'))?.contentType).toBe('image/jpeg');
+    const gif = Buffer.from(await new Jimp({ width: 800, height: 400, color: 0xff0000ff }).getBuffer('image/gif'));
+    expect((await generateThumbnail(gif, 'image/gif'))?.contentType).toBe('image/jpeg');
+  });
+
   it('returns null (never throws) on an undecodable buffer', async () => {
     expect(await generateThumbnail(Buffer.from('not an image'), 'image/png')).toBeNull();
   });

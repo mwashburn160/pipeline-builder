@@ -65,6 +65,15 @@ describe('callUpstream', () => {
       .rejects.toMatchObject({ kind: 'unreachable', message: 'ECONNREFUSED' });
   });
 
+  // The timeout signal also covers the body read: a backend that answers 200
+  // and then stalls (or a proxy that sends an HTML page) must land in the same
+  // category as any other unreachable backend, so reads still degrade.
+  it('classifies an unreadable / non-JSON 2xx body as unreachable', async () => {
+    fetchMock.mockResolvedValue(new Response('<html>gateway</html>', { status: 200 }));
+    await expect(callUpstream('http://x/', { backend: 'X', timeoutMs: 100 }))
+      .rejects.toMatchObject({ kind: 'unreachable' });
+  });
+
   it("does not parse the body with parse: 'none'", async () => {
     fetchMock.mockResolvedValue(new Response('', { status: 200 }));
     await expect(callUpstream('http://x/', { backend: 'X', timeoutMs: 100, parse: 'none' })).resolves.toBeUndefined();

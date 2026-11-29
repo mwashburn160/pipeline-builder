@@ -27,6 +27,9 @@ function FailureCell({ error }: { error?: string }) {
   );
 }
 
+/** The page sizes offered when the caller lets the size change. */
+const PAGE_SIZES = [10, 25, 50];
+
 export interface FailedJobsTableProps {
   /** The CURRENT server page of jobs (the queue listings are paged server-side). */
   jobs: FailedJob[];
@@ -70,6 +73,7 @@ export function FailedJobsTable({
 }: FailedJobsTableProps) {
   // Page-local triage: plugin-name search + a failure-category quick-chip
   // (DLQ tables only), over the rows on screen.
+  const pageSizeOptions = onPageSizeChange ? PAGE_SIZES : [pagination.limit];
   const [nameQuery, setNameQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   // Remediation builds (nightly CVE fixes) only — offered when the page has any.
@@ -319,13 +323,15 @@ export function FailedJobsTable({
           }}
         />
       </div>
-      {pagination.total > pagination.limit && (
+      {/* Shown while more than the SMALLEST size's worth exists: a size picked
+          above the total must still be changeable back. */}
+      {pagination.total > Math.min(...pageSizeOptions) && (
         <div className="mt-3">
           <Pagination
             pagination={pagination}
             onPageChange={onPageChange}
             onPageSizeChange={onPageSizeChange ?? (() => undefined)}
-            pageSizeOptions={onPageSizeChange ? [10, 25, 50] : [pagination.limit]}
+            pageSizeOptions={pageSizeOptions}
           />
         </div>
       )}

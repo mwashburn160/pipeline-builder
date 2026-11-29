@@ -697,6 +697,25 @@ describe('DELETE /subscriptions/:id/addons/:bundleId (remove)', () => {
     expect(mockSyncProviderAddons).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['POST', 'post', '/subscriptions/:id/addons', { body: { bundleId: 'seat_pack', quantity: 1 } }],
+    ['DELETE', 'delete', '/subscriptions/:id/addons/:bundleId', { params: { bundleId: 'seat_pack' } }],
+  ])('%s refuses to commit while a discount apply holds a LIVE claim (the floor it judged reads this composition)', async (_m, method, path, over) => {
+    withActiveSub(makeSubscription({ addons: [{ bundleId: 'seat_pack', quantity: 2 }] }));
+    const claim = { token: 't', discountId: 'disc_1', at: new Date() }; // held NOW
+    mockSubscriptionFindOneAndUpdate.mockImplementationOnce(async (filter: any, update: any) => {
+      const clauses = filter.$or as Array<Record<string, any>> | undefined;
+      // No claim clause at all = nothing stops the commit (the pre-fix guard).
+      const free = !clauses || clauses.some((c) => (c['metadata.discountApplyClaim']?.$exists === false && !claim)
+        || (c['metadata.discountApplyClaim.at']?.$lt && claim.at < c['metadata.discountApplyClaim.at'].$lt));
+      if (!free) return null;
+      return { ...loadedSub, addons: update.$set.addons };
+    });
+    await getHandler(method, path)(mockReq(over), mockRes());
+    expect(mockSendError).toHaveBeenCalledWith(expect.anything(), 409, expect.stringContaining('concurrently'), 'CONFLICT');
+    expect(mockSyncEntitlements).not.toHaveBeenCalled();
+  });
+
   it('removes the bundle, syncs, and returns 200', async () => {
     withActiveSub(makeSubscription({ addons: [{ bundleId: 'seat_pack', quantity: 2 }, { bundleId: 'bulk_operations', quantity: 1 }] }));
     await handler(mockReq({ params: { bundleId: 'seat_pack' } }), mockRes());

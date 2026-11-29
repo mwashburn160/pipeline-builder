@@ -65,4 +65,22 @@ describe('EditPluginModal library upgrade level', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(api.setPluginRemediationLevel).toHaveBeenCalledWith('terraform-plan', null));
   });
+  it('locks Save while the level is being saved, so a second click does not save it again', async () => {
+    api.getPluginById.mockReturnValue(ok({ plugin: { ...PLUGIN, updatedBy: 'u1', keywords: [], metadata: {}, env: {}, buildArgs: {}, installCommands: [], commands: [], secrets: [] } }));
+    api.getPluginRemediationSettings.mockReturnValue(SETTINGS());
+    let release: (v: unknown) => void = () => {};
+    api.setPluginRemediationLevel.mockReturnValue(new Promise((r) => { release = r; }));
+    render(<EditPluginModal plugin={PLUGIN as never} canPublish={false} onClose={() => {}} onSaved={() => {}} />);
+    const select = await screen.findByLabelText('Library upgrade level') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'patch' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(api.setPluginRemediationLevel).toHaveBeenCalledTimes(1));
+    // The level request is still out: Save is locked and the controls with it.
+    expect(screen.getByRole('button', { name: /Sav/ })).toBeDisabled();
+    expect(select).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Sav/ }));
+    expect(api.setPluginRemediationLevel).toHaveBeenCalledTimes(1);
+    release(await SETTINGS({ 'terraform-plan': 'patch' }));
+    await waitFor(() => expect(screen.getByText('Plugin updated successfully!')).toBeInTheDocument());
+  });
 });

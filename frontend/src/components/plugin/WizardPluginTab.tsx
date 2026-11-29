@@ -37,6 +37,9 @@ interface WizardPluginTabProps {
   onCreated: () => void;
   /** Callback to close the parent modal. */
   onClose: () => void;
+  /** Told when a create (its request, then its build) starts and stops running,
+   *  so the parent keeps this tab — and the build's SSE subscription — mounted. */
+  onBuildingChange?: (building: boolean) => void;
 }
 
 type Mode = 'create' | 'edit';
@@ -94,7 +97,7 @@ function envToText(env?: Record<string, string>): string {
  *    version, and Dockerfile aren't editable without a rebuild).
  * The no-AI, no-offline-ZIP path.
  */
-export default function WizardPluginTab({ canPublish, disabled, onCreated, onClose }: WizardPluginTabProps) {
+export default function WizardPluginTab({ canPublish, disabled, onCreated, onClose, onBuildingChange }: WizardPluginTabProps) {
   const [mode, setMode] = useState<Mode>('create');
 
   // Shared spec fields.
@@ -213,6 +216,12 @@ export default function WizardPluginTab({ canPublish, disabled, onCreated, onClo
 
   const isBuilding = requestId !== null && buildStatus === 'building';
   const isWorking = saving || isBuilding || prefilling;
+
+  // Queueing or building: the parent must not unmount this tab (a tab switch or
+  // Cancel would drop the build's progress and its completion refresh).
+  const createRunning = createM.pending || isBuilding;
+  const reportBuilding = useEffectEvent((building: boolean) => onBuildingChange?.(building));
+  useEffect(() => { reportBuilding(createRunning); }, [createRunning]);
 
   const unmountedRef = useUnmountedRef();
   // Monotonic token so a slower earlier selectPlugin() response can't prefill
@@ -344,6 +353,10 @@ export default function WizardPluginTab({ canPublish, disabled, onCreated, onClo
           <div className="alert-success"><p className="flex items-center gap-2"><CheckCircle className="w-4 h-4" />{success}</p></div>
         )}
         {buildStatus === 'failed' && lastEvent && <BuildFailureMessage event={lastEvent} />}
+        {buildStatus === 'failed' && (
+          // The form keeps what was entered: fix it and queue the build again.
+          <Button variant="secondary" onClick={() => setRequestId(null)}>Back to the form</Button>
+        )}
         {events.length > 0 && (
           <div className="rounded-lg border border-default bg-canvas p-3 max-h-64 overflow-y-auto">
             <p className="text-xs font-medium text-fg-muted mb-2">Build log</p>
@@ -373,6 +386,7 @@ export default function WizardPluginTab({ canPublish, disabled, onCreated, onClo
           <button
             key={m}
             type="button"
+            aria-pressed={mode === m}
             onClick={() => { if (isWorking || mode === m) return; setMode(m); resetSpec(); setError(null); setSuccess(null); }}
             disabled={isWorking}
             className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${

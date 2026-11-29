@@ -5,6 +5,7 @@ import {
   BUILD_IMAGE_MANIFEST_ACTION, BUILD_IMAGE_MANIFEST_STAGE, BUILD_IMAGE_STEP_KEY, createLogger, errorMessage, isSystemOrgId, MANAGED_TOOLCHAIN, scrubAwsIdentifiersFromString,
   type ToolchainResolvedVia,
 } from '@pipeline-builder/api-core';
+import { ACTIVE_DEPLOY_STATUSES } from '@pipeline-builder/api-core/pipeline-runners';
 import { deployedPipelineNames, pluginImageRepository, type StepManifestEntry } from '@pipeline-builder/pipeline-core';
 import {
   closePipelineExposures, drizzleListingSource, installModeFor, listingBlock, loadOrgInstallContext, reconcilePipelineExposures, runWithTenantContext, schema, withTenantTx,
@@ -639,6 +640,23 @@ class PipelineRegistryService {
       }
     }
     return { registered, inserted };
+  }
+
+  /**
+   * Whether a deploy of the pipeline through a runner is in flight (queued,
+   * delivering, deploying). Its job synthesizes the pipeline as it is NOW and
+   * must register the names the deploy was queued with, so the identity is
+   * frozen meanwhile, as it is once registered. Elevated read (run requests are
+   * the runner store's), confined to the org by the WHERE.
+   */
+  async deployInFlight(pipelineId: string, orgId: string): Promise<boolean> {
+    const Q = schema.pipelineRunRequest;
+    const [row] = await runWithTenantContext({ isSuperAdmin: true }, () => withTenantTx((tx) => tx
+      .select({ id: Q.id })
+      .from(Q)
+      .where(and(eq(Q.orgId, orgId), eq(Q.pipelineId, pipelineId), eq(Q.action, 'deploy'), inArray(Q.status, [...ACTIVE_DEPLOY_STATUSES])))
+      .limit(1)));
+    return row !== undefined;
   }
 
   /**

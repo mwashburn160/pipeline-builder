@@ -30,7 +30,6 @@
  * coverage that does not exist.
  */
 
-import { useState } from 'react';
 import { BellRing, Send, ShieldCheck, ShieldAlert, ShieldX } from 'lucide-react';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { PostureHeadline } from '@/components/ui/PostureHeadline';
@@ -41,6 +40,7 @@ import { RetryError } from '@/components/ui/RetryError';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
 import { useFetch } from '@/hooks/useFetch';
+import { useMutation } from '@/hooks/useMutation';
 import { formatError } from '@/lib/constants';
 import api from '@/lib/api';
 import type { OnCallStatus } from '@/types/observability';
@@ -135,36 +135,38 @@ function rowsFor(s: OnCallStatus): PostureRow[] {
 
 export function OnCallPagingPanel({ canManage }: { canManage: boolean }) {
   const toast = useToast();
-  const [testing, setTesting] = useState(false);
   const { data, loading, error, refetch } = useFetch(
     async (signal) => (await api.oncallStatus({ signal })).data,
     [],
   );
 
-  const onTest = async () => {
-    setTesting(true);
-    try {
-      const result = (await api.oncallTest()).data;
-      // `skipped` is a 200 and NOT a success — paging is off, so nothing left
-      // the building. Reporting it green is the one lie this panel must not tell.
-      if (result?.skipped) {
-        toast.info('Paging is disabled — nothing was sent');
-      } else if (result?.sent) {
-        toast.success('Test page accepted by the provider (not proof a phone rang)');
-      } else {
-        // Always a 200: the body carries the provider's refusal, and its HTTP
-        // status when it answered at all.
-        const reason = result?.error ?? 'The provider did not accept the test page';
-        toast.error(result?.status !== undefined ? `${reason} (HTTP ${result.status})` : reason);
+  // A `useMutation`: its lock is synchronous, so a double click sends ONE real
+  // page — a state flag disables the button only a render later.
+  const testPage = useMutation({
+    fn: async () => {
+      try {
+        const result = (await api.oncallTest()).data;
+        // `skipped` is a 200 and NOT a success — paging is off, so nothing left
+        // the building. Reporting it green is the one lie this panel must not tell.
+        if (result?.skipped) {
+          toast.info('Paging is disabled — nothing was sent');
+        } else if (result?.sent) {
+          toast.success('Test page accepted by the provider (not proof a phone rang)');
+        } else {
+          // Always a 200: the body carries the provider's refusal, and its HTTP
+          // status when it answered at all.
+          const reason = result?.error ?? 'The provider did not accept the test page';
+          toast.error(result?.status !== undefined ? `${reason} (HTTP ${result.status})` : reason);
+        }
+      } finally {
+        // The posture can change as a result — an empty routing key surfaces here.
+        void refetch();
       }
-    } catch (err) {
-      toast.error(formatError(err, 'Could not send a test page'));
-    } finally {
-      setTesting(false);
-      // The posture can change as a result — an empty routing key surfaces here.
-      void refetch();
-    }
-  };
+    },
+    errorFallback: 'Could not send a test page',
+    toast: { error: true },
+  });
+  const testing = testPage.pending;
 
   const h = data ? headline(data) : null;
 
@@ -177,7 +179,7 @@ export function OnCallPagingPanel({ canManage }: { canManage: boolean }) {
         <Button
           variant="ghost"
           size="xs"
-          onClick={() => void onTest()}
+          onClick={() => void testPage.run()}
           disabled={testing || loading}
           readOnly={!canManage}
           aria-label="Send a test page to the on-call"

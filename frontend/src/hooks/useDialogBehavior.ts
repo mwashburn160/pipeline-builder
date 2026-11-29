@@ -23,6 +23,32 @@ function focusableWithin(container: HTMLElement): HTMLElement[] {
 const openPanels: Array<RefObject<HTMLElement | null>> = [];
 
 /**
+ * Page-scroll lock shared by every open dialog. Counted, not saved-and-restored
+ * per dialog: with two open, each one's "previous" value was the other's
+ * `hidden`, so closing them out of order — or a modal unmounting together with
+ * the confirm it had open (React runs the parent's cleanup first) — restored
+ * `hidden` last and left the page unscrollable.
+ */
+let scrollLocks = 0;
+let overflowBeforeLock = '';
+
+function lockPageScroll(): () => void {
+  if (scrollLocks === 0) {
+    // Whatever the host page had set survives the dialog.
+    overflowBeforeLock = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  scrollLocks += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    scrollLocks -= 1;
+    if (scrollLocks === 0) document.body.style.overflow = overflowBeforeLock;
+  };
+}
+
+/**
  * The behaviour any overlay owes a keyboard or screen-reader user: focus moves
  * in on open, Tab cycles WITHIN the panel (never into the page behind), Escape
  * closes, the background can't scroll, and focus returns to whatever opened it.
@@ -32,7 +58,8 @@ const openPanels: Array<RefObject<HTMLElement | null>> = [];
  * the log-details drawer had every part except the Tab trap, so focus silently
  * walked into the log table behind it.
  *
- * Escape only closes the panel that CONTAINS focus, and stops other same-target
+ * Escape closes the panel that CONTAINS focus — or, when focus is in no open
+ * panel (fallen to <body>), the topmost one — and stops other same-target
  * listeners, so stacked overlays close one at a time (top first); Tab is
  * trapped by the topmost open overlay only (see `openPanels`).
  *
@@ -64,7 +91,13 @@ export function useDialogBehavior({ panelRef, onClose, initialFocusRef, active =
     if (!panel) return;
 
     if (e.key === 'Escape') {
-      if (panel.contains(document.activeElement)) {
+      // Focus can fall out of every panel (the focused control was removed or
+      // blurred, leaving it on <body>); the topmost panel then takes Escape,
+      // or the dialog could only be dismissed with the mouse.
+      const focused = document.activeElement;
+      const focusInNoPanel = !openPanels.some((r) => r.current?.contains(focused));
+      const topmost = openPanels[openPanels.length - 1] === panelRef;
+      if (panel.contains(focused) || (topmost && focusInNoPanel)) {
         e.stopImmediatePropagation();
         onCloseRef.current();
       }
@@ -124,13 +157,10 @@ export function useDialogBehavior({ panelRef, onClose, initialFocusRef, active =
     autoFocused.current = target ?? null;
     focusedInitial.current = !!preferred;
 
-    // Capture the prior value so whatever the host page had set survives;
-    // blindly resetting to '' would clobber a parent's intentional `hidden`.
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockPageScroll();
 
     return () => {
-      document.body.style.overflow = previousOverflow;
+      unlockScroll();
       // Only if still in the document: a re-render may have replaced the trigger
       // (.focus() on a detached node is a no-op but can throw under test runners).
       if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) previouslyFocused.focus();

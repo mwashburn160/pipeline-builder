@@ -49,7 +49,24 @@ export const updateAlertDestinationSchema = z.object({
   enabled: optionalBoolean,
 });
 
-type DashboardLayout = Record<string, { x: number; y: number; w: number; h: number }>;
+/** One grid coordinate (react-grid-layout cells): a whole, non-negative number. */
+const layoutCoord = z.number().int().min(0).max(10_000);
+/** Layout entries a dashboard may carry — the panel cap with room for keys the
+ *  editor has not pruned yet. */
+const LAYOUT_MAX_ENTRIES = dashboardMaxPanels * 4;
+/** `{ [panelKey]: {x, y, w, h, minW?, minH?} }` — stored verbatim and fed to
+ *  every viewer's grid, so nothing beyond the coordinates is accepted. */
+const dashboardLayoutSchema = z.record(
+  z.string().min(1).max(64),
+  z.object({
+    x: layoutCoord,
+    y: layoutCoord,
+    w: layoutCoord,
+    h: layoutCoord,
+    minW: layoutCoord.optional(),
+    minH: layoutCoord.optional(),
+  }).strict(),
+).refine((l) => Object.keys(l).length <= LAYOUT_MAX_ENTRIES, `may hold at most ${LAYOUT_MAX_ENTRIES} entries`);
 
 /** One panel's SHAPE. Whether its catalog key exists and is available to the
  *  caller is decided in the controller (it depends on who is asking). */
@@ -66,8 +83,12 @@ const dashboardPanelSchema = z.object({
 const dashboardFields = {
   description: z.string().min(1).max(dashboardMaxDescription).nullish(),
   visibility: z.enum(VISIBILITIES, { message: `must be one of: ${VISIBILITIES.join(', ')}` }).optional(),
-  /** Grid positions by panel; a non-object is ignored rather than refused. */
-  layoutJson: z.unknown().optional().transform((v) => (v && typeof v === 'object' ? v as DashboardLayout : undefined)),
+  /** Grid positions by panel; a non-object is ignored rather than refused, a
+   *  malformed object is refused. */
+  layoutJson: z.preprocess(
+    (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : undefined),
+    dashboardLayoutSchema.optional(),
+  ),
   panels: z.array(dashboardPanelSchema).max(dashboardMaxPanels, `exceeds the ${dashboardMaxPanels}-panel cap`).optional(),
 };
 
@@ -85,8 +106,13 @@ export const updateDashboardSchema = z.object({
 
 // Alert rules
 
+/** Longest alert-rule expression accepted. The PromQL rewriter splices once per
+ *  selector, so the expression must be bounded before it is tokenized. */
+const ALERT_RULE_EXPR_MAX = 4096;
+const alertRuleExpr = z.string({ message: 'is required' }).max(ALERT_RULE_EXPR_MAX, `must be <= ${ALERT_RULE_EXPR_MAX} chars`);
+
 const alertRuleFields = {
-  forDuration: z.string().optional(),
+  forDuration: z.string().max(32).optional(),
   severity: alertSeveritySchema.optional(),
   description: z.string().optional(),
   enabled: z.boolean().optional(),
@@ -96,7 +122,7 @@ const alertRuleFields = {
  *  to the org) by the alert-rule service after this shape check. */
 export const createAlertRuleSchema = z.object({
   name: z.string({ message: 'is required' }),
-  expr: z.string({ message: 'is required' }),
+  expr: alertRuleExpr,
   summary: z.string({ message: 'is required' }),
   ...alertRuleFields,
 });
@@ -104,7 +130,7 @@ export const createAlertRuleSchema = z.object({
 /** PUT /observability/alert-rules/:id — any subset of the same fields. */
 export const updateAlertRuleSchema = z.object({
   name: z.string().optional(),
-  expr: z.string().optional(),
+  expr: alertRuleExpr.optional(),
   summary: z.string().optional(),
   ...alertRuleFields,
 });

@@ -85,10 +85,11 @@ export function ImpersonationBanner({ className = '' }: ImpersonationBannerProps
     setStopping(true);
     try {
       await api.endImpersonation();
-    } finally {
-      // Always leave, even if ending on the server failed.
-      window.location.href = '/dashboard';
+    } catch {
+      // Leave regardless (below): the read-only session lives in this tab only,
+      // and navigating away drops it even when the server revoke failed.
     }
+    window.location.href = '/dashboard';
   }, []);
 
   if (!impersonating) return null;
@@ -141,6 +142,7 @@ export function ImpersonationBanner({ className = '' }: ImpersonationBannerProps
           </span>
         )}
         <button
+          type="button"
           onClick={() => void stop()}
           disabled={stopping}
           className="btn-secondary text-xs"

@@ -602,6 +602,23 @@ describe('POST /reports/events', () => {
       expect(mockSseSend).toHaveBeenCalledWith('acme', 'MESSAGE', 'execution-updated', expect.any(Object));
     });
 
+    const HEX = 'abcdef12-3456-4abc-8def-abcdef123456';
+    it('matches a pipeline id tagged in UPPER case: ingested, offered and retried as the registry\'s lower-case uuid', async () => {
+      mockIngestEvents
+        .mockResolvedValueOnce(result({ skipped: 1, unregisteredPipelineIds: [HEX] }))
+        .mockResolvedValueOnce(result({ inserted: 1, affectedOrgs: ['acme'], insertedPipelineIds: [HEX] }));
+      // The pipeline service answers the registered id as its uuid column reads: lower case.
+      mockRegisterFirstEvent.mockResolvedValueOnce([HEX]);
+
+      await getHandler()(ingestReq({ ...orgCaller, body: { events: [tagged(HEX.toUpperCase())] } }), res());
+
+      const first = (mockIngestEvents.mock.calls[0] as unknown[])[0] as Array<Record<string, unknown>>;
+      expect(first[0]!.pipelineId).toBe(HEX);
+      expect(mockRegisterFirstEvent).toHaveBeenCalledWith([{ pipelineId: HEX, region: 'us-east-1' }], ['acme', 'team-a']);
+      expect(mockIngestEvents).toHaveBeenCalledTimes(2);
+      expect(mockSendSuccess).toHaveBeenCalledWith(expect.anything(), 200, { inserted: 1, skipped: 0, total: 1 });
+    });
+
     it('re-ingests only the pipelines that registered; the rest stay skipped and counted', async () => {
       mockIngestEvents
         .mockResolvedValueOnce(result({ skipped: 2, unregisteredPipelineIds: [PID, PID2] }))
@@ -742,6 +759,11 @@ describe('POST /reports/events', () => {
       // environment — the execution has not reached a deploy stage yet.
       await lookupHandler()(lookupReq({ pipelineId: 'p-1' }), res());
       expect(mockLastDeployedCommit).toHaveBeenCalledWith('p-1', undefined, expect.anything());
+    });
+
+    it('looks an upper-case uuid up as the registry\'s lower-case one', async () => {
+      await lookupHandler()(lookupReq({ pipelineId: 'ABCDEF12-3456-4ABC-8DEF-ABCDEF123456' }), res());
+      expect(mockLastDeployedCommit).toHaveBeenCalledWith('abcdef12-3456-4abc-8def-abcdef123456', undefined, expect.anything());
     });
 
     it('narrows to one environment when given', async () => {

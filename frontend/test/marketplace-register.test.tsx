@@ -139,6 +139,19 @@ describe('getServerSideProps', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('an oversized body is cut off and reads as no token, instead of hanging the render', async () => {
+    // A destroyed stream emits `close` — never `end` or `error` — so the read
+    // has to settle on that too.
+    const r = new EventEmitter() as EventEmitter & { method: string; destroy: () => void };
+    r.method = 'POST';
+    r.destroy = jest.fn<AnyFn>(() => { setTimeout(() => r.emit('close'), 0); });
+    setTimeout(() => { r.emit('data', 'x'.repeat(1_000_001)); }, 0);
+    const timedOut = new Promise((resolve) => setTimeout(() => resolve('hung'), 500));
+    await expect(Promise.race([getServerSideProps(ctx(r)), timedOut])).resolves.toEqual({ props: { outcome: null } });
+    expect(r.destroy).toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('a request stream error reads as no token', async () => {
     const r = new EventEmitter() as EventEmitter & { method: string };
     r.method = 'POST';
@@ -216,6 +229,9 @@ describe('MarketplaceRegisterPage', () => {
   it('`already` and `error` outcomes render as terminal', () => {
     const { unmount } = render(<MarketplaceRegisterPage outcome={{ state: 'already' }} />);
     expect(screen.getByText(/already linked to an organization/)).toBeInTheDocument();
+    // One control, a link — not a button nested inside a link.
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
     unmount();
     render(<MarketplaceRegisterPage outcome={{ state: 'error', message: 'Could not reach AWS Marketplace.' }} />);
     expect(screen.getByText('Could not reach AWS Marketplace.')).toBeInTheDocument();

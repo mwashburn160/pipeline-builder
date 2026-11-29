@@ -32,5 +32,8 @@ export function runDeferredQuotaCheck(req: Request, res: Response, next: NextFun
   const check = res.locals?.[SLOT] as RequestHandler | undefined;
   if (!check) return next();
   delete res.locals[SLOT];
-  void check(req, res, next);
+  // The check is async (api-server `checkQuota`): a rejection — including a
+  // synchronous throw from the `next()` it calls — goes to Express's error
+  // handling rather than becoming an unhandled rejection.
+  void Promise.resolve(check(req, res, next)).catch(next);
 }

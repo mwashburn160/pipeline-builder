@@ -154,6 +154,23 @@ describe('parseGrypeReport', () => {
     expect(r.findings).toEqual([{ id: 'CVE-1', severity: 'critical', packageName: 'openssl', packageVersion: '1.0', ...pkg('openssl', '1.0'), fixedIn: [], kev: true }]);
   });
 
+  it('a second copy of the same package (another path) adds its location to the one finding', () => {
+    const other = { path: '/opt/app/node_modules/openssl/package.json', layerID: `sha256:${'c'.repeat(64)}` };
+    const second = { ...match('CVE-1', 'Critical'), artifact: { ...artifact('openssl', '1.0'), locations: [other] } };
+    const r = vs.parseGrypeReport(report(match('CVE-1', 'Critical'), second, match('CVE-1', 'Critical')));
+    expect(r.critical).toBe(1);
+    expect(r.findings).toHaveLength(1);
+    // Remediation patches every location it is told about; a dropped copy would
+    // survive the fix and fail verification as still present.
+    expect(r.findings[0]!.locations).toEqual([LOC, other]);
+  });
+
+  it('a later matcher with the package details a CPE-only match lacked makes the finding remediable', () => {
+    const cpeOnly = { ...match('CVE-1', 'Critical'), artifact: { ...artifact('openssl', '1.0'), purl: '', locations: null } };
+    const r = vs.parseGrypeReport(report(cpeOnly, match('CVE-1', 'Critical')));
+    expect(r.findings).toEqual([{ id: 'CVE-1', severity: 'critical', packageName: 'openssl', packageVersion: '1.0', ...pkg('openssl', '1.0'), fixedIn: [] }]);
+  });
+
   it('a clean report is all zeros', () => {
     expect(vs.parseGrypeReport(report())).toEqual({ critical: 0, high: 0, medium: 0, low: 0, criticalFixable: 0, highFixable: 0, findings: [] });
   });

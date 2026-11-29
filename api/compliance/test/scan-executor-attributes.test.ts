@@ -68,7 +68,7 @@ function scanResults(target: string, entities: unknown[]) {
   return [
     [{ id: 'scan-1', orgId: 'org-a', target, status: 'running', triggeredBy: 'manual', userId: 'u-1' }], // claim
     entities, // entity page (short → last page)
-    [], // totalEntities update
+    [{ id: 'scan-1' }], // totalEntities update (guarded on running)
     [{ status: 'running' }], // cancellation check
     [{ id: 'scan-1' }], // progress update
     [{ id: 'scan-1' }], // completed update

@@ -51,8 +51,13 @@ const SHADOWING_LABELS: Record<ConsumptionPolicy['shadowing'], string> = {
  */
 export function PolicyTab({ canManage }: { canManage: boolean }) {
   const toast = useToast();
-  const read = useFetch(async (signal): Promise<InstallPolicyResponse | null> =>
-    (await api.getInstallPolicy({ signal })).data ?? null, []);
+  // A reply without a policy is a failed read: returning null left the tab on
+  // its loading line for good, with no Retry.
+  const read = useFetch(async (signal): Promise<InstallPolicyResponse> => {
+    const res = await api.getInstallPolicy({ signal });
+    if (!res.data) throw new Error(res.message || 'Could not load the plugin policy');
+    return res.data;
+  }, []);
   const data = read.data;
   const [draft, setDraft] = useState<ConsumptionPolicy | null>(null);
   const [blockInput, setBlockInput] = useState('');

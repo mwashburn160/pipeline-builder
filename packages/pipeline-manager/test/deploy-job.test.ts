@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
-  DEPLOY_JOB_PROTOCOL_VERSION, deployGrantEncryptionContext, runnerDeployPath,
+  DEPLOY_JOB_PROTOCOL_VERSION, deployGrantEncryptionContext, MIN_CDK_BOOTSTRAP_VERSION, runnerDeployPath,
 } from '@pipeline-builder/api-core/pipeline-runners';
 
 const WORK = mkdtempSync(join(tmpdir(), 'pm-deploy-job-'));
@@ -27,7 +27,7 @@ process.env.HOME = WORK;
 process.env.CLI_CONFIG_PATH = join(WORK, 'none.yml');
 afterAll(() => rmSync(WORK, { recursive: true, force: true }));
 
-const { runDeployJob, deployJobCommand, MIN_CDK_BOOTSTRAP_VERSION } = await import('../src/commands/deploy-job.js');
+const { runDeployJob, deployJobCommand } = await import('../src/commands/deploy-job.js');
 type DeployJobDeps = import('../src/commands/deploy-job.js').DeployJobDeps;
 type StackState = import('../src/commands/deploy-job.js').StackState;
 const { Command } = await import('commander');

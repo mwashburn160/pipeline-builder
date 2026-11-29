@@ -6,6 +6,7 @@ import { ORG_ROLES } from '@pipeline-builder/api-core/wire-vocabulary';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { EMAIL_PATTERN } from './email-address.js';
+import { parseExpiresInSeconds } from './expires-in.js';
 import { config } from '../config/index.js';
 import { GRANTABLE_ORG_ROLES } from '../constants/member-roles.js';
 import { ORG_SLUG_MAX, ORG_SLUG_MIN, ORG_SLUG_PATTERN, ORG_SLUG_PATTERN_MESSAGE } from '../constants/org-slug.js';
@@ -602,8 +603,9 @@ export const keyRotateSchema = z.object({
   /** Blank means "keep the presented key's name". */
   name: z.unknown().optional().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 100) : undefined)),
   expiresIn: z.union([z.number(), z.string()]).optional()
-    .transform((v) => (v === undefined ? undefined : Number.parseInt(String(v), 10)))
-    .refine((v) => v === undefined || Number.isFinite(v), 'must be a positive integer (seconds)'),
+    .transform((v) => (v === undefined ? undefined : parseExpiresInSeconds(v)))
+    .refine((v) => v !== null, 'must be a positive integer (seconds)')
+    .transform((v) => v ?? undefined),
 });
 
 /** POST /auth/key/revoke — retire a sibling key with the live one. */

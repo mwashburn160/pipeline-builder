@@ -212,14 +212,14 @@ describe('adoptServiceAccountKey', () => {
 
   beforeEach(() => { jest.spyOn(console, 'log').mockImplementation(() => undefined); });
 
-  it('verifies, rotates and retires the pasted key — with NO step-up anywhere', async () => {
+  it('verifies and rotates the pasted key — with NO step-up anywhere — and leaves retiring it to the caller', async () => {
     const { client, posts } = adoptClient();
     const got = await adoptServiceAccountKey({ client, ...OPTS });
-    expect(posts.map((p) => p.url)).toEqual(['/api/auth/token/exchange', '/api/auth/key/rotate', '/api/auth/key/revoke']);
+    // No revoke here: the caller retires the pasted key only once the fresh
+    // one is stored, so a failed secret write never leaves no working key.
+    expect(posts.map((p) => p.url)).toEqual(['/api/auth/token/exchange', '/api/auth/key/rotate']);
     expect(posts.some((p) => p.url === '/api/auth/step-up' || p.headers?.['X-Step-Up-Token'])).toBe(false);
     expect(posts[1]!.body).toEqual({ key: 'pb_sa_pasted', name: OPTS.keyName, expiresIn: OPTS.expiresInSeconds });
-    // The pasted key is retired BY the fresh one.
-    expect(posts[2]!.body).toEqual({ key: 'pb_sa_fresh', keyId: 'k-pasted' });
     // What is stored is the fresh key, never the pasted string.
     expect(got).toEqual({
       key: 'pb_sa_fresh',
@@ -229,6 +229,7 @@ describe('adoptServiceAccountKey', () => {
       organizationId: 'acme',
       expiresAt: '2026-12-18T00:00:00.000Z',
       scope: 'reporting:ingest',
+      replacedKeyId: 'k-pasted',
     });
   });
 
@@ -259,19 +260,6 @@ describe('adoptServiceAccountKey', () => {
     const { client } = adoptClient();
     (client.post as jest.Mock).mockImplementationOnce(async () => { throw new Error('401 Unauthorized'); });
     await expect(adoptServiceAccountKey({ client, ...OPTS })).rejects.toThrow(/refused the key.*revoked or expired/);
-  });
-
-  it('a failed retire of the pasted key only warns — the fresh key is already minted', async () => {
-    const { client } = adoptClient();
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const post = client.post as jest.Mock<AnyFn>;
-    const real = post.getMockImplementation()!;
-    post.mockImplementation(async (url: unknown, ...rest: unknown[]) => {
-      if (url === '/api/auth/key/revoke') throw new Error('boom');
-      return real(url, ...rest);
-    });
-    await expect(adoptServiceAccountKey({ client, ...OPTS })).resolves.toMatchObject({ key: 'pb_sa_fresh' });
-    expect(warn.mock.calls.flat().join(' ')).toContain('Could not retire the pasted key (k-pasted)');
   });
 });
 

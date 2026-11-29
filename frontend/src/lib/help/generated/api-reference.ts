@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 2ac1619bc34b8aadb11e7b718dbc94355ea989e4c56cbcb1415a19e4cdef1807
+// SOURCE-SHA256: f93d46a259c59ace525cd32d42309ea8a53a005b68c6278493c55dbc231981c3
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -249,12 +249,12 @@ export const apiReferenceTopic: HelpTopic = {
             [
               "POST",
               "/pipelines",
-              "Create pipeline. organization (top-level and in props) may be omitted: it is always the caller's org identity (GET /pipelines/identity), and a different one is refused with 400 PIPELINE_ORGANIZATION_MISMATCH. The project (its resolved value) must start with a letter or digit, hold only letters, digits, -, _ and ., and be short enough for the derived CodePipeline name (<organization>-<project>-pipeline, at most 100 characters; the stack name is truncated to 128): 400 PIPELINE_NAME_INVALID with details.field and details.maxLength; an explicit pipelineName must be a CodePipeline name. A project whose slot (non-alphanumerics → _, lowercased) holds a pipeline with a different project (spring-boot vs spring_boot) is 409 PIPELINE_PROJECT_COLLISION; ?upsert=true that would change a registered pipeline's names is 409 PIPELINE_IDENTITY_FROZEN. A plugin reference with publisher that isn't installed, is blocked by the org's consumption policy or can't resolve → 400 with the per-step reasons; the plugin contract is checked for listed versions too"
+              "Create pipeline. organization (top-level and in props) may be omitted: it is always the caller's org identity (GET /pipelines/identity), and a different one is refused with 400 PIPELINE_ORGANIZATION_MISMATCH. The project (its resolved value) must start with a letter or digit, hold only letters, digits, -, _ and ., and be short enough for the derived CodePipeline name (<organization>-<project>-pipeline, at most 100 characters; the stack name is truncated to 128): 400 PIPELINE_NAME_INVALID with details.field and details.maxLength; an explicit pipelineName must be a CodePipeline name. A project whose slot (non-alphanumerics → _, lowercased) holds a pipeline with a different project (spring-boot vs spring_boot) is 409 PIPELINE_PROJECT_COLLISION; ?upsert=true that would change a registered (or runner-deploying) pipeline's names is 409 PIPELINE_IDENTITY_FROZEN. A plugin reference with publisher that isn't installed, is blocked by the org's consumption policy or can't resolve → 400 with the per-step reasons; the plugin contract is checked for listed versions too"
             ],
             [
               "PUT",
               "/pipelines/:id",
-              "Update pipeline (same plugin-reference checks as create). The organization is fixed (400 PIPELINE_ORGANIZATION_MISMATCH; omitted in props, the stored one is kept) and so is the project (400 PIPELINE_PROJECT_IMMUTABLE, case aside). Once the pipeline has a registry row, any change to its CodePipeline or stack name — a rename, a {{ … }} project resolving differently — is 409 PIPELINE_IDENTITY_FROZEN (details.current, details.next): a new stack would be deployed and the old one orphaned"
+              "Update pipeline (same plugin-reference checks as create). The organization is fixed (400 PIPELINE_ORGANIZATION_MISMATCH; omitted in props, the stored one is kept) and so is the project (400 PIPELINE_PROJECT_IMMUTABLE, case aside). Once the pipeline has a registry row, or while a runner deploy of it is in flight, any change to its CodePipeline or stack name — a rename, a {{ … }} project resolving differently — is 409 PIPELINE_IDENTITY_FROZEN (details.current, details.next, details.lock): a new stack would be deployed and the old one orphaned"
             ],
             [
               "DELETE",
@@ -1166,7 +1166,7 @@ export const apiReferenceTopic: HelpTopic = {
             [
               "PUT",
               "/quotas/entitlement-sync/:orgId",
-              "Internal (callers: billing): the billing → quota entitlement sync, same body as PUT /quotas/:orgId"
+              "Internal (callers: billing): the billing → quota entitlement sync. Body: tier / quotas (as PUT /quotas/:orgId) plus a required occurredAt (ISO); a push older than the last one applied answers 200 { skipped: true } and writes nothing"
             ],
             [
               "POST",

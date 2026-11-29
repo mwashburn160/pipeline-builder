@@ -13,6 +13,7 @@ import { mockConfig } from './helpers/config-mock.js';
 jest.unstable_mockModule('../src/config/index.js', () => mockConfig());
 
 const v = await import('../src/utils/validation.js');
+const { parseExpiresInSeconds } = await import('../src/utils/expires-in.js');
 
 function res() {
   const r: any = {};
@@ -35,6 +36,29 @@ describe('access-key bodies', () => {
   it('trims the key and name, and parses expiresIn from a string', () => {
     expect(v.keyRotateSchema.parse({ key: ' pb_sa_x ', name: '  ', expiresIn: '3600' }))
       .toEqual({ key: 'pb_sa_x', name: undefined, expiresIn: 3600 });
+  });
+});
+
+describe('expiresIn — whole seconds, or nothing', () => {
+  // `parseInt` read the leading digits of anything: `'3600abc'` became 3600,
+  // `1.5` became 1 and `1e21` (String '1e+21') became 1 — a typo minted a
+  // credential with a lifetime nobody asked for instead of being refused.
+  it('accepts a positive integer, as a number or a digit string', () => {
+    expect(parseExpiresInSeconds(3600)).toBe(3600);
+    expect(parseExpiresInSeconds('3600')).toBe(3600);
+    expect(parseExpiresInSeconds(' 60 ')).toBe(60);
+  });
+
+  it('refuses anything that is not a whole number of seconds', () => {
+    for (const bad of ['3600abc', '1.5', 1.5, 1e21, '1e3', '', '-5', 0, -1, null, true, [60], {}]) {
+      expect(parseExpiresInSeconds(bad)).toBeNull();
+    }
+  });
+
+  it('keyRotateSchema refuses a trailing-garbage expiresIn', () => {
+    const r = res();
+    expect(v.validateBody(v.keyRotateSchema, { key: 'pb_sa_x', expiresIn: '3600abc' }, r, v.ACCESS_KEY_BODY_CODES)).toBeNull();
+    expect(r.json.mock.calls[0][0]).toMatchObject({ code: 'INVALID_EXPIRES_IN' });
   });
 });
 

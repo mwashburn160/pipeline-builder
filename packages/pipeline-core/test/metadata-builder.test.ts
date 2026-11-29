@@ -77,6 +77,9 @@ describe('metadataForCodeBuildStep', () => {
     it.each([
       [{ Effect: 'Allow', Action: '*', Resource: '*' }],
       [{ Effect: 'Allow', Action: ['iam:*'], Resource: ['*'] }],
+      // NotAction / NotResource invert the grant: "everything except X".
+      [{ Effect: 'Allow', NotAction: ['iam:DeleteUser'], Resource: '*' }],
+      [{ Effect: 'Allow', Action: 'iam:*', NotResource: 'arn:aws:iam::123456789012:role/x' }],
     ])('refuses an admin-equivalent statement %j', (stmt) => {
       expect(() => metadataForCodeBuildStep({ [KEY]: [stmt] } as never)).toThrow(/admin-equivalent/);
     });

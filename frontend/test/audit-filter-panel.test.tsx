@@ -44,6 +44,12 @@ describe('AuditFilterPanel', () => {
     expect(screen.getByLabelText(/created on or before/i)).toHaveAttribute('min', '2026-01-01');
   });
 
+  it('names each date input starting with its visible label (WCAG 2.5.3 Label in Name)', () => {
+    render(<AuditFilterPanel filters={noFilters} onChange={() => {}} isSuperAdmin={false} />);
+    expect(screen.getByLabelText(/created on or after/i)).toHaveAccessibleName(/^From\b/);
+    expect(screen.getByLabelText(/created on or before/i)).toHaveAccessibleName(/^To\b/);
+  });
+
   it('renders current values, treating a missing key as empty', () => {
     render(<AuditFilterPanel filters={{ roleId: 'role-9' }} onChange={() => {}} isSuperAdmin={false} />);
     expect(screen.getByLabelText(/filter by role id/i)).toHaveValue('role-9');

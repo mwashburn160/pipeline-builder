@@ -648,6 +648,14 @@ describe('Listing state', () => {
     expect(pageToast.success).toHaveBeenCalledWith('Queued a re-sign of 7 published images');
   });
 
+  it('opens a listed listing\'s public page in a new tab without leaking the console URL as referrer', async () => {
+    api.listEcosystemListings.mockResolvedValue({ success: true, data: { listings: [{ ...ecoListing, state: 'listed' }] } });
+    render(<ListingStatePanel can={canAll} />);
+    const link = await screen.findByRole('link', { name: /public page/i });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link.getAttribute('rel')?.split(' ')).toEqual(expect.arrayContaining(['noopener', 'noreferrer']));
+  });
+
   it('filters by state', async () => {
     render(<ListingStatePanel can={canAll} />);
     await screen.findByTestId('eco-listing-eslint');

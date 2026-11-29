@@ -37,6 +37,20 @@ interface ExemptionManagerProps {
   sessionReadOnly?: boolean;
 }
 
+/**
+ * A CSV `expiresAt` cell as the ISO instant the API takes: a bare `YYYY-MM-DD`
+ * is the end of that day in the viewer's zone; any other parseable date is its
+ * instant. Null when the cell is not a date.
+ */
+function toExpiryInstant(cell: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cell)) {
+    const iso = localDayEndIso(cell);
+    return Number.isNaN(Date.parse(iso)) ? null : iso;
+  }
+  const ms = Date.parse(cell);
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
 export default function ExemptionManager({ readOnly = false, sessionReadOnly = false }: ExemptionManagerProps) {
   const canRequest = !sessionReadOnly;
   const toast = useToast();
@@ -164,7 +178,7 @@ export default function ExemptionManager({ readOnly = false, sessionReadOnly = f
 
   // Bulk-import exemptions from a user-uploaded CSV.
   // Required columns: ruleId, entityType, entityId, reason.
-  // Optional: entityName, expiresAt (ISO datetime).
+  // Optional: entityName, expiresAt (a YYYY-MM-DD day or an ISO date-time).
   // Caps at 500 rows server-side; entityType is validated here before send.
   const REQUIRED_COLS = ['ruleId', 'entityType', 'entityId', 'reason'];
   const handleBulkImport = async (file: File) => {
@@ -193,6 +207,11 @@ export default function ExemptionManager({ readOnly = false, sessionReadOnly = f
       // pipeline's id — reported as created, and never exempting the pipeline. Trim and case-fold, and refuse the file
       // rather than guess.
       const badType: number[] = [];
+      // expiresAt goes to `z.string().datetime()` (UTC `Z` only), so one bare
+      // day or offset form failed the WHOLE file. A bare day means the END of
+      // that local day (as the extend form does); any other parseable date is
+      // normalised to its ISO instant; anything else refuses the file by row.
+      const badExpiry: number[] = [];
       const parsedExemptions = parsed.rows
         .map((r, i) => ({ r, row: i + 2 })) // +2: 1-based, after the header
         .flatMap(({ r, row }) => {
@@ -202,13 +221,16 @@ export default function ExemptionManager({ readOnly = false, sessionReadOnly = f
           if (!ruleId || !entityId || !reason) return [];
           const entityType = (r.entityType ?? '').trim().toLowerCase();
           if (entityType !== 'plugin' && entityType !== 'pipeline') badType.push(row);
+          const expiresRaw = r.expiresAt?.trim();
+          const expiresAt = expiresRaw ? toExpiryInstant(expiresRaw) ?? undefined : undefined;
+          if (expiresRaw && !expiresAt) badExpiry.push(row);
           return [{
             ruleId,
             entityType: entityType as 'plugin' | 'pipeline',
             entityId,
             entityName: r.entityName?.trim() || undefined,
             reason,
-            expiresAt: r.expiresAt?.trim() || undefined,
+            expiresAt,
           }];
         });
 
@@ -216,6 +238,14 @@ export default function ExemptionManager({ readOnly = false, sessionReadOnly = f
         setBulkError(
           `entityType must be "plugin" or "pipeline" — check row(s) ${badType.slice(0, 10).join(', ')}`
           + `${badType.length > 10 ? ` and ${badType.length - 10} more` : ''}. Nothing was imported.`,
+        );
+        return;
+      }
+
+      if (badExpiry.length > 0) {
+        setBulkError(
+          `expiresAt must be a date (YYYY-MM-DD) or an ISO date-time — check row(s) ${badExpiry.slice(0, 10).join(', ')}`
+          + `${badExpiry.length > 10 ? ` and ${badExpiry.length - 10} more` : ''}. Nothing was imported.`,
         );
         return;
       }

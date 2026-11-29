@@ -32,6 +32,7 @@ import { apiKeyService, userProfileService } from '../services/index.js';
 import { authFromClaims } from '../services/session/access-tokens.js';
 import { findRefreshSession, issueTokens, renewSessionTokens } from '../services/session/refresh-sessions.js';
 import type { AccessTokenPayload } from '../types/index.js';
+import { parseExpiresInSeconds } from '../utils/expires-in.js';
 
 /**
  * The scope a new credential may carry, given the caller's own token.
@@ -117,10 +118,11 @@ export const generateToken = withController('Generate token', async (req, res) =
   const MAX_EXPIRES_IN = 365 * 24 * 60 * 60;
   let expiresIn: number | undefined;
   if (req.body?.expiresIn !== undefined) {
-    expiresIn = parseInt(req.body.expiresIn, 10);
-    if (isNaN(expiresIn) || expiresIn < 1) {
+    const parsed = parseExpiresInSeconds(req.body.expiresIn);
+    if (parsed === null) {
       return sendError(res, 400, 'expiresIn must be a positive integer (seconds)', 'INVALID_EXPIRES_IN');
     }
+    expiresIn = parsed;
     if (expiresIn > MAX_EXPIRES_IN) {
       return sendError(res, 400, `expiresIn must not exceed ${MAX_EXPIRES_IN} seconds (365 days)`, 'EXPIRES_IN_TOO_LARGE');
     }
@@ -290,10 +292,11 @@ export const createAccessKey = withController('Create access key', async (req, r
   const DEFAULT_EXPIRES_IN = 90 * 24 * 60 * 60;
   let expiresIn = DEFAULT_EXPIRES_IN;
   if (req.body?.expiresIn !== undefined) {
-    expiresIn = parseInt(req.body.expiresIn, 10);
-    if (isNaN(expiresIn) || expiresIn < 1) {
+    const parsed = parseExpiresInSeconds(req.body.expiresIn);
+    if (parsed === null) {
       return sendError(res, 400, 'expiresIn must be a positive integer (seconds)', 'INVALID_EXPIRES_IN');
     }
+    expiresIn = parsed;
     if (expiresIn > MAX_EXPIRES_IN) {
       return sendError(res, 400, `expiresIn must not exceed ${MAX_EXPIRES_IN} seconds (365 days)`, 'EXPIRES_IN_TOO_LARGE');
     }

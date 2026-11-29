@@ -341,30 +341,36 @@ export function buildSecretValue(provisioned: ProvisionedKey, platformUrl: strin
 }
 
 /**
- * Retire the credential this run replaced — AFTER the new one is stored, never
- * before. A failure here leaves a superfluous key that expires on its own;
- * doing it in the other order would leave the secret naming a revoked key if
- * the write failed.
+ * Retire the credentials this run replaced — the key the secret named before
+ * (`previous`, when it is on the same account) and, with `--from-key`, the
+ * pasted key (`adoptedKeyId`) — AFTER the new one is stored, never before. A
+ * failure here leaves a superfluous key that expires on its own; doing it in
+ * the other order would leave no working key if the write failed.
  */
 export async function retirePreviousKey(
   client: ApiClient,
   provisioned: ProvisionedKey,
   previous: { keyId?: string; serviceAccountId?: string },
+  adoptedKeyId?: string,
 ): Promise<void> {
-  if (!previous.keyId || previous.serviceAccountId !== provisioned.serviceAccountId) return;
-  if (previous.keyId === provisioned.keyId) return;
-  try {
-    // The NEW key retires its sibling (`/auth/key/revoke`) — the key is the
-    // authority, so this needs no step-up and works for an account with no
-    // password, the same way the rotation Lambda retires its predecessor.
-    await revokeSiblingKey(client, provisioned.key, previous.keyId);
-    printSuccess(`Retired the previous key (${previous.keyId})`);
-  } catch (err) {
-    printWarning(
-      `Stored the new key, but could not revoke the previous one (${previous.keyId}): `
-      + `${errorMessage(err)}. It expires on its own; revoke it from `
-      + 'Settings → Service accounts if you want it gone now.',
-    );
+  const replaced = new Set<string>();
+  if (previous.keyId && previous.serviceAccountId === provisioned.serviceAccountId) replaced.add(previous.keyId);
+  if (adoptedKeyId) replaced.add(adoptedKeyId);
+  replaced.delete(provisioned.keyId);
+  for (const keyId of replaced) {
+    try {
+      // The NEW key retires its sibling (`/auth/key/revoke`) — the key is the
+      // authority, so this needs no step-up and works for an account with no
+      // password, the same way the rotation Lambda retires its predecessor.
+      await revokeSiblingKey(client, provisioned.key, keyId);
+      printSuccess(`Retired the ${keyId === adoptedKeyId ? 'pasted' : 'previous'} key (${keyId})`);
+    } catch (err) {
+      printWarning(
+        `Stored the new key, but could not revoke the ${keyId === adoptedKeyId ? 'pasted' : 'previous'} one (${keyId}): `
+        + `${errorMessage(err)}. It expires on its own; revoke it from `
+        + 'Settings → Service accounts if you want it gone now.',
+      );
+    }
   }
 }
 
@@ -532,6 +538,8 @@ export function storeToken(program: Command): void {
         const keyName = `${accountName}-${new Date().toISOString().slice(0, 10)}`;
         const fromKey = options.fromKey as string | undefined;
         let provisioned: ProvisionedKey;
+        // --from-key: the pasted key, retired once its replacement is stored.
+        let adoptedKeyId: string | undefined;
         let client: ApiClient;
         if (fromKey) {
           // ADOPT a key issued in the web UI. Every call is authorised by the key
@@ -540,9 +548,10 @@ export function storeToken(program: Command): void {
           const rawKey = readKeyInput(fromKey);
           printSection('Adopt Service-Account Key');
           client = await createAuthenticatedClientAsync(options);
-          provisioned = await adoptServiceAccountKey({
+          const adopted = await adoptServiceAccountKey({
             client, rawKey, accountName, ...(keyScope ? { scope: keyScope } : {}), expiresInSeconds, keyName,
           });
+          ({ replacedKeyId: adoptedKeyId, ...provisioned } = adopted);
         } else {
           // The key writes are step-up gated even when PLATFORM_TOKEN is set. Decide
           // HOW before any call, so a CI run without a password fails here with
@@ -608,7 +617,7 @@ export function storeToken(program: Command): void {
 
         const arn = await getSecretArn(secretName, aws);
 
-        await retirePreviousKey(client, provisioned, previous);
+        await retirePreviousKey(client, provisioned, previous, adoptedKeyId);
 
         // Optionally install the once-a-day rotation stack so this key never lapses.
         let scheduleExpression: string | undefined;

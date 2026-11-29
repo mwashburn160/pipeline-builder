@@ -73,6 +73,14 @@ describe('GeneratedConfigReview', () => {
     expect(screen.getByText('Synth plugin: cdk-synth')).toBeInTheDocument();
     expect(screen.getByText('Ready to submit')).toBeInTheDocument();
     expect(screen.getByText('extra')).toBeInTheDocument();
+    // The modal's submit buttons are "Create only" / "Create and deploy" — the hint names them.
+    expect(screen.getByText(/Create only/)).toHaveTextContent('Click "Create only" or "Create and deploy" to submit, or regenerate.');
+  });
+
+  it('stacks the project and organization fields on a phone', () => {
+    render(<GeneratedConfigReview {...props} generating={false} />);
+    const grid = screen.getByLabelText('Project').closest('.grid') as HTMLElement;
+    expect(grid).toHaveClass('grid-cols-1', 'sm:grid-cols-2');
   });
 
   it('shows the organization read-only: it is the org identity, not a choice', () => {

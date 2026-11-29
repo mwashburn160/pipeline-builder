@@ -50,6 +50,21 @@ describe('compactCreditLedger', () => {
     expect(totals(out, 'promo:x')).toEqual({ cents: 1000, grants: 10 });
   });
 
+  // A clawed-back row is a tombstone counting ZERO grants but keeping the cents
+  // the customer already spent. When every folded row was one, the carry used to
+  // be skipped (grantCount 0) and the fold then dereferenced the missing carry —
+  // a TypeError that the fail-soft caller swallowed on every pass, so the ledger
+  // stopped being bounded for good.
+  it('folds rows that are ALL clawback tombstones, keeping their spent cents', () => {
+    const tombstones = Array.from({ length: 3 }, (_, i) => ({ ...periodic('promo:x', i + 1, 40), grantCount: 0, clawedBackAt: new Date() }));
+    const live = Array.from({ length: 3 }, (_, i) => periodic('promo:x', i + 4, 100));
+    const out = compactCreditLedger([...tombstones, ...live], 3);
+
+    expect(out).toHaveLength(4);
+    expect(out.find((r) => r.dedupeKey === 'compacted:promo:x')).toMatchObject({ cents: 120, grantCount: 0 });
+    expect(totals(out, 'promo:x')).toEqual({ cents: 420, grants: 3 });
+  });
+
   it('is idempotent — re-compacting a compacted ledger changes nothing', () => {
     const rows = Array.from({ length: 8 }, (_, i) => periodic('promo:x', i + 1));
     const once = compactCreditLedger(rows, 3);

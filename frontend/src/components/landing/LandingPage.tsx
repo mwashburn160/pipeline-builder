@@ -11,11 +11,6 @@ import { SignInCard } from '@/components/auth/SignInCard';
 import { DOCS_SITE_URL } from '@/lib/public-directory/links';
 
 // ---------------------------------------------------------------------------
-// Animation
-// ---------------------------------------------------------------------------
-
-
-// ---------------------------------------------------------------------------
 // Nav
 // ---------------------------------------------------------------------------
 
@@ -47,20 +42,27 @@ function NavBar() {
           <a href={DOCS_SITE_URL} rel="noopener noreferrer" className="hidden sm:inline-flex text-sm font-medium text-fg-muted hover:text-fg px-2 py-1.5">
             Docs
           </a>
-          <button onClick={toggleDark} className="p-2 text-fg-muted hover:text-fg transition-colors" aria-label="Dark mode" aria-pressed={isDark}>
+          <button type="button" onClick={toggleDark} className="p-2 text-fg-muted hover:text-fg transition-colors" aria-label="Dark mode" aria-pressed={isDark}>
             {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
           <LinkButton href="/auth/register" className="hidden sm:inline-flex text-sm px-4 py-1.5">
             Get Started
           </LinkButton>
-          <button onClick={() => setMobileOpen(!mobileOpen)} className="sm:hidden p-2 text-fg-muted" aria-label="Menu">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(!mobileOpen)}
+            className="sm:hidden p-2 text-fg-muted"
+            aria-label="Menu"
+            aria-expanded={mobileOpen}
+            aria-controls="landing-mobile-menu"
+          >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
       {/* Mobile menu */}
       {mobileOpen && (
-        <div className="sm:hidden border-t border-default bg-surface px-6 py-4 space-y-3">
+        <div id="landing-mobile-menu" className="sm:hidden border-t border-default bg-surface px-6 py-4 space-y-3">
           <Link href="/plugins" onClick={() => setMobileOpen(false)} className="block text-sm text-fg-muted">Browse plugins</Link>
           <a href={DOCS_SITE_URL} rel="noopener noreferrer" onClick={() => setMobileOpen(false)} className="block text-sm text-fg-muted">Docs</a>
           <a href="#signin" onClick={() => setMobileOpen(false)} className="block text-sm text-fg-muted">Sign in</a>

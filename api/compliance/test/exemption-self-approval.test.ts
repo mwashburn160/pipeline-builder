@@ -16,7 +16,7 @@ import { type AnyFn, drizzleMock, stubModule } from '@pipeline-builder/api-core/
 import { apiCoreMock } from './helpers/mock-api-core.js';
 
 const selectChainStub = {
-  fromRows: [] as Array<{ createdBy: string }>,
+  fromRows: [] as Array<{ createdBy: string; expiresAt?: Date | null }>,
   updateRows: [] as Array<{ id: string; status: string }>,
 };
 
@@ -35,6 +35,8 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   sendSuccess: jest.fn((res: any, status: number, data: any) =>
     res.status(status).json({ success: true, statusCode: status, data })),
   sendPaginatedNested: jest.fn<AnyFn>(),
+  sendError: jest.fn((res: any, status: number, msg: string, code?: string) =>
+    res.status(status).json({ message: msg, code })),
   sendEntityNotFound: jest.fn((res: any) => res.status(404).json({ message: 'not found' })),
 }));
 
@@ -184,6 +186,25 @@ describe('PUT /exemptions/:id/review — self-approval guard', () => {
     expect(json).toHaveBeenCalledWith(expect.objectContaining({
       success: true, statusCode: 200,
     }));
+  });
+
+  // A request whose expiry passed before review: approving it would record a
+  // waiver that waives nothing, so it is refused with a clear 409.
+  it('409s approving a request whose expiry already passed', async () => {
+    selectChainStub.fromRows = [{ createdBy: 'user-REQUESTER', expiresAt: new Date(Date.now() - 60_000) }];
+    selectChainStub.updateRows = [{ id: EXEMPTION_ID, status: 'approved' }];
+    const handler = getReviewHandler();
+    const { res, status, json } = makeRes();
+
+    await handler({
+      __orgId: 'org-1',
+      __userId: 'user-REVIEWER',
+      params: { id: EXEMPTION_ID },
+      body: { status: 'approved' },
+    } as any, res);
+
+    expect(status).toHaveBeenCalledWith(409);
+    expect(json.mock.calls[0][0].message).toMatch(/expiry has already passed/);
   });
 
   it('returns 404 when no pending exemption exists for the caller orgId', async () => {

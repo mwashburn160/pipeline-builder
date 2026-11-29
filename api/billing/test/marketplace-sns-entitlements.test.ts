@@ -104,6 +104,13 @@ jest.unstable_mockModule('../src/models/subscription.js', () => ({
   Subscription: { findOne: (...a: unknown[]) => mockSubscriptionFindOne(...a) },
 }));
 
+// Resolve banks a pending registration per license; a deprovision drops it.
+const mockPendingDeleteMany = jest.fn<(...a: unknown[]) => Promise<unknown>>();
+jest.unstable_mockModule('../src/models/marketplace-pending-registration.js', () => ({
+  MarketplacePendingRegistration: { deleteMany: (...a: unknown[]) => mockPendingDeleteMany(...a) },
+  PENDING_REGISTRATION_TTL_MS: 30 * 60 * 1000,
+}));
+
 const mockClaimWebhookEvent = jest.fn<(...a: unknown[]) => Promise<string | null>>();
 const mockMarkWebhookEventDone = jest.fn<(...a: unknown[]) => Promise<boolean>>();
 const mockReleaseWebhookEvent = jest.fn<(...a: unknown[]) => Promise<void>>();
@@ -235,6 +242,7 @@ beforeEach(() => {
   mockGetPaymentProvider.mockReturnValue(new FakeAWSMarketplaceProvider());
   mockVerifySNSSignature.mockResolvedValue(true);
   mockConfirmSNSSubscription.mockResolvedValue(undefined);
+  mockPendingDeleteMany.mockResolvedValue({ deletedCount: 0 });
   mockClaimWebhookEvent.mockResolvedValue('claim-tok'); // first delivery by default (claim token)
   mockMarkWebhookEventDone.mockResolvedValue(true);
   mockReleaseWebhookEvent.mockResolvedValue(undefined);
@@ -254,6 +262,14 @@ describe('POST /marketplace/sns — validation & security', () => {
     expect(res.status).toHaveBeenCalledWith(400);
     expect(mockVerifySNSSignature).not.toHaveBeenCalled();
     expect(mockClaimWebhookEvent).not.toHaveBeenCalled();
+  });
+
+  it.each(['{not json', 'null'])('rejects an unparseable body (%s) with 400, not a 500', async (body) => {
+    const res = mockRes();
+    await handler({ body }, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(mockVerifySNSSignature).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid signature with 403 and never claims the event', async () => {
@@ -500,6 +516,26 @@ describe('POST /marketplace/sns — License Deprovisioned', () => {
   });
 
   // The rule matches every product this seller account lists.
+  // A registration resolved but not yet claimed would otherwise still bind the
+  // dead license to an org as an ACTIVE paid subscription.
+  it('drops a still-unclaimed registration for the deprovisioned license', async () => {
+    mockSubscriptionFindOne.mockReturnValue(query(null));
+    const res = mockRes();
+    await handler({ body: snsEnvelope({ Message: event(DEPROVISIONED) }) }, res);
+
+    expect(mockPendingDeleteMany).toHaveBeenCalledWith({
+      awsLicenseArn: { $regex: `[:/]${LICENSE_ID}$`, $options: 'i' },
+    });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('leaves a pending registration alone on a License Updated event', async () => {
+    const res = mockRes();
+    await handler({ body: snsEnvelope({ Message: event(UPDATED) }) }, res);
+
+    expect(mockPendingDeleteMany).not.toHaveBeenCalled();
+  });
+
   it('ignores an event for a different product', async () => {
     const res = mockRes();
     await handler({ body: snsEnvelope({ Message: event(DEPROVISIONED, { product: { code: 'other' } }) }) }, res);
@@ -532,6 +568,17 @@ describe('POST /marketplace/sns — License Deprovisioned', () => {
 
     expect(mockSubscriptionFindOne).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  // A signed Message that is not JSON can never succeed: answering 500 released
+  // the claim and SNS redelivered it for its whole retry policy.
+  it('acks (and marks done) a Notification whose Message is not JSON', async () => {
+    const res = mockRes();
+    await handler({ body: snsEnvelope({ Message: 'plain text' }) }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(mockMarkWebhookEventDone).toHaveBeenCalledWith('sns', 'msg-1', 'claim-tok');
+    expect(mockReleaseWebhookEvent).not.toHaveBeenCalled();
   });
 });
 

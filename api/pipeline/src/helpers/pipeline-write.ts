@@ -168,21 +168,37 @@ function nameRefusal(project: string, organization: string, pipelineName: string
   return null;
 }
 
-/** 409 PIPELINE_IDENTITY_FROZEN: a registered pipeline's names would change. */
-function frozenRefusal(current: { pipelineName: string; stackName: string }, next: { pipelineName: string; stackName: string }): PipelineWriteRejection {
+/** Why a pipeline's identity is frozen: it is registered (deployed), or a runner deploy of it is in flight. */
+type IdentityLock = 'registered' | 'deploying';
+
+/** 409 PIPELINE_IDENTITY_FROZEN: a registered (or deploying) pipeline's names would change. */
+function frozenRefusal(
+  lock: IdentityLock,
+  current: { pipelineName: string; stackName: string },
+  next: { pipelineName: string; stackName: string },
+): PipelineWriteRejection {
+  const state = lock === 'registered'
+    ? `is deployed as CodePipeline "${current.pipelineName}" (stack "${current.stackName}")`
+    : `is being deployed as CodePipeline "${current.pipelineName}" (stack "${current.stackName}") through a pipeline runner`;
   return {
     status: 409,
     code: ErrorCode.PIPELINE_IDENTITY_FROZEN,
-    message: `This pipeline is deployed as CodePipeline "${current.pipelineName}" (stack "${current.stackName}"), so its `
+    message: `This pipeline ${state}, so its `
       + `project, organization and pipeline name are fixed: this change would deploy it as "${next.pipelineName}" `
       + `(stack "${next.stackName}"), a NEW stack, and orphan the deployed one. Create a new pipeline instead.`,
-    details: { current, next },
+    details: { current, next, lock },
   };
 }
 
-/** Whether the pipeline has a registry row (it was deployed, or registered as deployed). */
-async function isRegistered(pipelineId: string, orgId: string): Promise<boolean> {
-  return (await pipelineRegistryService.findByPipelineId(pipelineId, orgId)) !== null;
+/**
+ * Whether the pipeline's identity is frozen: it has a registry row (it was
+ * deployed, or registered as deployed), or a runner deploy of it is in flight —
+ * that job synthesizes the pipeline as it is when it runs and must register the
+ * names the deploy was queued with, so a rename meanwhile orphans its stack.
+ */
+async function identityLock(pipelineId: string, orgId: string): Promise<IdentityLock | null> {
+  if ((await pipelineRegistryService.findByPipelineId(pipelineId, orgId)) !== null) return 'registered';
+  return (await pipelineRegistryService.deployInFlight(pipelineId, orgId)) ? 'deploying' : null;
 }
 
 /**
@@ -200,8 +216,9 @@ async function isRegistered(pipelineId: string, orgId: string): Promise<boolean>
  *    project (`spring-boot` vs `spring_boot`) is a 409
  *    PIPELINE_PROJECT_COLLISION: the two would deploy different stacks from one
  *    slot.
- *  - An `?upsert=true` over a REGISTERED pipeline that would change its derived
- *    names is a 409 PIPELINE_IDENTITY_FROZEN.
+ *  - An `?upsert=true` over a REGISTERED pipeline (or one a runner is
+ *    deploying) that would change its derived names is a 409
+ *    PIPELINE_IDENTITY_FROZEN.
  *
  * Unspecified visibility defaults to `org`, NOT `private`: a pipeline is a team
  * asset that deploys shared infrastructure, so creating one must not hide it
@@ -259,10 +276,11 @@ export async function preparePipelineCreate(
         },
       };
     }
-    if (opts.upsert && !existing.deletedAt && await isRegistered(existing.id, orgId)) {
+    const lock = opts.upsert && !existing.deletedAt ? await identityLock(existing.id, orgId) : null;
+    if (lock) {
       const current = namesOf(existing);
       if (current && (current.pipelineName !== names.pipelineName || current.stackName !== names.stackName)) {
-        return { rejection: frozenRefusal(current, names) };
+        return { rejection: frozenRefusal(lock, current, names) };
       }
     }
   }
@@ -279,8 +297,8 @@ export async function preparePipelineCreate(
  *    PIPELINE_PROJECT_IMMUTABLE (the project is the pipeline's slot);
  *  - a project / pipeline name the derived names cannot carry: 400
  *    PIPELINE_NAME_INVALID;
- *  - once the pipeline is REGISTERED, any change to its derived CodePipeline or
- *    stack name (a rename, a `{{ … }}` project resolving differently): 409
+ *  - once the pipeline is REGISTERED (or while a runner deploys it), any change
+ *    to its derived CodePipeline or stack name (a rename, a `{{ … }}` project resolving differently): 409
  *    PIPELINE_IDENTITY_FROZEN — a new stack would be deployed and the old one
  *    orphaned.
  *
@@ -318,11 +336,12 @@ export async function pipelineUpdateIdentityRefusal(
   const refusal = nameRefusal(resolvedProject(nextProps, storedProject), storedOrganization, nextProps.pipelineName as string | undefined);
   if (refusal) return refusal;
 
-  if (!await isRegistered(existing.id, orgId)) return null;
+  const lock = await identityLock(existing.id, orgId);
+  if (!lock) return null;
   const current = namesOf(existing);
   const next = namesOf({ pipelineName: (update.pipelineName as string | undefined) ?? existing.pipelineName, project: existing.project, organization: existing.organization, props: nextProps });
   if (current && next && (current.pipelineName !== next.pipelineName || current.stackName !== next.stackName)) {
-    return frozenRefusal(current, next);
+    return frozenRefusal(lock, current, next);
   }
   return null;
 }

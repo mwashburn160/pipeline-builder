@@ -145,15 +145,13 @@ export default function OAuthCallbackPage() {
         setError('This sign-in link no longer matches a sign-in started in this browser. Please start again from the original link.');
         return;
       }
-      const effective = intent;
-
       try {
-        if (effective?.kind === 'invite' && effective.inviteToken) {
+        if (intent.kind === 'invite') {
           // First-time OAuth invite accept — verified server-side. Returns no
           // session tokens, so afterwards we kick off a normal OAuth login to
           // establish the session (the invitee is now a returning user).
           await api.acceptInvitationOAuth({
-            token: effective.inviteToken,
+            token: intent.inviteToken,
             oauthProvider: provider,
             code,
             state,
@@ -173,7 +171,7 @@ export default function OAuthCallbackPage() {
           return;
         }
         await refreshUser();
-        void router.replace(takeReturnPath(effective?.kind === 'login' ? effective.returnUrl : undefined));
+        void router.replace(takeReturnPath(intent.kind === 'login' ? intent.returnUrl : undefined));
       } catch (err) {
         setError(formatError(err, 'Sign-in failed. Please try again.'));
       }

@@ -129,3 +129,16 @@ describe('landing page — passkey sign-in', () => {
     expect(await screen.findByText('Invalid credentials')).toBeInTheDocument();
   });
 });
+
+describe('landing page — mobile menu', () => {
+  it('says whether the menu is open, and names the menu it controls', async () => {
+    await renderPage();
+    const toggle = screen.getByRole('button', { name: 'Menu' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const menu = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
+    expect(menu).not.toBeNull();
+    expect(menu).toHaveTextContent('Browse plugins');
+  });
+});

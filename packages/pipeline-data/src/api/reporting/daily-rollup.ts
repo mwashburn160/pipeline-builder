@@ -17,7 +17,9 @@
  *    worse than a missing one because nobody can tell.
  *  - REBUILDS A DAY WHEN LATE EVENTS ARRIVE. The ingest's dead-letter queue is
  *    redriven hours later, so yesterday's numbers legitimately change. The
- *    `computed_at` stamp is what makes that visible rather than mysterious.
+ *    `computed_at` stamp is what makes that visible rather than mysterious. It
+ *    never SHRINKS a day, though: fewer runs than the stored row means retention
+ *    swept part of the day (see the upsert's WHERE).
  *
  * THE SETTLE DELAY lives here too: a day is only rolled up once it has been closed
  * long enough for in-flight executions to finish. Rolling up a day at 00:01 counts
@@ -152,6 +154,12 @@ export async function rebuildDay(day: Date): Promise<number> {
       p95_ms = excluded.p95_ms,
       build_seconds = excluded.build_seconds,
       computed_at = excluded.computed_at
+    -- NEVER SHRINK A DAY'S RUNS. New data only adds outcomes (a late event) or
+    -- swaps one for another (a retry overtaking a failure keeps the count), so a
+    -- smaller count means the retention sweep deleted part of the day: an org's
+    -- event retention can be shorter than the rebuild window, and the rollup is
+    -- the form that must outlive the events.
+    WHERE excluded.runs >= execution_daily_rollups.runs
   `)));
   const rows = affectedRowCount(result);
   logger.debug('Rolled up a day', { day: dayStart.toISOString().slice(0, 10), rows });

@@ -8,7 +8,7 @@
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { pageToast } from './helpers/pageMocks';
 import { ApiError } from '../src/lib/api/errors';
 import { OrgFailedBuildsPanel } from '../src/components/plugin/OrgFailedBuildsPanel';
@@ -70,6 +70,17 @@ describe('OrgFailedBuildsPanel', () => {
     await waitFor(() => expect(pageToast.success).toHaveBeenCalledWith('Re-enqueued as job new-1'));
     await waitFor(() => expect(api.getQueueFailed.mock.calls.length).toBeGreaterThan(reads));
     expect(api.replayDlqJob).not.toHaveBeenCalled();
+  });
+
+  it('a double confirm re-enqueues the build once', async () => {
+    render(<OrgFailedBuildsPanel />);
+    await screen.findByText('rust');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Retry build' });
+    // Two clicks before React re-renders the dialog into its loading state.
+    act(() => { confirm.click(); confirm.click(); });
+    await waitFor(() => expect(pageToast.success).toHaveBeenCalled());
+    expect(api.retryFailedJob).toHaveBeenCalledTimes(1);
   });
 
   it('Replay confirms and re-enqueues a dead-lettered build', async () => {

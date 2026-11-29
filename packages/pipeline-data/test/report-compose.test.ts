@@ -416,6 +416,22 @@ describe('composeSnapshot', () => {
     );
   });
 
+  it('closes the inclusive event reads 1ms before the period end, so a boundary event counts in one period', async () => {
+    // The event and DORA reads are inclusive `[from, to]`; the period is `[start, end)`
+    // and the previous period ends at this one's start. Passing `end` as `to` counted
+    // an event exactly on the boundary in BOTH periods (and both weekly reports).
+    const source = stubSource();
+    await composeSnapshot(['success_rate', 'dora', 'execution_count'], opts({ source }));
+    const lastMs = (iso: string) => new Date(new Date(iso).getTime() - 1).toISOString();
+    const success = (source.getSuccessRate as jest.Mock).mock.calls;
+    expect(success[0]!.slice(2, 4)).toEqual([PERIOD.start.toISOString(), lastMs(PERIOD.end.toISOString())]);
+    expect(success[1]!.slice(2, 4)).toEqual([PERIOD.prevStart.toISOString(), lastMs(PERIOD.prevEnd.toISOString())]);
+    expect((source.getDoraMetrics as jest.Mock).mock.calls[0]![2]).toBe(lastMs(PERIOD.end.toISOString()));
+    expect((source.getExecutionCount as jest.Mock).mock.calls[0]![2]).toEqual({
+      from: PERIOD.start.toISOString(), to: lastMs(PERIOD.end.toISOString()),
+    });
+  });
+
   it('passes the rollup org ids through when the scope is a team rollup', async () => {
     const source = stubSource();
     await composeSnapshot(['success_rate'], opts({ source, orgIds: ['org-1', 'team-a'] }));

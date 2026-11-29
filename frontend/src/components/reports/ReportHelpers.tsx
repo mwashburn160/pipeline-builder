@@ -11,14 +11,26 @@ import { downloadCsv } from '@/lib/csv-export';
 // ─── Formatting ─────────────────────────────────────────
 
 
+/** A zone-less `YYYY-MM-DD` or `YYYY-MM-DD[ T]HH:MM[:SS[.fff]]` — a calendar
+ *  date / wall clock, not an instant. */
+const NAIVE_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/;
+
 /**
- * Format an ISO date as "Jul 27" — but include the year ("Jul 27, 2025") when it
+ * Format a date as "Jul 27" — but include the year ("Jul 27, 2025") when it
  * falls in a different calendar year than today, so long/older reporting windows
  * aren't ambiguous. Null → "—".
+ *
+ * A zone-less value (a bucket `period` is the report timezone's wall clock, e.g.
+ * `2026-03-05 00:00:00`; some fields are bare days) is read as that calendar
+ * date. `new Date('2026-03-05')` is UTC midnight — the 4th anywhere west of
+ * UTC — and the space-separated form's parse is engine-defined.
  */
 export function fmtDate(iso: string | null): string {
   if (!iso) return '—';
-  const d = new Date(iso);
+  const naive = NAIVE_DATE.exec(iso);
+  const d = naive
+    ? new Date(Number(naive[1]), Number(naive[2]) - 1, Number(naive[3]))
+    : new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   const opts: Intl.DateTimeFormatOptions =
     d.getFullYear() === new Date().getFullYear()
@@ -26,6 +38,18 @@ export function fmtDate(iso: string | null): string {
       : { month: 'short', day: 'numeric', year: 'numeric' };
   return d.toLocaleDateString(undefined, opts);
 }
+
+/** A wait in seconds as the largest sensible unit (waits are often seconds, so seconds are kept). */
+export function fmtWait(s: number | null): string {
+  if (s === null) return '—';
+  if (s < 120) return `${Math.round(s)}s`;
+  if (s < 3600) return `${Math.round(s / 60)}m`;
+  if (s < 86_400) return `${(s / 3600).toFixed(1)}h`;
+  return `${(s / 86_400).toFixed(1)}d`;
+}
+
+/** A bucket `period` label (`2026-09-14 00:00:00`) without the midnight time part. */
+export const periodLabel = (p: string) => p.replace(/ 00:00:00$/, '');
 
 // ─── Shared Components ──────────────────────────────────
 

@@ -124,23 +124,28 @@ export async function resolvePipeline(arn: string, region: string): Promise<Reso
       log.error('AccessDenied calling codepipeline:ListTagsForResource — grant it to the Lambda role', { pipeline: arnRef(arn), error: name });
       throw err;
     }
-    // Transient/infra errors (throttling, timeouts, 5xx) MUST propagate so the SQS
-    // batch is retried rather than silently dropping the event — an event dropped
-    // BEFORE it reaches the ingest is lost permanently (the ingest's partial-unique
-    // index only dedupes events that were actually POSTed). Only swallow when the
-    // failure is a definitive answer that this ARN has no usable tag.
-    const e = err as { name?: string; $retryable?: unknown; $metadata?: { httpStatusCode?: number } };
-    const status = e.$metadata?.httpStatusCode;
-    const retryable = e.$retryable != null
-      || (typeof status === 'number' && status >= 500)
-      || /throttl|timeout|toomanyrequests|serviceunavailable|econnreset|networkingerror/i.test(name ?? '');
-    if (retryable) {
-      log.error('Transient error resolving pb.pipeline-id tag — will retry the batch', { pipeline: arnRef(arn), error: name ?? String(err) });
+    // Only a DEFINITIVE answer that this ARN has no usable tag (the pipeline is
+    // gone, or the ARN is not one) skips the event. Everything else — throttling,
+    // timeouts, 5xx, and any failure that carries no status at all (a dropped
+    // socket, a transport TypeError) — propagates so the record is retried: an
+    // event dropped BEFORE it reaches the ingest is lost permanently (the ingest's
+    // partial-unique index only dedupes events that were actually POSTed).
+    if (!isDefinitiveTagAnswer(err)) {
+      log.error('Error resolving pb.pipeline-id tag — will retry the record', { pipeline: arnRef(arn), error: name ?? String(err) });
       throw err;
     }
     log.error('Failed to resolve pb.pipeline-id tag', { pipeline: arnRef(arn), error: name ?? String(err) });
     return { pipelineId: null, orgId: null, deploys: new Map() };
   }
+}
+
+/** Answers that say the ARN has no usable tag — retrying returns the same answer. */
+const DEFINITIVE_TAG_ERRORS: ReadonlySet<string> = new Set(['ResourceNotFoundException', 'InvalidArnException', 'ValidationException']);
+
+/** Whether a ListTagsForResource failure is a definitive answer rather than a transient failure. */
+function isDefinitiveTagAnswer(err: unknown): boolean {
+  const e = err as { name?: string; $retryable?: unknown };
+  return e?.$retryable == null && typeof e?.name === 'string' && DEFINITIVE_TAG_ERRORS.has(e.name);
 }
 
 /** @internal Test-only: forget resolved pipelines. */

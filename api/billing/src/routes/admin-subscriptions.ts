@@ -25,7 +25,7 @@ import { Router } from 'express';
 import type { RequestHandler } from 'express';
 import { isValidObjectId } from 'mongoose';
 import { applyPlanTierChange, applyTierIncludedAddonPrune, syncProviderAddons } from '../helpers/addon-prune.js';
-import { billingServiceAuth, createBillingEvent, recordReactivatePlanMissing } from '../helpers/billing-helpers.js';
+import { billingServiceAuth, createBillingEvent, isVersionConflict, recordReactivatePlanMissing, restartPeriod } from '../helpers/billing-helpers.js';
 import { syncEntitlements } from '../helpers/entitlement-sync.js';
 import { purgeOrgBilling } from '../helpers/org-purge.js';
 import { buildSubscriptionResponse } from '../helpers/subscription-response.js';
@@ -442,6 +442,10 @@ export function createAdminSubscriptionRoutes(): Router {
       if (intervalChanged) {
         const oldInterval = subscription.interval;
         subscription.interval = interval;
+        // Same as the self-service PUT: a cadence change restarts the period.
+        // Left on the old dates, an annual -> monthly override kept a period
+        // ending up to a year out, and monthly -> annual one ending within a month.
+        restartPeriod(subscription, interval);
         deferred.push(async () => {
           await createBillingEvent(orgId, 'interval_changed', { oldInterval, newInterval: interval }, subscriptionId, overrideActorId);
         });
@@ -450,7 +454,17 @@ export function createAdminSubscriptionRoutes(): Router {
       if (cancelAtPeriodEnd !== undefined) subscription.cancelAtPeriodEnd = cancelAtPeriodEnd;
 
       // Persist first — only run side effects once the document is durably saved.
-      await subscription.save();
+      // Guarded on `__v` like the self-service PUT, so a concurrent add-on commit
+      // or plan change is refused here rather than overwritten by a stale read.
+      subscription.increment();
+      try {
+        await subscription.save();
+      } catch (err) {
+        if (isVersionConflict(err)) {
+          return sendError(res, 409, 'The subscription changed while the override was being applied — reload and try again', ErrorCode.CONFLICT);
+        }
+        throw err;
+      }
 
       for (const run of deferred) {
         await run();

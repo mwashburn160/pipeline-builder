@@ -67,6 +67,7 @@ jest.unstable_mockModule('drizzle-orm', () => drizzleMock({
   gt: (c: unknown, v: unknown) => ({ op: 'gt', c, v }),
   lte: (c: unknown, v: unknown) => ({ op: 'lte', c, v }),
   isNull: (c: unknown) => ({ op: 'isNull', c }),
+  inArray: (c: unknown, v: unknown) => ({ op: 'inArray', c, v }),
 }));
 
 const mockDeliver = jest.fn<(...a: unknown[]) => Promise<{ ok: boolean; error?: string }>>();
@@ -88,14 +89,16 @@ beforeEach(() => {
 });
 
 describe('expireLapsedExemptions', () => {
-  it('moves approved rows past expiresAt to expired, auditing once per org', async () => {
+  // A pending request that lapsed unreviewed is closed too: review refuses to
+  // approve it, so left `pending` it would sit in the queue forever.
+  it('moves approved AND pending rows past expiresAt to expired, auditing once per org', async () => {
     expiredRows = [row('e1', 'org-a'), row('e2', 'org-a'), row('e3', 'org-b')];
     await expect(expireLapsedExemptions(NOW)).resolves.toBe(3);
 
     expect(updates[0].set).toEqual({ status: 'expired', updatedBy: 'system', updatedAt: NOW });
     const where = updates[0].where as { a: Array<{ op: string; c: string; v: unknown }> };
     expect(where.a).toEqual([
-      { op: 'eq', c: 'status', v: 'approved' },
+      { op: 'inArray', c: 'status', v: ['approved', 'pending'] },
       { op: 'lte', c: 'expires_at', v: NOW },
     ]);
     expect(mockRecordAudit).toHaveBeenCalledTimes(2);
@@ -126,7 +129,7 @@ describe('warnExpiringExemptions', () => {
     ]);
   });
 
-  it('sends ONE notice per org listing its rows, then stamps each row warned', async () => {
+  it('sends ONE notice per org listing its rows, then stamps the org\'s rows warned in one write', async () => {
     const soon = new Date('2026-11-15T00:00:00Z');
     dueRows = [row('w1', 'org-a', soon), row('w2', 'org-a', soon), row('w3', 'org-b', soon)];
     await expect(warnExpiringExemptions(NOW)).resolves.toBe(3);
@@ -137,7 +140,16 @@ describe('warnExpiringExemptions', () => {
     expect(notice.subject).toBe('2 compliance exemptions expire soon');
     expect(notice.body).toContain('p-w1');
     expect(notice.body).toContain('2026-11-15');
-    expect(updates.map((u) => u.set)).toEqual([{ expiryWarnedAt: NOW }, { expiryWarnedAt: NOW }, { expiryWarnedAt: NOW }]);
+    expect(updates.map((u) => u.set)).toEqual([{ expiryWarnedAt: NOW }, { expiryWarnedAt: NOW }]);
+    // The stamp re-checks the warn predicate, so a row extended past the
+    // horizon while its notice was in flight stays unwarned.
+    const horizon = new Date(NOW.getTime() + EXPIRY_WARN_DAYS * 86_400_000);
+    expect((updates[0].where as { a: unknown[] }).a).toEqual([
+      { op: 'inArray', c: 'id', v: ['w1', 'w2'] },
+      { op: 'eq', c: 'status', v: 'approved' },
+      { op: 'lte', c: 'expires_at', v: horizon },
+      { op: 'isNull', c: 'expiry_warned_at' },
+    ]);
   });
 
   it('does NOT stamp an org whose notice was refused (retried next sweep)', async () => {
@@ -145,7 +157,7 @@ describe('warnExpiringExemptions', () => {
     mockDeliver.mockResolvedValueOnce({ ok: false, error: 'message down' }).mockResolvedValueOnce({ ok: true });
     await expect(warnExpiringExemptions(NOW)).resolves.toBe(1);
     expect(updates).toHaveLength(1);
-    expect(updates[0].where).toEqual({ op: 'eq', c: 'id', v: 'w2' });
+    expect((updates[0].where as { a: unknown[] }).a[0]).toEqual({ op: 'inArray', c: 'id', v: ['w2'] });
   });
 });
 

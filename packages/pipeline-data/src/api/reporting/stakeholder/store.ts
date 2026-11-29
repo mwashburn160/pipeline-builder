@@ -659,6 +659,9 @@ export class StakeholderReportStore {
         .where(and(
           eq(schema.reportDefinition.id, run.definitionId),
           eq(schema.reportDefinition.orgId, link.orgId),
+          // Delete revokes the links in a separate statement; a deleted
+          // definition must not resolve even if that revoke never landed.
+          isNull(schema.reportDefinition.deletedAt),
         ))
         .limit(1));
       const ownerId = (owners as Array<{ ownerId: string }>)[0]?.ownerId;
@@ -1269,6 +1272,11 @@ export class StakeholderReportStore {
         .where(and(
           eq(schema.reportDefinition.id, id),
           eq(schema.reportDefinition.nextRunAt, seenNextRunAt),
+          // Deleting a definition tombstones it without clearing next_run_at, so
+          // re-check the scan's own filters: one deleted or deactivated since the
+          // scan must lose the claim, not compose and deliver.
+          eq(schema.reportDefinition.isActive, true),
+          isNull(schema.reportDefinition.deletedAt),
         ))
         .returning({ id: schema.reportDefinition.id }));
       return (claimed as unknown[]).length > 0;

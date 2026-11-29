@@ -222,8 +222,8 @@ export async function provisionServiceAccountKey(opts: ProvisionKeyOptions): Pro
 /**
  * Retire `keyId` with `liveKey`, a SIBLING key on the same account
  * (`POST /auth/key/revoke`): the live key is the authorization, so no step-up —
- * and no password — is involved. Used to retire the key a run replaced, after
- * the new one is safely stored.
+ * and no password — is involved. Used to retire the keys a run replaced (the
+ * previous run's, a `--from-key` paste), after the new one is safely stored.
  */
 export async function revokeSiblingKey(client: ApiClient, liveKey: string, keyId: string): Promise<void> {
   await client.post<unknown>('/api/auth/key/revoke', { key: liveKey, keyId });
@@ -258,11 +258,13 @@ export interface AdoptKeyOptions {
  *     silent 403 this command exists to prevent.
  *  2. ROTATE it (`/auth/key/rotate`): the stored credential is a fresh sibling,
  *     never the string that passed through a clipboard or a terminal.
- *  3. RETIRE the pasted key with the new one (`/auth/key/revoke`). Best-effort:
- *     on failure it is still a valid key on the same account that expires on its
- *     own, and the caller is told so.
+ *
+ * The pasted key is NOT retired here: its id comes back as `replacedKeyId`, and
+ * the caller retires it with the new key only AFTER the new key is stored (as it
+ * does a previous run's key) — retiring it first would leave no working key at
+ * all if the secret write then failed.
  */
-export async function adoptServiceAccountKey(opts: AdoptKeyOptions): Promise<ProvisionedKey> {
+export async function adoptServiceAccountKey(opts: AdoptKeyOptions): Promise<ProvisionedKey & { replacedKeyId: string }> {
   const rawKey = opts.rawKey.trim();
   if (!rawKey.startsWith('pb_sa_')) {
     throw new Error(
@@ -312,16 +314,6 @@ export async function adoptServiceAccountKey(opts: AdoptKeyOptions): Promise<Pro
   if (!rotated?.key || !rotated.keyId) throw new Error('Key rotation returned no key.');
   printSuccess(`Replaced the pasted key with a fresh one on '${owner.name}' (${rotated.keyId})`);
 
-  try {
-    await revokeSiblingKey(opts.client, rotated.key, pastedKeyId);
-    printSuccess(`Retired the pasted key (${pastedKeyId})`);
-  } catch (err) {
-    printWarning(
-      `Could not retire the pasted key (${pastedKeyId}): ${errorMessage(err)}. It still works until it expires — `
-      + 'revoke it on the Service accounts page.',
-    );
-  }
-
   return {
     key: rotated.key,
     keyId: rotated.keyId,
@@ -330,5 +322,6 @@ export async function adoptServiceAccountKey(opts: AdoptKeyOptions): Promise<Pro
     organizationId,
     expiresAt: rotated.expiresAt,
     scope: rotated.scope ?? null,
+    replacedKeyId: pastedKeyId,
   };
 }

@@ -6,7 +6,7 @@ import { useRouter } from 'next/router';
 import api from '@/lib/api';
 import { invalidate } from '@/lib/api-cache';
 import { useToast } from '@/components/ui/Toast';
-import { formatError } from '@/lib/constants';
+import { useMutation } from '@/hooks/useMutation';
 import { newSubscriptionAction } from '@/components/billing/subscribe-action';
 import { useAddonChange } from '@/components/billing/useAddonChange';
 import { useCheckoutReturn } from '@/components/billing/useCheckoutReturn';
@@ -17,6 +17,19 @@ import { BILLING_SECTION_KEY } from '@/lib/tabbed-pages';
 /** sessionStorage key carrying the "I came for this add-on" intent across the
  *  plan-selection detour (including the hosted-Checkout redirect). */
 const ADDON_INTENT_KEY = 'pb.billing.addonIntent';
+
+/**
+ * Hand the tab to a hosted provider page (Checkout, the payment portal).
+ *
+ * Never settles: the page is unloading, so the write that asked for it stays
+ * pending — and its buttons locked — until it is gone. Settling here would
+ * re-enable them while the provider page loads, and a second click would open
+ * a second session.
+ */
+function leaveFor(url: string): Promise<never> {
+  window.location.href = url;
+  return new Promise<never>(() => {});
+}
 
 interface UseBillingActionsOptions {
   subscription: Subscription | null;
@@ -37,16 +50,16 @@ interface UseBillingActionsOptions {
  * "I came for this add-on" intent that survives the plan-selection detour and
  * the hosted-Checkout redirect.
  *
- * They all share one `actionLoading` flag and one post-mutation reload, which
- * is why they move together: splitting them would have meant handing the page's
- * setter and reloader back out again.
+ * They share one `actionLoading` signal and one post-mutation reload, which is
+ * why they move together. Each write is a `useMutation`, so a double click
+ * reaches the provider once — these are purchases, and two clicks in one frame
+ * used to start two subscriptions or two Checkout sessions.
  */
 export function useBillingActions({
   subscription, plans, bundles, billingInterval, billingProvider, onReload, changeTab,
 }: UseBillingActionsOptions) {
   const router = useRouter();
   const toast = useToast();
-  const [actionLoading, setActionLoading] = useState(false);
 
   // "Subscribe to add" on an add-on preview card: remember which pack the buyer
   // came for, send them to plan selection, then bring them back to that card once
@@ -100,13 +113,8 @@ export function useBillingActions({
   // warning). A brand-new subscription skips the modal — nothing to change yet.
   const [pendingPlan, setPendingPlan] = useState<Plan | null>(null);
 
-  const doSubscribe = async (planId: string) => {
-    setActionLoading(true);
-    // Set once we hand the tab to Stripe. A `return` inside `try` still runs
-    // `finally`, which would re-enable the buttons while Checkout loads — and a
-    // second click would open a second Checkout session.
-    let navigating = false;
-    try {
+  const subscribe = useMutation({
+    fn: async (planId: string) => {
       if (subscription) {
         const res = await api.changeSubscription(subscription.id, { planId, interval: billingInterval });
         if (res.success) {
@@ -115,44 +123,39 @@ export function useBillingActions({
           reloadAll();
           finishAddonIntent();
         }
-      } else {
-        // Brand-new subscription — branch by provider (pure decision, unit-tested).
-        const plan = plans.find((p) => p.id === planId);
-        const isFree = !!plan && plan.prices.monthly === 0 && plan.prices.annual === 0;
-        const action = newSubscriptionAction(billingProvider, isFree);
-        if (action === 'blocked-loading') {
-          toast.info('Billing is still loading — try again in a moment.');
-          return;
-        }
-        if (action === 'blocked-marketplace') {
-          toast.info('This account is billed through AWS Marketplace — manage plans from your AWS Marketplace subscription.');
-          return;
-        }
-        // Stripe requires a card → hosted Checkout (collects payment + creates the
-        // sub; the webhook provisions the local row). A free plan or `stub` needs no
-        // card → create directly.
-        if (action === 'checkout') {
-          const res = await api.createCheckoutSession(planId, billingInterval);
-          if (res.success && res.data?.url) {
-            navigating = true;
-            window.location.href = res.data.url; // leave for hosted Checkout
-            return;
-          }
-          throw new Error('Could not start checkout');
-        }
-        const res = await api.createSubscription(planId, billingInterval);
-        if (res.success) {
-          toast.success('Subscription created successfully');
-          reloadAll();
-          finishAddonIntent();
-        }
+        return;
       }
-    } catch (err) {
-      toast.error(formatError(err, 'Failed to update subscription'));
-    } finally {
-      if (!navigating) setActionLoading(false);
-    }
-  };
+      // Brand-new subscription — branch by provider (pure decision, unit-tested).
+      const plan = plans.find((p) => p.id === planId);
+      const isFree = !!plan && plan.prices.monthly === 0 && plan.prices.annual === 0;
+      const action = newSubscriptionAction(billingProvider, isFree);
+      if (action === 'blocked-loading') {
+        toast.info('Billing is still loading — try again in a moment.');
+        return;
+      }
+      if (action === 'blocked-marketplace') {
+        toast.info('This account is billed through AWS Marketplace — manage plans from your AWS Marketplace subscription.');
+        return;
+      }
+      // Stripe requires a card → hosted Checkout (collects payment + creates the
+      // sub; the webhook provisions the local row). A free plan or `stub` needs no
+      // card → create directly.
+      if (action === 'checkout') {
+        const res = await api.createCheckoutSession(planId, billingInterval);
+        if (res.success && res.data?.url) await leaveFor(res.data.url);
+        throw new Error('Could not start checkout');
+      }
+      const res = await api.createSubscription(planId, billingInterval);
+      if (res.success) {
+        toast.success('Subscription created successfully');
+        reloadAll();
+        finishAddonIntent();
+      }
+    },
+    errorFallback: 'Failed to update subscription',
+    toast: { error: true },
+  });
+  const doSubscribe = subscribe.run;
 
   /** Entry point from the plan grid. Existing subscription → confirm first;
    *  first-time signup → subscribe straight away. */
@@ -171,66 +174,55 @@ export function useBillingActions({
 
   // Add-on change: preview the price, then confirm (see useAddonChange).
   const addon = useAddonChange(subscription, reloadAll);
-  const [portalLoading, setPortalLoading] = useState(false);
 
   /** Redirect to the provider's hosted portal to add/update a payment method,
    *  returning to this page afterward. */
-  const openBillingPortal = async () => {
-    setPortalLoading(true);
-    // Same `finally` trap as `doSubscribe`: stay locked once we are leaving.
-    let navigating = false;
-    try {
+  const portal = useMutation({
+    fn: async () => {
       const res = await api.createBillingPortalSession();
-      if (res.success && res.data?.url) {
-        navigating = true;
-        window.location.href = res.data.url;
-        return;
-      }
-      toast.error('Could not open the payment portal');
-    } catch (err) {
-      toast.error(formatError(err, 'Could not open the payment portal'));
-    } finally {
-      if (!navigating) setPortalLoading(false);
-    }
-  };
+      if (res.success && res.data?.url) await leaveFor(res.data.url);
+      throw new Error('Could not open the payment portal');
+    },
+    errorFallback: 'Could not open the payment portal',
+    toast: { error: true },
+  });
+  const openBillingPortal = portal.run;
 
   // Cancelling is step-up gated and account-wide: the StepUpModal that asks for
   // the confirmation IS the confirm dialog, and its token rides the request.
   // (Sent without one, the refusal went to the global dialog, whose replay
   // cancelled the plan while this page kept showing it active.)
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const handleCancel = async (stepUpToken: string) => {
-    if (!subscription) return;
-    setActionLoading(true);
-    try {
+  const cancel = useMutation({
+    fn: async (stepUpToken: string) => {
+      if (!subscription) return;
       const res = await api.cancelSubscription(subscription.id, stepUpToken);
       if (res.success) {
         toast.success('Subscription will be canceled at end of billing period');
         setConfirmCancel(false);
         reloadAll();
       }
-    } catch (err) {
-      toast.error(formatError(err, 'Failed to cancel'));
-    } finally {
-      setActionLoading(false);
-    }
-  };
+    },
+    errorFallback: 'Failed to cancel',
+    toast: { error: true },
+  });
+  const handleCancel = cancel.run;
 
-  const handleReactivate = async () => {
-    if (!subscription) return;
-    setActionLoading(true);
-    try {
+  const reactivate = useMutation({
+    fn: async () => {
+      if (!subscription) return;
       const res = await api.reactivateSubscription(subscription.id);
       if (res.success) {
         toast.success('Subscription reactivated');
         reloadAll();
       }
-    } catch (err) {
-      toast.error(formatError(err, 'Failed to reactivate'));
-    } finally {
-      setActionLoading(false);
-    }
-  };
+    },
+    errorFallback: 'Failed to reactivate',
+    toast: { error: true },
+  });
+  const handleReactivate = reactivate.run;
+
+  const actionLoading = subscribe.pending || cancel.pending || reactivate.pending;
 
   return {
     actionLoading,
@@ -245,7 +237,7 @@ export function useBillingActions({
     requestPlanChange,
     doSubscribe,
     addonQty,
-    portalLoading,
+    portalLoading: portal.pending,
     openBillingPortal,
     confirmCancel,
     setConfirmCancel,

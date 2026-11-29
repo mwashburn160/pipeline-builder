@@ -205,3 +205,24 @@ describe('withSeatGuard', () => {
     await expect(withSeatGuard({ orgId: 'org-1', errorCode: 'FULL', consumesSeat: false }, async () => 'x')).resolves.toBe('x');
   });
 });
+
+describe('seat counts inside a transaction', () => {
+  // Mongoose leaves operations run in PARALLEL on one transaction session
+  // undefined (the driver may start the transaction twice or interleave them),
+  // so a count made with a session must issue its reads one at a time.
+  it('reads members, THEN pending invitations, when given a session', async () => {
+    let releaseMembers!: (ids: string[]) => void;
+    mockUoDistinct.mockImplementationOnce(() => {
+      const p = new Promise<string[]>((resolve) => { releaseMembers = resolve; });
+      return Object.assign(p, { session: () => p });
+    });
+    const pending = seatCapacityAvailable('org-1', 1, {} as never);
+    // Let the lineage / root reads settle, up to the member read.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(mockUoDistinct).toHaveBeenCalledTimes(1);
+    expect(mockInvDistinct).not.toHaveBeenCalled();
+    releaseMembers([]);
+    await expect(pending).resolves.toBe(true);
+    expect(mockInvDistinct).toHaveBeenCalledTimes(1);
+  });
+});

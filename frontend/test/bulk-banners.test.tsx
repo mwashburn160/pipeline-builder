@@ -10,6 +10,7 @@ import { describe, it, expect, jest } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { BulkSelectionBanner, BulkResultSummary } from '../src/components/dashboard/BulkSelectionBanner';
+import { BulkActionBar, BulkActionBarSpacer } from '../src/components/dashboard/BulkActionBar';
 
 describe('BulkSelectionBanner', () => {
   it('renders nothing with no selection', () => {
@@ -67,5 +68,20 @@ describe('BulkResultSummary', () => {
     rerender(<BulkResultSummary failed={0} errors={[]} onDismiss={onDismiss}>done</BulkResultSummary>);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BulkActionBar on a phone', () => {
+  it('wraps its controls, and its spacer follows the bar\'s measured height', () => {
+    render(
+      <>
+        <BulkActionBar count={3} busy={false} onActivate={() => {}} onDelete={() => {}} onClear={() => {}} />
+        <div data-testid="spacer-host"><BulkActionBarSpacer count={3} /></div>
+      </>,
+    );
+    const row = screen.getByText('3 selected').parentElement!;
+    expect(row.className).toContain('flex-wrap');
+    const spacer = screen.getByTestId('spacer-host').firstElementChild as HTMLElement;
+    expect(spacer.style.height).toBe('var(--pb-toast-offset, 4rem)');
   });
 });

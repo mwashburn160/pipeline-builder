@@ -20,6 +20,7 @@
 import { createLogger, sendError, sendSuccess, SYSTEM_ORG_ID } from '@pipeline-builder/api-core';
 import { config } from '../config/index.js';
 import { authenticateAlertmanager } from '../helpers/alertmanager-auth.js';
+import { webhookAlerts } from '../helpers/alertmanager-payload.js';
 import { recordAuditEvent } from '../helpers/audit.js';
 import { withController } from '../helpers/controller-helper.js';
 import { incCounter } from '../observability/metrics.js';
@@ -36,26 +37,26 @@ export const nodeDiskAutoExpandWebhook = withController('Node disk auto-expand',
     return sendError(res, auth.status, auth.message);
   }
 
-  const body = req.body as { alerts?: { status?: string; labels?: Record<string, string> }[] } | undefined;
-  if (!body || !Array.isArray(body.alerts)) return sendError(res, 400, 'Invalid webhook payload');
+  const alerts = webhookAlerts(req.body);
+  if (!alerts) return sendError(res, 400, 'Invalid webhook payload');
 
-  const firing = body.alerts.filter((a) => a.status === 'firing' && ACTIONABLE.has(a.labels?.alertname ?? ''));
+  const firing = alerts.filter((a) => a.status === 'firing' && ACTIONABLE.has(a.labels.alertname ?? ''));
   if (firing.length === 0) {
-    incCounter('node_disk_autoexpand_ignored_total', {}, body.alerts.length);
-    return sendSuccess(res, 200, { considered: 0, ignored: body.alerts.length });
+    incCounter('node_disk_autoexpand_ignored_total', {}, alerts.length);
+    return sendSuccess(res, 200, { considered: 0, ignored: alerts.length });
   }
 
   const result = await expandNodeDisk(config.nodeDiskAutoExpand);
-  // Audited when the volume actually changed or the attempt failed (incl. a
-  // grown volume whose filesystem was never resized — that one needs a human).
-  if (result.outcome === 'expanded' || result.outcome === 'fs-resize-failed' || result.outcome === 'error') {
+  // Audited when the volume or its filesystem actually changed, or the attempt
+  // failed (incl. a grown volume whose filesystem was never resized).
+  if (['expanded', 'fs-resized', 'fs-resize-failed', 'error'].includes(result.outcome)) {
     recordAuditEvent({
       action: 'observability.node_disk.autoexpand',
       actorId: `alertmanager:${auth.instance.id}`,
       orgId: SYSTEM_ORG_ID,
       targetType: 'ebs-volume',
       ...(result.volumeId ? { targetId: result.volumeId } : {}),
-      outcome: result.outcome === 'expanded' ? 'success' : 'failure',
+      outcome: result.outcome === 'expanded' || result.outcome === 'fs-resized' ? 'success' : 'failure',
       details: {
         outcome: result.outcome,
         ...(result.fromGi !== undefined ? { fromGi: result.fromGi } : {}),
@@ -65,5 +66,5 @@ export const nodeDiskAutoExpandWebhook = withController('Node disk auto-expand',
     });
   }
   logger.info('Node-disk auto-expand processed', { instance: auth.instance.id, firing: firing.length, outcome: result.outcome });
-  sendSuccess(res, 200, { considered: 1, ignored: body.alerts.length - firing.length, result });
+  sendSuccess(res, 200, { considered: 1, ignored: alerts.length - firing.length, result });
 });

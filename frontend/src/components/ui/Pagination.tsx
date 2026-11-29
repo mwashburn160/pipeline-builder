@@ -26,8 +26,11 @@ export function Pagination({
   const { limit, offset, total } = pagination;
   const currentPage = Math.floor(offset / limit) + 1;
   const totalPages = Math.max(1, Math.ceil(total / limit));
-  const start = total === 0 ? 0 : offset + 1;
-  const end = Math.min(offset + limit, total);
+  // An offset at/after the end (the total shrank under the page being viewed)
+  // shows nothing — say so rather than "Showing 61–50".
+  const pastEnd = offset >= total;
+  const start = pastEnd ? 0 : offset + 1;
+  const end = pastEnd ? 0 : Math.min(offset + limit, total);
 
   const goToPage = (page: number) => {
     const clamped = Math.max(1, Math.min(page, totalPages));
@@ -54,7 +57,7 @@ export function Pagination({
         Showing {start}–{end} of {total}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-2">
         <FilterSelect
           value={limit}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
@@ -66,11 +69,11 @@ export function Pagination({
           ))}
         </FilterSelect>
 
-        <nav className="flex items-center gap-0.5" aria-label="Pagination">
-          <PageButton onClick={() => goToPage(1)} disabled={currentPage === 1} aria-label="First page">
+        <nav className="flex flex-wrap items-center justify-center gap-0.5" aria-label="Pagination">
+          <PageButton onClick={() => goToPage(1)} disabled={currentPage <= 1} aria-label="First page">
             <ChevronsLeft className="w-4 h-4" />
           </PageButton>
-          <PageButton onClick={() => goToPage(currentPage - 1)} disabled={currentPage === 1} aria-label="Previous page">
+          <PageButton onClick={() => goToPage(currentPage - 1)} disabled={currentPage <= 1} aria-label="Previous page">
             <ChevronLeft className="w-4 h-4" />
           </PageButton>
 
@@ -83,13 +86,14 @@ export function Pagination({
                 onClick={() => goToPage(page)}
                 active={page === currentPage}
                 aria-label={`Page ${page}`}
+                aria-current={page === currentPage ? 'page' : undefined}
               >
                 {page}
               </PageButton>
             ),
           )}
 
-          <PageButton onClick={() => goToPage(currentPage + 1)} disabled={currentPage === totalPages} aria-label="Next page">
+          <PageButton onClick={() => goToPage(currentPage + 1)} disabled={currentPage >= totalPages} aria-label="Next page">
             <ChevronRight className="w-4 h-4" />
           </PageButton>
           <PageButton onClick={() => goToPage(totalPages)} disabled={currentPage === totalPages} aria-label="Last page">

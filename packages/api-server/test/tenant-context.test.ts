@@ -183,4 +183,15 @@ describe('withTenantContext — write pin', () => {
     expect(next).toHaveBeenCalledTimes(1);
     expect(next).not.toHaveBeenCalledWith(expect.any(Error));
   });
+
+  it('forwards a downstream throw from the deferred next() to next(err), not an unhandled rejection', async () => {
+    process.env.DB_READ_HOST = 'pgbouncer';
+    setWritePinStore({ isPinned: () => Promise.resolve(false), pin: () => Promise.resolve() });
+    const boom = new Error('downstream');
+    const next = jest.fn((err?: unknown) => { if (err === undefined) throw boom; });
+    withTenantContext()(mockReq(), { on: jest.fn() } as any, next);
+    await new Promise((r) => setImmediate(r));
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(next).toHaveBeenLastCalledWith(boom);
+  });
 });

@@ -196,7 +196,9 @@ export function requireStepUp(
   const options = reqOrOptions as RequireStepUpOptions;
   return tagRouteGate(
     (reqInner: Request, resInner: Response, nextInner: NextFunction) => {
-      void _requireStepUp(options, reqInner, resInner, nextInner);
+      // A throw from the downstream `next()` reaches Express's error handling,
+      // not the process as an unhandled rejection (mirrors `requireAuth`).
+      void _requireStepUp(options, reqInner, resInner, nextInner).catch(nextInner);
     },
     { kind: 'stepUp', ...(options.methods ? { methods: [...options.methods] } : {}) },
   );

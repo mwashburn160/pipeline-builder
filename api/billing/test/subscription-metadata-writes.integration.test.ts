@@ -65,6 +65,7 @@ suite('Subscription metadata writes are path-scoped (real Mongo)', () => {
     interval: 'monthly',
     currentPeriodStart: new Date('2026-11-01T00:00:00Z'),
     currentPeriodEnd: new Date('2026-12-01T00:00:00Z'),
+    billingAnchorDay: 1,
     metadata,
   });
 

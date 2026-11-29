@@ -186,7 +186,7 @@ jest.unstable_mockModule('../src/services/pipeline-service.js', () => ({
   withClosedExposureTally: async (fn: () => Promise<unknown>) => ({ result: await fn(), exposuresClosed: 0 }),
 }));
 jest.unstable_mockModule('../src/services/pipeline-registry-service.js', () => ({
-  pipelineRegistryService: { findByPipelineId: jest.fn(), upsert: jest.fn(), findPaginated: jest.fn(), deploymentOf: jest.fn(async () => null) },
+  pipelineRegistryService: { findByPipelineId: jest.fn(), deployInFlight: jest.fn(async () => false), upsert: jest.fn(), findPaginated: jest.fn(), deploymentOf: jest.fn(async () => null) },
   PR_PIPELINE_NOT_OWNED: 'PR_PIPELINE_NOT_OWNED',
   PR_REGISTRY_OWNED_BY_OTHER_ORG: 'PR_REGISTRY_OWNED_BY_OTHER_ORG',
 }));

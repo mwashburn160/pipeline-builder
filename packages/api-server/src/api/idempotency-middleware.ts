@@ -397,8 +397,16 @@ export function idempotencyMiddleware(options: IdempotencyMiddlewareOptions = {}
       sendError(res, 409, 'A request with this Idempotency-Key is already being processed', ErrorCode.CONFLICT);
     };
 
+    /**
+     * Set once the request is answered (replay / 409) or handed to the chain.
+     * From then on a throw is the downstream's, not the store's: failing open
+     * would run the mutation a second time.
+     */
+    let handedOff = false;
+
     store.get(fullKey).then(async (cached) => {
       if (cached && !cached.pending) {
+        handedOff = true;
         // Completed response on record → replay it.
         logger.debug('Idempotent request replayed', { keyHash: logKey(fullKey) });
         (res.locals ??= {})[IDEMPOTENT_REPLAY_LOCAL] = true;
@@ -409,6 +417,7 @@ export function idempotencyMiddleware(options: IdempotencyMiddlewareOptions = {}
       if (cached && cached.pending) {
         // The original is still running — don't run the mutation a second time.
         logger.debug('Idempotent request rejected (in progress)', { keyHash: logKey(fullKey) });
+        handedOff = true;
         return sendInProgress();
       }
 
@@ -421,6 +430,7 @@ export function idempotencyMiddleware(options: IdempotencyMiddlewareOptions = {}
       );
       if (!won) {
         logger.debug('Idempotent request rejected (lost reserve race)', { keyHash: logKey(fullKey) });
+        handedOff = true;
         return sendInProgress();
       }
 
@@ -552,8 +562,13 @@ export function idempotencyMiddleware(options: IdempotencyMiddlewareOptions = {}
         // short pending TTL frees the key.
       }
 
+      handedOff = true;
       next();
     }).catch((err) => {
+      if (handedOff) {
+        next(err);
+        return;
+      }
       // If the store backend is down, fail open — process the request normally.
       logger.warn('Idempotency store.get failed; proceeding without dedup', { keyHash: logKey(fullKey), error: errorMessage(err) });
       next();

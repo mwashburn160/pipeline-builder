@@ -153,6 +153,10 @@ export function getFieldValue(entity: Record<string, unknown>, fieldPath: string
   for (const part of parts) {
     if (current === null || current === undefined) return undefined;
     if (typeof current !== 'object') return undefined;
+    // Own keys only: the path is rule text, and a plain lookup resolved
+    // `constructor` / `__proto__` / `toString` through the prototype on EVERY
+    // entity, so `exists` / `notEmpty` on such a field passed (fail-open).
+    if (!Object.hasOwn(current, part)) return undefined;
     current = (current as Record<string, unknown>)[part];
   }
 

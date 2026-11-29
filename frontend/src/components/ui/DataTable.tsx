@@ -80,11 +80,8 @@ interface SortState {
   direction: 'asc' | 'desc';
 }
 
+/** Orders two present (non-null) sort values; nulls are placed by the caller. */
 function compare(a: unknown, b: unknown): number {
-  if (a == null && b == null) return 0;
-  if (a == null) return 1;
-  if (b == null) return -1;
-
   if (typeof a === 'string' && typeof b === 'string') {
     return a.localeCompare(b);
   }
@@ -170,7 +167,12 @@ export function DataTable<T>({
     if (!col?.sortValue) return data;
     const accessor = col.sortValue;
     return [...data].sort((a, b) => {
-      const result = compare(accessor(a), accessor(b));
+      const va = accessor(a);
+      const vb = accessor(b);
+      // A missing value sorts LAST in both directions: "newest first" must not
+      // open with every never-run row.
+      if (va == null || vb == null) return va == null ? (vb == null ? 0 : 1) : -1;
+      const result = compare(va, vb);
       return sort.direction === 'asc' ? result : -result;
     });
   }, [data, sort, columns, serverSort]);
@@ -350,6 +352,9 @@ export function DataTable<T>({
                 ? {
                     onClick: () => onRowClick(item, i),
                     onKeyDown: (e: KeyboardEvent<HTMLTableRowElement>) => {
+                      // Only the row's own key: Enter/Space on a control inside
+                      // it (a checkbox, a row action) belongs to that control.
+                      if (e.target !== e.currentTarget) return;
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         onRowClick(item, i);

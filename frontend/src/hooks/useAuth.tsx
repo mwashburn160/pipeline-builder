@@ -333,7 +333,14 @@ export function AuthProvider({ children, deferInit = false }: { children: ReactN
       // The access token lives in memory only, so every page load starts with
       // none. The session itself survives in the HttpOnly refresh cookie —
       // trade it for an access token before concluding "signed out".
-      await api.restoreSession();
+      // A restore that THROWS (rather than resolving false) must still settle
+      // the session state, or every guarded page sits behind its loader for
+      // good. The visitor is then simply treated as signed out.
+      try {
+        await api.restoreSession();
+      } catch {
+        /* no access token was restored */
+      }
       await refreshUser();
       setIsLoading(false);
       setIsInitialized(true);
@@ -470,6 +477,10 @@ export function AuthProvider({ children, deferInit = false }: { children: ReactN
     try {
       // The idle reason travels to every other tab with the sign-out broadcast.
       await (reason === 'idle' ? api.logout({ reason: 'idle', ...(idleTimeoutMinutes !== undefined ? { idleTimeoutMinutes } : {}) }) : api.logout());
+    } catch {
+      // The server call failed (network, 5xx), but the tokens are already
+      // cleared locally (`api.logout` always does that). The sign-out
+      // happened: resolve, rather than reject into a click handler.
     } finally {
       // Navigate to landing page. A deliberate sign-out returns nowhere: the
       // auth guard remembers the page it bounces from as `user` clears, so the

@@ -13,6 +13,7 @@ export { loadManageableSubscription };
 import { activeComboCredits, comboLedgerId, discountBaseCents, getComboDiscounts, priceForInterval, volumeCredits, volumeLedgerId } from './combo-pricing.js';
 import { creditCents, discountFloorBreach, floorHeadroomCents, recurringCreditCents, recurringDiscountStandingCents } from './credit-floor.js';
 import { creditLedgerEntry } from './credit-ledger-compaction.js';
+import { APPLY_CLAIM_PATH, noLiveApplyClaim } from './discount-apply-claim.js';
 import { decodeDiscountCode, type DiscountSpec, type DiscountKind } from './discount-code.js';
 import { standingRecurringPromotionCents } from './promotion-engine.js';
 import { invoiceCreditPeriodKey, type InvoiceLineLike } from './stripe-period.js';
@@ -497,12 +498,6 @@ export async function applyDiscountToOrg(
   }
 }
 
-/** Where the per-subscription apply claim lives (`metadata` is Mixed, so no schema field). */
-const APPLY_CLAIM_PATH = 'metadata.discountApplyClaim';
-/** A claim older than this is a crashed holder's and may be taken over. Comfortably
- *  longer than one apply, provider round-trip included. */
-const APPLY_CLAIM_TTL_MS = 5 * 60 * 1000;
-
 /**
  * Atomically claim `subscription` for a floored (`onetime` / `recurring`) apply,
  * guarded on the state the in-memory checks read: the standing recurring discount
@@ -518,16 +513,20 @@ async function claimForApply(subscription: SubscriptionDocument, discount: Disco
   const claimed = await Subscription.findOneAndUpdate(
     {
       '_id': subscription._id,
+      // The ADD-ONS too: the floor and a bundle-scoped base both read the
+      // composition, and an add-on commit bumps `__v` (commitAddonChange), as do
+      // the plan-change saves. Guarding only plan + interval let an add-on removal
+      // landed since the read slip under a floor judged on the larger bill.
+      '__v': (subscription as { __v?: number }).__v,
       'planId': subscription.planId,
       'interval': subscription.interval,
       'creditLedger.discountId': { $ne: discount._id },
       ...(rd ? { 'recurringDiscount.discountId': rd.discountId } : { recurringDiscount: null }),
-      '$or': [
-        { [APPLY_CLAIM_PATH]: { $exists: false } },
-        { [`${APPLY_CLAIM_PATH}.at`]: { $lt: new Date(Date.now() - APPLY_CLAIM_TTL_MS) } },
-      ],
+      ...noLiveApplyClaim(),
     },
-    { $set: { [APPLY_CLAIM_PATH]: { token, discountId: discount._id, at: new Date() } } },
+    // Bumping `__v` refuses any `__v`-guarded write (add-on commit, plan change)
+    // that read the row before this claim, the same way it refused us.
+    { $set: { [APPLY_CLAIM_PATH]: { token, discountId: discount._id, at: new Date() } }, $inc: { __v: 1 } },
   );
   return claimed ? token : null;
 }

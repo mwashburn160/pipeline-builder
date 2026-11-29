@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 import { formatError } from '@/lib/constants';
+import { useMutation } from '@/hooks/useMutation';
 import { formatCents } from '@/lib/format';
 import api, { ApiError } from '@/lib/api';
 import type { DiscountPriceBreakdown } from '@/lib/api/domains/billing';
@@ -32,78 +33,68 @@ function isNotAvailable(err: unknown): boolean {
 export function DiscountRedeem({ subscription, canManage, onApplied }: DiscountRedeemProps) {
   const toast = useToast();
   const [code, setCode] = useState('');
-  // Per-action busy state so previewing doesn't spin the Apply/Remove buttons
-  // (and vice-versa).
-  const [busy, setBusy] = useState<'preview' | 'apply' | 'remove' | null>(null);
   const [preview, setPreview] = useState<{ applied: string; priceBreakdown: DiscountPriceBreakdown } | null>(null);
   // Set when an endpoint 404s (discounts disabled in this deployment) → hide.
   const [unavailable, setUnavailable] = useState(false);
 
   const recurring = subscription.recurringDiscount;
+  const trimmed = code.trim();
+
+  /** A 404 hides the widget (feature off); anything else is toasted. */
+  const failSoft = (fallback: string) => (err: unknown) => {
+    if (isNotAvailable(err)) setUnavailable(true);
+    else toast.error(formatError(err, fallback));
+  };
+
+  // Each action is a `useMutation`: a double click on Apply redeems ONCE (a
+  // state flag disables the button only a render later). The preview is scoped
+  // to the code it priced, so one that lands after the code was edited is
+  // dropped instead of describing a code Apply would no longer send.
+  const previewQ = useMutation({
+    fn: async (c: string) => {
+      const res = await api.previewDiscountCode(subscription.id, c);
+      // 2xx with no usable payload — don't leave the user staring at a spinner
+      // that ended with nothing shown.
+      if (!res.success || !res.data) throw new Error(res.message || 'This code could not be previewed');
+      return res.data;
+    },
+    scopeKey: trimmed,
+    onSuccess: (data) => setPreview({ applied: data.applied, priceBreakdown: data.priceBreakdown }),
+    onError: failSoft('Failed to preview discount code'),
+  });
+  const apply = useMutation({
+    fn: async (c: string) => {
+      const res = await api.redeemDiscountCode(subscription.id, c);
+      if (!res.success) throw new Error(res.message || 'This code could not be applied');
+    },
+    onSuccess: () => {
+      toast.success('Discount applied');
+      setCode('');
+      setPreview(null);
+      onApplied();
+    },
+    onError: failSoft('Failed to apply discount code'),
+  });
+  const remove = useMutation({
+    fn: async (discountId: string) => {
+      const res = await api.removeSubscriptionDiscount(subscription.id, discountId);
+      if (!res.success) throw new Error(res.message || 'Could not remove the discount');
+    },
+    onSuccess: () => {
+      toast.success('Recurring discount removed');
+      onApplied();
+    },
+    onError: failSoft('Failed to remove discount'),
+  });
+  // One action at a time: previewing doesn't spin Apply/Remove, but none of
+  // them may start while another is in flight.
+  const busy = previewQ.pending || apply.pending || remove.pending;
 
   if (unavailable) return null;
 
-  const handlePreview = async () => {
-    const trimmed = code.trim();
-    if (!trimmed) return;
-    setBusy('preview');
-    try {
-      const res = await api.previewDiscountCode(subscription.id, trimmed);
-      if (res.success && res.data) {
-        setPreview({ applied: res.data.applied, priceBreakdown: res.data.priceBreakdown });
-      } else {
-        // 2xx with no usable payload — don't leave the user staring at a spinner
-        // that ended with nothing shown.
-        toast.error(res.message || 'This code could not be previewed');
-      }
-    } catch (err) {
-      if (isNotAvailable(err)) { setUnavailable(true); return; }
-      toast.error(formatError(err, 'Failed to preview discount code'));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleApply = async () => {
-    const trimmed = code.trim();
-    if (!trimmed) return;
-    setBusy('apply');
-    try {
-      const res = await api.redeemDiscountCode(subscription.id, trimmed);
-      if (res.success) {
-        toast.success('Discount applied');
-        setCode('');
-        setPreview(null);
-        onApplied();
-      } else {
-        toast.error(res.message || 'This code could not be applied');
-      }
-    } catch (err) {
-      if (isNotAvailable(err)) { setUnavailable(true); return; }
-      toast.error(formatError(err, 'Failed to apply discount code'));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleRemove = async () => {
-    if (!recurring) return;
-    setBusy('remove');
-    try {
-      const res = await api.removeSubscriptionDiscount(subscription.id, recurring.discountId);
-      if (res.success) {
-        toast.success('Recurring discount removed');
-        onApplied();
-      } else {
-        toast.error(res.message || 'Could not remove the discount');
-      }
-    } catch (err) {
-      if (isNotAvailable(err)) { setUnavailable(true); return; }
-      toast.error(formatError(err, 'Failed to remove discount'));
-    } finally {
-      setBusy(null);
-    }
-  };
+  const handlePreview = () => { if (trimmed) void previewQ.run(trimmed); };
+  const handleApply = () => { if (trimmed) void apply.run(trimmed); };
+  const handleRemove = () => { if (recurring) void remove.run(recurring.discountId); };
 
   // Readable label for the standing recurring discount.
   const recurringLabel = recurring
@@ -126,8 +117,8 @@ export function DiscountRedeem({ subscription, canManage, onApplied }: DiscountR
           <Button
             variant="danger-outline"
             size="sm"
-            loading={busy === 'remove'}
-            disabled={!canManage || busy !== null}
+            loading={remove.pending}
+            disabled={!canManage || busy}
             onClick={handleRemove}
           >
             Remove
@@ -140,15 +131,15 @@ export function DiscountRedeem({ subscription, canManage, onApplied }: DiscountR
           value={code}
           onChange={(e) => { setCode(e.target.value); setPreview(null); }}
           placeholder="Enter discount code"
-          disabled={!canManage || busy !== null}
+          disabled={!canManage || busy}
           className="flex-1"
           aria-label="Discount code"
         />
         <Button
           variant="secondary"
           size="sm"
-          loading={busy === 'preview'}
-          disabled={!canManage || busy !== null || !code.trim()}
+          loading={previewQ.pending}
+          disabled={!canManage || busy || !trimmed}
           onClick={handlePreview}
         >
           Preview
@@ -156,8 +147,8 @@ export function DiscountRedeem({ subscription, canManage, onApplied }: DiscountR
         <Button
           variant="primary"
           size="sm"
-          loading={busy === 'apply'}
-          disabled={!canManage || busy !== null || !code.trim()}
+          loading={apply.pending}
+          disabled={!canManage || busy || !trimmed}
           onClick={handleApply}
         >
           Apply

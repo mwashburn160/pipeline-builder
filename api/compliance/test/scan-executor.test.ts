@@ -203,6 +203,7 @@ describe('executeScan', () => {
   it('completes scan with no rules (counts as all-pass)', async () => {
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'manual' }],
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
     ];
     selectResults = [
       // entities for plugin target
@@ -221,6 +222,7 @@ describe('executeScan', () => {
   it('threads the resolved parentOrgId into rule lookup', async () => {
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'team-1', target: 'plugin', userId: 'u', triggeredBy: 'scheduled' }],
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
     ];
     selectResults = [[]]; // no entities → still resolves rules once
     mockResolveParentOrgId.mockResolvedValue('root-1');
@@ -235,6 +237,7 @@ describe('executeScan', () => {
   it('evaluates rules and writes audit entries on full scan', async () => {
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'manual' }],
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
     ];
     selectResults = [
       [{ id: 'p1', name: 'p1' }],
@@ -259,6 +262,7 @@ describe('executeScan', () => {
   it('skips audit entries on dry-run', async () => {
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'rule-dry-run' }],
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
     ];
     selectResults = [
       [{ id: 'p1', name: 'p1' }],
@@ -281,6 +285,7 @@ describe('executeScan', () => {
   it('notifies on blocked entity (non-dry-run)', async () => {
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'manual' }],
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
     ];
     selectResults = [
       [{ id: 'p1', name: 'p1' }],
@@ -322,7 +327,7 @@ describe('executeScan', () => {
     // green "all pass" that never evaluated the truncated tail. With keyset
     // pagination every page must be evaluated.
     updateReturning = [
-      // claim → totalEntities (ignored) → progress .returning (must be non-empty
+      // claim → totalEntities (guarded) → progress .returning (must be non-empty
       // or the executor aborts) → completion .returning (same).
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'manual' }],
       [{ id: 'scan-1' }],
@@ -357,6 +362,7 @@ describe('executeScan', () => {
     // rethrow so the scan fails honestly and evaluation never runs.
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'manual' }],
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
     ];
     selectResults = [
       [{ id: 'p1', name: 'p1' }], // entities (single short page)
@@ -384,7 +390,7 @@ describe('executeScan', () => {
   it('writes progress every PROGRESS_BATCH_SIZE entities even when batches do not divide it', async () => {
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'manual' }],
-      [], // totalEntities (unguarded)
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
       [{ id: 'scan-1' }], // progress after 6
       [{ id: 'scan-1' }], // progress after 7 (last batch)
       [{ id: 'scan-1' }], // completion
@@ -411,7 +417,7 @@ describe('executeScan', () => {
   it('detects cancellation from the guarded progress write — no per-batch status read', async () => {
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'manual' }],
-      [], // totalEntities
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
       [], // first progress write matches no running row → cancelled
     ];
     selectResults = [
@@ -434,10 +440,31 @@ describe('executeScan', () => {
     expect(updateSets.some((s) => s.status === 'completed' || s.status === 'failed')).toBe(false);
   });
 
+  // A cancel landing while the entities load: the total-count write is guarded
+  // like every progress write, so the executor stops there instead of
+  // evaluating (and notifying on) every entity of a scan nobody wants.
+  it('stops at the total-count write when the scan was cancelled during the entity load', async () => {
+    updateReturning = [
+      [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'manual' }],
+      [], // totalEntities matches no running row → cancelled
+    ];
+    selectResults = [[{ id: 'p1' }], []];
+    mockFindActiveByOrgAndTarget.mockResolvedValue([{ id: 'rule-1' }]);
+    mockEvaluateRules.mockReturnValue({ blocked: true, violations: [{ ruleId: 'rule-1' }], warnings: [], rulesEvaluated: 1 });
+
+    await executeScan('scan-1');
+    await new Promise((r) => setImmediate(r));
+
+    expect(mockEvaluateRules).not.toHaveBeenCalled();
+    expect(mockNotifyComplianceBlock).not.toHaveBeenCalled();
+    expect(mockIncCounter).toHaveBeenCalledWith('compliance_scans_total', { outcome: 'cancelled' });
+    expect(updateSets.some((s) => s.status === 'completed' || s.status === 'failed')).toBe(false);
+  });
+
   it('counts an entity whose evaluation throws as blocked', async () => {
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'plugin', userId: 'u', triggeredBy: 'rule-dry-run' }],
-      [],
+      [{ id: 'scan-1' }],
       [{ id: 'scan-1' }],
       [{ id: 'scan-1' }],
     ];
@@ -453,6 +480,8 @@ describe('executeScan', () => {
   it('handles scans with target="all" by iterating both targets', async () => {
     updateReturning = [
       [{ id: 'scan-1', status: 'running', orgId: 'org-1', target: 'all', userId: 'u', triggeredBy: 'manual' }],
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
+      [{ id: 'scan-1' }], // totalEntities (guarded on running)
     ];
     selectResults = [
       [], // plugin entities

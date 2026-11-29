@@ -44,10 +44,11 @@ import {
   type RunnerSigningKeyDto,
   type RunnerSigningKeySummary,
 } from '@pipeline-builder/api-core/pipeline-runners';
+import { isUniqueViolation } from '@pipeline-builder/pipeline-data';
 import type { RunnerDeps } from './deps.js';
 import { ed25519Jwk } from './jws.js';
 import { sendKeyNotice, sendUnreadableKeyNotice, type KeyNoticeEvent } from './key-notices.js';
-import { isUniqueViolation, type KeyRow, type KeySettingsRow, type KeyTx } from './key-store.js';
+import type { KeyRow, KeySettingsRow, KeyTx } from './key-store.js';
 import { RunnerRouteError, runnersUnavailable } from './routing.js';
 import { createRunRequestSigner, type ResolvedSigner } from './signing.js';
 import { tunable } from './vocabulary.js';

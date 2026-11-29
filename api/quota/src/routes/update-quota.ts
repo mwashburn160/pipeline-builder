@@ -13,24 +13,46 @@ import { recordDraftOutcome } from '../services/ai-usage-report.js';
 import { QuotaService, quotaService as defaultQuotaService, OrgNotFoundError } from '../services/quota-service.js';
 import { notifyThresholds } from '../services/threshold-notifier.js';
 import { recordUsage, recordUsageEvent, type UsageEventInput } from '../services/usage-ledger.js';
-import { UpdateQuotaSchema, IncrementQuotaSchema, DecrementQuotaSchema, DraftOutcomeSchema, ReportUsageSchema, ResetQuotaSchema } from '../validation/schemas.js';
+import { UpdateQuotaSchema, EntitlementSyncSchema, IncrementQuotaSchema, DecrementQuotaSchema, DraftOutcomeSchema, ReportUsageSchema, ResetQuotaSchema } from '../validation/schemas.js';
 
 export function createUpdateQuotaRoutes(svc: QuotaService = defaultQuotaService): Router {
   const router: Router = Router();
 
   // The PUT update, shared by the staff route and billing's entitlement-sync
-  // route. They differ only in who may call them and how the audit row is
-  // attributed.
+  // route. They differ in who may call them, how the audit row is attributed,
+  // and billing's change-moment watermark (a stale retry is skipped, not applied).
   const updateQuota = (actor: 'staff' | 'billing') =>
     withRoute(async ({ req, res, ctx, userId }) => {
       const targetOrgId = getParam(req.params, 'orgId')!;
 
-      const validation = validateBody(req, UpdateQuotaSchema);
-      if (!validation.ok) return sendBadRequest(res, validation.error, ErrorCode.VALIDATION_ERROR);
-      const body = validation.value;
+      let body: { tier?: string; quotas?: Partial<Record<QuotaType, number>> };
+      let occurredAt: Date | undefined;
+      if (actor === 'billing') {
+        const validation = validateBody(req, EntitlementSyncSchema);
+        if (!validation.ok) return sendBadRequest(res, validation.error, ErrorCode.VALIDATION_ERROR);
+        const { occurredAt: at, ...limits } = validation.value;
+        body = limits;
+        occurredAt = new Date(at);
+      } else {
+        const validation = validateBody(req, UpdateQuotaSchema);
+        if (!validation.ok) return sendBadRequest(res, validation.error, ErrorCode.VALIDATION_ERROR);
+        body = validation.value;
+      }
 
       try {
-        const result = await svc.update(targetOrgId, body);
+        let result;
+        if (occurredAt) {
+          const synced = await svc.syncEntitlements(targetOrgId, body, occurredAt);
+          if (!synced.applied) {
+            // Nothing written, so nothing to audit: a newer sync already set
+            // this org's limits. 200 so billing's retry stops retrying.
+            ctx.log('COMPLETED', 'Skipped stale entitlement sync', { orgId: targetOrgId, occurredAt: occurredAt.toISOString() });
+            return sendSuccess(res, 200, { quota: synced.quota, skipped: true }, 'Stale sync skipped');
+          }
+          result = synced.quota;
+        } else {
+          result = await svc.update(targetOrgId, body);
+        }
         ctx.log('COMPLETED', 'Updated quota', { orgId: targetOrgId });
 
         // Best-effort attributed audit — the tier/limit edit succeeded. The new
@@ -51,6 +73,7 @@ export function createUpdateQuotaRoutes(svc: QuotaService = defaultQuotaService)
           details: {
             ...(body.tier !== undefined ? { tier: body.tier } : {}),
             ...(changedQuotaTypes.length ? { quotaTypes: changedQuotaTypes, newLimits } : {}),
+            ...(occurredAt ? { billingOccurredAt: occurredAt.toISOString() } : {}),
           },
         });
 
@@ -61,7 +84,7 @@ export function createUpdateQuotaRoutes(svc: QuotaService = defaultQuotaService)
       }
     });
 
-  // PUT /quotas/:orgId — update org name, slug, and/or quota limits.
+  // PUT /quotas/:orgId — update an org's tier and/or quota limits.
   // `quotas:manage` (system-org-only) + aal2, not the superadmin flag: Platform
   // Operator and Account Manager both carry it.
 

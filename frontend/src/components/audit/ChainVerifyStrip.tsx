@@ -93,9 +93,12 @@ export function ChainVerifyStrip({ orgId, renderOrgRef }: ChainVerifyStripProps)
           org {renderOrgRef(orgId)}
         </span>
       )}
+      {/* The verdict is announced when it lands: the button's own label only
+          changes back to "Verify integrity", which says nothing about tampering. */}
+      <span role="status" className="inline-flex flex-wrap items-center gap-2">
       {error && (
         <span className="inline-flex items-center gap-1 text-xs text-danger">
-          <ShieldQuestion className="w-4 h-4" /> {error}
+          <ShieldQuestion className="w-4 h-4" aria-hidden /> {error}
         </span>
       )}
       {result && (result.ok ? (
@@ -118,6 +121,7 @@ export function ChainVerifyStrip({ orgId, renderOrgRef }: ChainVerifyStripProps)
           </span>
         </Badge>
       ))}
+      </span>
     </div>
   );
 }

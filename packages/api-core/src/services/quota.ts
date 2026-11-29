@@ -262,7 +262,7 @@ export function getQuotaServiceAuthHeader(orgId: string): string {
 }
 
 /**
- * Result of a synchronous quota reservation  the atomic check+increment
+ * Result of a synchronous quota reservation — the atomic check+increment
  * variant. `exceeded: true` means the operation was rejected at the DB
  * level; the caller should return 429 without running the gated action.
  */
@@ -331,7 +331,7 @@ export interface QuotaService {
    */
   incrementMetered(orgId: string, quotaType: QuotaType, authHeader: string, groups: MeteredIncrementGroup[]): Promise<{ counted: number; overshoot: number } | null>;
   /**
-   * Atomic reserve  the same atomic check+increment as `increment`, but
+   * Atomic reserve — the same atomic check+increment as `increment`, but
    * parses the response so callers can see whether the slot was actually
    * reserved. Use this for expensive resources where the post-hoc fire-
    * and-forget pattern allows concurrent over-spend.
@@ -615,7 +615,7 @@ export function createQuotaService(config: QuotaServiceConfig = {}): QuotaServic
         .post(path, { quotaType, amount, ...(resetAtSnapshot && { resetAtSnapshot }), ...(attr && { attribution: attr }) }, { headers: buildHeaders(orgId, authHeader, attr?.requestId), ...QUOTA_REQUEST_OPTIONS });
 
       if (!response || response.statusCode !== 200) {
-        // Rollback failure is logged but never propagated  the action's own
+        // Rollback failure is logged but never propagated — the action's own
         // failure has already been surfaced to the caller; a stuck counter
         // resolves on the next period reset.
         logger.warn('Failed to decrement quota (slot will reset on next period)', {
@@ -806,7 +806,7 @@ export function sendQuotaReserveDenied(res: Response, quotaType: QuotaType, rese
 
 /**
  * Fire-and-forget rollback for a previously reserved quota slot.
- * Logs on failure but never throws  the action that needed the rollback
+ * Logs on failure but never throws — the action that needed the rollback
  * has already failed, no point compounding the error.
  */
 export function decrementQuota( quotaService: QuotaService,

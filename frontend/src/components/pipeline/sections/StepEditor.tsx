@@ -76,7 +76,7 @@ export default function StepEditor({
         </Select>
       </FormField>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <FormField label="Timeout (minutes)" hint="Overrides plugin default">
           <Input
             type="number"
@@ -197,6 +197,7 @@ export default function StepEditor({
                     type="text"
                     value={entry.path}
                     onChange={(e) => updateAdditionalInput(idx, 'path', e.target.value)}
+                    aria-label={`Input artifact ${idx + 1} directory`}
                     placeholder="directory (optional, defaults to outputDir)"
                     disabled={disabled}
                     className="flex-1"
@@ -204,6 +205,7 @@ export default function StepEditor({
                   <ArtifactKeyCombobox
                     value={entry.key}
                     onChange={(v) => updateAdditionalInput(idx, 'key', v)}
+                    aria-label={`Input artifact ${idx + 1} key`}
                     options={availableArtifacts}
                     disabled={disabled}
                     placeholder="stageName:stageAlias:pluginName:pluginAlias:outputDir"

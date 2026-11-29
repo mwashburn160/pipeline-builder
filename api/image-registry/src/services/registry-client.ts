@@ -5,6 +5,7 @@ import { Agent } from 'https';
 import type { Readable } from 'stream';
 import { createLogger, ValidationError } from '@pipeline-builder/api-core';
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
+import { isRepositoryName } from './namespaces.js';
 import type { RegistryScope } from './scope.js';
 import { authorizeAndIssue } from './token-service.js';
 import { TtlCache } from './ttl-cache.js';
@@ -31,7 +32,9 @@ const REGISTRY_HTTP_TIMEOUT_MS = tunables.registryHttp.timeoutMs;
 const protocol = config.registry.http ? 'http': 'https';
 const baseURL = `${protocol}://${config.registry.host}:${config.registry.port}`;
 
-const DIGEST_PATTERN = /^sha(256|512):[0-9a-f]{64,128}$/;
+const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$|^sha512:[0-9a-f]{128}$/;
+/** A Distribution tag: what a manifest reference is when it is not a digest. */
+const TAG_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
 /**
  * Validate a blob/manifest digest against the OCI distribution form
@@ -44,26 +47,31 @@ function isValidDigest(digest: string): boolean {
 }
 
 /**
- * Encode a Docker registry repository name for use in a URL path. Repo
- * names contain forward slashes (e.g. `library/plugin-trivy-base`),
- * which `encodeURIComponent` would convert to `%2F` — the registry then
- * treats the whole thing as one missing path component and returns 404.
- * Encode each segment individually, preserving the slashes.
- *
- * Rejects names with `//`, leading/trailing `/`, or `..` segments — those
- * forms could escape into adjacent namespaces or trip up upstream parsers.
- * Throws a {@link ValidationError} (400): the name is the caller's input.
+ * A repository name for a URL path, or a {@link ValidationError} (400 — the
+ * name is the caller's input) when it is not one Distribution could store
+ * ({@link isRepositoryName}). The grammar admits no `.` / `..` segment, empty
+ * segment or leading/trailing `/`: the URL parser would resolve those AFTER
+ * the caller's namespace was authorized (`./quarantine/x` → `/v2/quarantine/x`).
+ * Each segment is encoded individually, preserving the slashes the registry
+ * routes on.
  */
 function encodeRepoName(name: string): string {
-  if (
-    name.includes('//') ||
-    name.startsWith('/') ||
-    name.endsWith('/') ||
-    name.split('/').some((s) => s === '..')
-  ) {
-    throw new ValidationError(`Invalid repository name: ${name}`);
-  }
+  if (!isRepositoryName(name)) throw new ValidationError(`Invalid repository name: ${name}`);
   return name.split('/').map(encodeURIComponent).join('/');
+}
+
+/** A manifest reference (tag or digest) for a URL path; anything else is a 400 (`..` would leave `/manifests/`). */
+function encodeReference(reference: string): string {
+  if (!isValidDigest(reference) && !TAG_PATTERN.test(reference)) {
+    throw new ValidationError(`Invalid manifest reference: ${reference}`);
+  }
+  return encodeURIComponent(reference);
+}
+
+/** A blob or manifest DIGEST for a URL path; anything else is a 400. */
+function encodeDigest(digest: string): string {
+  if (!isValidDigest(digest)) throw new ValidationError(`Invalid digest format: ${digest}`);
+  return encodeURIComponent(digest);
 }
 
 /**
@@ -252,7 +260,7 @@ export async function getManifest( name: string,
   reference: string,
 ): Promise<FetchedManifest> {
   const c = await authedClient([{ type: 'repository', name, actions: ['pull'] }]);
-  const { data, headers } = await c.get<ArrayBuffer>( `/v2/${encodeRepoName(name)}/manifests/${encodeURIComponent(reference)}`,
+  const { data, headers } = await c.get<ArrayBuffer>( `/v2/${encodeRepoName(name)}/manifests/${encodeReference(reference)}`,
     { responseType: 'arraybuffer', headers: { Accept: MANIFEST_ACCEPT } },
   );
 
@@ -265,7 +273,7 @@ export async function getManifest( name: string,
 /** DELETE /v2/<name>/manifests/<digest>. Reference must be a digest, not a tag. */
 export async function deleteManifest(name: string, digest: string): Promise<void> {
   const c = await authedClient([{ type: 'repository', name, actions: ['delete'] }]);
-  await c.delete(`/v2/${encodeRepoName(name)}/manifests/${encodeURIComponent(digest)}`);
+  await c.delete(`/v2/${encodeRepoName(name)}/manifests/${encodeDigest(digest)}`);
 }
 
 /**
@@ -283,7 +291,7 @@ export async function putManifest( name: string,
   mediaType: string,
 ): Promise<{ digest: string }> {
   const c = await authedClient([{ type: 'repository', name, actions: ['push', 'pull'] }]);
-  const { headers } = await c.put<unknown>( `/v2/${encodeRepoName(name)}/manifests/${encodeURIComponent(reference)}`,
+  const { headers } = await c.put<unknown>( `/v2/${encodeRepoName(name)}/manifests/${encodeReference(reference)}`,
     raw,
     { headers: { 'Content-Type': mediaType } },
   );
@@ -300,7 +308,7 @@ export async function putManifest( name: string,
 export async function deleteTag(name: string, tag: string): Promise<void> {
   if (isValidDigest(tag)) throw new Error(`deleteTag takes a tag, not a digest: ${tag}`);
   const c = await authedClient([{ type: 'repository', name, actions: ['delete'] }]);
-  await c.delete(`/v2/${encodeRepoName(name)}/manifests/${encodeURIComponent(tag)}`);
+  await c.delete(`/v2/${encodeRepoName(name)}/manifests/${encodeReference(tag)}`);
 }
 
 /**
@@ -309,10 +317,9 @@ export async function deleteTag(name: string, tag: string): Promise<void> {
  * For tiny metadata blobs only — layers go through the normal push path.
  */
 export async function uploadSmallBlob(name: string, digest: string, bytes: Buffer): Promise<void> {
-  if (!isValidDigest(digest)) throw new Error(`Invalid digest format: ${digest}`);
   const c = await authedClient([{ type: 'repository', name, actions: ['push', 'pull'] }]);
   try {
-    await c.head<unknown>(`/v2/${encodeRepoName(name)}/blobs/${encodeURIComponent(digest)}`);
+    await c.head<unknown>(`/v2/${encodeRepoName(name)}/blobs/${encodeDigest(digest)}`);
     return; // already present
   } catch (err) {
     if (!isNotFound(err)) throw err;
@@ -344,7 +351,7 @@ export async function headManifest( name: string,
 ): Promise<{ digest: string } | null> {
   const c = await authedClient([{ type: 'repository', name, actions: ['pull'] }]);
   try {
-    const { headers } = await c.head<unknown>( `/v2/${encodeRepoName(name)}/manifests/${encodeURIComponent(reference)}`,
+    const { headers } = await c.head<unknown>( `/v2/${encodeRepoName(name)}/manifests/${encodeReference(reference)}`,
       { headers: { Accept: MANIFEST_ACCEPT } },
     );
     const digest = headers['docker-content-digest'] as string | undefined;
@@ -366,7 +373,7 @@ export async function headBlob( name: string,
   digest: string,
 ): Promise<{ contentLength?: number }> {
   const c = await authedClient([{ type: 'repository', name, actions: ['pull'] }]);
-  const { headers } = await c.head<unknown>( `/v2/${encodeRepoName(name)}/blobs/${encodeURIComponent(digest)}`,
+  const { headers } = await c.head<unknown>( `/v2/${encodeRepoName(name)}/blobs/${encodeDigest(digest)}`,
   );
   const raw = headers['content-length'];
   const contentLength = typeof raw === 'string' ? parseInt(raw, 10): undefined;
@@ -382,7 +389,7 @@ export async function getBlobStream( name: string,
   digest: string,
 ): Promise<{ stream: Readable; contentType: string; contentLength?: number }> {
   const c = await authedClient([{ type: 'repository', name, actions: ['pull'] }]);
-  const response: AxiosResponse<Readable> = await c.get<Readable>( `/v2/${encodeRepoName(name)}/blobs/${encodeURIComponent(digest)}`,
+  const response: AxiosResponse<Readable> = await c.get<Readable>( `/v2/${encodeRepoName(name)}/blobs/${encodeDigest(digest)}`,
     {
       responseType: 'stream',
       timeout: BLOB_STREAM_TIMEOUT_MS,
@@ -407,7 +414,7 @@ export async function getBlobJson<T = unknown>( name: string,
   digest: string,
 ): Promise<T> {
   const c = await authedClient([{ type: 'repository', name, actions: ['pull'] }]);
-  const { data } = await c.get<T>( `/v2/${encodeRepoName(name)}/blobs/${encodeURIComponent(digest)}`,
+  const { data } = await c.get<T>( `/v2/${encodeRepoName(name)}/blobs/${encodeDigest(digest)}`,
     { maxContentLength: 1024 * 1024, responseType: 'json' },
   );
   return data;
@@ -428,9 +435,8 @@ export async function mountBlob( fromRepo: string,
   toRepo: string,
   digest: string,
 ): Promise<{ mounted: true }> {
-  if (!isValidDigest(digest)) {
-    throw new Error(`Invalid digest format: ${digest}`);
-  }
+  encodeDigest(digest);
+  encodeRepoName(fromRepo); // rides the query string, but names a repository all the same
   const c = await authedClient([
     { type: 'repository', name: fromRepo, actions: ['pull'] },
     { type: 'repository', name: toRepo, actions: ['push', 'pull'] },

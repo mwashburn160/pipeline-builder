@@ -110,7 +110,7 @@ export default function ScanDetail({ scanId, onBack, readOnly = false, sessionRe
   const loading = scanLoading || auditLoading;
 
 
-  // Cancel a running scan (mirrors ScanManager's cancel + confirm, then refetches).
+  // Cancel a running or queued scan (mirrors ScanManager's cancel + confirm, then refetches).
   // A scan cancel is NOT a delete (the record persists as `cancelled`), so this
   // uses the generic in-app Modal below rather than DeleteConfirmModal, whose
   // fixed "delete … cannot be undone" copy would misdescribe the action.
@@ -241,7 +241,7 @@ export default function ScanDetail({ scanId, onBack, readOnly = false, sessionRe
           <ArrowLeft className="h-5 w-5" />
         </IconButton>
         <h2 className="text-lg font-semibold text-fg">Scan details</h2>
-        {!readOnly && scan.status === 'running' && (
+        {!readOnly && (scan.status === 'running' || scan.status === 'pending') && (
           <Button
             variant="danger"
             size="sm"
@@ -407,7 +407,7 @@ export default function ScanDetail({ scanId, onBack, readOnly = false, sessionRe
           }
         >
           <p className="text-sm text-fg-muted">
-            Cancel this running scan? Entities not yet processed will be skipped. The scan record is kept and marked cancelled.
+            Cancel this scan? Entities not yet processed will be skipped. The scan record is kept and marked cancelled.
           </p>
         </Modal>
       )}

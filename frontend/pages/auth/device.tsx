@@ -201,8 +201,10 @@ export default function DeviceApprovalPage() {
             e.preventDefault();
             const next = typed.trim();
             if (!next) return;
-            setCode(next);
-            void load(next);
+            // A new code is looked up by the effect on `code`; the same code
+            // again (a retry after a failed lookup) has to be asked for here.
+            if (next === code) void load(next);
+            else setCode(next);
           }}
         >
           <Input

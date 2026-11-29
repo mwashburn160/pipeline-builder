@@ -39,7 +39,6 @@ export function NewOrgWelcome({ signals, onDismiss }: NewOrgWelcomeProps) {
               type="button"
               onClick={onDismiss}
               className="text-xs text-fg-muted hover:text-fg flex items-center gap-1"
-              aria-label="Dismiss onboarding card"
             >
               <X className="w-3 h-3" aria-hidden="true" />
               Don&apos;t show again

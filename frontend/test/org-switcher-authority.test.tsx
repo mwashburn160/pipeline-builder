@@ -174,3 +174,20 @@ describe('OrgSwitcher — where a switch lands', () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 });
+
+describe('OrgSwitcher — picking the org you are already in', () => {
+  it('closes the menu and returns focus to the trigger, without a switch', () => {
+    mockAuth = {
+      user: { organizationId: 'own' },
+      organizations: [org({}), org({ id: 'acme', name: 'Acme', role: 'member' })],
+      switchOrganization: jest.fn<AnyFn>(),
+    };
+    render(<OrgSwitcher />);
+    const trigger = screen.getByRole('button', { name: 'Switch organization' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: /own org/i }));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+    expect(mockAuth.switchOrganization).not.toHaveBeenCalled();
+  });
+});

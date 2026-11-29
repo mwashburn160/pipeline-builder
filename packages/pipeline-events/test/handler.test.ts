@@ -656,6 +656,30 @@ describe('pipeline-events handler', () => {
     expect(res.batchItemFailures).toEqual([{ itemIdentifier: 'msg-0' }]);
   });
 
+  it.each([
+    ['an error with no status or retry hint (a dropped socket)', Object.assign(new Error('socket hang up'), { name: 'Error' })],
+    ['a TypeError from the transport', new TypeError('fetch failed')],
+  ])('retries (batch item failure) a tag lookup that fails with %s — only a definitive answer skips', async (_label, err) => {
+    mockTagsSend.mockImplementationOnce(() => Promise.reject(err));
+    const res = await handler(createSQSEvent([{
+      ...MOCK_CODEPIPELINE_EVENT,
+      detail: { ...MOCK_CODEPIPELINE_EVENT.detail, pipeline: 'flaky-pipeline' },
+    }]));
+    expect(res.batchItemFailures).toEqual([{ itemIdentifier: 'msg-0' }]);
+  });
+
+  it.each([
+    ['ResourceNotFoundException', { name: 'ResourceNotFoundException', $metadata: { httpStatusCode: 400 } }],
+    ['InvalidArnException', { name: 'InvalidArnException', $metadata: { httpStatusCode: 400 } }],
+  ])('skips (never retries) a tag lookup answered with %s', async (_label, shape) => {
+    mockTagsSend.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('definitive'), shape)));
+    const res = await handler(createSQSEvent([{
+      ...MOCK_CODEPIPELINE_EVENT,
+      detail: { ...MOCK_CODEPIPELINE_EVENT.detail, pipeline: 'gone-pipeline' },
+    }]));
+    expect(res.batchItemFailures).toEqual([]);
+  });
+
   it('keeps the good records when ONE record in the batch fails to resolve', async () => {
     // This is the behaviour the whole change is for: one bad message must not hold
     // healthy events past the reporting settle window while it retries.

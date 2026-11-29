@@ -33,13 +33,14 @@ jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() =>
 jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() => ({ user: { organizationId: 'org-1' } })));
 
 const sendInvitations = jest.fn<AnyFn>();
+const revokeInvitation = jest.fn<AnyFn>();
 const listInvitations = jest.fn<AnyFn>(async () => ({ success: true, data: { invitations: [], pagination: { total: 0, offset: 0, limit: 25 } } }));
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: {
     sendInvitations: (...a: unknown[]) => sendInvitations(...a),
     listInvitations: (...a: unknown[]) => listInvitations(...a),
-    revokeInvitation: jest.fn<AnyFn>(),
+    revokeInvitation: (...a: unknown[]) => revokeInvitation(...a),
     resendInvitation: jest.fn<AnyFn>(),
   },
 }));
@@ -205,5 +206,37 @@ describe('invitations composer — clean-send auto-close', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('a double click on Send sends the batch once', async () => {
+    let resolve!: (v: unknown) => void;
+    sendInvitations.mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<InvitationsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /send invitation/i }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /email/i }), { target: { value: 'new@x.io' } });
+    const send = within(dialog).getByRole('button', { name: /^send$/i });
+    act(() => { fireEvent.click(send); fireEvent.click(send); });
+    await act(async () => { resolve({ success: true, data: { sent: [{ email: 'new@x.io', delivery: 'sent' }], failed: [] } }); });
+    expect(sendInvitations).toHaveBeenCalledTimes(1);
+  });
+
+  it('a double click on the revoke confirmation revokes once', async () => {
+    listInvitations.mockResolvedValueOnce({
+      success: true,
+      data: {
+        invitations: [{ id: 'inv-1', email: 'old@x.io', role: 'member', status: 'pending', invitationType: 'any', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2027-01-01T00:00:00Z' }],
+        pagination: { total: 1, offset: 0, limit: 25 },
+      },
+    });
+    let resolve!: (v: unknown) => void;
+    revokeInvitation.mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<InvitationsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke invitation for old@x.io' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: /revoke|delete/i });
+    act(() => { fireEvent.click(confirm); fireEvent.click(confirm); });
+    await act(async () => { resolve({ success: true }); });
+    expect(revokeInvitation).toHaveBeenCalledTimes(1);
   });
 });

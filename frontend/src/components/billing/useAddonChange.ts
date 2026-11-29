@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import api, { ApiError } from '@/lib/api';
 import { formatError } from '@/lib/constants';
+import { useMutation } from '@/hooks/useMutation';
 import type { AddonResult, Subscription } from '@/types';
 
 export interface PendingAddon {
@@ -26,7 +27,6 @@ export function useAddonChange(subscription: Subscription | null, onChanged: () 
   const [addonPreview, setAddonPreview] = useState<AddonResult | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [paymentRequired, setPaymentRequired] = useState(false);
-  const [committing, setCommitting] = useState(false);
 
   const reset = useCallback(() => {
     setPendingAddon(null);
@@ -55,32 +55,36 @@ export function useAddonChange(subscription: Subscription | null, onChanged: () 
 
   /** Step 2: commit the previewed change. The server re-checks the over-cap gate;
    *  its 409 message is surfaced verbatim. */
-  const confirmAddonChange = async () => {
-    if (!subscription || !pendingAddon) return;
-    const { bundleId, quantity } = pendingAddon;
-    setCommitting(true);
-    try {
+  // A `useMutation`: its lock is synchronous, so a double click on Confirm
+  // buys the pack once (a state flag only disables the button a render later).
+  const commit = useMutation({
+    fn: async (sub: Subscription, change: PendingAddon) => {
+      const { bundleId, quantity } = change;
       const res = quantity <= 0
-        ? await api.removeAddon(subscription.id, bundleId)
-        : await api.addAddon(subscription.id, bundleId, quantity);
+        ? await api.removeAddon(sub.id, bundleId)
+        : await api.addAddon(sub.id, bundleId, quantity);
       if (res.success) {
         toast.success('Add-ons updated');
         setPendingAddon(null);
         setAddonPreview(null);
         await onChanged();
       }
-    } catch (err) {
+    },
+    onError: (err) => {
       if (err instanceof ApiError && (err.code === 'PAYMENT_METHOD_REQUIRED' || err.statusCode === 402)) {
         setPaymentRequired(true);
       } else {
         toast.error(formatError(err, 'Failed to update add-on'));
       }
-    } finally {
-      setCommitting(false);
-    }
+    },
+  });
+  const committing = commit.pending;
+
+  const confirmAddonChange = async () => {
+    if (!subscription || !pendingAddon) return;
+    await commit.run(subscription, pendingAddon);
   };
 
-  /** Close the confirm modal — ignored while a commit is in flight. */
   const closeAddonChange = () => {
     if (!committing) reset();
   };

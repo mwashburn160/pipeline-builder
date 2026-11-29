@@ -25,13 +25,12 @@
  *   equality matcher (tokenized), which keeps the rewrite idempotent.
  * - Unknown characters and `#` comments are rejected (fail closed).
  *
- * An identifier is treated as a metric selector unless it is a PromQL lexer
- * KEYWORD (aggregators, set operators, modifiers) or is followed by `(` (a
- * function call). Function names are NOT keywords to Prometheus — `sum(rate)`
- * selects a metric called `rate` — so they're deliberately not exempted here.
- * Misclassifying a keyword as a metric only makes Prometheus reject the
- * rewritten rule (fail closed); the reverse would leak, so the keyword list
- * is kept to real lexer keywords.
+ * An identifier is treated as a metric selector unless it is followed by `(`
+ * (a function call) or is a PromQL KEYWORD in a keyword position (see
+ * `findSelectors`). Function names are NOT keywords to Prometheus — `sum(rate)`
+ * selects a metric called `rate` — and several keywords double as metric names
+ * (`rate(sum[5m])`). Misclassifying a keyword as a metric only makes Prometheus
+ * reject the rewritten rule (fail closed); the reverse would leak.
  */
 
 import { errorMessage } from '@pipeline-builder/api-core';
@@ -48,10 +47,14 @@ export class PromQLRewriteError extends Error {
  * PromQL lexer keywords (matched case-insensitively, as Prometheus does).
  * These can never be metric names.
  */
-const KEYWORDS = new Set<string>([
-  // Aggregation operators
+/** Aggregation operators. */
+const AGGREGATORS = new Set<string>([
   'sum', 'avg', 'count', 'min', 'max', 'group', 'stddev', 'stdvar',
   'topk', 'bottomk', 'count_values', 'quantile', 'limitk', 'limit_ratio',
+]);
+
+const KEYWORDS = new Set<string>([
+  ...AGGREGATORS,
   // Set / binary operators
   'and', 'or', 'unless', 'atan2',
   // Modifiers
@@ -243,17 +246,36 @@ function parseLabelset(tokens: Token[], i: number): { matchers: Matcher[]; next:
   }
 }
 
-/** Find every metric selector in the expression. */
+/**
+ * Non-aggregator keywords Prometheus' grammar ALSO accepts as a metric name
+ * (its `metric_identifier` rule, which also takes every aggregator):
+ * `rate(sum[5m])` selects a metric called `sum`.
+ */
+const METRIC_CAPABLE_OPERATORS = new Set<string>(['and', 'or', 'unless', 'offset', 'by', 'without']);
+/** Keywords after which an operand (a selector) comes next. */
+const OPERAND_AFTER = new Set<string>(['and', 'or', 'unless', 'atan2', 'bool', 'on', 'ignoring', 'group_left', 'group_right']);
+
+/**
+ * Find every metric selector in the expression.
+ *
+ * `expectOperand` tracks whether the next token starts an operand (after `(`,
+ * `,`, an operator, or a binary keyword), which is where a metric-capable
+ * keyword names a metric rather than acting as a keyword. An aggregator is an
+ * aggregation only when followed by `(` or `by`/`without`; any keyword followed
+ * by `[` is a range selector over a metric of that name. Misreading a keyword
+ * as a metric only makes Prometheus reject the rewritten rule (fail closed).
+ */
 function findSelectors(expr: string): Selector[] {
   const tokens = tokenize(expr);
   const out: Selector[] = [];
   let bracketDepth = 0;
+  let expectOperand = true;
   let i = 0;
   while (i < tokens.length) {
     const t = tokens[i];
 
     if (isTok(t, '[')) { bracketDepth++; i++; continue; }
-    if (isTok(t, ']')) { bracketDepth = Math.max(0, bracketDepth - 1); i++; continue; }
+    if (isTok(t, ']')) { bracketDepth = Math.max(0, bracketDepth - 1); expectOperand = false; i++; continue; }
     if (isTok(t, '}')) throw new PromQLRewriteError('Unbalanced `{` / `}` in expression');
 
     // Nameless selector: `{job="x"}`, `{__name__=~"…"}`.
@@ -261,34 +283,48 @@ function findSelectors(expr: string): Selector[] {
       const ls = parseLabelset(tokens, i);
       out.push({ name: '', open: t.start, identEnd: t.start, emptyLabelset: ls.empty, matchers: ls.matchers });
       i = ls.next;
+      expectOperand = false;
       continue;
     }
 
-    if (t.kind !== 'ident' || bracketDepth > 0) { i++; continue; }
+    if (t.kind !== 'ident' || bracketDepth > 0) {
+      if (bracketDepth === 0) expectOperand = t.kind === 'op' || isTok(t, '(') || isTok(t, ',');
+      i++;
+      continue;
+    }
 
     const lower = t.text.toLowerCase();
     const next = tokens[i + 1];
+    const nextLower = next?.kind === 'ident' ? next.text.toLowerCase() : undefined;
+    const operandPosition = expectOperand;
+    expectOperand = false;
 
-    if (LABEL_LIST_KEYWORDS.has(lower)) {
-      // Skip the label-name list `(a, b)` that may follow.
-      if (isTok(next, '(')) {
-        let k = i + 2;
-        while (k < tokens.length && !isTok(tokens[k], ')')) {
-          if (tokens[k].kind !== 'ident' && tokens[k].kind !== 'string' && !isTok(tokens[k], ',')) {
-            throw new PromQLRewriteError(`Malformed label list after "${t.text}"`);
+    if (KEYWORDS.has(lower) && !isTok(next, '{') && !isTok(next, '[')) {
+      const isAggregation = AGGREGATORS.has(lower) && (isTok(next, '(') || nextLower === 'by' || nextLower === 'without');
+      const actsAsKeyword = AGGREGATORS.has(lower)
+        ? isAggregation
+        : !(operandPosition && METRIC_CAPABLE_OPERATORS.has(lower) && !isTok(next, '('));
+      if (actsAsKeyword) {
+        expectOperand = OPERAND_AFTER.has(lower);
+        if (LABEL_LIST_KEYWORDS.has(lower) && isTok(next, '(')) {
+          // Skip the label-name list `(a, b)` that follows.
+          let k = i + 2;
+          while (k < tokens.length && !isTok(tokens[k], ')')) {
+            if (tokens[k].kind !== 'ident' && tokens[k].kind !== 'string' && !isTok(tokens[k], ',')) {
+              throw new PromQLRewriteError(`Malformed label list after "${t.text}"`);
+            }
+            k++;
           }
-          k++;
+          if (k >= tokens.length) throw new PromQLRewriteError(`Unbalanced parentheses after "${t.text}"`);
+          i = k + 1;
+        } else {
+          i++;
         }
-        if (k >= tokens.length) throw new PromQLRewriteError(`Unbalanced parentheses after "${t.text}"`);
-        i = k + 1;
-      } else {
-        i++;
+        continue;
       }
-      continue;
     }
-    if (KEYWORDS.has(lower)) { i++; continue; }
     // `@ start()` / `@ end()` and every other call: a function name, not a metric.
-    if (isTok(next, '(')) { i++; continue; }
+    if (isTok(next, '(') && !KEYWORDS.has(lower)) { i++; continue; }
 
     if (isTok(next, '{')) {
       const ls = parseLabelset(tokens, i + 1);

@@ -31,6 +31,8 @@ export default function StringArrayEditor({
 }: StringArrayEditorProps) {
   const uid = useId();
   const { ids, add, remove, replace } = useRowIds(value, onChange, 'str');
+  // Each row's name: the list's label (without its required marker) and position.
+  const itemName = (label ?? 'Item').replace(/\s*\*$/, '');
 
   return (
     <div>
@@ -42,6 +44,7 @@ export default function StringArrayEditor({
               type="text"
               value={item}
               onChange={(e) => replace(idx, e.target.value)}
+              aria-label={`${itemName} ${idx + 1}`}
               placeholder={placeholder}
               disabled={disabled}
               className="flex-1"

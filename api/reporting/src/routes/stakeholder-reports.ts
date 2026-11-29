@@ -267,7 +267,7 @@ export function createStakeholderReportRoutes(): Router {
     if (!sections || sections.length === 0) {
       return sendBadRequest(res, `Unknown report template "${body.template}"`, ErrorCode.VALIDATION_ERROR);
     }
-    const rollupRefused = await refuseUnauthorizedRollup(req, body.scope.kind);
+    const rollupRefused = refuseUnauthorizedRollup(req, body.scope.kind);
     if (rollupRefused) return sendError(res, 403, rollupRefused, ErrorCode.INSUFFICIENT_PERMISSIONS);
     const autoSendRefused = refuseUnauthorizedAutoSend(req, body.autoSend === true);
     if (autoSendRefused) return sendError(res, 403, autoSendRefused, ErrorCode.INSUFFICIENT_PERMISSIONS);
@@ -337,7 +337,7 @@ export function createStakeholderReportRoutes(): Router {
     if (body.cadence !== undefined) patch.cadence = body.cadence;
     if (body.autoSend !== undefined) patch.autoSend = body.autoSend;
     if (body.scope !== undefined) {
-      const rollupRefused = await refuseUnauthorizedRollup(req, body.scope.kind);
+      const rollupRefused = refuseUnauthorizedRollup(req, body.scope.kind);
       if (rollupRefused) return sendError(res, 403, rollupRefused, ErrorCode.INSUFFICIENT_PERMISSIONS);
       patch.scope = body.scope;
     }
@@ -428,7 +428,7 @@ export function createStakeholderReportRoutes(): Router {
    * A privilege move, not a metadata edit: a scheduled run is authorized as the
    * OWNER, so this changes whose access the numbers are computed with. The new
    * owner must be an active member who holds `reports:write` (and `reports:rollup`
-   * when the definition rolls up its teams) — checked against platform, not
+   * when the definition rolls up its teams, `reports:publish` when it auto-sends) — checked against platform, not
    * inferred — so a definition cannot be parked on an account that would never
    * pass the scheduler's own re-check.
    */
@@ -456,6 +456,15 @@ export function createStakeholderReportRoutes(): Router {
       return sendBadRequest(
         res,
         'That user cannot own a rollup report — they need the "Roll up team reports" permission.',
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
+    // An AUTO-SEND definition publishes as its owner, so the scheduler also requires
+    // `reports:publish` of them — the same transfer-then-pause trap as above.
+    if (previous.autoSend && !authority.permissions.includes('reports:publish')) {
+      return sendBadRequest(
+        res,
+        'That user cannot own an auto-send report — they need the "Publish reports" permission.',
         ErrorCode.VALIDATION_ERROR,
       );
     }
@@ -503,7 +512,7 @@ export function createStakeholderReportRoutes(): Router {
       // The grant could have been withdrawn since the definition was saved. A
       // narrowed report is the WRONG answer — it would still be labelled as
       // covering the teams — so the run is refused with the reason instead.
-      const rollupRefused = await refuseUnauthorizedRollup(req, definition.scope.kind);
+      const rollupRefused = refuseUnauthorizedRollup(req, definition.scope.kind);
       if (rollupRefused) return sendError(res, 403, rollupRefused, ErrorCode.INSUFFICIENT_PERMISSIONS);
 
       // The SAME executor the scheduler uses. Period resolution, the retention
@@ -1121,7 +1130,7 @@ export function createStakeholderReportRoutes(): Router {
  * silently narrowed — a report that quietly stopped including the teams it says it
  * covers is a wrong report, not a degraded one.
  */
-async function refuseUnauthorizedRollup(req: Request, kind: string): Promise<string | null> {
+function refuseUnauthorizedRollup(req: Request, kind: string): string | null {
   if (kind !== 'rollup') return null;
   if (userHasPermission(req, 'reports:rollup')) return null;
   return 'A rollup report includes your descendant teams, which needs the "Roll up team reports" permission.';

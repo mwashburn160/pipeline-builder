@@ -86,3 +86,12 @@ it('marks a dry-run scan in the list, and hides the trigger buttons read-only', 
   expect(await screen.findByText('dry run')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Preview (dry run)' })).toBeNull();
 });
+
+it('offers Cancel scan on a queued (pending) scan too', async () => {
+  getScans.mockResolvedValue({ success: true, data: { scans: [{ ...runningScan, status: 'pending' }], pagination: { total: 1, limit: 10, offset: 0 } } });
+  render(<ScanManager />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel scan' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Cancel scan')!);
+  await waitFor(() => expect(cancelScan).toHaveBeenCalledWith('scan-1'));
+});

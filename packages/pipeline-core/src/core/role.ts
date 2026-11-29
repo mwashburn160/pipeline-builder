@@ -211,10 +211,14 @@ function oidcConditionHost(options: OidcRoleOptions): string | undefined {
   return /:oidc-provider\/(.+)$/.exec(arn)?.[1]?.replace(/\/+$/, '');
 }
 
-/** True when every value of a condition is a bare wildcard (`*`), i.e. matches any subject. */
+/**
+ * True when a condition matches any subject: it has no values, or ANY of its
+ * values is a bare wildcard (`*`) — a multi-valued condition is any-of, so one
+ * `*` among scoped values still admits every subject.
+ */
 function isWildcardOnly(value: string | string[]): boolean {
   const values = Array.isArray(value) ? value : [value];
-  return values.length === 0 || values.every((v) => /^\*+$/.test(v.trim()));
+  return values.length === 0 || values.some((v) => /^\*+$/.test(v.trim()));
 }
 
 /**

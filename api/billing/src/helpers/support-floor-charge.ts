@@ -26,6 +26,13 @@
  * answers 500 and Stripe's redelivery retries it — every other effect of that
  * webhook is idempotent on its own key.
  *
+ * A claim that never got its provider reference — the process died between the
+ * claim and the post, or the post landed and the reference write failed — is
+ * RE-POSTED under the same idempotency key by the redelivery, once it is old
+ * enough that no live attempt can still be posting it and young enough that the
+ * provider still remembers the key. Answering "already charged" for it left the
+ * period claimed and never billed.
+ *
  * NEVER FOR NOTHING. Only an entitled subscription that has not lapsed into the
  * grace downgrade is charged, and only when the floor binds — `supportFloorLine`
  * already returns null for an account holding no support.
@@ -50,6 +57,19 @@ export type SupportFloorChargeOutcome =
   | { status: 'charged'; cents: number }
   | { status: 'none' | 'already_charged' | 'unrealizable' };
 
+/**
+ * A claim with no provider reference younger than this may still have its post
+ * in flight (a Stripe call is bounded at 12s x 3 attempts), so it is left alone.
+ */
+export const SUPPORT_FLOOR_CLAIM_IN_FLIGHT_MS = 5 * 60 * 1000;
+
+/**
+ * Stripe keeps an idempotency key for 24 hours. A reference-less claim older
+ * than this cannot be re-posted safely — the first post may have landed, and the
+ * key would no longer dedupe it — so it is reported for an operator instead.
+ */
+export const SUPPORT_FLOOR_REPOST_WINDOW_MS = 23 * 60 * 60 * 1000;
+
 /** The provider idempotency key for one subscription's floor in one period. */
 export function supportFloorChargeKey(subscriptionId: string, periodKey: string): string {
   return `support-floor-${subscriptionId}-${periodKey}`;
@@ -67,7 +87,8 @@ export async function chargeSupportFloorForPeriod(
   if (!(MANAGEABLE_SUBSCRIPTION_STATUSES as readonly string[]).includes(subscription.status)) return { status: 'none' };
   // A lapsed account carries no paid entitlement (support included), so it owes no floor on it.
   if (isGraceDowngraded(subscription)) return { status: 'none' };
-  if ((subscription.supportFloorCharges ?? []).some((c) => c.periodKey === periodKey)) return { status: 'already_charged' };
+  const known = (subscription.supportFloorCharges ?? []).find((c) => c.periodKey === periodKey);
+  if (known?.providerRef) return { status: 'already_charged' };
 
   const plan = await Plan.findById(subscription.planId).lean();
   if (!plan) return { status: 'none' };
@@ -100,7 +121,27 @@ export async function chargeSupportFloorForPeriod(
     { '_id': subscription._id, 'supportFloorCharges.periodKey': { $ne: periodKey } },
     { $push: { supportFloorCharges: { $each: [{ periodKey, cents: line.cents, at: new Date() }], $slice: -SUPPORT_FLOOR_CHARGE_HISTORY } } },
   );
-  if (!claimed) return { status: 'already_charged' };
+  // A fresh claim posts and, on failure, gives the period back. A claim already
+  // standing posts only when it is a stranded one (see the module comment), and
+  // keeps its claim on failure: the claim's `at` is what bounds the re-post window.
+  const repost = !claimed;
+  if (repost) {
+    const stored = await Subscription.findById(subscription._id, { supportFloorCharges: 1 }).lean<Pick<SubscriptionDocument, 'supportFloorCharges'>>();
+    const claim = stored?.supportFloorCharges?.find((c) => c.periodKey === periodKey);
+    if (!claim || claim.providerRef) return { status: 'already_charged' };
+    const age = Date.now() - new Date(claim.at).getTime();
+    if (age < SUPPORT_FLOOR_CLAIM_IN_FLIGHT_MS) return { status: 'already_charged' };
+    // Same key, same parameters, or the provider refuses the re-post: a changed
+    // composition (or an expired key) can no longer be re-posted safely.
+    if (age > SUPPORT_FLOOR_REPOST_WINDOW_MS || claim.cents !== line.cents) {
+      emitCounter('billing_support_floor_charge_stranded_total');
+      logger.error('Support floor claim has no provider charge and can no longer be re-posted — bill it by hand', {
+        orgId: subscription.orgId, periodKey, claimedCents: claim.cents, cents: line.cents,
+      });
+      return { status: 'already_charged' };
+    }
+    logger.warn('Re-posting a support floor charge whose claim has no provider reference', { orgId: subscription.orgId, periodKey });
+  }
 
   let ref: string;
   try {
@@ -112,8 +153,10 @@ export async function chargeSupportFloorForPeriod(
       supportFloorChargeKey(subscription._id.toString(), periodKey),
     ));
   } catch (err) {
-    // Give the period back so the redelivery can charge it.
-    await Subscription.updateOne({ _id: subscription._id }, { $pull: { supportFloorCharges: { periodKey, providerRef: { $exists: false } } } });
+    // Give a fresh claim's period back so the redelivery can charge it.
+    if (!repost) {
+      await Subscription.updateOne({ _id: subscription._id }, { $pull: { supportFloorCharges: { periodKey, providerRef: { $exists: false } } } });
+    }
     emitCounter('billing_support_floor_charge_failed_total');
     throw err;
   }

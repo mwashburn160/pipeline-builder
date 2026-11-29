@@ -14,7 +14,7 @@ import { inArray } from 'drizzle-orm';
 import { invalidateOrgReports } from './caches.js';
 import { upsertDeployments } from './deploy-rollup.js';
 import { classifyFailure } from './failure-classifier.js';
-import { scrubOptional } from './sql-helpers.js';
+import { scrubOptional, TERMINAL_EVENT_STATUSES } from './sql-helpers.js';
 import {
   deployedToolchainOf, readPlatformDefaultRelease, SELF_MUTATION_ACTION, SELF_MUTATION_STAGE, toolchainActionOf,
   toolchainOutcomeOf, type DeployedToolchain,
@@ -251,7 +251,7 @@ function emitIngestMetrics(
 
     // Compute consumption: every TERMINAL action, measurable or not. The
     // unmeasurable ones are the point — they are what the coverage ratio counts.
-    if (r.eventType === 'ACTION' && TERMINAL_ACTION_STATES.includes(r.status)) {
+    if (r.eventType === 'ACTION' && TERMINAL_ACTION_STATES.has(r.status)) {
       const computeType = normalizeComputeType(
         typeof r.detail?.computeType === 'string' ? r.detail.computeType : null,
       );
@@ -279,8 +279,12 @@ function emitIngestMetrics(
   }
 }
 
-/** Action states that mean the action is over and its consumption is final. */
-const TERMINAL_ACTION_STATES: readonly string[] = ['SUCCEEDED', 'FAILED', 'STOPPED'];
+/**
+ * Action states that mean the action is over and its consumption is final: the
+ * one terminal list the forwarder and the report SQL share. A CANCELED or
+ * ABANDONED action ran before it ended, so it consumed compute too.
+ */
+const TERMINAL_ACTION_STATES: ReadonlySet<string> = new Set(TERMINAL_EVENT_STATUSES);
 
 /**
  * Resolve incoming events against the pipeline registry, batch-insert the

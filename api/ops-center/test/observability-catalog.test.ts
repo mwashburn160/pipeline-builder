@@ -46,6 +46,18 @@ describe('observability catalog', () => {
       }
     });
 
+    // The catalog's orgScoped flag is a CLAIM; this proves it with the same
+    // tokenizing gate alert rules pass: after substitution, every selector of
+    // an org-scoped PromQL entry is pinned to the caller's org.
+    it('pins every selector of an org-scoped PromQL entry to the caller\'s org', async () => {
+      const { validateOrgIdMatchers } = await import('../src/services/promql-rewriter.js');
+      for (const [key, entry] of Object.entries(QUERIES)) {
+        if (entry.source === 'audit-store' || !entry.orgScoped) continue;
+        const promQL = substituteOrg(entry.query, { org: 'org-acme', isSuperAdmin: false });
+        expect([key, validateOrgIdMatchers(promQL, 'org-acme')]).toEqual([key, { ok: true }]);
+      }
+    });
+
     it('confines every audit-store entry to the caller\'s org and to admins', () => {
       // Tenancy invariant: the audit trail is an admin surface (GET /audit is
       // admin-gated) and must never be served unscoped to an org member.

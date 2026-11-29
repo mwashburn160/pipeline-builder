@@ -190,3 +190,15 @@ describe('requireStepUp middleware', () => {
     expect(secondNext).not.toHaveBeenCalled();
   });
 });
+
+describe('requireStepUp(options) — a throw past the gate', () => {
+  it('forwards a downstream synchronous throw to next(err) instead of an unhandled rejection', async () => {
+    const boom = new Error('downstream');
+    const next = jest.fn<AnyFn>((err?: unknown) => { if (err === undefined) throw boom; });
+    const gate = requireStepUp({}) as (req: Request, res: Response, next: AnyFn) => void;
+    gate(mockReq({ user: { sub: 'service:platform', principalType: 'service' } as never }), mockRes(), next);
+    await new Promise((r) => setImmediate(r));
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(next).toHaveBeenLastCalledWith(boom);
+  });
+});

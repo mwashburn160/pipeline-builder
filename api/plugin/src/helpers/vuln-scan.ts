@@ -524,6 +524,35 @@ function packageDetails(
 }
 
 /**
+ * Fold a second match of an already-recorded finding into it. The same package
+ * installed twice (a vendored copy under another path, the same jar in two
+ * layers) is one finding by identity but a separate grype match per copy, and
+ * remediation patches the locations a finding names — a copy dropped here
+ * survives the fix. A copy of a DIFFERENT package (another purl) adds nothing;
+ * one that has the details the recorded finding lacked supplies them.
+ */
+function mergePackageDetails(earlier: VulnFinding, match: GrypeMatch, id: string, sbomFacts: Map<string, SbomPackageFacts>): void {
+  let more: ReturnType<typeof packageDetails>;
+  try {
+    more = packageDetails(match, id, sbomFacts);
+  } catch {
+    return; // no package type on the duplicate: the recorded finding stands
+  }
+  if (more.unremediable) return;
+  if (earlier.unremediable === 'no_package_details') {
+    earlier.packageType = more.packageType;
+    earlier.purl = more.purl;
+    earlier.locations = more.locations;
+    delete earlier.unremediable;
+    return;
+  }
+  if (more.purl !== earlier.purl) return;
+  for (const l of more.locations) {
+    if (!earlier.locations.some((e) => e.path === l.path && e.layerID === l.layerID)) earlier.locations.push(l);
+  }
+}
+
+/**
  * The match's exploitability, read from the primary record AND its related ones.
  * Both matter: KEV and EPSS are keyed by CVE, and a GHSA-primary match (most
  * language ecosystems) carries the CVE — and so the KEV entry — on a related
@@ -609,7 +638,11 @@ export function parseGrypeReport(
         earlier.fixedIn = fixedIn;
         counts[earlier.severity === 'critical' ? 'criticalFixable' : 'highFixable']++;
       }
-      if (earlier) withExploitability(earlier, exploitability(match));
+      if (earlier) {
+        withExploitability(earlier, exploitability(match));
+        sbomFacts ??= sbomPackageFacts(sbom);
+        mergePackageDetails(earlier, match, id, sbomFacts);
+      }
       continue;
     }
     seen.add(key);

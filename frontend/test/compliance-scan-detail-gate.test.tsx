@@ -79,3 +79,12 @@ it('locks Exempt in a read-only session — the exemption request is a POST it i
   expect(exempt).toBeDisabled();
   expect(exempt).toHaveAttribute('title', expect.stringMatching(/Read-only session/));
 });
+
+it('offers Cancel scan on a queued (pending) scan too', async () => {
+  getScan.mockResolvedValue({ success: true, data: { scan: { ...runningScan, status: 'pending' } } });
+  render(<ScanDetail scanId="scan-1" onBack={jest.fn<AnyFn>()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /cancel scan/i }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Cancel scan')!);
+  await waitFor(() => expect(cancelScan).toHaveBeenCalledWith('scan-1'));
+});

@@ -215,6 +215,23 @@ describe('POST /api/images/copy — body validation', () => {
     expect(body.message).toMatch(/^source: /);
     expect(getManifest).not.toHaveBeenCalled();
   });
+
+  it('400s a repository or tag outside the Distribution grammar before any authorization or registry call', async () => {
+    // `./public/a/b` would pass the namespace check as an unrecognized (superadmin)
+    // namespace and resolve into the append-only `public/*` once the URL is normalized.
+    for (const [source, target, field] of [
+      ['library/foo:1.0', './public/a/b:1.0', 'target'],
+      ['org-acme/./foo:1.0', 'library/bar:1.0', 'source'],
+      ['library/foo:..', 'library/bar:1.0', 'source'],
+      ['library/foo:1.0', 'library/bar:.x', 'target'],
+    ]) {
+      const { status, body } = await copy('super', { source, target });
+      expect(status).toBe(400);
+      expect(body.code).toBe('VALIDATION_ERROR');
+      expect(body.message).toMatch(new RegExp(`^${field}: `));
+    }
+    expect(getManifest).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /api/images/copy — happy paths', () => {

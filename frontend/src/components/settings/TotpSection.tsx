@@ -209,16 +209,18 @@ export function TotpSection({ readOnly }: { readOnly: boolean }) {
       description="A 6-digit code from an app on your phone, asked for after your password. It protects the account even if the password leaks — and unlike a passkey it works on any device you sign in from."
       actions={status.enabled ? <Badge color="green">On</Badge> : undefined}
     >
-      {loading && !status.enabled && !status.pending ? (
-        <Skeleton className="h-16 rounded-lg" />
-      ) : loadError ? (
-        <RetryError message={loadError} onRetry={() => void reload()} />
-      ) : freshCodes ? (
+      {freshCodes ? (
+        // First: the codes are shown once, so the status re-read that follows
+        // them (loading, or failed) must not hide them.
         <RecoveryCodes
           codes={freshCodes}
           onDone={() => setFreshCodes(null)}
           title={status.enabled ? 'Your new recovery codes' : 'Save your recovery codes'}
         />
+      ) : loading && !status.enabled && !status.pending ? (
+        <Skeleton className="h-16 rounded-lg" />
+      ) : loadError ? (
+        <RetryError message={loadError} onRetry={() => void reload()} />
       ) : enrolment ? (
         // -- Enrolment in flight: scan, then prove it worked -----------------
         <form onSubmit={activate} className="space-y-4">

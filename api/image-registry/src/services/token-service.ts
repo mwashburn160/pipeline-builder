@@ -6,7 +6,7 @@ import { createLogger, createQuotaService, emitCounter, enforcedQuotaLimit, form
 import jwt from 'jsonwebtoken';
 import type { Identity } from './auth-resolver.js';
 import { pushFreezeActive } from './blob-gc-window.js';
-import { inLibraryNamespace, inPublicNamespace, inQuarantineNamespace, inRegistryMetaNamespace, inSystemNamespace, QUARANTINE_PREFIX } from './namespaces.js';
+import { inLibraryNamespace, inPublicNamespace, inQuarantineNamespace, inRegistryMetaNamespace, inSystemNamespace, isRepositoryName, QUARANTINE_PREFIX } from './namespaces.js';
 import { parentPublicPlugins } from './parent-public-plugins.js';
 import type { RegistryScope } from './scope.js';
 import { readOrgStorageUsage } from './storage-snapshot.js';
@@ -30,7 +30,10 @@ export type RequestedScope = RegistryScope;
  * repository:org/bar:pull,push → { type: 'repository', name: 'org/bar', actions: ['pull', 'push'] }
  *
  * Multiple scopes can appear in a single request (`?scope=...&scope=...`);
- * each is parsed independently.
+ * each is parsed independently. A `repository` scope must name a repository
+ * Distribution could store ({@link isRepositoryName}): every namespace rule in
+ * {@link authorizeScope} is a prefix test, and a name like `./quarantine/x`
+ * would reach none of them.
  */
 export function parseScope(raw: string): RequestedScope | null {
   // Repository names may contain `/`; split into exactly 3 parts: type,
@@ -43,6 +46,7 @@ export function parseScope(raw: string): RequestedScope | null {
   const name = raw.slice(firstColon + 1, lastColon);
   const actions = raw.slice(lastColon + 1).split(',').filter(Boolean);
   if (!type || !name || actions.length === 0) return null;
+  if (type === 'repository' && !isRepositoryName(name)) return null;
   return { type, name, actions };
 }
 

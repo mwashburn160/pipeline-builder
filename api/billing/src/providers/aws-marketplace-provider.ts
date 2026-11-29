@@ -227,15 +227,19 @@ export class AWSMarketplaceProvider implements PaymentProvider {
   ): Promise<MeterUsageResult> {
     const map = this.marketplaceConfig.bundleToDimensionMap ?? {};
     const skipped: string[] = [];
-    const metered: Array<{ dimension: string; quantity: number }> = [];
+    // Summed PER DIMENSION: AWS keeps one record per (customer, dimension, hour),
+    // so two bundles mapped to one dimension as two records had the second
+    // answered DuplicateRecord and its usage never billed.
+    const byDimension = new Map<string, number>();
     for (const addon of addons) {
       const dimension = map[addon.bundleId];
       if (!dimension) { skipped.push(addon.bundleId); continue; }
       // Quantity must be a non-negative integer; a 0-quantity add-on is a no-op.
       const quantity = Math.max(0, Math.trunc(addon.quantity));
       if (quantity === 0) continue;
-      metered.push({ dimension, quantity });
+      byDimension.set(dimension, (byDimension.get(dimension) ?? 0) + quantity);
     }
+    const metered = [...byDimension].map(([dimension, quantity]) => ({ dimension, quantity }));
 
     if (metered.length === 0) {
       logger.info('AWS Marketplace: no metered add-on dimensions to report', { licenseId: licenseIdOf(licenseArn), skipped });

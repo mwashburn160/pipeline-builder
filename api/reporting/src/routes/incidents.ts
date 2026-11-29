@@ -53,6 +53,10 @@ const incidentSchema = z.object({
   openedAt: z.string().datetime({ offset: true }),
   resolvedAt: z.string().datetime({ offset: true }).optional(),
   severity: z.string().min(1).max(50),
+}).refine((i) => i.resolvedAt === undefined || Date.parse(i.resolvedAt) >= Date.parse(i.openedAt), {
+  // A resolve before the open is a negative time-to-restore in MTTR.
+  message: 'resolvedAt must not be before openedAt',
+  path: ['resolvedAt'],
 });
 
 /**
@@ -200,6 +204,8 @@ export function createIncidentRoutes(quotaService: QuotaService): Router {
 
       const resolved = (alert.status ?? groupStatus) === 'resolved';
       const resolvedAt = resolved && isRealInstant(alert.endsAt) ? alert.endsAt : undefined;
+      // A resolve before the alert started cannot be a time-to-restore: skipped, not guessed.
+      if (resolvedAt && Date.parse(resolvedAt) < Date.parse(alert.startsAt)) { skipped++; continue; }
       // Key on fingerprint + startsAt: Alertmanager REUSES a fingerprint when the
       // same alert fires again after resolving, so fingerprint alone collapsed
       // every recurrence into ONE incident (overwriting its openedAt and erasing

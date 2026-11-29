@@ -98,7 +98,7 @@ jest.unstable_mockModule('../src/config.js', () => ({
   },
 }));
 
-const { calculatePeriodEnd, createBillingEvent, renewedPeriod } = await import('../src/helpers/billing-helpers.js');
+const { calculatePeriodEnd, createBillingEvent, isVersionConflict, renewedPeriod, restartPeriod } = await import('../src/helpers/billing-helpers.js');
 const { buildSubscriptionResponse } = await import('../src/helpers/subscription-response.js');
 const {
   syncTierToQuotaService,
@@ -217,10 +217,16 @@ describe('renewedPeriod', () => {
     }, utc('2026-05-10'))).toEqual({ start: utc('2026-04-30'), end: utc('2026-05-31') });
   });
 
-  it("uses the period's start day when no anchor is stored", () => {
-    expect(renewedPeriod({
-      currentPeriodStart: utc('2026-03-15'), currentPeriodEnd: utc('2026-04-15'), interval: 'annual',
-    }, utc('2026-04-16'))).toEqual({ start: utc('2026-04-15'), end: utc('2027-04-15') });
+  it('restartPeriod restarts at now on the new cadence, anchored on today', () => {
+    const sub = { currentPeriodStart: utc('2025-03-15'), currentPeriodEnd: utc('2026-03-15'), billingAnchorDay: 15 };
+    restartPeriod(sub, 'monthly', utc('2026-01-31'));
+    expect(sub).toEqual({ currentPeriodStart: utc('2026-01-31'), currentPeriodEnd: utc('2026-02-28'), billingAnchorDay: 31 });
+  });
+
+  it('isVersionConflict recognises only Mongoose VersionError', () => {
+    expect(isVersionConflict(Object.assign(new Error('x'), { name: 'VersionError' }))).toBe(true);
+    expect(isVersionConflict(new Error('x'))).toBe(false);
+    expect(isVersionConflict(null)).toBe(false);
   });
 
   it('a period ending exactly now is over', () => {

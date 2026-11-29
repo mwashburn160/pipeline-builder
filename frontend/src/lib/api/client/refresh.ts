@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import type { AuthTokens } from '@/types';
 import { REFRESH_RETRY_DELAYS_MS, REFRESH_FAILURE_COOLDOWN_MS, REFRESH_REQUEST_TIMEOUT_MS, REFRESH_LOCK_WAIT_MS } from '../../constants';
 import { activityTracker } from '../../session/activity';
 import { ApiError } from '../errors';
@@ -276,10 +277,13 @@ export abstract class RefreshingClient extends SessionClient {
     }
     if (statusCode >= 500) return 'transient';
 
-    const data = await response.json().catch(() => ({}));
+    // Any JSON value can come back (`null` included); only an object can carry a token.
+    const data: unknown = await response.json().catch(() => null);
+    const envelope = data && typeof data === 'object' ? data as { data?: unknown; accessToken?: unknown } : null;
     // The token lives in data.data (standardized envelope) or on the body itself.
-    const tokens = data.data || data;
-    if (statusCode < 400 && tokens.accessToken) {
+    const inner = envelope?.data && typeof envelope.data === 'object' ? envelope.data as AuthTokens : null;
+    const tokens = inner ?? envelope as AuthTokens | null;
+    if (statusCode < 400 && typeof tokens?.accessToken === 'string' && tokens.accessToken) {
       // The identity moved while the request was out (a logout, a fresh
       // sign-in, an impersonation starting): this token speaks for the session
       // that WAS, so it must not overwrite — or re-open — the one that is.

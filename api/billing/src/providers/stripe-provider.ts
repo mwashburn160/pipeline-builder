@@ -44,13 +44,6 @@ export const PROVIDER_CALLS_METRIC = 'billing_provider_calls_total';
 export const PROVIDER_CALL_DURATION_METRIC = 'billing_provider_call_duration_seconds';
 
 /**
- * Run one Stripe call, metering it as `billing_provider_calls_total{op,outcome}`
- * (outcome `success` | `error` | `unknown`) plus a duration histogram. `unknown`
- * is a timeout / connection loss / 5xx — the write may or may not have applied —
- * and is what a caller must reconcile rather than revert. The error is rethrown
- * unchanged so callers keep inspecting Stripe's own `code`/`type`.
- */
-/**
  * Refuse a balance-transaction amount that is not a positive, safe-integer
  * number of cents. The DIRECTION of a balance transaction is chosen by which
  * method is called, so the amount must carry no sign of its own: `Math.abs`
@@ -64,6 +57,13 @@ function assertPositiveCents(cents: number, op: string): void {
   }
 }
 
+/**
+ * Run one Stripe call, metering it as `billing_provider_calls_total{op,outcome}`
+ * (outcome `success` | `error` | `unknown`) plus a duration histogram. `unknown`
+ * is a timeout / connection loss / 5xx — the write may or may not have applied —
+ * and is what a caller must reconcile rather than revert. The error is rethrown
+ * unchanged so callers keep inspecting Stripe's own `code`/`type`.
+ */
 async function tracked<T>(op: string, fn: () => Promise<T>): Promise<T> {
   const startedAt = Date.now();
   let outcome = 'success';

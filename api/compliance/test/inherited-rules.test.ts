@@ -24,6 +24,7 @@ const findAllEnforcedMock = jest.fn<(...a: unknown[]) => Promise<unknown[]>>();
 const findPaginatedMock = jest.fn<(...a: unknown[]) => Promise<Record<string, unknown>>>();
 const resolveOrgNameMock = jest.fn<(id: string) => Promise<string | undefined>>();
 const recordAuditMock = jest.fn<AnyFn>();
+const listPublishedCatalogMock = jest.fn<(...a: unknown[]) => Promise<{ rules: unknown[]; total: number }>>();
 
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   recordAudit: (...a: unknown[]) => recordAuditMock(...a),
@@ -61,6 +62,7 @@ jest.unstable_mockModule('../src/services/compliance-rule-service.js', () => ({
     isInheritedRule: (...a: unknown[]) => isInheritedRuleMock(...a),
     findAllEnforced: (...a: unknown[]) => findAllEnforcedMock(...a),
     findPaginated: (...a: unknown[]) => findPaginatedMock(...a),
+    listPublishedCatalog: (...a: unknown[]) => listPublishedCatalogMock(...a),
   },
 }));
 
@@ -232,5 +234,40 @@ describe('GET /rules — inherited origin on the paginated list', () => {
     );
     expect(resolveOrgNameMock).not.toHaveBeenCalled();
     expect(data.rules[0]).not.toHaveProperty('inherited');
+  });
+});
+
+// The catalog / enforced filters reach SQL, so they are validated like every
+// other list query: an off-vocabulary value 400s instead of quietly matching
+// nothing, and a repeated parameter (an array) never reaches the builder.
+describe('subscription read filters are validated', () => {
+  async function call(factory: 'createSubscriptionRoutes' | 'createPublishedRulesCatalogRoutes', path: string, query: Record<string, unknown>) {
+    const mod = await import('../src/routes/subscriptions.js') as any;
+    const handler = lastHandler(mod[factory](), path, 'get');
+    const { res, status, json } = makeRes();
+    await handler({ __orgId: 'root-1', query, user: ROOT_USER } as any, res);
+    return { status, json };
+  }
+
+  it('GET /subscriptions/enforced 400s an unknown target', async () => {
+    const { status } = await call('createSubscriptionRoutes', '/enforced', { target: 'bogus' });
+    expect(status).toHaveBeenCalledWith(400);
+    expect(findAllEnforcedMock).not.toHaveBeenCalled();
+  });
+
+  it('GET /subscriptions/enforced passes a known target through', async () => {
+    findAllEnforcedMock.mockResolvedValueOnce([]);
+    await call('createSubscriptionRoutes', '/enforced', { target: 'plugin' });
+    expect(findAllEnforcedMock).toHaveBeenCalledWith('root-1', 'plugin', undefined);
+  });
+
+  it.each([
+    [{ severity: 'bogus' }],
+    [{ target: 'bogus' }],
+    [{ name: ['a', 'b'] }],
+  ])('GET /published-rules 400s %j', async (query) => {
+    const { status } = await call('createPublishedRulesCatalogRoutes', '/', query);
+    expect(status).toHaveBeenCalledWith(400);
+    expect(listPublishedCatalogMock).not.toHaveBeenCalled();
   });
 });

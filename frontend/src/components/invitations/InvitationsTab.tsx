@@ -29,6 +29,7 @@ import { InviteFollowUpNotice } from '@/components/invitations/InviteFollowUpNot
 import { InviteRolePicker } from '@/components/invitations/InviteRolePicker';
 import { Callout } from '@/components/ui/Callout';
 import { useFetch } from '@/hooks/useFetch';
+import { useMutation } from '@/hooks/useMutation';
 import { seatRemedy } from '@pipeline-builder/api-core/tier-limits';
 import { seatRemedyLabel, seatsAtCapacity, type AccountSeatUsage } from '@/lib/tiers';
 import { useOrgHierarchy } from '@/hooks/useOrgHierarchy';
@@ -129,7 +130,6 @@ export default function InvitationsTab() {
   /** Roles the invitation grants on acceptance (optional, org-scoped). */
   const [sendRoleIds, setSendRoleIds] = useState<string[]>([]);
   const [sendInvitationType, setSendInvitationType] = useState('any');
-  const [sendLoading, setSendLoading] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendResult, setSendResult] = useState<{ sent: number; failed: number; errors: string[]; undelivered?: Array<{ email: string; acceptUrl?: string }> } | null>(null);
   const sendClose = useAutoCloseTimer();
@@ -146,7 +146,6 @@ export default function InvitationsTab() {
 
   // Revoke state
   const [revokeTarget, setRevokeTarget] = useState<InvitationListItem | null>(null);
-  const [revokeLoading, setRevokeLoading] = useState(false);
 
   // Resend state
   const [resendLoadingId, setResendLoadingId] = useState<string | null>(null);
@@ -160,7 +159,6 @@ export default function InvitationsTab() {
   // header select-all over the visible pending rows, and a confirm before firing.
   const { selectedIds, toggle: toggleSelected, toggleAll, clear: clearSelection, replace: replaceSelection } = useRowSelection();
   const [pendingBulkRevoke, setPendingBulkRevoke] = useState(false);
-  const [bulkRevokeLoading, setBulkRevokeLoading] = useState(false);
   const [bulkResult, setBulkResult] = useState<{ revoked: number; failed: number; errors: string[] } | null>(null);
 
   const pendingVisibleIds = useMemo(
@@ -170,30 +168,36 @@ export default function InvitationsTab() {
   const allPendingSelected = allSelected(selectedIds, pendingVisibleIds);
   const toggleSelectAllPending = useCallback(() => toggleAll(pendingVisibleIds), [toggleAll, pendingVisibleIds]);
 
+  // Each write below is a `useMutation`: its lock is synchronous, so a double
+  // click sends one batch / one revoke (a state flag disables the button only a
+  // render later).
+  const bulkRevoke = useMutation({
+    fn: async (ids: string[]) => {
+      setBulkResult(null);
+      const results = await settleEach(ids, (id) => api.revokeInvitation(id));
+      const failedIds: string[] = [];
+      const errors: string[] = [];
+      let revoked = 0;
+      for (const { item: id, result: r } of results) {
+        if (r.status === 'fulfilled' && r.value.success) {
+          revoked++;
+        } else {
+          failedIds.push(id);
+          errors.push(`${id}: ${settledFailureMessage(r, 'revoke failed')}`);
+        }
+      }
+      setPendingBulkRevoke(false);
+      setBulkResult({ revoked, failed: errors.length, errors: errors.slice(0, 10) });
+      // Keep only the ones that failed selected, so a retry hits just those.
+      replaceSelection(failedIds);
+      if (revoked > 0) list.refresh();
+    },
+  });
+  const bulkRevokeLoading = bulkRevoke.pending;
   const handleBulkRevoke = async () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
-    setBulkRevokeLoading(true);
-    setBulkResult(null);
-    const results = await settleEach(ids, (id) => api.revokeInvitation(id));
-    const failedIds: string[] = [];
-    const errors: string[] = [];
-    let revoked = 0;
-    for (const { item: id, result: r } of results) {
-      if (r.status === 'fulfilled' && r.value.success) {
-        revoked++;
-      } else {
-        failedIds.push(id);
-        errors.push(`${id}: ${settledFailureMessage(r, 'revoke failed')}`);
-      }
-    }
-
-    setBulkRevokeLoading(false);
-    setPendingBulkRevoke(false);
-    setBulkResult({ revoked, failed: errors.length, errors: errors.slice(0, 10) });
-    // Keep only the ones that failed selected, so a retry hits just those.
-    replaceSelection(failedIds);
-    if (revoked > 0) list.refresh();
+    await bulkRevoke.run(ids);
   };
 
   /** Split a textarea of pasted emails on any of newline / comma / semicolon /
@@ -204,57 +208,61 @@ export default function InvitationsTab() {
     return Array.from(new Set(valid));
   }
 
+  const sendBatch = useMutation({
+    fn: async (emails: string[]) => {
+      setSendError(null);
+      setSendResult(null);
+
+      // ONE request. This used to be `Promise.allSettled` over N sends, so fifty
+      // pasted addresses opened fifty connections that each re-read the per-org
+      // pending cap and raced one another past it. The server now walks them in
+      // order and reports each outcome.
+      const errors: string[] = [];
+      let sent = 0;
+      let undelivered: Array<{ email: string; acceptUrl?: string }> = [];
+      try {
+        const res = await api.sendInvitations({
+          emails,
+          role: sendRole,
+          invitationType: sendInvitationType,
+          ...(sendRoleIds.length > 0 && { roleIds: sendRoleIds }),
+        });
+        sent = res.data?.sent.length ?? 0;
+        for (const f of res.data?.failed ?? []) errors.push(`${f.email}: ${f.reason}`);
+        // An invitation whose mail was never sent is NOT a success to report
+        // silently: nothing reaches the invitee and the link is not retrievable
+        // later, so the one-time URL is surfaced here or it is lost.
+        undelivered = (res.data?.sent ?? [])
+          .filter((r) => r.delivery !== 'sent')
+          .map((r) => ({ email: r.email, acceptUrl: r.acceptUrl }));
+      } catch (err) {
+        errors.push(formatError(err, 'Failed to send invitations'));
+      }
+
+      setSendResult({ sent, failed: errors.length, errors: errors.slice(0, 10), undelivered });
+
+      if (sent > 0) {
+        list.refresh();
+        // Each new pending invite reserves a seat — re-read so the form can
+        // show it is now full before the next send.
+        void seatQ.refetch();
+        // Hold the modal open when anything went undelivered: the one-time accept
+        // link is shown there and cannot be recovered once it closes.
+        if (errors.length === 0 && undelivered.length === 0) {
+          // Clean exit — close shortly so users see the success message.
+          sendClose.schedule(finishCleanSend, 1200);
+        }
+      }
+    },
+  });
+  const sendLoading = sendBatch.pending;
   const handleSendInvitation = async () => {
     const emails = parseEmailList(sendEmail);
     if (emails.length === 0) {
       setSendError('Enter at least one valid email address');
       return;
     }
-    setSendLoading(true);
-    setSendError(null);
-    setSendResult(null);
-
-    // ONE request. This used to be `Promise.allSettled` over N sends, so fifty
-    // pasted addresses opened fifty connections that each re-read the per-org
-    // pending cap and raced one another past it. The server now walks them in
-    // order and reports each outcome.
-    const errors: string[] = [];
-    let sent = 0;
-    let undelivered: Array<{ email: string; acceptUrl?: string }> = [];
-    try {
-      const res = await api.sendInvitations({
-        emails,
-        role: sendRole,
-        invitationType: sendInvitationType,
-        ...(sendRoleIds.length > 0 && { roleIds: sendRoleIds }),
-      });
-      sent = res.data?.sent.length ?? 0;
-      for (const f of res.data?.failed ?? []) errors.push(`${f.email}: ${f.reason}`);
-      // An invitation whose mail was never sent is NOT a success to report
-      // silently: nothing reaches the invitee and the link is not retrievable
-      // later, so the one-time URL is surfaced here or it is lost.
-      undelivered = (res.data?.sent ?? [])
-        .filter((r) => r.delivery !== 'sent')
-        .map((r) => ({ email: r.email, acceptUrl: r.acceptUrl }));
-    } catch (err) {
-      errors.push(formatError(err, 'Failed to send invitations'));
-    }
-
-    setSendLoading(false);
-    setSendResult({ sent, failed: errors.length, errors: errors.slice(0, 10), undelivered });
-
-    if (sent > 0) {
-      list.refresh();
-      // Each new pending invite reserves a seat — re-read so the form can
-      // show it is now full before the next send.
-      void seatQ.refetch();
-      // Hold the modal open when anything went undelivered: the one-time accept
-      // link is shown there and cannot be recovered once it closes.
-      if (errors.length === 0 && undelivered.length === 0) {
-        // Clean exit — close shortly so users see the success message.
-        sendClose.schedule(finishCleanSend, 1200);
-      }
-    }
+    await sendBatch.run(emails);
   };
 
   // Closing by hand inside that window finishes the clean exit NOW (and drops
@@ -265,20 +273,23 @@ export default function InvitationsTab() {
     else setSendModalOpen(false);
   };
 
-  const handleRevoke = async () => {
-    if (!revokeTarget) return;
-    setRevokeLoading(true);
-    try {
-      await api.revokeInvitation(revokeTarget.id);
-      toast.success(`Invitation to ${revokeTarget.email} revoked`);
+  const revoke = useMutation({
+    fn: (target: InvitationListItem) => api.revokeInvitation(target.id),
+    errorFallback: 'Failed to revoke invitation',
+    onSuccess: (_res, target) => {
+      toast.success(`Invitation to ${target.email} revoked`);
       setRevokeTarget(null);
       list.refresh();
-    } catch (err) {
-      list.setError(formatError(err, 'Failed to revoke invitation'));
+    },
+    onError: (_err, message) => {
+      list.setError(message);
       setRevokeTarget(null);
-    } finally {
-      setRevokeLoading(false);
-    }
+    },
+  });
+  const revokeLoading = revoke.pending;
+  const handleRevoke = async () => {
+    if (!revokeTarget) return;
+    await revoke.run(revokeTarget);
   };
 
   // Destructured so the memo below depends on the two STABLE members of `list`
@@ -291,6 +302,8 @@ export default function InvitationsTab() {
       setResendLink(res.data?.acceptUrl ? { email: invitation.email, acceptUrl: res.data.acceptUrl } : null);
       if (res.data?.delivery === 'not-configured') {
         toast.warning(`Invitation to ${invitation.email} renewed, but no email was sent — this deployment has no mail transport`);
+      } else if (res.data?.delivery === 'failed') {
+        toast.warning(`Invitation to ${invitation.email} renewed, but the email could not be sent — share the link below`);
       } else {
         toast.success(`Invitation to ${invitation.email} resent`);
       }

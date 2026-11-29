@@ -24,6 +24,7 @@ import { DeployNextStep } from './PipelineDeployGuidance';
 import { DeployWithField, type DeployWithChoice, type PipelineDraftName } from './DeployWithField';
 import { useBuilderWizard } from '@/hooks/useBuilderWizard';
 import { useIsDirty } from '@/hooks/useIsDirty';
+import { useMutation } from '@/hooks/useMutation';
 
 /** Props for {@link CreatePipelineModal}. */
 interface CreatePipelineModalProps {
@@ -98,7 +99,8 @@ export default function CreatePipelineModal({
   const [drafts, setDrafts] = useState<Partial<Record<'upload' | 'form' | 'ai' | 'prompt', PipelineDraftName | null>>>({});
   const [deployChoice, setDeployChoice] = useState<DeployWithChoice | null>(null);
   const [deployIntent, setDeployIntent] = useState<DeployWithChoice | null>(null);
-  const [submitting, setSubmitting] = useState<'create' | 'deploy' | null>(null);
+  // Which button started the in-flight submit (its spinner), while `submitM` is pending.
+  const [submitIntent, setSubmitIntent] = useState<'create' | 'deploy' | null>(null);
   const reportDraft = (tab: 'upload' | 'form' | 'ai' | 'prompt') => (d: PipelineDraftName | null) => setDrafts((prev) => (prev[tab] === d ? prev : { ...prev, [tab]: d }));
 
   // Reset wizard/preview/compliance state whenever the modal (re)opens. The
@@ -126,6 +128,21 @@ export default function CreatePipelineModal({
     if (createSuccess) draftCreated();
   }, [createSuccess]);
 
+  // The draft is resolved (organization lookup, From Git's names prompt)
+  // before onSubmit flips createLoading — `useMutation`'s synchronous lock stops
+  // a second click in that window from creating the pipeline twice.
+  const submitM = useMutation({
+    fn: async (intent: 'create' | 'deploy', choice: DeployWithChoice | null, create: () => Promise<void>) => {
+      setDeployIntent(choice);
+      setSubmitIntent(intent);
+      try {
+        await create();
+      } finally {
+        setSubmitIntent(null);
+      }
+    },
+    errorFallback: 'Could not create the pipeline',
+  });
   if (!isOpen) return null;
 
   const resolveProps = async (): Promise<BuilderProps | null> => {
@@ -161,16 +178,10 @@ export default function CreatePipelineModal({
     if (!preview.show(props)) setPreviewError('Fix validation errors above before previewing.');
   };
 
-  const handleSubmit = async (intent: 'create' | 'deploy' = 'create') => {
+  const handleSubmit = (intent: 'create' | 'deploy' = 'create') => {
     const choice = intent === 'deploy' ? deployChoice : null;
     if (intent === 'deploy' && !choice) return;
-    setDeployIntent(choice);
-    setSubmitting(intent);
-    try {
-      await submitCreate();
-    } finally {
-      setSubmitting(null);
-    }
+    void submitM.run(intent, choice, submitCreate);
   };
 
   const submitCreate = async () => {
@@ -210,7 +221,7 @@ export default function CreatePipelineModal({
     setComplianceResult(null);
     try {
       const props = await resolveProps();
-      if (!props) { setComplianceLoading(false); return; }
+      if (!props) return;
       const res = await api.dryRunPipelineCompliance(props);
       if (res.success && res.data) {
         setComplianceResult(res.data);
@@ -240,7 +251,7 @@ export default function CreatePipelineModal({
   // AI tab selected without the entitlement — show the upsell, block submit/preview
   // (they would 403 server-side), and skip the AI tab's generation calls.
   const aiGated = (activeTab === 'ai' || activeTab === 'prompt') && !aiEnabled;
-  const isSubmitDisabled = createLoading || aiGated;
+  const isSubmitDisabled = createLoading || submitM.pending || aiGated;
   const isWizardTab = activeTab === 'form';
   const isLastStep = currentStep === WIZARD_STEPS.length - 1;
   // The review is where the deploy target is resolved: every direct-submit tab, the wizard's last step.
@@ -329,7 +340,7 @@ export default function CreatePipelineModal({
               onClick={() => { void handleSubmit('create'); }}
               disabled={isSubmitDisabled}
             >
-              {createLoading && submitting !== 'deploy' ? <LoadingSpinner size="sm" className="mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
+              {submitIntent === 'create' || (createLoading && submitIntent !== 'deploy') ? <LoadingSpinner size="sm" className="mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
               Create only
             </Button>
             <Button
@@ -337,7 +348,7 @@ export default function CreatePipelineModal({
               disabled={isSubmitDisabled || !deployChoice}
               title={deployChoice ? `Create it, then deploy it to ${deployChoice.label}` : 'Choose a pipeline runner under "Deploy with" first'}
             >
-              {createLoading && submitting === 'deploy' ? <LoadingSpinner size="sm" className="mr-2" /> : <Rocket className="w-4 h-4 mr-2" />}
+              {submitIntent === 'deploy' ? <LoadingSpinner size="sm" className="mr-2" /> : <Rocket className="w-4 h-4 mr-2" />}
               Create and deploy
             </Button>
           </>
@@ -377,7 +388,7 @@ export default function CreatePipelineModal({
       footer={footer}
       dirty={formDirty || ownFieldsDirty}
     >
-      <ErrorAlert message={createError} className="mb-4" />
+      <ErrorAlert message={createError ?? submitM.error} className="mb-4" />
       <SuccessAlert message={createSuccess} className="mb-4" />
 
 

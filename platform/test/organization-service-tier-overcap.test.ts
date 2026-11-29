@@ -80,6 +80,8 @@ jest.unstable_mockModule('../src/helpers/org-hierarchy.js', () => ({
 const mockPooledSeatUsage = jest.fn<(...a: any[]) => Promise<{ limit: number; used: number }>>();
 jest.unstable_mockModule('../src/helpers/seats.js', () => ({
   pooledSeatUsage: mockPooledSeatUsage,
+  // Linking stub: org-hierarchy-service counts seats through it.
+  seatsUsedAcross: async () => 0,
 }));
 
 const mockOrgFind = jest.fn<(...a: any[]) => any>();

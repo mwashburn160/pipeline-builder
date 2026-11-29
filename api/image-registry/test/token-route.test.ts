@@ -26,6 +26,7 @@
  * boundaries; the route, its Basic parsing and its scope collection are real.
  */
 
+import { createHash } from 'crypto';
 import type { Server } from 'http';
 import type { AddressInfo } from 'net';
 import { jest, describe, it, expect, beforeEach, beforeAll, afterAll } from '@jest/globals';
@@ -36,7 +37,11 @@ import { apiCoreMock } from './helpers/mock-api-core.js';
 // --- auth-resolver ----------------------------------------------------------
 type Identity = { type: string; orgId?: string; sub?: string };
 const resolveIdentity = jest.fn<(u: string, p: string) => Promise<Identity | null>>();
-jest.unstable_mockModule('../src/services/auth-resolver.js', () => ({ resolveIdentity }));
+jest.unstable_mockModule('../src/services/auth-resolver.js', () => ({
+  resolveIdentity,
+  // The real (pure) hash, so the audit row's `usernameHash` is what production writes.
+  usernameHash: (u: string) => createHash('sha256').update(u.toLowerCase()).digest('hex').slice(0, 16),
+}));
 
 // --- rate limiter -----------------------------------------------------------
 const checkTokenRateLimit = jest.fn<(ip: string, user: string) => Promise<boolean>>();

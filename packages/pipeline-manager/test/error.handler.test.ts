@@ -157,3 +157,20 @@ describe('reportError — credential redaction in the printed API response', () 
     expect(out).toContain('[REDACTED]');
   });
 });
+
+describe('reportError — credential redaction in the printed URL', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  // The URL axios reports is RELATIVE to the base URL (`config.url`); it used to
+  // fail `new URL()` and print verbatim, query-string credential included.
+  it('masks query credentials (any casing) in a relative URL and strips userinfo from an absolute one', () => {
+    const errors: string[] = [];
+    jest.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { errors.push(a.map(String).join(' ')); });
+    reportError(Object.assign(new Error('x'), { isAxiosError: true, config: { url: '/api/things?Token=tok-Q-1&page=2' }, response: { status: 400 } }), ERROR_CODES.API_REQUEST);
+    reportError(new NetworkError('down', 'https://alice:tok-PW-2@pb.example.com/api?apiKey=tok-K-3'), ERROR_CODES.NETWORK);
+    const urls = errors.filter((l) => l.includes('URL:')).join('\n');
+    expect(urls).not.toMatch(/tok-/);
+    expect(urls).toContain('/api/things?Token=%5BREDACTED%5D&page=2');
+    expect(urls).toContain('https://pb.example.com/api?apiKey=%5BREDACTED%5D');
+  });
+});

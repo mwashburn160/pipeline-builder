@@ -20,7 +20,7 @@
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 // ── A cookie jar standing in for document.cookie (jsdom drops Secure cookies on http) ──
 let jar = new Map<string, string>();
@@ -281,5 +281,17 @@ describe('AdminConsoleLinks', () => {
     await waitFor(() => expect(screen.getByText('You do not hold database_console:open')).toBeInTheDocument());
     expect(win.close).toHaveBeenCalled();
     expect(win.location.href).toBe('about:blank');
+  });
+
+  it('a double click opens ONE tab and mints ONE audited session', async () => {
+    accessToken = admin();
+    const win = { opener: {} as unknown, location: { href: 'about:blank' }, close: jest.fn<AnyFn>() };
+    const open = jest.spyOn(window, 'open').mockReturnValue(win as unknown as Window);
+    render(<AdminConsoleLinks user={sysadmin} />);
+    const button = screen.getByRole('button', { name: 'Open Kiali' });
+    act(() => { fireEvent.click(button); fireEvent.click(button); });
+    await waitFor(() => expect(win.location.href).toBe('/kiali/'));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(openConsoleSession).toHaveBeenCalledTimes(1);
   });
 });

@@ -87,7 +87,7 @@ describe('invitations page — team view', () => {
 
   it("revokes a team's invitation", async () => {
     await selectTeam();
-    fireEvent.click(screen.getByRole('button', { name: /^revoke$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke invitation for dev@x.io' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }));
     await waitFor(() => expect(revokeInvitation).toHaveBeenCalledWith('inv-team'));

@@ -181,6 +181,17 @@ describe('OrgSsoSettings', () => {
     await waitFor(() => expect(patchOwnOrgIdpConfig).toHaveBeenCalledWith('org-1', { clientSecret: 'rotated' }, 'tok'));
   });
 
+  it('sends a pasted secret without the whitespace around it', async () => {
+    render(<OrgSsoSettings orgId="org-1" config={stored} readOnly={false} onSaved={jest.fn<AnyFn>()} />);
+    await waitFor(() => expect(screen.queryAllByLabelText('Loading')).toHaveLength(0));
+    // Copied out of an IdP console with a trailing newline: stored as-is, every token exchange would fail.
+    fireEvent.change(screen.getByLabelText(/Client Secret/), { target: { value: '  rotated\n' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save SSO settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+
+    await waitFor(() => expect(patchOwnOrgIdpConfig).toHaveBeenCalledWith('org-1', { clientSecret: 'rotated' }, 'tok'));
+  });
+
   it('sends nothing when nothing changed', async () => {
     render(<OrgSsoSettings orgId="org-1" config={stored} readOnly={false} onSaved={jest.fn<AnyFn>()} />);
     // The SP redirect URI and the verified-domain list are server reads; wait

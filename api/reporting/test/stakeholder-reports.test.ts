@@ -613,6 +613,21 @@ describe('stakeholder report routes', () => {
       expect(store.transferOwner).toHaveBeenCalled();
     });
 
+    it('refuses an AUTO-SEND definition to a target without reports:publish — the scheduler would pause it', async () => {
+      store.requireDefinition.mockResolvedValue(definition({ ownerId: 'user-lead', autoSend: true }));
+      mockAuthority.mockResolvedValue({ active: true, permissions: ['reports:write'], features: [] });
+      await call('/definitions/:id/transfer', 'post', { params: { id: 'def-1' }, body: { ownerId: 'user-new' } });
+      expect(store.transferOwner).not.toHaveBeenCalled();
+      expect(mockSendBadRequest.mock.calls[0][1]).toContain('auto-send');
+    });
+
+    it('moves an AUTO-SEND definition to a target who holds reports:publish', async () => {
+      store.requireDefinition.mockResolvedValue(definition({ ownerId: 'user-lead', autoSend: true }));
+      mockAuthority.mockResolvedValue({ active: true, permissions: ['reports:write', 'reports:publish'], features: [] });
+      await call('/definitions/:id/transfer', 'post', { params: { id: 'def-1' }, body: { ownerId: 'user-new' } });
+      expect(store.transferOwner).toHaveBeenCalled();
+    });
+
     it('refuses a target who is no longer active', async () => {
       mockAuthority.mockResolvedValue({ active: false, permissions: [], features: [] });
       await call('/definitions/:id/transfer', 'post', { params: { id: 'def-1' }, body: { ownerId: 'gone' } });

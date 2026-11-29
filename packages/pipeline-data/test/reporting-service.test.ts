@@ -181,6 +181,16 @@ describe('ReportingService', () => {
         expect(metrics[0]).toMatchObject({ kind: 'compute', computeType: 'MEDIUM', credits: null });
       });
 
+      it.each(['CANCELED', 'ABANDONED'])('counts a %s action, which ran (and consumed) before it ended', async (status) => {
+        // The forwarder reads the compute size for every terminal state, these
+        // included; dropping them here left that consumption out of the series.
+        wireIngest([{ pipelineId: 'pl-1', orgId: 'acme' }]);
+        const metrics: unknown[] = [];
+        await service.ingestEvents([action({ status })], (m) => metrics.push(m));
+
+        expect(metrics).toEqual([expect.objectContaining({ kind: 'compute', credits: 40 })]);
+      });
+
       it('emits nothing for a NON-terminal action, which has no final consumption', async () => {
         wireIngest([{ pipelineId: 'pl-1', orgId: 'acme' }]);
         const metrics: unknown[] = [];

@@ -78,6 +78,19 @@ describe('InboxPage', () => {
     expect(screen.queryByText(/could not load your action items/i)).not.toBeInTheDocument();
   });
 
+  it('does not claim "Inbox zero" when a source failed and the rest are empty', async () => {
+    listAllPipelines.mockRejectedValue(new Error('pipeline service down'));
+    getExecutionCount.mockResolvedValue({ success: true, data: { pipelines: [] } });
+    getExemptions.mockResolvedValue({ success: true, data: { exemptions: [] } });
+    getUnreadCount.mockResolvedValue({ success: true, data: { count: 0 } });
+
+    render(<InboxPage />);
+
+    expect(await screen.findByText(/couldn't load failing pipelines/i)).toBeInTheDocument();
+    expect(screen.queryByText('Inbox zero')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
+  });
+
   it('reports an error (not "Inbox zero") when every source fails', async () => {
     listAllPipelines.mockRejectedValue(new Error('down'));
     getExecutionCount.mockRejectedValue(new Error('down'));

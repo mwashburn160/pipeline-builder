@@ -95,7 +95,8 @@ export function organizationInvitationsApi(core: ApiCore) {
      *  renews the expiry and mails it. When no email went out, `acceptUrl` carries
      *  the new link ONCE.
      *  `delivery: 'not-configured'` is a 200 too: the invitation was renewed but
-     *  NO email went out (a refused transport is the 500). */
+     *  NO email went out; a refused transport is `delivery: 'failed'`, also a 200
+     *  with `acceptUrl`. */
     resendInvitation: async (invitationId: string) => {
       return core.request<ApiResponse<{ expiresAt: string; delivery: InvitationDelivery; acceptUrl?: string }>>(`/api/invitation/${encodeURIComponent(invitationId)}/resend`, {
         method: 'POST',

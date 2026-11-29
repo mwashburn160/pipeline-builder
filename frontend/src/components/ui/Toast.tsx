@@ -88,6 +88,9 @@ function defaultDuration(type: ToastType): number {
  *   again: its timer restarts and it shows a "×N" count.
  * - At most {@link MAX_VISIBLE_TOASTS} show; older ones collapse into a
  *   "+N more" row that can dismiss them all.
+ * - Hovering the stack or moving focus into it pauses every timer (WCAG
+ *   2.2.1): a toast never expires under the pointer or while someone tabs to
+ *   its action. Leaving resumes each with the time it had left.
  * - The stack sits above any bottom bar that publishes its height in
  *   {@link TOAST_OFFSET_CSS_VAR} (BulkActionBar does).
  * - Only errors interrupt a screen reader (role=alert, assertive); everything
@@ -118,13 +121,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // running and calls setState on an unmounted component (a leak in
   // tests; a stale update in long-lived SPAs).
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  // When each running timer fires (to know what is left on pause), and — while
+  // the stack is paused — the time each toast still had.
+  const deadlinesRef = useRef<Map<string, number>>(new Map());
+  const remainingRef = useRef<Map<string, number>>(new Map());
+  const pausedRef = useRef(false);
+  const stackRef = useRef<HTMLDivElement>(null);
+  const hoveringRef = useRef(false);
 
   const clearTimer = useCallback((id: string) => {
     const timer = timersRef.current.get(id);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timersRef.current.delete(id);
-    }
+    if (timer !== undefined) clearTimeout(timer);
+    timersRef.current.delete(id);
+    deadlinesRef.current.delete(id);
+    remainingRef.current.delete(id);
   }, []);
 
   const removeToast = useCallback((id: string) => {
@@ -134,8 +144,34 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const armTimer = useCallback((id: string, duration: number) => {
     clearTimer(id);
-    if (duration > 0) timersRef.current.set(id, setTimeout(() => removeToast(id), duration));
+    if (duration <= 0) return;
+    // A toast that arrives (or repeats) while the stack is paused waits too.
+    if (pausedRef.current) { remainingRef.current.set(id, duration); return; }
+    deadlinesRef.current.set(id, Date.now() + duration);
+    timersRef.current.set(id, setTimeout(() => removeToast(id), duration));
   }, [clearTimer, removeToast]);
+
+  const pause = useCallback(() => {
+    if (pausedRef.current) return;
+    pausedRef.current = true;
+    const now = Date.now();
+    for (const [id, timer] of timersRef.current) {
+      clearTimeout(timer);
+      remainingRef.current.set(id, Math.max(0, (deadlinesRef.current.get(id) ?? now) - now));
+    }
+    timersRef.current.clear();
+    deadlinesRef.current.clear();
+  }, []);
+
+  /** Resume — unless the pointer is still over the stack or focus is still in it. */
+  const resumeIfIdle = useCallback((focusTarget: Element | null) => {
+    if (!pausedRef.current || hoveringRef.current) return;
+    if (focusTarget && stackRef.current?.contains(focusTarget)) return;
+    pausedRef.current = false;
+    const remaining = [...remainingRef.current];
+    remainingRef.current.clear();
+    for (const [id, ms] of remaining) armTimer(id, Math.max(1, ms));
+  }, [armTimer]);
 
   const addToast = useCallback((type: ToastType, message: string, duration = defaultDuration(type), action?: ToastAction) => {
     const existing = toastsRef.current.find((t) => t.type === type && t.message === message);
@@ -157,6 +193,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const drop = new Set(ids);
     commit((prev) => prev.filter((t) => !drop.has(t.id)));
   }, [clearTimer, commit]);
+
+  // Dismissing the focused toast removes the element that held focus, and not
+  // every browser reports a blur for that — re-check after each change so the
+  // stack can't stay paused with focus already gone.
+  useEffect(() => { resumeIfIdle(document.activeElement); }, [toasts, resumeIfIdle]);
 
   // Cancel any pending dismiss timers on unmount.
   useEffect(() => {
@@ -185,9 +226,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div
-        className="fixed right-4 z-[100] flex flex-col gap-2 max-w-sm transition-[bottom] duration-200"
+        ref={stackRef}
+        className="fixed right-4 z-[100] flex flex-col gap-2 max-w-[min(24rem,calc(100vw-2rem))] transition-[bottom] duration-200"
         style={{ bottom: `calc(1rem + var(${TOAST_OFFSET_CSS_VAR}, 0px))` }}
         data-testid="toast-stack"
+        onMouseEnter={() => { hoveringRef.current = true; pause(); }}
+        onMouseLeave={() => { hoveringRef.current = false; resumeIfIdle(document.activeElement); }}
+        onFocus={pause}
+        onBlur={(e) => resumeIfIdle(e.relatedTarget instanceof Element ? e.relatedTarget : null)}
       >
         {hidden.length > 0 && (
           <div className="flex items-center justify-between gap-3 px-3 py-1.5 rounded-lg border border-default bg-surface text-xs text-fg-muted shadow">
@@ -228,6 +274,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => removeToast(t.id)}
                 className="flex-shrink-0 opacity-60 hover:opacity-100 transition-opacity"
                 aria-label="Dismiss notification"

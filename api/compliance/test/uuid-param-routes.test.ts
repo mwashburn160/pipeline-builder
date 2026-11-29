@@ -63,6 +63,7 @@ jest.unstable_mockModule('../src/services/compliance-exemption-service.js', () =
   CE_ALREADY_EXISTS: 'CE_ALREADY_EXISTS',
   CE_NOT_EXTENDABLE: 'CE_NOT_EXTENDABLE',
   CE_EXPIRY_NOT_LATER: 'CE_EXPIRY_NOT_LATER',
+  CE_LAPSED: 'CE_LAPSED',
 }));
 jest.unstable_mockModule('../src/services/compliance-scan-service.js', () => ({ complianceScanService: unreachable }));
 jest.unstable_mockModule('../src/services/compliance-scan-schedule-service.js', () => ({ complianceScanScheduleService: unreachable }));

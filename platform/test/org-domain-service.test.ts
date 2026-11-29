@@ -23,7 +23,7 @@ const mockUserOrgFindOne = jest.fn<AnyFn>();
 const mockUserOrgFind = jest.fn<AnyFn>();
 const mockUserOrgCreate = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockUserFind = jest.fn<AnyFn>();
-const mockUserExists = jest.fn<(...a: unknown[]) => Promise<unknown>>();
+const mockRequesterRead = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockResolveTxt = jest.fn<(...a: unknown[]) => Promise<string[][]>>();
 const mockResolveLineage = jest.fn<(...a: unknown[]) => Promise<{ rootOrgId: string }>>();
 const mockSeatAvailable = jest.fn<(...a: unknown[]) => Promise<boolean>>();
@@ -62,7 +62,16 @@ jest.unstable_mockModule('../src/models/index.js', () => ({
     find: (...a: unknown[]) => mockUserOrgFind(...a),
     create: (...a: unknown[]) => mockUserOrgCreate(...a),
   },
-  User: { find: (...a: unknown[]) => mockUserFind(...a), exists: (...a: unknown[]) => ({ session: () => mockUserExists(...a) }), findById: () => ({ select: () => ({ lean: () => Promise.resolve(null) }) }) },
+  User: {
+    find: (...a: unknown[]) => mockUserFind(...a),
+    findById: (...a: unknown[]) => ({
+      select: () => ({
+        lean: () => Promise.resolve(null),
+        // The in-transaction requester read (createMembership).
+        session: () => ({ lean: () => mockRequesterRead(...a) }),
+      }),
+    }),
+  },
 }));
 const mockRecordAuditEvent = jest.fn();
 jest.unstable_mockModule('../src/helpers/audit.js', () => ({ recordAuditEvent: (...a: unknown[]) => mockRecordAuditEvent(...a) }));
@@ -105,7 +114,7 @@ beforeEach(() => {
   mockOrgFind.mockReturnValue(orgBatch());
   mockUserOrgFind.mockReturnValue({ select: () => ({ lean: () => Promise.resolve([]) }) });
   mockUserFind.mockReturnValue({ select: () => ({ lean: () => Promise.resolve([]) }) });
-  mockUserExists.mockResolvedValue({ _id: 'u1' });
+  mockRequesterRead.mockResolvedValue({ _id: 'u1', email: 'jane@acme.com', isEmailVerified: true });
   mockSeatAvailable.mockResolvedValue(true);
   mockSeatStillWithin.mockResolvedValue(true);
   mockUserHasSeat.mockResolvedValue(false);
@@ -449,8 +458,25 @@ describe('decideJoinRequest', () => {
     mockJoinFindOne.mockResolvedValue({ _id: 'r1', organizationId: 'org-1', userId: new Types.ObjectId(), email: 'jane@acme.com', status: 'pending', save: jest.fn<AnyFn>() });
     mockDomainFind.mockReturnValue(discoverable('request'));
     mockUserOrgFindOne.mockReturnValue({ lean: () => Promise.resolve(null), session: () => Promise.resolve(null) });
-    mockUserExists.mockResolvedValue(null);
+    mockRequesterRead.mockResolvedValue(null);
     await expect(orgDomainService.decideJoinRequest('org-1', RID, 'approve', decider)).rejects.toThrow(JOIN_REQUESTER_GONE);
+    expect(mockUserOrgCreate).not.toHaveBeenCalled();
+  });
+
+  it('SECURITY: refuses to approve once the requester no longer holds the verified address the request was filed with', async () => {
+    // The request snapshots the email it was filed under; the admin approves
+    // what the queue shows. A requester who has since moved their account to
+    // another (or an unverified) address no longer proves the domain.
+    for (const now of [
+      { _id: 'u1', email: 'jane@gmail.com', isEmailVerified: true },
+      { _id: 'u1', email: 'jane@acme.com', isEmailVerified: false },
+    ]) {
+      mockJoinFindOne.mockResolvedValue({ _id: 'r1', organizationId: 'org-1', userId: new Types.ObjectId(), email: 'jane@acme.com', status: 'pending', save: jest.fn<AnyFn>() });
+      mockDomainFind.mockReturnValue(discoverable('request'));
+      mockUserOrgFindOne.mockReturnValue({ lean: () => Promise.resolve(null), session: () => Promise.resolve(null) });
+      mockRequesterRead.mockResolvedValue(now);
+      await expect(orgDomainService.decideJoinRequest('org-1', RID, 'approve', decider)).rejects.toThrow(JOIN_NOT_ELIGIBLE);
+    }
     expect(mockUserOrgCreate).not.toHaveBeenCalled();
   });
 

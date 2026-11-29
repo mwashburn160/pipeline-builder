@@ -218,12 +218,3 @@ async function accountContext(
     ...(lineage.rootOrgId !== orgId && { rootOrganizationId: lineage.rootOrgId }),
   };
 }
-
-/**
- * The membership context an access key's exchanged token is minted against —
- * exported so the key service can fail closed when it resolves to `undefined`
- * for a key that names an org.
- */
-export async function membershipForOrg(userId: string, orgId: string): Promise<MembershipContext | undefined> {
-  return resolveOrgMembership(userId, orgId);
-}

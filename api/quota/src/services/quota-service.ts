@@ -22,7 +22,8 @@ import {
   periodDaysFor,
 } from '../helpers/quota-helpers.js';
 import type { OrgQuotaResponse, QuotaStatus } from '../helpers/quota-helpers.js';
-import { Organization } from '../models/organization.js';
+import { AiDraftOutcomeBucket } from '../models/ai-draft-outcome.js';
+import { Organization, type OrganizationDocument } from '../models/organization.js';
 import { QuotaNotice, QuotaNoticeSettings } from '../models/quota-notice.js';
 import { UsageBucket } from '../models/usage-bucket.js';
 import { UsageEvent } from '../models/usage-event.js';
@@ -41,12 +42,21 @@ export class OrgNotFoundError extends Error {
 
 // Result types
 
-/** Data accepted by the update method. */
+/**
+ * Data accepted by the update method: the tier and the limits. The org's name
+ * and slug are platform-owned identity (the slug is immutable once created) and
+ * are never written here.
+ */
 interface UpdateOrgData {
-  name?: string;
-  slug?: string;
   tier?: string;
   quotas?: Partial<Record<QuotaType, number>>;
+}
+
+/** What {@link QuotaService.syncEntitlements} did. */
+export interface EntitlementSyncOutcome {
+  quota: OrgQuotaResponse;
+  /** False when the push was older than the last one applied (a stale retry), so nothing was written. */
+  applied: boolean;
 }
 
 /** Pagination options for list endpoints. */
@@ -295,7 +305,7 @@ export interface AtRiskEntry {
  * - findOwnByOrgId()  one org's OWN numbers, no pooling
  * - findByOrgId()  single-org quota summary (pooled)
  * - getQuotaStatus()  per-type status for an org
- * - update()  update name/slug/tier/limits
+ * - update() / syncEntitlements()  update tier/limits (staff / billing's watermarked sync)
  * - resetUsage()  zero-out usage counters
  * - delete()  drop the org document entirely
  * - incrementUsage() / incrementMetered()  atomic increment with limit enforcement
@@ -578,25 +588,57 @@ export class QuotaService {
   // Write operations
 
   /**
-   * Update an organization's name, slug, tier, and/or quota limits.
+   * Update an organization's tier and/or quota limits (the staff route).
    * @throws {OrgNotFoundError} when the org document does not exist
-   * @throws {ValidationError} when an invalid tier is supplied
+   * @throws {ValidationError} when an invalid tier is supplied, or the org is a team
    */
   async update(orgId: string, data: UpdateOrgData): Promise<OrgQuotaResponse> {
-    const touchesLimits = data.tier !== undefined || data.quotas !== undefined;
+    const org = await this.writeLimits(orgId, data);
+    if (!org) throw await this.limitWriteMiss(orgId);
+    logger.info('Quota updated', { orgId });
+    return buildOrgQuotaResponse(org);
+  }
+
+  /**
+   * Billing's entitlement sync: {@link update}, refused when OLDER than the last
+   * sync applied. Billing's durable retry redelivers a failed push with its
+   * ORIGINAL `occurredAt`, so without this watermark a retry that landed after
+   * a newer plan change rolled the account's tier and limits back to the old
+   * plan. The watermark check and the write are one conditional update; a
+   * redelivery of the SAME change (equal `occurredAt`) re-applies, idempotently.
+   *
+   * @throws {OrgNotFoundError} / {ValidationError} as {@link update}
+   */
+  async syncEntitlements(orgId: string, data: UpdateOrgData, occurredAt: Date): Promise<EntitlementSyncOutcome> {
+    const org = await this.writeLimits(orgId, data, occurredAt);
+    if (org) {
+      logger.info('Quota entitlements synced', { orgId, occurredAt: occurredAt.toISOString() });
+      return { quota: buildOrgQuotaResponse(org), applied: true };
+    }
+    const existing = await Organization.findById(toOrgId(orgId));
+    if (existing && !existing.parentOrgId && existing.entitlementSyncedAt && existing.entitlementSyncedAt > occurredAt) {
+      logger.info('Stale entitlement sync skipped', {
+        orgId, occurredAt: occurredAt.toISOString(), appliedAt: existing.entitlementSyncedAt.toISOString(),
+      });
+      return { quota: buildOrgQuotaResponse(existing), applied: false };
+    }
+    throw await this.limitWriteMiss(orgId);
+  }
+
+  /**
+   * The ATOMIC field-level `$set` behind {@link update} and
+   * {@link syncEntitlements}, never read-modify-save: a whole-document save
+   * wrote back the `usage`/`poolUsage` counters as they were READ, erasing
+   * every increment that landed in between (a lost-update on the very counters
+   * enforcement binds on). A tier change applies its preset limits and explicit
+   * `quotas` win over them. `null` when nothing matched (missing org, a team,
+   * or — with a watermark — a newer sync already applied).
+   */
+  private async writeLimits(orgId: string, data: UpdateOrgData, watermark?: Date): Promise<OrganizationDocument | null> {
     if (data.tier !== undefined && !isValidTier(data.tier)) {
       throw new ValidationError(`Invalid tier: ${data.tier}`);
     }
-
-    // ATOMIC field-level `$set`, never read-modify-save: a whole-document save
-    // wrote back the `usage`/`poolUsage` counters as they were READ, erasing
-    // every increment that landed in between (a lost-update on the very
-    // counters enforcement binds on). Only the named fields are written; a tier
-    // change applies its preset limits and explicit `quotas` win over them, as
-    // before.
     const $set: Record<string, unknown> = {};
-    if (data.name !== undefined) $set.name = data.name;
-    if (data.slug !== undefined) $set.slug = data.slug;
     const setLimits = (limits: Partial<Record<QuotaType, number>>): void => {
       for (const key of VALID_QUOTA_TYPES) {
         if (limits[key] !== undefined) $set[`quotas.${key}`] = limits[key];
@@ -608,31 +650,30 @@ export class QuotaService {
       setLimits(PLAN_TIERS[tier].limits);
     }
     if (data.quotas) setLimits(data.quotas);
+    if (watermark) $set.entitlementSyncedAt = watermark;
 
     // A team's tier is inherited and its limits are -1 by design: the caps are
     // pooled at the root. Writing them on the team would be silently ignored by
     // enforcement (which reads the root), so reject it outright. Folded into
     // the filter so the check and the write are one atomic step.
-    const filter: Record<string, unknown> = { _id: toOrgId(orgId) };
-    if (touchesLimits) filter.parentOrgId = { $in: [null, ''] };
+    const filter: Record<string, unknown> = { _id: toOrgId(orgId), parentOrgId: { $in: [null, ''] } };
+    // `$not: { $gt }` also matches an org never synced (no watermark yet).
+    if (watermark) filter.entitlementSyncedAt = { $not: { $gt: watermark } };
 
-    const org = Object.keys($set).length > 0
-      ? await Organization.findOneAndUpdate(filter, { $set }, { returnDocument: 'after', runValidators: true })
-      : await Organization.findOne(filter);
+    return Object.keys($set).length > 0
+      ? Organization.findOneAndUpdate(filter, { $set }, { returnDocument: 'after', runValidators: true })
+      : Organization.findOne(filter);
+  }
 
-    if (!org) {
-      // No match: the org is missing, or (limits touched) it is a team.
-      const existing = touchesLimits ? await Organization.findById(toOrgId(orgId)) : null;
-      if (existing?.parentOrgId) {
-        throw new ValidationError(
-          `Organization ${orgId} is a team: its tier and quota limits are pooled at its root organization. Edit the root organization instead.`,
-        );
-      }
-      throw new OrgNotFoundError(orgId);
+  /** Why a limit write matched nothing: the org is a team, or it is missing. */
+  private async limitWriteMiss(orgId: string): Promise<Error> {
+    const existing = await Organization.findById(toOrgId(orgId));
+    if (existing?.parentOrgId) {
+      return new ValidationError(
+        `Organization ${orgId} is a team: its tier and quota limits are pooled at its root organization. Edit the root organization instead.`,
+      );
     }
-
-    logger.info('Quota updated', { orgId });
-    return buildOrgQuotaResponse(org);
+    return new OrgNotFoundError(orgId);
   }
 
   /**
@@ -688,18 +729,24 @@ export class QuotaService {
   /**
    * Drop everything quota holds for a purged org: its quota document, its
    * notice settings (webhook URL, AI controls — no TTL, so they would otherwise
-   * outlive the org forever), its sent-notice dedup rows and its usage ledger
-   * (principal-attributed buckets and events). Idempotent: an already-purged
+   * outlive the org forever), its sent-notice dedup rows, its usage ledger
+   * (principal-attributed buckets and events) and its AI draft-outcome buckets. Idempotent: an already-purged
    * org answers all zeroes. The quota document goes LAST, so a failure part-way
    * leaves the org recognisably present for the cascade leg's retry.
    *
    * @returns Rows removed per collection, for the purge leg's `tables`.
    */
   async purgeOrg(orgId: string): Promise<Record<string, number>> {
-    const [usageEvents, usageBuckets, quotaNotices, quotaNoticeSettings] = await Promise.all([
+    // Each collection keyed on the field IT declares: the notice dedup rows
+    // carry `rootOrgId`, not `orgId`. Under the service's `strictQuery: true` a
+    // filter on an undeclared path is STRIPPED, so `QuotaNotice.deleteMany({ orgId })`
+    // ran as `deleteMany({})` and wiped every tenant's sent-notice claims (each
+    // account was re-notified for thresholds it had already been told about).
+    const [usageEvents, usageBuckets, aiDraftOutcomeBuckets, quotaNotices, quotaNoticeSettings] = await Promise.all([
       UsageEvent.deleteMany({ orgId }),
       UsageBucket.deleteMany({ orgId }),
-      QuotaNotice.deleteMany({ orgId }),
+      AiDraftOutcomeBucket.deleteMany({ orgId }),
+      QuotaNotice.deleteMany({ rootOrgId: orgId }),
       QuotaNoticeSettings.deleteMany({ orgId }),
     ]);
     const organizations = await Organization.deleteOne({ _id: toOrgId(orgId) });
@@ -709,6 +756,7 @@ export class QuotaService {
       quotaNotices: quotaNotices.deletedCount,
       usageBuckets: usageBuckets.deletedCount,
       usageEvents: usageEvents.deletedCount,
+      aiDraftOutcomeBuckets: aiDraftOutcomeBuckets.deletedCount,
     };
     logger.info('Quota org purged', { orgId, tables });
     return tables;

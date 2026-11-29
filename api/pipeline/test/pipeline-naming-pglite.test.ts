@@ -70,7 +70,7 @@ beforeAll(async () => { tdb = await bootTenantDb(); }, 120_000);
 afterAll(async () => { await tdb?.close(); setPipelineOrganizationFetch(null); });
 beforeEach(async () => {
   setPipelineOrganizationFetch(async () => ({ organization: IDENTITY }));
-  await tdb.asOwner((q) => q.exec('DELETE FROM pipeline_registry; DELETE FROM pipelines;'));
+  await tdb.asOwner((q) => q.exec('DELETE FROM pipeline_run_requests; DELETE FROM pipeline_registry; DELETE FROM pipelines;'));
 });
 
 describe('create: the organization is the caller\'s org identity', () => {
@@ -193,6 +193,25 @@ describe('update: identity', () => {
     expect(frozen!.message).toMatch(/orphan/);
     // A props edit that keeps the names is fine.
     await expect(refusal(existing, { props: { ...(existing.props as object), stages: [] } })).resolves.toBeNull();
+  });
+
+  it('while a runner deploy is in flight (not yet registered), a rename is frozen too; a finished one frees it', async () => {
+    const existing = await stored();
+    const rename = { pipelineName: 'acme-shop-main', props: { ...(existing.props as object), pipelineName: 'acme-shop-main' } };
+    const requestId = randomUUID();
+    await tdb.asOwner((q) => q.query(
+      `INSERT INTO pipeline_run_requests (id, org_id, pipeline_id, action, requested_by, expires_at, status)
+       VALUES ($1, $2, $3, 'deploy', $4, now() + interval '1 hour', 'deploying')`,
+      [requestId, ROOT, existing.id, USER],
+    ));
+    await expect(refusal(existing, rename)).resolves.toMatchObject({
+      status: 409, code: 'PIPELINE_IDENTITY_FROZEN', details: { lock: 'deploying' },
+    });
+    // The upsert path is frozen alike.
+    await expect(prepare({ project: 'shop', pipelineName: 'acme-renamed', props: { project: 'shop', synth } }, true))
+      .resolves.toMatchObject({ rejection: { status: 409, code: 'PIPELINE_IDENTITY_FROZEN' } });
+    await tdb.asOwner((q) => q.query('UPDATE pipeline_run_requests SET status = \'failed\' WHERE id = $1', [requestId]));
+    await expect(refusal(existing, rename)).resolves.toBeNull();
   });
 
   it('once registered, a templated project that resolves differently is frozen too', async () => {

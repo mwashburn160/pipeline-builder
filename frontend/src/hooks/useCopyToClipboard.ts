@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useUnmountedRef } from './useUnmountedRef';
 
 export type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -31,18 +32,25 @@ export function useCopyToClipboard(resetMs = 1500): {
 
   useEffect(() => clearTimer, []);
 
+  const unmountedRef = useUnmountedRef();
+
   const copy = useCallback(
     async (value: string) => {
-      clearTimer();
+      let outcome: CopyState;
       try {
         await navigator.clipboard.writeText(value);
-        setState('copied');
+        outcome = 'copied';
       } catch {
-        setState('failed');
+        outcome = 'failed';
       }
+      if (unmountedRef.current) return;
+      // Cleared AFTER the write: an earlier click's write may have landed (and
+      // started its timer) while this one was pending.
+      clearTimer();
+      setState(outcome);
       timerRef.current = setTimeout(() => setState('idle'), resetMs);
     },
-    [resetMs],
+    [resetMs, unmountedRef],
   );
 
   return { state, copy };

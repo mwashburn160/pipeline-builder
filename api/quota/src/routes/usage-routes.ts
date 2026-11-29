@@ -7,6 +7,8 @@ import {
   audited,
   ErrorCode,
   getParam,
+  isSystemAdmin,
+  normalizeOrgId,
   parseReportTimezone,
   parseWeekStart,
   recordAudit,
@@ -219,10 +221,14 @@ export function createUsageRoutes(svc: QuotaService = defaultQuotaService): Rout
       const orgId = getParam(req.params, 'orgId')!;
       const rootOrgId = await resolveRootOrgId(orgId);
       const row = await QuotaNoticeSettings.findOne({ orgId: rootOrgId }).lean();
-      // The full webhook URL only for a caller who could change it (`billing:manage`;
-      // a `quotas:read` member or an `orgs:read` operator sees the host).
+      // The full webhook URL only for a caller who could change it: the PUT is
+      // `billing:manage` on the ROOT, same-org or system admin. `billing:manage`
+      // alone is a grant in the caller's OWN active org, so a team member or an
+      // `orgs:read` operator holding it sees the host, like a `quotas:read` member.
+      const couldWrite = userHasPermission(req, 'billing:manage')
+        && (isSystemAdmin(req) || normalizeOrgId(req.user?.organizationId) === rootOrgId);
       return sendSuccess(res, 200, {
-        settings: noticeSettingsView(rootOrgId, row, { revealWebhookUrl: userHasPermission(req, 'billing:manage') }),
+        settings: noticeSettingsView(rootOrgId, row, { revealWebhookUrl: couldWrite }),
       });
     }),
   );

@@ -14,7 +14,7 @@ interface JsonPreviewPanelProps {
 export function JsonPreviewPanel({ preview, edit }: JsonPreviewPanelProps) {
   if (!preview.open || preview.json === null || (!edit && !preview.json)) return null;
   const close = (
-    <button onClick={preview.close} className="text-fg-subtle hover:text-fg text-sm transition-colors">
+    <button type="button" onClick={preview.close} className="text-fg-subtle hover:text-fg text-sm transition-colors">
       Close
     </button>
   );
@@ -39,6 +39,7 @@ export function JsonPreviewPanel({ preview, edit }: JsonPreviewPanelProps) {
         <span className="text-sm font-medium text-fg-muted">Edit JSON <span className="font-normal text-fg-subtle">— edit the {edit.subject} `props` directly, then Apply</span></span>
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={preview.apply}
             disabled={edit.disabled}
             className="text-brand hover:text-brand-strong text-sm font-medium transition-colors disabled:opacity-50"
@@ -50,6 +51,7 @@ export function JsonPreviewPanel({ preview, edit }: JsonPreviewPanelProps) {
       </div>
       <div className="px-6 py-3 bg-canvas">
         <Textarea
+          aria-label={`${edit.subject === 'pipeline' ? 'Pipeline' : 'Template'} props (JSON)`}
           value={preview.json}
           onChange={(e) => preview.setJson(e.target.value)}
           rows={14}

@@ -53,9 +53,13 @@ const invoicePayments = {
   }),
 };
 
+// The reversal reads the paid invoice to find its subscription; these carry none,
+// so attribution falls back to the charge's customer.
+const invoices = { retrieve: async (id: string) => ({ id }) };
+
 beforeEach(() => {
   jest.clearAllMocks();
-  activeProvider = new StripeProvider({ invoicePayments });
+  activeProvider = new StripeProvider({ invoicePayments, invoices });
   findReversalSubscription.mockResolvedValue({ subscription: sub, ambiguous: false });
   findSubscriptionByStripeId.mockResolvedValue(sub);
 });
@@ -78,12 +82,13 @@ describe('charge reversals', () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('without a matching local subscription'), expect.objectContaining({ chargeId: 'ch_2' }));
   });
 
-  it('a clawback failure is fail-soft: the reversal is still recorded with 0 clawed', async () => {
+  it('a clawback failure re-throws (after the idempotent ledger reversal) so Stripe redelivers', async () => {
     clawbackRecentPromotions.mockRejectedValueOnce(new Error('mongo blip'));
-    await handleChargeRefunded({ id: 'ch_3', amount: 500, amount_refunded: 500, payment_intent: 'pi_3', customer: 'cus_3' } as any);
-    expect(clawbackRecentPromotions).toHaveBeenCalled();
+    await expect(
+      handleChargeRefunded({ id: 'ch_3', amount: 500, amount_refunded: 500, payment_intent: 'pi_3', customer: 'cus_3' } as any),
+    ).rejects.toThrow('mongo blip');
     expect(reverseLedgerInvoice).toHaveBeenCalledWith('in_3', 'refunded', 0);
-    expect(createBillingEvent).toHaveBeenCalledWith('org_1', 'subscription_updated', expect.objectContaining({ clawedPromotions: 0 }), 'sub_1');
+    expect(createBillingEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -103,7 +108,7 @@ describe('disputes', () => {
 
   it('treats a missing charge or dispute amount as 0 (net never negative)', async () => {
     const retrieve = jest.fn<AnyFn>(async () => ({ id: 'ch_4', payment_intent: 'pi_4', customer: 'cus_4' }));
-    activeProvider = new StripeProvider({ charges: { retrieve }, invoicePayments, disputes: { retrieve: async () => ({ status: 'needs_response' }) } });
+    activeProvider = new StripeProvider({ charges: { retrieve }, invoicePayments, invoices, disputes: { retrieve: async () => ({ status: 'needs_response' }) } });
     await handleChargeDisputeCreated({ id: 'dp_4', charge: 'ch_4', status: 'needs_response' } as any);
     expect(reverseLedgerInvoice).toHaveBeenCalledWith('in_4', 'disputed', 0);
     expect(createBillingEvent).toHaveBeenCalledWith('org_1', 'subscription_updated', expect.objectContaining({ disputedCents: 0, disputeStatus: 'needs_response' }), 'sub_1');
@@ -124,7 +129,7 @@ describe('won disputes', () => {
   });
 
   it('a charge with no invoice and no customer restores nothing and re-grants nothing, missing amounts read as 0', async () => {
-    activeProvider = new StripeProvider({ charges: { retrieve: async () => ({ id: 'ch_w' }) }, invoicePayments });
+    activeProvider = new StripeProvider({ charges: { retrieve: async () => ({ id: 'ch_w' }) }, invoicePayments, invoices });
     await handleChargeDisputeClosed(won());
     expect(restoreDisputedLedgerInvoice).not.toHaveBeenCalled();
     expect(findReversalSubscription).not.toHaveBeenCalled();
@@ -133,7 +138,7 @@ describe('won disputes', () => {
   });
 
   it('a charge with missing amounts restores the row to paid at 0', async () => {
-    activeProvider = new StripeProvider({ charges: { retrieve: async () => ({ id: 'ch_w', payment_intent: 'pi_w', customer: 'cus_w' }) }, invoicePayments });
+    activeProvider = new StripeProvider({ charges: { retrieve: async () => ({ id: 'ch_w', payment_intent: 'pi_w', customer: 'cus_w' }) }, invoicePayments, invoices });
     await handleChargeDisputeClosed(won());
     expect(restoreDisputedLedgerInvoice).toHaveBeenCalledWith('in_w', 'paid', 0);
     expect(regrantDisputeClawback).toHaveBeenCalledWith(sub, 'dp_w');

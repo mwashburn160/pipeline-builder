@@ -22,7 +22,7 @@ const expandNodeDisk = jest.fn<(...a: unknown[]) => Promise<any>>();
 const recordAuditEvent = jest.fn<(e: any) => void>();
 const incCounter = jest.fn();
 
-jest.unstable_mockModule('../src/config/index.js', () => mockConfig({ postgresRung: { namespace: 'pb' } }));
+jest.unstable_mockModule('../src/config/index.js', () => mockConfig({ postgresRung: { namespace: 'pb' }, pvcAutoExpand: { namespace: 'pb' } }));
 jest.unstable_mockModule('../src/helpers/alertmanager-auth.js', () => ({ authenticateAlertmanager: () => auth }));
 jest.unstable_mockModule('../src/helpers/audit.js', () => ({ recordAuditEvent: (e: unknown) => recordAuditEvent(e), audit: jest.fn() }));
 jest.unstable_mockModule('../src/observability/metrics.js', () => ({ incCounter: (...a: unknown[]) => incCounter(...a), setGauge: jest.fn(), observe: jest.fn() }));
@@ -75,6 +75,13 @@ describe.each([
     expect((await call(handler(), {})).statusCode).toBe(400);
     expect((await call(handler(), undefined)).statusCode).toBe(400);
   });
+
+  // A throw here is a 500, and Alertmanager re-sends the whole group forever.
+  it('counts malformed (null / non-object / bad-labels) entries as ignored instead of throwing', async () => {
+    const r = await call(handler(), { alerts: [null, 'x', 7, { status: 'firing', labels: 'nope' }] });
+    expect(r.statusCode).toBe(200);
+    expect(r.body.data).toMatchObject({ considered: 0, ignored: 4 });
+  });
 });
 
 describe('pvc-autoexpand', () => {
@@ -104,6 +111,23 @@ describe('pvc-autoexpand', () => {
       ['pb/data-b', 'failure', 'alertmanager:am-0'],
     ]);
     expect(recordAuditEvent.mock.calls[0]![0].details).toEqual({ outcome: 'expanded', fromGi: 10, toGi: 15 });
+  });
+});
+
+describe('pvc-autoexpand label validation', () => {
+  // The labels name a k8s object AND become metric labels + Redis keys: only a
+  // valid claim in the namespace ops-center's Role covers is acted on, so a
+  // payload cannot mint unbounded series or reach outside that namespace.
+  it('ignores claims outside the configured namespace and names that are not DNS names', async () => {
+    const r = await call(pvcAutoExpandWebhook, {
+      alerts: [
+        firing('PersistentVolumeFillingUp', { namespace: 'kube-system', persistentvolumeclaim: 'data-a' }),
+        firing('PersistentVolumeFillingUp', { namespace: 'pb', persistentvolumeclaim: '../../secrets' }),
+        firing('PersistentVolumeFillingUp', { namespace: 'pb', persistentvolumeclaim: 'A'.repeat(300) }),
+      ],
+    });
+    expect(r.body.data).toMatchObject({ considered: 0, ignored: 3 });
+    expect(expandClaim).not.toHaveBeenCalled();
   });
 });
 

@@ -189,6 +189,26 @@ describe('ExemptionManager', () => {
     ]));
     expect(await screen.findByText(/Imported/)).toHaveTextContent('Imported 2 exemptions');
   });
+
+  it('bulk import sends expiresAt as an ISO instant: a bare day is the end of that local day', async () => {
+    // The route takes `z.string().datetime()` — a bare `2027-01-31` or an
+    // offset form failed the WHOLE file with a 400.
+    const { container } = render(<ExemptionManager />);
+    await screen.findByText('trivy-scan');
+    fireEvent.change(fileInput(container), { target: { files: [csvFile('ruleId,entityType,entityId,reason,expiresAt\nr1,plugin,p1,why,2027-01-31\nr2,plugin,p2,why,2027-02-01T10:00:00+02:00\nr3,plugin,p3,why,\n')] } });
+    await waitFor(() => expect(bulkCreateExemptions).toHaveBeenCalled());
+    const rows = bulkCreateExemptions.mock.calls[0]![0] as Array<{ expiresAt?: string }>;
+    expect(rows.map((r) => r.expiresAt)).toEqual([localDayEndIso('2027-01-31'), '2027-02-01T08:00:00.000Z', undefined]);
+  });
+
+  it('bulk import refuses an unreadable expiresAt, naming the row', async () => {
+    const { container } = render(<ExemptionManager />);
+    await screen.findByText('trivy-scan');
+    fireEvent.change(fileInput(container), { target: { files: [csvFile('ruleId,entityType,entityId,reason,expiresAt\nr1,plugin,p1,why,2027-01-31\nr2,plugin,p2,why,next tuesday\n')] } });
+    expect(await screen.findByText(/expiresAt must be a date .* row\(s\) 3/)).toBeInTheDocument();
+    expect(bulkCreateExemptions).not.toHaveBeenCalled();
+  });
+
   describe('extend expiry', () => {
     const FUTURE = new Date(Date.now() + 7 * 86_400_000).toISOString();
     const approved = (over: Record<string, unknown> = {}) => exemption({ status: 'approved', expiresAt: FUTURE, ...over });

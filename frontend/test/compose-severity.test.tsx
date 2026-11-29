@@ -156,3 +156,16 @@ describe('it is a CASE severity, so it belongs to support sends only', () => {
     expect(severitySelect()).not.toBeNull();
   });
 });
+
+describe('compose form accessibility', () => {
+  it('names the message box and reports which kind of send is selected', () => {
+    open({ canWrite: true, isSuperAdmin: true });
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument();
+    const message = screen.getByRole('button', { name: 'Message' });
+    const announcement = screen.getByRole('button', { name: 'Announcement' });
+    expect(message).toHaveAttribute('aria-pressed', 'true');
+    expect(announcement).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(announcement);
+    expect(screen.getByRole('button', { name: 'Announcement' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});

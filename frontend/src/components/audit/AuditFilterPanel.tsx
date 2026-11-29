@@ -4,17 +4,6 @@
 import { Select } from '@/components/ui/Select';
 import { FilterInput } from '@/components/ui/FilterInput';
 
-/**
- * The audit log's field definitions, in the order the panel renders them.
- * Shared with the page so `useListPage` and this panel can't drift apart.
- *
- * `action` is missing on purpose: it's the FilterBar's primary search input.
- */
-const AUDIT_FILTER_KEYS = [
-  'actorId', 'requestId', 'outcome', 'impersonatorId', 'targetId',
-  'roleId', 'targetType', 'from', 'to', 'orgId', 'affectedOrgId',
-] as const;
-
 /** Target types `GET /audit` scopes on. */
 const TARGET_TYPES = [
   'pipeline', 'plugin', 'user', 'organization', 'role',
@@ -22,7 +11,8 @@ const TARGET_TYPES = [
 ] as const;
 
 interface AuditFilterPanelProps {
-  /** Current filter values, keyed as in {@link AUDIT_FILTER_KEYS}. */
+  /** Current filter values, keyed as the audit page's `FILTER_FIELDS` (`action`
+   *  is not here: it is the FilterBar's primary search input). */
   filters: Record<string, string>;
   /** Commits one field; the caller resets pagination. */
   onChange: (key: string, value: string) => void;
@@ -81,7 +71,7 @@ export function AuditFilterPanel({ filters, onChange, isSuperAdmin }: AuditFilte
         <span className="shrink-0">From</span>
         <FilterInput
           type="date"
-          aria-label="Filter events created on or after"
+          aria-label="From: filter events created on or after"
           value={filters.from ?? ''}
           max={filters.to || undefined}
           onChange={(e) => onChange('from', e.target.value)}
@@ -91,7 +81,7 @@ export function AuditFilterPanel({ filters, onChange, isSuperAdmin }: AuditFilte
         <span className="shrink-0">To</span>
         <FilterInput
           type="date"
-          aria-label="Filter events created on or before"
+          aria-label="To: filter events created on or before"
           value={filters.to ?? ''}
           min={filters.from || undefined}
           onChange={(e) => onChange('to', e.target.value)}

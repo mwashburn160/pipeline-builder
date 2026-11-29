@@ -4,23 +4,21 @@
 /**
  * Cross-pod leader lock for ops-center's periodic background sweeps.
  *
- * Every replica runs the same timers (org-purge, invitation-reaper,
- * billing reconcile, the observability scraper). Without coordination a
- * destructive sweep — org-purge above all — runs N times in parallel across N
- * replicas, and the read-only scraper wastes N× the Mongo round-trips. This
- * wraps a sweep body in the SAME `withLeaderLock` primitive the compliance /
- * billing schedulers use, so exactly ONE pod runs each window and the lock
- * auto-expires if that pod dies mid-run.
+ * Every replica runs the same timers (services/background-sweeps.ts: the
+ * soft-delete retention purge, the delivery-status retention, the on-call rota
+ * read). Without coordination a destructive sweep — the retention purge above
+ * all — runs N times in parallel across N replicas. This wraps a sweep body in
+ * the SAME `withLeaderLock` primitive the compliance / billing schedulers use,
+ * so exactly ONE pod runs each window and the lock auto-expires if that pod
+ * dies mid-run.
  *
- * Reuses the service's env Redis client (`getRedisClient`, the same client used
- * for session-revocation publishing) as the lock backend, so there is no extra
+ * Reuses the service's env Redis client (`getRedisClient`, the same client the
+ * auto-expand / rung cooldowns use) as the lock backend, so there is no extra
  * connection.
  *
- * WHEN REDIS IS UNSET the behaviour now depends on what the sweep does, because
- * the blanket "every pod runs, the sweeps' own idempotency keeps it safe" claim
- * was not true of all of them. `org-purge` scans for expired orgs and runs a
- * destructive cascade per org with no atomic claim, so N replicas would run the
- * SAME cascade concurrently — its idempotency covers sequential retry, not
+ * WHEN REDIS IS UNSET the behaviour depends on what the sweep does: a
+ * destructive sweep with no atomic per-row claim would run the SAME deletions
+ * concurrently on N replicas — idempotency covers sequential retry, not
  * concurrent execution. A sweep declares which it is:
  *
  *  - `concurrencySafe: true`  — runs on every pod without Redis (read-only

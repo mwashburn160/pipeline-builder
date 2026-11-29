@@ -103,11 +103,12 @@ function VisibleBulkActionBar({ count, busy, onActivate, onDelete, onClear }: Bu
   useRaiseToastsAbove(ref);
   return (
     <div ref={ref} className="fixed bottom-0 left-0 right-0 z-40 bg-surface border-t border-default shadow-lg">
-      <div className="max-w-7xl mx-auto flex items-center justify-between px-6 py-3">
+      {/* Wraps on a phone: the count plus four controls are wider than 320px. */}
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 sm:px-6 py-3">
         <span className="text-sm font-medium text-fg-muted">
           {count} selected
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="xs" onClick={() => onActivate(true)} disabled={busy}>
             Activate
           </Button>
@@ -127,7 +128,8 @@ function VisibleBulkActionBar({ count, busy, onActivate, onDelete, onClear }: Bu
   );
 }
 
-/** Reserves the bar's height at the end of the list while it is showing. */
+/** Reserves the bar's height at the end of the list while it is showing — the
+ *  height the bar publishes (taller when it wraps on a phone), else its default. */
 export function BulkActionBarSpacer({ count }: { count: number }) {
-  return count > 0 ? <div className="h-16" /> : null;
+  return count > 0 ? <div aria-hidden="true" style={{ height: `var(${TOAST_OFFSET_CSS_VAR}, ${FALLBACK_BAR_HEIGHT})` }} /> : null;
 }

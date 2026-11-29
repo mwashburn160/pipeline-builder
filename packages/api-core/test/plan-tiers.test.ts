@@ -3,6 +3,7 @@
 
 import { describe, it, expect } from '@jest/globals';
 
+import { VALID_QUOTA_TYPES } from '../src/types/common.js';
 import {
   PLAN_TIERS,
   VALID_TIERS,
@@ -19,9 +20,8 @@ import {
   automationCallsFor,
   enforcedQuotaLimit,
 } from '../src/types/plan-tiers.js';
-import { DEFAULT_TIER_LIMITS, tierLabel } from '../src/types/tier-limits.js';
-import { VALID_QUOTA_TYPES } from '../src/types/common.js';
 import { quotaAccrual } from '../src/types/quota-catalog.js';
+import { DEFAULT_TIER_LIMITS, tierLabel } from '../src/types/tier-limits.js';
 
 // storageBytes sized per tier. Tiers: developer / pro / team / enterprise.
 const GB = 1024 * 1024 * 1024;

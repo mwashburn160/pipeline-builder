@@ -143,7 +143,7 @@ describe('AWSMarketplaceProvider', () => {
     // config.ts's default when AWS_MARKETPLACE_EVENTS_TOPIC_ARN is unset.
     eventsTopicArn: '',
     dimensionToPlanMap: { developer: 'developer', pro: 'pro', team: 'team', enterprise: 'enterprise' },
-    bundleToDimensionMap: { seat_pack: 'seats', pipeline_pack: 'pipelines' },
+    bundleToDimensionMap: { seat_pack: 'seats', seat_pack_large: 'seats', pipeline_pack: 'pipelines' },
     dimensionPriceMap: {},
     creditsEnabled: false,
     meteringEnabled: false,
@@ -353,6 +353,20 @@ describe('AWSMarketplaceProvider', () => {
       });
       const second = await provider.meterAddonUsage(LICENSE, [{ bundleId: 'pipeline_pack', quantity: 2 }]);
       expect(second).toEqual({ metered: 0, skipped: [], unprocessed: 1, unprocessedDimensions: ['pipelines'] });
+    });
+
+    // AWS keeps ONE record per (customer, dimension, hour): two bundles metered
+    // on the same dimension as two records had the second answered DuplicateRecord
+    // — its usage was never billed, and the dimension then read as unprocessed.
+    it('sums bundles that share a dimension into ONE record', async () => {
+      mockMeteringSend.mockResolvedValue({ UnprocessedRecords: [] });
+      const result = await provider.meterAddonUsage(LICENSE, [
+        { bundleId: 'seat_pack', quantity: 3 },
+        { bundleId: 'seat_pack_large', quantity: 5 },
+      ]);
+      const sent = (mockMeteringSend.mock.calls[0][0] as { input: { UsageRecords: Array<{ Dimension: string; Quantity: number }> } }).input;
+      expect(sent.UsageRecords).toEqual([expect.objectContaining({ Dimension: 'seats', Quantity: 8 })]);
+      expect(result.metered).toBe(1);
     });
 
     it('truncates fractional quantities to a non-negative integer', async () => {

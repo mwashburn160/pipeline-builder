@@ -9,7 +9,7 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { PluginLifecycleModal } from '../src/components/plugin/PluginLifecycleModal';
 import { lifecycleActionsFor } from '../src/components/plugin/plugin-lifecycle';
 import { PluginLifecycleBadges } from '../src/components/plugin/PluginLifecycleBadges';
@@ -153,6 +153,15 @@ describe('PluginLifecycleModal', () => {
     expect(await screen.findByText(/request a yank from the ecosystem/)).toBeInTheDocument();
     expect(onDone).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('a double confirm yanks once', async () => {
+    const { onDone } = renderModal('yank');
+    fireEvent.change(screen.getByLabelText(/reason/i), { target: { value: 'leaks tokens' } });
+    const confirm = screen.getByRole('button', { name: 'Yank' });
+    act(() => { confirm.click(); confirm.click(); });
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(yankPlugin).toHaveBeenCalledTimes(1);
   });
 
   it('says a yank can be undone (no more "cannot be undone here")', () => {

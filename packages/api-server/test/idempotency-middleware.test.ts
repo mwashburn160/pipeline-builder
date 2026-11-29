@@ -705,3 +705,28 @@ describe('idempotency key path and faithful replay', () => {
     expect(res.end).toHaveBeenCalled();
   });
 });
+
+describe('idempotencyMiddleware — a throw after the hand-off', () => {
+  it('forwards a downstream throw to next(err) and never runs the chain a SECOND time', async () => {
+    const middleware = idempotencyMiddleware({ store: createMemoryStore() });
+    const req = mockReq({ headers: { 'idempotency-key': 'throw-once' } });
+    const res = mockRes();
+    const boom = new Error('downstream');
+    const next = jest.fn((err?: unknown) => { if (err === undefined) throw boom; });
+    middleware(req, res, next);
+    await new Promise((r) => setImmediate(r));
+    // Failing open here re-ran the mutation: next() with no error a second time.
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(next).toHaveBeenLastCalledWith(boom);
+  });
+
+  it('still fails OPEN (plain next()) when the store itself is down', async () => {
+    const down = { get: () => Promise.reject(new Error('redis down')), set: async () => {}, reserve: async () => true, delete: async () => {} };
+    const middleware = idempotencyMiddleware({ store: down as never });
+    const next = jest.fn();
+    middleware(mockReq({ headers: { 'idempotency-key': 'k-down' } }), mockRes(), next);
+    await new Promise((r) => setImmediate(r));
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next).toHaveBeenCalledWith();
+  });
+});

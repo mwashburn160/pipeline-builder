@@ -5,7 +5,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { MoveRight, Network } from 'lucide-react';
 import api from '@/lib/api';
-import { invalidate } from '@/lib/api-cache';
 import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { ModalFooter } from '@/components/ui/ModalFooter';
@@ -13,7 +12,7 @@ import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { useToast } from '@/components/ui/Toast';
 import { StepUpModal } from '@/components/admin/StepUpModal';
 import { EligibleParentPicker, type ParentOrgOption } from '@/components/teams/EligibleParentPicker';
-import { formatError } from '@/lib/constants';
+import { useMutation } from '@/hooks/useMutation';
 import type { OrganizationDetail } from '@/lib/api/domains/organizations-lifecycle';
 
 /**
@@ -110,23 +109,28 @@ function MoveOrganizationDialog({ org, onClose, onMoved }: {
     ? `Make ${org.name} a top-level organization`
     : `Move ${org.name} under ${parent?.name ?? 'the selected organization'}`;
 
-  const execute = async (stepUpToken: string) => {
-    setConfirming(false);
-    try {
-      await api.moveOrganization(org.id, target, stepUpToken);
-      invalidate.organizations();
+  // A `useMutation`: the dialog stays locked (Move and Cancel) until the move
+  // lands, so a second click cannot open another step-up and move it twice.
+  const move = useMutation({
+    fn: (stepUpToken: string) => api.moveOrganization(org.id, target, stepUpToken),
+    errorFallback: 'Failed to move the organization',
+    invalidates: ['organizations'],
+    onSuccess: () => {
       toast.success(destination === 'top' ? `${org.name} is now top-level` : `${org.name} moved under ${parent?.name}`);
       onMoved();
-    } catch (e) {
-      setError(formatError(e, 'Failed to move the organization'));
-    }
+    },
+    onError: (_err, message) => setError(message),
+  });
+  const execute = async (stepUpToken: string) => {
+    setConfirming(false);
+    await move.run(stepUpToken);
   };
 
   return (
     <>
       <Modal
         title={`Move ${org.name}`}
-        onClose={onClose}
+        onClose={() => { if (!move.pending) onClose(); }}
         maxWidth="max-w-md"
         footer={(
           <ModalFooter
@@ -134,6 +138,7 @@ function MoveOrganizationDialog({ org, onClose, onMoved }: {
             onConfirm={() => { setError(null); setConfirming(true); }}
             confirmLabel="Move"
             confirmDisabled={!canSubmit}
+            loading={move.pending}
           />
         )}
       >

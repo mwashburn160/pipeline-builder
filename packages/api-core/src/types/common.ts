@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Permission } from './permissions.js';
-import { QUOTA_CATALOG } from './quota-catalog.js';
 import type { PlanTier } from './plan-tiers.js';
+import { QUOTA_CATALOG } from './quota-catalog.js';
 import type { OrgRole } from './wire-vocabulary.js';
 
 /**

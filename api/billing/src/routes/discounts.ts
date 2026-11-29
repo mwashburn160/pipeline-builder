@@ -144,21 +144,32 @@ export function createDiscountRoutes(): Router {
     }
 
     const _id = generateDiscountId();
-    const discount = await Discount.create({
-      _id,
-      value: spec.value,
-      unit: spec.unit,
-      kind: spec.kind,
-      campaign: campaignId,
-      alias: body.alias?.toUpperCase(),
-      targetOrgId: body.targetOrgId,
-      maxRedemptions: body.maxRedemptions,
-      redeemBy: body.redeemBy ? new Date(body.redeemBy) : undefined,
-      appliesToTiers: body.appliesToTiers,
-      appliesToBundles: body.appliesToBundles,
-      createdBy: req.user?.sub,
-      isActive: true,
-    });
+    let discount: DiscountDocument;
+    try {
+      discount = await Discount.create({
+        _id,
+        value: spec.value,
+        unit: spec.unit,
+        kind: spec.kind,
+        campaign: campaignId,
+        alias: body.alias?.toUpperCase(),
+        targetOrgId: body.targetOrgId,
+        maxRedemptions: body.maxRedemptions,
+        redeemBy: body.redeemBy ? new Date(body.redeemBy) : undefined,
+        appliesToTiers: body.appliesToTiers,
+        appliesToBundles: body.appliesToBundles,
+        createdBy: req.user?.sub,
+        isActive: true,
+      });
+    } catch (err) {
+      // The alias is the public redemption handle and is UNIQUE (sparse index).
+      // A reused alias tripped it as an unhandled 11000 — a 500 that told the
+      // admin nothing about which field was wrong.
+      if ((err as { code?: number }).code === 11000) {
+        return sendError(res, 409, `The alias '${body.alias?.toUpperCase()}' is already in use`, ErrorCode.DUPLICATE_ENTRY);
+      }
+      throw err;
+    }
 
     await createBillingEvent(body.targetOrgId ?? orgId, 'discount_generated', { discountId: _id, kind: spec.kind, unit: spec.unit, value: spec.value }, undefined, req.user?.sub);
     recordAudit({

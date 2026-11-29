@@ -70,7 +70,6 @@ const SURFACE_CLIENTS: Record<OrgSettingSurface, SurfaceClient> = {
   },
 };
 
-/** The surface a planned request belongs to, and how to reach it. */
 /**
  * The org's CURRENT values for the given proposal keys, keyed by proposal key.
  *

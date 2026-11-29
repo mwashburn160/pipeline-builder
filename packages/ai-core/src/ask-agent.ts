@@ -146,10 +146,19 @@ export type AskStreamEvent =
 export function streamHowTo(opts: AnswerHowToOptions): { sources: AskSource[]; events: AsyncIterable<AskStreamEvent> } {
   const { messages, sources } = prepare(opts);
   const result = streamText({ model: opts.model, messages, ...callSettings(opts) });
-  return { sources, events: toAskEvents(result.fullStream) };
+  return { sources, events: toAskEvents(result.fullStream, opts.abortSignal) };
 }
 
-async function* toAskEvents(parts: AsyncIterable<{ type: string; delta?: string; error?: unknown; totalUsage?: LanguageModelUsage }>): AsyncIterable<AskStreamEvent> {
+/**
+ * The SDK reports an aborted call as a closing `abort` part, not an error. A
+ * TIMEOUT abort (`aiCallSignal`'s `TimeoutError`) is rethrown so the caller answers
+ * 504 rather than returning a truncated answer as a success; a client abort just
+ * ends the stream — nobody is left to answer.
+ */
+async function* toAskEvents(
+  parts: AsyncIterable<{ type: string; delta?: string; error?: unknown; totalUsage?: LanguageModelUsage }>,
+  abortSignal?: AbortSignal,
+): AsyncIterable<AskStreamEvent> {
   for await (const part of parts) {
     switch (part.type) {
       case 'start-step':
@@ -163,6 +172,11 @@ async function* toAskEvents(parts: AsyncIterable<{ type: string; delta?: string;
         break;
       case 'error':
         throw part.error instanceof Error ? part.error : new Error(String(part.error));
+      case 'abort': {
+        const reason: unknown = abortSignal?.reason;
+        if ((reason as { name?: unknown } | undefined)?.name === 'TimeoutError') throw reason;
+        return;
+      }
       default:
         break;
     }

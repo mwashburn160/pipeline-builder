@@ -598,8 +598,8 @@ export function adminApi(core: ApiCore) {
       );
     },
 
-    /** Update org name, slug, and/or quotas (system admin only). */
-    updateOrgQuotas: async (orgId: string, data: { name?: string; slug?: string; tier?: PlanTier; quotas?: Record<string, number> }) => {
+    /** Update an org's tier and/or quotas (system admin only). */
+    updateOrgQuotas: async (orgId: string, data: { tier?: PlanTier; quotas?: Record<string, number> }) => {
       return core.request<ApiResponse<{ quota: OrgQuotaResponse }>>(`/api/quota/${encodeURIComponent(orgId)}`, {
         method: 'PUT',
         body: JSON.stringify(data),

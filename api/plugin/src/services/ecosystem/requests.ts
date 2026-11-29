@@ -19,7 +19,6 @@
  *    decide it on the spot (decisions.ts).
  */
 
-import { COMMUNITY_PUBLISHER_HANDLE } from '@pipeline-builder/pipeline-data';
 import {
   isoOrNull,
   actorId,
@@ -40,6 +39,7 @@ import {
   PLUGIN_REMEDIATION_SUBMITTER,
 } from '@pipeline-builder/api-core';
 import { incCounter } from '@pipeline-builder/api-server';
+import { COMMUNITY_PUBLISHER_HANDLE } from '@pipeline-builder/pipeline-data';
 import {
   isUniqueViolation,
   OFFICIAL_PUBLISHER_HANDLE,

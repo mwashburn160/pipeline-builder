@@ -109,6 +109,12 @@ export function OrgSwitcher({ className = '', collapsed = false, variant = 'side
    */
   const menuItems = () => Array.from(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
 
+  /** Close the menu and put focus back on its trigger (the wrapper's first button). */
+  const closeMenu = () => {
+    setOpen(false);
+    ref.current?.querySelector<HTMLElement>('button')?.focus();
+  };
+
   const onMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!open || organizations.length <= 1) return;
     const items = menuItems();
@@ -116,8 +122,7 @@ export function OrgSwitcher({ className = '', collapsed = false, variant = 'side
 
     if (e.key === 'Escape') {
       e.stopPropagation();
-      setOpen(false);
-      ref.current?.querySelector<HTMLElement>('button')?.focus();
+      closeMenu();
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (items.length === 0) return;
@@ -216,7 +221,9 @@ export function OrgSwitcher({ className = '', collapsed = false, variant = 'side
     : undefined;
 
   const handleSwitch = async (orgId: string) => {
-    if (orgId === user.organizationId || switching) return;
+    if (switching) return;
+    // Already here: a choice, not a switch — answer it by closing the menu.
+    if (orgId === user.organizationId) { closeMenu(); return; }
     setSwitching(true);
     // Recorded BEFORE the await, not after. `switchOrganization` resolves only
     // once a forced profile refresh has applied, and that refresh re-renders —

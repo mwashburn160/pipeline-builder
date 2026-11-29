@@ -377,6 +377,20 @@ describe('invitation controller — audit emissions', () => {
     await (resendInvitation as any)({ user: ACTOR, params: { invitationId: 'inv-3' } }, sentRes);
     expect(JSON.stringify(sentRes.json.mock.calls)).not.toContain(SECRET_TOKEN);
   });
+
+  // The resend has ALREADY re-armed the invitation under a new token when the
+  // transport refuses: the old link is dead. A bare 500 lost the only copy of
+  // the new one, and recorded nothing of a state change that did happen.
+  it('resend whose email the transport refused still hands over the new link, and is audited', async () => {
+    mockResend.mockResolvedValue({ expiresAt: new Date(), delivery: 'failed', token: SECRET_TOKEN, email: 're@x.io', role: 'member', organizationId: 'team-1' });
+    const res = makeRes();
+    await (resendInvitation as any)({ user: ACTOR, params: { invitationId: 'inv-3' } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0].data).toMatchObject({ delivery: 'failed' });
+    expect(res.json.mock.calls[0][0].data.acceptUrl).toMatch(new RegExp(`/invite/accept\\?token=${SECRET_TOKEN}$`));
+    expect(mockAudit).toHaveBeenCalledWith(expect.anything(), 'invitation.resend', expect.objectContaining({ targetId: 'inv-3' }));
+    expect(JSON.stringify(mockAudit.mock.calls)).not.toContain(SECRET_TOKEN);
+  });
 });
 
 /**

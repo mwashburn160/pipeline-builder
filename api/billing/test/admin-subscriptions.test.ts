@@ -136,6 +136,14 @@ jest.unstable_mockModule('../src/helpers/billing-helpers.js', () => ({
   recordReactivatePlanMissing: (...a: unknown[]) => mockRecordReactivate(...a),
   billingServiceAuth: (_orgId: string) => 'Bearer service-token',
   createBillingEvent: mockCreateBillingEvent,
+  isVersionConflict: (err: unknown) => (err as { name?: string } | null)?.name === 'VersionError',
+  restartPeriod: (sub: any, interval: string, now: Date = new Date()) => {
+    sub.currentPeriodStart = now;
+    sub.billingAnchorDay = now.getUTCDate();
+    const end = new Date(now);
+    end.setUTCMonth(end.getUTCMonth() + (interval === 'annual' ? 12 : 1));
+    sub.currentPeriodEnd = end;
+  },
 }));
 jest.unstable_mockModule('../src/helpers/entitlement-sync.js', () => ({
   syncTierToQuotaService: mockSyncTierToQuotaService,
@@ -231,6 +239,7 @@ function makeSubscription(overrides: Record<string, unknown> = {}) {
     createdAt: new Date('2026-03-01'),
     updatedAt: new Date('2026-03-01'),
     save: jest.fn<AnyFn>().mockResolvedValue(undefined),
+    increment: jest.fn<AnyFn>(),
     ...overrides,
   };
 }
@@ -577,6 +586,41 @@ describe('PUT /admin/subscriptions/:id', () => {
       { oldInterval: 'monthly', newInterval: 'annual' },
       '64b000000000000000000001', 'admin-1',
     );
+  });
+
+  it('restarts the period on an interval override, like the self-service PUT (annual -> monthly kept a year-out end)', async () => {
+    const sub = makeSubscription({
+      interval: 'annual',
+      currentPeriodStart: new Date('2026-01-01'),
+      currentPeriodEnd: new Date('2027-01-01'),
+    });
+    mockSubscriptionFindById.mockResolvedValue(sub);
+    mockValidateBody.mockReturnValue({ ok: true, value: { interval: 'monthly' } });
+
+    const before = Date.now();
+    await handler(mockReq({ params: { id: '64b000000000000000000001' } }), mockRes());
+
+    expect(sub.currentPeriodStart.getTime()).toBeGreaterThanOrEqual(before);
+    expect((sub as { billingAnchorDay?: number }).billingAnchorDay).toBe(sub.currentPeriodStart.getUTCDate());
+    // One month from the restart, not the stale annual end.
+    expect(sub.currentPeriodEnd.getTime()).toBeLessThan(before + 32 * 24 * 60 * 60 * 1000);
+  });
+
+  it('guards the override save on __v and answers 409 with no side effects when it lost', async () => {
+    const sub = makeSubscription({
+      planId: 'developer',
+      save: jest.fn<AnyFn>().mockRejectedValue(Object.assign(new Error('No matching document found'), { name: 'VersionError' })),
+    });
+    mockSubscriptionFindById.mockResolvedValue(sub);
+    mockPlanFindOne.mockResolvedValue({ _id: 'pro', name: 'Pro', tier: 'pro', isActive: true });
+    mockValidateBody.mockReturnValue({ ok: true, value: { planId: 'pro' } });
+
+    const res = mockRes();
+    await handler(mockReq({ params: { id: '64b000000000000000000001' } }), res);
+
+    expect(sub.increment).toHaveBeenCalled();
+    expect(mockSendError).toHaveBeenCalledWith(res, 409, expect.stringContaining('changed while the override'), 'CONFLICT');
+    expect(mockSyncTierToQuotaService).not.toHaveBeenCalled();
   });
 
   it('pushes the new cadence to the provider on an INTERVAL-ONLY override (current plan, new interval)', async () => {

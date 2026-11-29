@@ -99,6 +99,13 @@ it('reports a provider that cancelled or denied the sign-in', async () => {
   expect(mockApi.completeSsoCallback).not.toHaveBeenCalled();
 });
 
+it('LOGIN CSRF: an IdP refusal spends the pending intent, so a later planted code cannot use it', async () => {
+  mockQuery = { orgId: 'org-1', error: 'access_denied', state: 's1' };
+  render(<SsoCallbackPage />);
+  expect(await screen.findByText(/cancelled or denied/i)).toBeInTheDocument();
+  expect(sessionStorage.getItem('pb_sso_intent')).toBeNull();
+});
+
 it('LOGIN CSRF: refuses a code this tab did not start (no / a different intent)', async () => {
   sessionStorage.removeItem('pb_sso_intent');
   render(<SsoCallbackPage />);

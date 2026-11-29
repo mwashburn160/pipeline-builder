@@ -137,4 +137,23 @@ describe('call settings + stream edges', () => {
     await expect((async () => { for await (const _ of streamHowTo({ model: fakeModel, query: 'stripe', index }).events) { /* drain */ } })())
       .rejects.toThrow('plain string');
   });
+  it('THROWS the TimeoutError when the call times out instead of ending as a truncated answer', async () => {
+    // The SDK reports an abort as a closing `abort` part, not an error.
+    streamParts = [{ type: 'start-step' }, { type: 'text-delta', delta: 'partial' }, { type: 'abort', reason: 'timed out' }];
+    const controller = new AbortController();
+    controller.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+    const index = buildGroundingIndex(docs);
+    const { events } = streamHowTo({ model: fakeModel, query: 'stripe', index, abortSignal: controller.signal });
+    await expect((async () => { for await (const _ of events) { /* drain */ } })()).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('ends quietly when the CLIENT aborted (nobody is left to answer)', async () => {
+    streamParts = [{ type: 'start-step' }, { type: 'text-delta', delta: 'partial' }, { type: 'abort' }];
+    const controller = new AbortController();
+    controller.abort();
+    const index = buildGroundingIndex(docs);
+    const seen: string[] = [];
+    for await (const e of streamHowTo({ model: fakeModel, query: 'stripe', index, abortSignal: controller.signal }).events) seen.push(e.type);
+    expect(seen).toEqual(['provider-responded', 'text']);
+  });
 });

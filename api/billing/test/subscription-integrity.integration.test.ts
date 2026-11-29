@@ -116,7 +116,13 @@ suite('Subscription integrity (real Mongo)', () => {
     status: 'active',
     currentPeriodStart: new Date(Date.now() - 10 * DAY),
     currentPeriodEnd: new Date(Date.now() + 20 * DAY),
+    billingAnchorDay: new Date(Date.now() - 10 * DAY).getUTCDate(),
     ...over,
+  });
+
+  it('refuses a subscription with no billing anchor day (every period end is computed from it)', async () => {
+    const { billingAnchorDay: _omit, ...noAnchor } = sub();
+    await expect(Subscription.create(noAnchor)).rejects.toMatchObject({ name: 'ValidationError' });
   });
 
   // ── 1. one manageable subscription per org ────────────────────────────────

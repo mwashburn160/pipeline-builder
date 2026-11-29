@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { Inbox } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -27,6 +27,34 @@ import type { InstallChangeRequestView, InstallView } from '@/types/plugin-insta
 import { invalidate } from '@/lib/api-cache';
 
 /**
+ * Per-row in-flight decisions. A single `busyId` was cleared by whichever
+ * decision finished first, re-enabling a row whose own decision was still out;
+ * the ref is the synchronous lock (two clicks in one render both see the state
+ * set empty).
+ */
+function useRowDecisions(onError: (message: string) => void, fallback: string) {
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const inFlight = useRef(new Set<string>());
+  const set = (id: string, on: boolean) => {
+    if (on) inFlight.current.add(id); else inFlight.current.delete(id);
+    setBusy(new Set(inFlight.current));
+  };
+  const decide = async (id: string, fn: () => Promise<unknown>, after: () => void) => {
+    if (inFlight.current.has(id)) return;
+    set(id, true);
+    try {
+      await fn();
+      after();
+    } catch (e) {
+      onError(formatError(e, fallback));
+    } finally {
+      set(id, false);
+    }
+  };
+  return { isBusy: (id: string) => busy.has(id), decide };
+}
+
+/**
  * Pending install requests: members holding `plugins:install` request
  * an install when the org's policy wants approval for the publisher's tier;
  * holders of `plugin_installs:manage` approve or deny here, and the requester
@@ -34,9 +62,9 @@ import { invalidate } from '@/lib/api-cache';
  */
 export function ApprovalsTab({ onDecided }: { onDecided?: () => void }) {
   const toast = useToast();
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [denying, setDenying] = useState<InstallView | null>(null);
+  const rows = useRowDecisions(setError, 'Could not decide the request');
 
   const list = useFetch(async (signal): Promise<InstallView[]> => {
     const res = await api.listPluginInstalls({ status: 'pending_approval' }, { signal });
@@ -44,77 +72,76 @@ export function ApprovalsTab({ onDecided }: { onDecided?: () => void }) {
   }, []);
   const pending = (list.data ?? []).filter((i) => i.status === 'pending_approval' && i.id);
 
-  const decide = async (install: InstallView, fn: () => Promise<unknown>, done: string) => {
-    setBusyId(install.id);
+  const decide = (install: InstallView, fn: () => Promise<unknown>, done: string) => {
     setError(null);
-    try {
-      await fn();
+    return rows.decide(install.id as string, fn, () => {
       toast.success(done);
       invalidate.plugins();
       void list.refetch();
       onDecided?.();
-    } catch (e) {
-      setError(formatError(e, 'Could not decide the request'));
-    } finally {
-      setBusyId(null);
-    }
+    });
   };
 
   return (
     <div className="space-y-6" data-testid="approvals-tab">
-    <div className="space-y-4">
-      {error && <ErrorAlert message={error} onDismiss={() => setError(null)} />}
-      {list.error && !list.data ? (
-        <RetryError message={formatError(list.error, 'Could not load install requests')} onRetry={list.refetch} />
-      ) : list.loading && !list.data ? (
-        <div className="flex items-center gap-2 py-6 text-sm text-fg-muted"><LoadingSpinner size="sm" /> Loading requests…</div>
-      ) : pending.length === 0 ? (
-        <EmptyState icon={Inbox} title="No pending install requests" description="Requests appear here when a member asks to install a plugin your policy requires approval for." />
-      ) : (
-        <ul className="divide-y divide-default rounded-xl border border-default" aria-label="Pending install requests">
-          {pending.map((install) => (
-            <li key={install.id} className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between" data-testid="approval-row">
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link href={pluginPagePath(install.publisherHandle, install.name)} className="font-mono text-sm font-semibold text-fg hover:text-brand hover:underline break-all">
-                    {install.publisherHandle}/{install.name}
-                  </Link>
-                  <TrustTierBadge tier={install.publisherTier} />
-                </div>
-                <p className="text-xs text-fg-muted">
-                  Requested{install.installedBy ? ` by ${install.installedBy}` : ''}
-                  {install.createdAt ? <> <RelativeTime value={install.createdAt} /></> : null}
-                  {' · '}{VERSION_POLICY_LABELS[install.versionPolicy]}
-                  {install.pinnedVersion ? ` from v${install.pinnedVersion}` : ''}
-                </p>
-                {install.summary && <p className="text-sm text-fg break-words">{install.summary}</p>}
-                {install.blocked && <p className="text-xs text-danger-strong">{install.blocked.message}</p>}
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <Button
-                  size="sm"
-                  className={`max-sm:flex-1 ${TAP_TARGET}`}
-                  loading={busyId === install.id}
-                  onClick={() => void decide(install, () => api.approvePluginInstall(install.id as string), `Approved ${install.name}`)}
-                >
-                  Approve
-                </Button>
-                <Button size="sm" variant="secondary" className={`max-sm:flex-1 ${TAP_TARGET}`} disabled={busyId === install.id} onClick={() => setDenying(install)}>Deny</Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="space-y-4">
+        {error && <ErrorAlert message={error} onDismiss={() => setError(null)} />}
+        {list.error && !list.data ? (
+          <RetryError message={formatError(list.error, 'Could not load install requests')} onRetry={list.refetch} />
+        ) : list.loading && !list.data ? (
+          <div className="flex items-center gap-2 py-6 text-sm text-fg-muted"><LoadingSpinner size="sm" /> Loading requests…</div>
+        ) : pending.length === 0 ? (
+          <EmptyState icon={Inbox} title="No pending install requests" description="Requests appear here when a member asks to install a plugin your policy requires approval for." />
+        ) : (
+          <ul className="divide-y divide-default rounded-xl border border-default" aria-label="Pending install requests">
+            {pending.map((install) => {
+              const ref = `${install.publisherHandle}/${install.name}`;
+              const busy = rows.isBusy(install.id as string);
+              return (
+                <li key={install.id} className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between" data-testid="approval-row">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link href={pluginPagePath(install.publisherHandle, install.name)} className="font-mono text-sm font-semibold text-fg hover:text-brand hover:underline break-all">
+                        {install.publisherHandle}/{install.name}
+                      </Link>
+                      <TrustTierBadge tier={install.publisherTier} />
+                    </div>
+                    <p className="text-xs text-fg-muted">
+                      Requested{install.installedBy ? ` by ${install.installedBy}` : ''}
+                      {install.createdAt ? <> <RelativeTime value={install.createdAt} /></> : null}
+                      {' · '}{VERSION_POLICY_LABELS[install.versionPolicy]}
+                      {install.pinnedVersion ? ` from v${install.pinnedVersion}` : ''}
+                    </p>
+                    {install.summary && <p className="text-sm text-fg break-words">{install.summary}</p>}
+                    {install.blocked && <p className="text-xs text-danger-strong">{install.blocked.message}</p>}
+                  </div>
+                  <div className="flex gap-2 shrink-0">
+                    <Button
+                      size="sm"
+                      className={`max-sm:flex-1 ${TAP_TARGET}`}
+                      loading={busy}
+                      onClick={() => void decide(install, () => api.approvePluginInstall(install.id as string), `Approved ${install.name}`)}
+                      aria-label={`Approve installing ${ref}`}
+                    >
+                      Approve
+                    </Button>
+                    <Button size="sm" variant="secondary" className={`max-sm:flex-1 ${TAP_TARGET}`} disabled={busy} onClick={() => setDenying(install)} aria-label={`Deny installing ${ref}`}>Deny</Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
-      {denying && (
-        <DenyDialog
-          install={denying}
-          onClose={() => setDenying(null)}
-          onDeny={(reason) => decide(denying, () => api.denyPluginInstall(denying.id as string, reason || undefined), `Denied ${denying.name}`)}
-        />
-      )}
-    </div>
-    <ChangeRequests onDecided={onDecided} />
+        {denying && (
+          <DenyDialog
+            install={denying}
+            onClose={() => setDenying(null)}
+            onDeny={(reason) => decide(denying, () => api.denyPluginInstall(denying.id as string, reason || undefined), `Denied ${denying.name}`)}
+          />
+        )}
+      </div>
+      <ChangeRequests onDecided={onDecided} />
     </div>
   );
 }
@@ -127,29 +154,23 @@ export function ApprovalsTab({ onDecided }: { onDecided?: () => void }) {
  */
 function ChangeRequests({ onDecided }: { onDecided?: () => void }) {
   const toast = useToast();
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<InstallChangeRequestView | null>(null);
+  const decisions = useRowDecisions(setError, 'Could not decide the change');
   const list = useFetch(async (signal): Promise<InstallChangeRequestView[]> => {
     const res = await api.listInstallChangeRequests({ signal });
     return res.data?.changeRequests ?? [];
   }, []);
   const rows = list.data ?? [];
 
-  const decide = async (row: InstallChangeRequestView, fn: () => Promise<unknown>, done: string) => {
-    setBusyId(row.installId);
+  const decide = (row: InstallChangeRequestView, fn: () => Promise<unknown>, done: string) => {
     setError(null);
-    try {
-      await fn();
+    return decisions.decide(row.installId, fn, () => {
       toast.success(done);
       invalidate.plugins();
       void list.refetch();
       onDecided?.();
-    } catch (e) {
-      setError(formatError(e, 'Could not decide the change'));
-    } finally {
-      setBusyId(null);
-    }
+    });
   };
 
   return (
@@ -181,13 +202,13 @@ function ChangeRequests({ onDecided }: { onDecided?: () => void }) {
                 <Button
                   size="sm"
                   className={`max-sm:flex-1 ${TAP_TARGET}`}
-                  loading={busyId === row.installId}
+                  loading={decisions.isBusy(row.installId)}
                   onClick={() => void decide(row, () => api.approveInstallChange(row.installId), `Approved the change to ${row.listing}`)}
                   aria-label={`Approve the change to ${row.listing}`}
                 >
                   Approve
                 </Button>
-                <Button size="sm" variant="secondary" className={`max-sm:flex-1 ${TAP_TARGET}`} disabled={busyId === row.installId} onClick={() => setRejecting(row)} aria-label={`Reject the change to ${row.listing}`}>
+                <Button size="sm" variant="secondary" className={`max-sm:flex-1 ${TAP_TARGET}`} disabled={decisions.isBusy(row.installId)} onClick={() => setRejecting(row)} aria-label={`Reject the change to ${row.listing}`}>
                   Reject
                 </Button>
               </div>

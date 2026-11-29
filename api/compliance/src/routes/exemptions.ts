@@ -33,6 +33,7 @@ import {
   CE_ALREADY_EXISTS,
   CE_NOT_EXTENDABLE,
   CE_EXPIRY_NOT_LATER,
+  CE_LAPSED,
 } from '../services/compliance-exemption-service.js';
 
 /** Exemption CRUD routes. */
@@ -227,6 +228,13 @@ export function createExemptionRoutes(): Router {
     } catch (err) {
       const code = errorMessage(err);
       if (code === CE_NOT_FOUND) return sendEntityNotFound(res, 'Exemption');
+      if (code === CE_LAPSED) {
+        return sendError(
+          res, 409,
+          'This request\'s expiry has already passed, so approving it would waive nothing. Reject it, or have the requester file a new request.',
+          ErrorCode.CONFLICT,
+        );
+      }
       if (code === CE_SELF_APPROVE) {
         // A self-approval attempt is the exact thing the two-person rule exists
         // to stop — recorded as a FAILED approval, not just an error response.

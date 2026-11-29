@@ -3,7 +3,7 @@
 
 import type { ComplianceScanStatus, ComplianceScanTarget, ComplianceScanTrigger } from '@pipeline-builder/api-core';
 import { buildComplianceScanConditions, schema, withTenantTx } from '@pipeline-builder/pipeline-data';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { paginatedList } from './paginated-list.js';
 
 export interface ComplianceScanFilter {
@@ -65,7 +65,11 @@ class ComplianceScanService {
     return scan;
   }
 
-  /** Cancel a running scan. Returns the updated row, or null if not found / not running. */
+  /**
+   * Cancel a queued (pending) or running scan. Returns the updated row, or null
+   * if not found / already finished. A cancelled pending scan is never claimed:
+   * the executor's claim matches `status = 'pending'` only.
+   */
   async cancel(id: string, orgId: string, userId: string) {
     const [updated] = await withTenantTx(async (tx) => tx
       .update(schema.complianceScan)
@@ -73,7 +77,7 @@ class ComplianceScanService {
       .where(and(
         eq(schema.complianceScan.id, id),
         eq(schema.complianceScan.orgId, orgId),
-        eq(schema.complianceScan.status, 'running'),
+        inArray(schema.complianceScan.status, ['pending', 'running']),
       ))
       .returning());
     return updated ?? null;

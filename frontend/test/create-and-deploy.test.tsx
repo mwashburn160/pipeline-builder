@@ -163,4 +163,22 @@ describe('Create and deploy / Create only', () => {
     expect(panelProps.at(-1)!.autoStart).toBeUndefined();
     expect(screen.getByRole('region', { name: 'Next step: deploy' })).toBeInTheDocument();
   });
+
+  it('a second click while the first create is still in flight does not submit twice', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    // The parent has not flipped createLoading yet (it stays false here): only the modal's own state guards the window.
+    let release: () => void = () => undefined;
+    const onSubmit = jest.fn<AnyFn>().mockReturnValue(new Promise<void>((r) => { release = r; }));
+    render(<Harness onSubmit={onSubmit} />);
+    await uploadDraft();
+    await screen.findByTestId('deploy-with-runner');
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Create only/ })).toBeDisabled());
+    expect(screen.getByRole('button', { name: /Create and deploy/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Create only/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Create and deploy/ }));
+    release();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Create only/ })).toBeEnabled());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
 });

@@ -28,12 +28,16 @@ export function formatRelativeTime(value: string | Date | number, now: number = 
   if (!RTF) return new Date(ts).toLocaleString();
 
   // Pick the unit from the ROUNDED count, so 59m40s reads "1 hr. ago" rather
-  // than "60 min. ago" (and 23h40m "1 day ago", not "24 hr. ago").
-  const minutes = Math.round(diffMs / MINUTE_MS);
+  // than "60 min. ago" (and 23h40m "1 day ago", not "24 hr. ago"). Rounded on
+  // the magnitude: `Math.round` sends -0.5 up to -0, so 30 s ago read as
+  // "this minute" while 30 s ahead read as "in 1 min.".
+  const sign = diffMs < 0 ? -1 : 1;
+  const count = (unitMs: number) => sign * Math.round(absMs / unitMs);
+  const minutes = count(MINUTE_MS);
   if (Math.abs(minutes) < 60) return RTF.format(minutes, 'minute');
-  const hours = Math.round(diffMs / HOUR_MS);
+  const hours = count(HOUR_MS);
   if (Math.abs(hours) < 24) return RTF.format(hours, 'hour');
-  const days = Math.round(diffMs / DAY_MS);
+  const days = count(DAY_MS);
   if (Math.abs(days) < 30) return RTF.format(days, 'day');
 
   return new Date(ts).toLocaleDateString();

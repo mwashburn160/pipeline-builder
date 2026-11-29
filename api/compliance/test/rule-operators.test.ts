@@ -63,6 +63,20 @@ describe('getFieldValue', () => {
     it('returns zero (not undefined)', () => {
       expect(getFieldValue({ count: 0 }, 'count')).toBe(0);
     });
+
+    // A rule's field is author text. Prototype members are on EVERY entity, so
+    // resolving them made `exists` / `notEmpty` pass for an attribute no entity has.
+    it.each(['constructor', '__proto__', 'toString', 'props.hasOwnProperty'])('does not resolve inherited member %s', (path) => {
+      const entity = { props: { a: 1 } };
+      expect(getFieldValue(entity, path)).toBeUndefined();
+      expect(evaluateOperator('exists', getFieldValue(entity, path), undefined)).toBe(false);
+      expect(isFieldPresent(entity, path)).toBe(false);
+    });
+
+    it('still reads an array index and length', () => {
+      expect(getFieldValue({ items: ['a', 'b'] }, 'items.1')).toBe('b');
+      expect(getFieldValue({ items: ['a', 'b'] }, 'items.length')).toBe(2);
+    });
   });
 
   describe('computed fields', () => {

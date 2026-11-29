@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { createHash } from 'crypto';
 import {
   createLogger, exchangeApiKey, getServiceAuthHeader, hasValidIdentityClaims, isAccessTokenRevoked,
   isOpaqueApiKey, isServiceTokenDenied, serviceNameOf, verifyBearerToken, SYSTEM_ORG_ID,
@@ -101,6 +102,17 @@ export interface PlatformJwtPayload {
   /** Narrow capability scope on a machine credential. `registry:push` is
    *  the one this resolver honours — see `REGISTRY_PUSH_SCOPE`. */
   scope?: string;
+}
+
+/**
+ * A non-reversible handle for a Basic-auth username — what the logs and the
+ * `/token` audit row carry instead of the raw value. It may be an email (the
+ * `docker login` path), or a password typed into the wrong field, so the raw
+ * value never lands anywhere; repeated attempts against one account still
+ * correlate (case-folded, as the platform matches the identifier).
+ */
+export function usernameHash(username: string): string {
+  return createHash('sha256').update(username.toLowerCase()).digest('hex').slice(0, 16);
 }
 
 /**
@@ -369,7 +381,7 @@ async function resolvePlatformUser(identifier: string, password: string): Promis
     if ((response.data as { data?: { mfaRequired?: boolean } })?.data?.mfaRequired === true) {
       logger.warn('Platform login needs a second factor; docker login cannot supply one — use an access key', {
         event: 'platform_login_mfa_required',
-        identifier,
+        identifierHash: usernameHash(identifier),
       });
       return null;
     }
@@ -377,7 +389,7 @@ async function resolvePlatformUser(identifier: string, password: string): Promis
     if (!parsed.success) {
       logger.warn('Platform login response shape mismatch', {
         event: 'platform_login_shape_mismatch',
-        identifier,
+        identifierHash: usernameHash(identifier),
       });
       return null;
     }
@@ -385,7 +397,7 @@ async function resolvePlatformUser(identifier: string, password: string): Promis
   } catch {
     // Never interpolate err.message — axios error messages can include the
     // outbound request body, which contains the user's password.
-    logger.warn('Platform login lookup failed', { identifier, ok: false });
+    logger.warn('Platform login lookup failed', { identifierHash: usernameHash(identifier), ok: false });
     return null;
   }
 }

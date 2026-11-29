@@ -136,7 +136,12 @@ export default function EditPluginModal({ plugin, canPublish, onClose, onSaved }
       autoClose.schedule(onClose, 1500);
     },
   });
-  const saving = saveM.pending;
+  // The whole Save: the library upgrade level goes by its own route BEFORE the
+  // catalog write (outside `saveM`), so this lock spans both — otherwise Save
+  // stayed enabled (and the form editable) for the level's round trip, and a
+  // second click saved again.
+  const saveAllM = useMutation({ fn: () => save(), scopeKey: plugin.id });
+  const saving = saveM.pending || saveAllM.pending;
   /** A managed toolchain version is edited (default included) only in the
    *  Toolchain console; the API refuses every edit here, so the form is read-only. */
   const managed = isManagedToolchainVersion(plugin);
@@ -200,7 +205,7 @@ export default function EditPluginModal({ plugin, canPublish, onClose, onSaved }
     });
   };
 
-  const handleSave = async () => {
+  const save = async () => {
     setSaveError(null);
     setFrozenMessage(null);
     setConflict(false);
@@ -266,7 +271,7 @@ export default function EditPluginModal({ plugin, canPublish, onClose, onSaved }
       <Button variant="secondary" onClick={onClose} disabled={saving}>
         Cancel
       </Button>
-      <Button onClick={() => void handleSave()} disabled={readOnly || loadingRecord}>
+      <Button onClick={() => void saveAllM.run()} disabled={readOnly || loadingRecord}>
         {saving ? (<><LoadingSpinner size="sm" className="mr-2" />Saving...</>) : 'Save Changes'}
       </Button>
     </div>

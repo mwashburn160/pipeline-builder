@@ -243,6 +243,8 @@ describe('POST /marketplace/resolve', () => {
 
     expect(mockSendError).toHaveBeenCalledWith(expect.anything(), 400, expect.stringContaining('orgId'), expect.anything());
     expect(mockPendingCreate).not.toHaveBeenCalled();
+    // Refused before the (single-use) token is spent at AWS.
+    expect(mockResolveRegistrationToken).not.toHaveBeenCalled();
   });
 
   // ResolveCustomer is scoped by AWS to the caller's own products, so this only

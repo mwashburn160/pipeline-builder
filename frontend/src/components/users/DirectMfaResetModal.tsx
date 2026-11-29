@@ -10,9 +10,9 @@ import { Callout } from '@/components/ui/Callout';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
+import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import { MfaRequiredError } from '@/lib/api/errors';
-import { formatError } from '@/lib/constants';
 
 /**
  * A platform administrator's DIRECT MFA reset — the single-person path, for an
@@ -37,24 +37,28 @@ export function DirectMfaResetModal({
   const toast = useToast();
   const [reason, setReason] = useState('');
   const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const trimmed = reason.trim();
 
-  const submit = async (stepUpToken: string) => {
-    setConfirming(false);
-    try {
+  // `useMutation` locks synchronously: the step-up dialog closes before the call
+  // settles, and a second click must not file the same reset again.
+  const reset = useMutation({
+    fn: async (stepUpToken: string) => {
       const res = await api.resetUserMfa(target.id, { reason: trimmed }, stepUpToken);
-      if (res.success) {
-        toast.success(res.message || `Two-factor authentication reset for ${target.email}`);
-        onDone();
-        onClose();
-      } else {
-        setError(res.message || 'Could not reset two-factor authentication');
-      }
-    } catch (err) {
-      if (err instanceof MfaRequiredError) { onClose(); return; }
-      setError(formatError(err, 'Could not reset two-factor authentication'));
-    }
+      if (!res.success) throw new Error(res.message || 'Could not reset two-factor authentication');
+      return res;
+    },
+    errorFallback: 'Could not reset two-factor authentication',
+    onSuccess: (res) => {
+      toast.success(res.message || `Two-factor authentication reset for ${target.email}`);
+      onDone();
+      onClose();
+    },
+    onError: (err) => { if (err instanceof MfaRequiredError) onClose(); },
+  });
+
+  const submit = (stepUpToken: string) => {
+    setConfirming(false);
+    void reset.run(stepUpToken);
   };
 
   return (
@@ -69,7 +73,7 @@ export function DirectMfaResetModal({
             Prefer the two-person reset on the organization&apos;s Members page whenever the organization has a
             second owner or admin. Use this only when it doesn&apos;t — it is recorded as a direct reset.
           </Callout>
-          {error && <Callout variant="danger">{error}</Callout>}
+          {reset.error && <Callout variant="danger">{reset.error}</Callout>}
           <FormField label="Reason" hint={`Recorded in the audit log (at least ${MIN_RESET_REASON} characters).`}>
             <textarea
               value={reason}
@@ -83,7 +87,7 @@ export function DirectMfaResetModal({
           </FormField>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button type="button" variant="danger" disabled={trimmed.length < MIN_RESET_REASON} onClick={() => setConfirming(true)}>
+            <Button type="button" variant="danger" loading={reset.pending} disabled={trimmed.length < MIN_RESET_REASON} onClick={() => setConfirming(true)}>
               Reset two-factor
             </Button>
           </div>

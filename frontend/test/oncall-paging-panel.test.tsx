@@ -12,7 +12,7 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { pageToast } from './helpers/pageMocks';
 import { OnCallPagingPanel } from '../src/components/admin/OnCallPagingPanel';
 
@@ -65,5 +65,19 @@ describe('OnCallPagingPanel — test page outcome', () => {
   it("shows the provider's error alone when it was unreachable", async () => {
     await sendTest({ sent: false, skipped: false, error: 'connect ECONNREFUSED' });
     await waitFor(() => expect(pageToast.error).toHaveBeenCalledWith('connect ECONNREFUSED'));
+  });
+
+  it('a double click pages the on-call ONCE — this one wakes a person', async () => {
+    let resolve!: (v: unknown) => void;
+    oncallTest.mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<OnCallPagingPanel canManage />);
+    const button = await screen.findByRole('button', { name: /send a test page/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    // Both inside one act: the second lands before React re-renders the
+    // disabled button, which is what a fast double click does.
+    act(() => { fireEvent.click(button); fireEvent.click(button); });
+    resolve({ success: true, data: { sent: true, skipped: false } });
+    await waitFor(() => expect(pageToast.success).toHaveBeenCalled());
+    expect(oncallTest).toHaveBeenCalledTimes(1);
   });
 });

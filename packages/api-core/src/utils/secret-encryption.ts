@@ -52,7 +52,7 @@ export interface EncryptedBlob {
   iv: string;
   /** Base64-encoded ciphertext + 16-byte authentication tag concatenated. */
   ciphertext: string;
-  /** Optional key id  populated by KMS-backed providers, ignored by the env provider. */
+  /** Optional key id — populated by KMS-backed providers, ignored by the env provider. */
   kid?: string;
 }
 
@@ -72,7 +72,7 @@ export interface KeyProvider {
 }
 
 /**
- * Default provider  derives a per-org key from `SECRET_ENCRYPTION_KEY` via
+ * Default provider — derives a per-org key from `SECRET_ENCRYPTION_KEY` via
  * HKDF-SHA256. Suitable for self-hosted / dev where operators don't have KMS.
  *
  * Fails fast if the env is missing or the key is the wrong length so misconfig
@@ -88,7 +88,7 @@ export class EnvKeyProvider implements KeyProvider {
       throw new Error('SECRET_ENCRYPTION_KEY env is required for secret encryption');
     }
     // Accept either hex (64 chars) or base64 (44 chars including padding) for
-    // operator convenience  both decode to a 32-byte key.
+    // operator convenience — both decode to a 32-byte key.
     const decoded = raw.length === 64 && /^[0-9a-f]+$/i.test(raw)
       ? Buffer.from(raw, 'hex')
       : Buffer.from(raw, 'base64');
@@ -100,7 +100,7 @@ export class EnvKeyProvider implements KeyProvider {
 
   deriveKey(orgId: string): Buffer {
     // HKDF binds the master key to the org so two orgs encrypting the same
-    // plaintext produce different ciphertexts  keeps a stolen DB unable to
+    // plaintext produce different ciphertexts — keeps a stolen DB unable to
     // tell which orgs share secrets via ciphertext comparison.
     const derived = hkdfSync( 'sha256',
       this.masterKey,
@@ -142,7 +142,7 @@ async function kmsDecrypt32(keyId: string, ciphertextB64: string, region?: strin
  * PROS: one KMS call per process lifetime (cheap, low p99 impact),
  * the encrypted-master-key blob is safe to commit/log/checkin,
  * KMS audit log records when the master is recovered.
- * CONS: process memory still holds the master key  same posture as
+ * CONS: process memory still holds the master key — same posture as
  * EnvKeyProvider once warmed up. For stronger isolation an
  * operator can move to per-record envelope encryption (call
  * GenerateDataKey on every write); that's a follow-on.
@@ -201,7 +201,7 @@ export class KmsKeyProvider implements KeyProvider {
 
   /**
    * Eagerly recover the master key from KMS so subsequent `deriveKey`
-   * calls are sync. Idempotent  concurrent callers share the same in-
+   * calls are sync. Idempotent — concurrent callers share the same in-
    * flight promise so we don't spawn multiple KMS Decrypt requests at
    * boot. Throws on any KMS failure; the caller (typically the service's
    * onBeforeStart hook) decides whether to fall back to a different
@@ -228,7 +228,7 @@ export class KmsKeyProvider implements KeyProvider {
   }
 }
 
-// Lazy singleton  operator code in long-lived services pays the env-parse
+// Lazy singleton — operator code in long-lived services pays the env-parse
 // cost once, and tests can mint their own provider with a literal key.
 let defaultProvider: KeyProvider | null = null;
 function getDefaultProvider(): KeyProvider {
@@ -343,10 +343,10 @@ export async function initSecretEncryption(): Promise<{ provider: KeyProvider | 
   return { provider, mode: 'kms' };
 }
 
-/** Reset the cached default (and previous) provider  for tests that mutate `process.env`. */
+/** Reset the cached default (and previous) provider — for tests that mutate `process.env`. */
 export function resetDefaultKeyProvider(): void { defaultProvider = null; previousProvider = undefined; }
 
-/** Replace the default provider  services that opt into KMS call this
+/** Replace the default provider — services that opt into KMS call this
  * once at startup with a warmed-up `KmsKeyProvider`. */
 export function setKeyProvider(provider: KeyProvider): void { defaultProvider = provider; }
 
@@ -661,10 +661,11 @@ function keyScope(orgId: string): string {
  * Encrypt a plaintext string for storage. Returns an `EncryptedBlob` that
  * can be JSON-serialized into the underlying column / Mongo document.
  *
- * Empty strings round-trip as `null` so the calling model layer can treat
- * "no secret set" identically to "field absent".
+ * Refuses an empty string: "no secret set" is stored as `null` by the caller,
+ * never as an encrypted empty value.
  */
-export async function encryptSecret( plaintext: string,
+export async function encryptSecret(
+  plaintext: string,
   orgId: string,
   provider: KeyProvider = getDefaultProvider(),
 ): Promise<EncryptedBlob> {
@@ -688,24 +689,26 @@ export async function encryptSecret( plaintext: string,
     alg: 'aes-256-gcm-v1',
     iv: iv.toString('base64'),
     // GCM tag MUST travel with the ciphertext or `decryptSecret` can't
-    // verify integrity  concatenate so the on-disk shape is one field.
+    // verify integrity — concatenate so the on-disk shape is one field.
     ciphertext: Buffer.concat([enc, tag]).toString('base64'),
     ...(kid !== undefined ? { kid } : {}),
   };
 }
 
 /**
- * Decrypt an `EncryptedBlob` written by `encryptSecret`. Throws on * - unknown `alg` (forces an explicit migration when the format changes)
+ * Decrypt an `EncryptedBlob` written by `encryptSecret`. Throws on:
+ * - unknown `alg` (forces an explicit migration when the format changes)
  * - wrong orgId (HKDF binding mismatch fails the auth tag)
  * - tampered ciphertext (GCM auth tag check fails)
  *
- * Callers handle the throw  masking the failure as `null` would hide
+ * Callers handle the throw — masking the failure as `null` would hide
  * silent corruption / wrong-org reads.
  *
  * `previous` (default: `SECRET_ENCRYPTION_KEY_PREVIOUS`, when set) is tried
  * only after the primary key fails, and only for kid-less blobs.
  */
-export async function decryptSecret( blob: EncryptedBlob,
+export async function decryptSecret(
+  blob: EncryptedBlob,
   orgId: string,
   provider: KeyProvider = getDefaultProvider(),
   previous: KeyProvider | null = getPreviousProvider(),
@@ -747,7 +750,7 @@ function decryptWithKey(blob: EncryptedBlob, key: Buffer): string {
   const iv = Buffer.from(blob.iv, 'base64');
   const all = Buffer.from(blob.ciphertext, 'base64');
   // Split off the 16-byte auth tag appended in encryptSecret. Any tampering
-  //  to either the ciphertext OR the tag  causes the next `final()` to
+  // — to either the ciphertext OR the tag — causes the next `final()` to
   // throw with "Unsupported state or unable to authenticate data".
   // `authTagLength` pins the tag at 16 bytes: without it GCM accepts a tag as
   // short as 4 bytes, and a ciphertext field under 16 bytes would make the
@@ -768,7 +771,8 @@ function decryptWithKey(blob: EncryptedBlob, key: Buffer): string {
  * is NOT a supported stored form — the only consumer throws on a non-blob.
  */
 export function isEncryptedBlob(value: unknown): value is EncryptedBlob {
-  return ( typeof value === 'object'
+  return (
+    typeof value === 'object'
     && value !== null
     && (value as { alg?: unknown }).alg === 'aes-256-gcm-v1'
     && typeof (value as { iv?: unknown }).iv === 'string'

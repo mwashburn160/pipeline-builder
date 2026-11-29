@@ -396,6 +396,7 @@ export const logExport = withController('Log export', async (req, res) => {
   let truncated = false;
   // The client went away mid-download: stop reading Loki and write nothing more.
   let clientGone = false;
+  const startedAt = Date.now();
   try {
     for await (const page of loki.iterateLogs(logQL, tenants, {
       startMs: window.startMs,
@@ -407,9 +408,12 @@ export const logExport = withController('Log export', async (req, res) => {
       const chunk = page.map((e) => (format === 'jsonl'
         ? JSON.stringify({ time: e.time, line: e.line, labels: e.labels })
         : `${new Date(e.time).toISOString()} ${e.line}`)).join('\n') + '\n';
-      bytes += Buffer.byteLength(chunk);
+      const chunkBytes = Buffer.byteLength(chunk);
+      // Checked BEFORE counting: the page that would cross the cap is never
+      // written, so it must not be audited as exported either.
+      if (bytes + chunkBytes > EXPORT_MAX_BYTES) { truncated = true; break; }
+      bytes += chunkBytes;
       lines += page.length;
-      if (bytes > EXPORT_MAX_BYTES) { truncated = true; break; }
       if (!res.write(chunk)) {
         // Respect backpressure: a slow client must not let us buffer unboundedly.
         // Wait for `close` too — a client that disconnects with the buffer full
@@ -426,10 +430,15 @@ export const logExport = withController('Log export', async (req, res) => {
   } catch {
     truncated = true;
   }
+  // The walk ENDS (it does not throw) at its deadline and its entry cap, so a
+  // cut-short export has to be recognised here or it reads as complete.
+  if (!truncated && (Date.now() - startedAt > EXPORT_DEADLINE_MS || lines >= EXPORT_MAX_ENTRIES)) truncated = true;
 
   if (!clientGone) {
     if (truncated) {
-      res.write(`# TRUNCATED — hit the export cap (${EXPORT_MAX_BYTES} bytes / ${EXPORT_DEADLINE_MS}ms). Narrow the range or filter.\n`);
+      const note = `hit the export cap (${EXPORT_MAX_BYTES} bytes / ${EXPORT_MAX_ENTRIES} lines / ${EXPORT_DEADLINE_MS}ms). Narrow the range or filter.`;
+      // JSONL stays JSON on every line, so the marker is an object there.
+      res.write(format === 'jsonl' ? `${JSON.stringify({ truncated: true, note })}\n` : `# TRUNCATED — ${note}\n`);
     }
     res.end();
   }

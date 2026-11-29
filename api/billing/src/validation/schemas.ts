@@ -179,6 +179,11 @@ export const PromotionMintSchema = z.object({
 }).refine((v) => v.unit !== 'percent' || v.referrerValue == null || v.referrerValue <= 100, {
   message: 'percent referrerValue must be ≤ 100',
   path: ['referrerValue'],
+}).refine((v) => !v.startsAt || !v.endsAt || new Date(v.startsAt).getTime() <= new Date(v.endsAt).getTime(), {
+  // The same rule a campaign's window is held to: an inverted window minted a
+  // promotion that no instant could ever be inside, so it silently granted nothing.
+  message: 'startsAt must be before endsAt',
+  path: ['endsAt'],
 });
 
 /** Edit / activate / revoke a promotion (PUT /billing/admin/promotions/:id). */

@@ -30,6 +30,7 @@ import api from '@/lib/api';
 import type { IncidentSettings, IncidentListItem, IncidentTestResult } from '@/lib/api/domains/reporting';
 import { localDay } from '@/lib/local-day';
 import { ACCESS_KEYS_HREF } from '@/lib/security-links';
+import { billingHref } from '@/lib/tabbed-pages';
 
 /** The machine scope the self-serve webhook token carries. */
 const REPORTING_INGEST_SCOPE = 'reporting:ingest';
@@ -52,8 +53,8 @@ const INCIDENT_TAB_IDS: readonly IncidentTab[] = INCIDENT_TABS.map((t) => t.id);
  * pack is the ONLY way to raise the billing-owned retention horizon: the
  * Retention Pack widens standard events, the DORA-History pack widens DORA.
  */
-const EVENT_RETENTION_PACK_HIGHLIGHT = '/dashboard/usage?tab=billing&highlight=retention_pack';
-const DORA_HISTORY_PACK_HIGHLIGHT = '/dashboard/usage?tab=billing&highlight=dora_history_pack';
+const EVENT_RETENTION_PACK_HIGHLIGHT = billingHref({ highlight: 'retention_pack' });
+const DORA_HISTORY_PACK_HIGHLIGHT = billingHref({ highlight: 'dora_history_pack' });
 
 /** Incidents per page in the recent-incidents list. */
 const INCIDENT_PAGE_SIZE = 25;

@@ -56,7 +56,7 @@ jest.unstable_mockModule('../src/observability/metrics.js', () => ({
   observe: jest.fn(),
 }));
 
-const { expandNodeDisk, nextVolumeGi, ORIGINAL_TAG } = await import('../src/services/node-disk-autoexpand.js');
+const { expandNodeDisk, nextVolumeGi, ORIGINAL_TAG, FS_PENDING_TAG } = await import('../src/services/node-disk-autoexpand.js');
 
 const CFG = {
   enabled: true,
@@ -139,13 +139,20 @@ describe('expandNodeDisk — the happy path', () => {
     expect((imds.mock.calls[1][1]?.headers as Record<string, string>)['x-aws-ec2-metadata-token']).toBe('imds-token');
 
     expect(ec2Clients[0]).toEqual({ region: 'us-east-1' });
-    expect(ec2Sent.map((c) => c.__type)).toEqual(['DescribeVolumes', 'CreateTags', 'ModifyVolume']);
+    expect(ec2Sent.map((c) => c.__type)).toEqual(['DescribeVolumes', 'CreateTags', 'ModifyVolume', 'CreateTags']);
     expect(ec2Sent[0].input.Filters).toEqual([
       { Name: 'attachment.instance-id', Values: [instance] },
       { Name: 'tag-key', Values: ['pipeline-builder-data-volume'] },
     ]);
-    expect(ec2Sent[1].input).toEqual({ Resources: ['vol-1'], Tags: [{ Key: ORIGINAL_TAG, Value: '100' }] });
+    // The original size AND the fs-pending marker land BEFORE the irreversible
+    // step, so a crash or SSM failure after it is remembered on the volume.
+    expect(ec2Sent[1].input).toEqual({
+      Resources: ['vol-1'],
+      Tags: [{ Key: ORIGINAL_TAG, Value: '100' }, { Key: FS_PENDING_TAG, Value: 'true' }],
+    });
     expect(ec2Sent[2].input).toEqual({ VolumeId: 'vol-1', Size: 150 });
+    // …and the marker is cleared once the resize was requested.
+    expect(ec2Sent[3].input).toEqual({ Resources: ['vol-1'], Tags: [{ Key: FS_PENDING_TAG, Value: 'false' }] });
 
     expect(ssmSent).toHaveLength(1);
     expect(ssmSent[0].input).toMatchObject({ DocumentName: 'PipelineBuilderResizeData', InstanceIds: [instance] });
@@ -157,12 +164,13 @@ describe('expandNodeDisk — the happy path', () => {
     expect(redis.del).not.toHaveBeenCalled();
   });
 
-  it('a later expansion reads the ceiling from the original tag and does not re-tag', async () => {
+  it('a later expansion reads the ceiling from the original tag and does not re-tag it', async () => {
     ec2Reply = (cmd) => (cmd.__type === 'DescribeVolumes'
       ? { Volumes: [{ VolumeId: 'vol-1', Size: 300, Tags: [{ Key: ORIGINAL_TAG, Value: '100' }] }] }
       : {});
     expect(await expandNodeDisk(CFG)).toMatchObject({ outcome: 'expanded', fromGi: 300, toGi: 400 });
-    expect(ec2Sent.map((c) => c.__type)).toEqual(['DescribeVolumes', 'ModifyVolume']);
+    expect(ec2Sent.map((c) => c.__type)).toEqual(['DescribeVolumes', 'CreateTags', 'ModifyVolume', 'CreateTags']);
+    expect(ec2Sent[1].input).toEqual({ Resources: ['vol-1'], Tags: [{ Key: FS_PENDING_TAG, Value: 'true' }] });
   });
 });
 
@@ -200,7 +208,7 @@ describe('expandNodeDisk — safety limits and failures', () => {
     expect(redis.del).toHaveBeenCalledTimes(1);
   });
 
-  it('ModifyVolume refused (EBS 6h modification window): error, cooldown released, no SSM', async () => {
+  it('ModifyVolume refused (EBS 6h modification window): error, cooldown released, marker cleared, no SSM', async () => {
     ec2Reply = (cmd) => {
       if (cmd.__type === 'ModifyVolume') throw new Error('VolumeModificationRateExceeded');
       return cmd.__type === 'DescribeVolumes' ? { Volumes: [{ VolumeId: 'vol-1', Size: 100, Tags: [] }] } : {};
@@ -208,6 +216,33 @@ describe('expandNodeDisk — safety limits and failures', () => {
     expect(await expandNodeDisk(CFG)).toMatchObject({ outcome: 'error', detail: 'VolumeModificationRateExceeded' });
     expect(redis.del).toHaveBeenCalledTimes(1);
     expect(ssmSent).toHaveLength(0);
+    expect(ec2Sent.at(-1)!.input).toEqual({ Resources: ['vol-1'], Tags: [{ Key: FS_PENDING_TAG, Value: 'false' }] });
+  });
+
+  // The cooldown alone only DEFERS the second growth: once the window passes,
+  // a still-firing alert used to call ModifyVolume again on a volume whose
+  // filesystem had never been resized — paying again for space nobody can use.
+  it('a volume left fs-pending is never grown again: only the resize is retried, and the marker cleared', async () => {
+    ec2Reply = (cmd) => (cmd.__type === 'DescribeVolumes'
+      ? { Volumes: [{ VolumeId: 'vol-1', Size: 150, Tags: [{ Key: ORIGINAL_TAG, Value: '100' }, { Key: FS_PENDING_TAG, Value: 'true' }] }] }
+      : {});
+    const out = await expandNodeDisk(CFG);
+    expect(out).toMatchObject({ outcome: 'fs-resized', volumeId: 'vol-1', fromGi: 150, toGi: 150 });
+    expect(ec2Sent.map((c) => c.__type)).toEqual(['DescribeVolumes', 'CreateTags']);
+    expect(ec2Sent[1].input).toEqual({ Resources: ['vol-1'], Tags: [{ Key: FS_PENDING_TAG, Value: 'false' }] });
+    expect(ssmSent).toHaveLength(1);
+    expect(mockSetGauge).toHaveBeenCalledWith('node_disk_autoexpand_fs_pending', { volume_id: 'vol-1' }, 0);
+  });
+
+  it('a retried resize that fails again stays fs-pending and still does not grow the volume', async () => {
+    ec2Reply = (cmd) => (cmd.__type === 'DescribeVolumes'
+      ? { Volumes: [{ VolumeId: 'vol-1', Size: 150, Tags: [{ Key: FS_PENDING_TAG, Value: 'true' }] }] }
+      : {});
+    ssmReply = () => { throw new Error('AccessDeniedException'); };
+    const out = await expandNodeDisk(CFG);
+    expect(out).toMatchObject({ outcome: 'fs-resize-failed', volumeId: 'vol-1', fromGi: 150, toGi: 150 });
+    expect(ec2Sent.map((c) => c.__type)).toEqual(['DescribeVolumes']);
+    expect(redis.del).not.toHaveBeenCalled();
   });
 
   it('a cooldown release that itself fails does not mask the outcome', async () => {

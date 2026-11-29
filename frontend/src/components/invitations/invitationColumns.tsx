@@ -153,7 +153,7 @@ export function buildInvitationColumns({
           <button onClick={() => onResend(inv)} disabled={resendLoadingId === inv.id} className="action-link mr-4">
             {resendLoadingId === inv.id ? 'Sending...' : 'Resend'}
           </button>
-          <button onClick={() => onRevoke(inv)} className="action-link-danger">Revoke</button>
+          <button type="button" onClick={() => onRevoke(inv)} aria-label={`Revoke invitation for ${inv.email}`} className="action-link-danger">Revoke</button>
         </>
       ) : null,
     },

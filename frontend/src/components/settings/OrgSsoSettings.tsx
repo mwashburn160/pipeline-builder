@@ -138,7 +138,7 @@ export function OrgSsoSettings({
         ? { protocol: 'oidc' as const, ...(config ? {} : { enabled: false }) }
         : { allowedEmailDomains, enabled }),
       // Write-only; empty = keep the stored one.
-      ...(clientSecret.trim() ? { clientSecret } : {}),
+      ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
     };
 
     form.reset();

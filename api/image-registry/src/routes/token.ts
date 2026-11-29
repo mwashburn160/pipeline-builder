@@ -1,12 +1,11 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createHash } from 'crypto';
 import { ANONYMOUS_ACTOR_ID, apiKeyPrefixOf, sendError, ErrorCode, createLogger, recordAudit, SYSTEM_ACTOR_ID, SYSTEM_ORG_ID } from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
 import { Router } from 'express';
 import { config } from '../config/index.js';
-import { resolveIdentity, type Identity } from '../services/auth-resolver.js';
+import { resolveIdentity, usernameHash, type Identity } from '../services/auth-resolver.js';
 import type { RegistryScope } from '../services/scope.js';
 import { checkTokenRateLimit } from '../services/token-rate-limiter.js';
 import { authorizeAndIssue, parseScope, storageGateReason, type RequestedScope, type StorageGateDecision } from '../services/token-service.js';
@@ -41,15 +40,6 @@ function parseBasic(header: string | undefined): { username: string; password: s
   const colon = decoded.indexOf(':');
   if (colon === -1) return null;
   return { username: decoded.slice(0, colon), password: decoded.slice(colon + 1) };
-}
-
-/**
- * A non-reversible handle for the Basic-auth username on the trail: it may be
- * an email (the `docker login` path), so the raw value never lands there, but
- * repeated failures against one account still correlate.
- */
-function usernameHash(username: string): string {
-  return createHash('sha256').update(username.toLowerCase()).digest('hex').slice(0, 16);
 }
 
 /** Which kind of credential was presented — never the credential itself. */

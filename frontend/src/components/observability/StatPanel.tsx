@@ -25,10 +25,13 @@ export function StatPanel({ queryKey, title, span = 3, format = defaultFormat }:
   const { data, loading, error } = useObservabilityQuery(queryKey);
   // Sum across all samples — most stat queries are already aggregated, but
   // a sum-over-empty result tolerates either single-series or zero-series
-  // returns.
-  const samples = (data && 'samples' in data) ? data.samples : [];
-  const sum = samples.reduce((acc, s) => acc + parseFloat(s.value), 0);
-  const empty = !loading && !error && samples.length === 0;
+  // returns. Prometheus sends `NaN` / `+Inf` as strings (a 0/0 ratio): those
+  // samples are skipped, not summed into a "NaN" stat.
+  const values = ((data && 'samples' in data) ? data.samples : [])
+    .map((s) => parseFloat(s.value))
+    .filter((v) => Number.isFinite(v));
+  const sum = values.reduce((acc, v) => acc + v, 0);
+  const empty = !loading && !error && values.length === 0;
 
   return (
     <Panel title={title} span={span} loading={loading} error={error} empty={empty}>

@@ -391,7 +391,7 @@ export const alertWebhook = withController('Alertmanager webhook relay', async (
     if (auth.reason === 'no-instances') {
       logger.warn('Alert webhook called but ALERT_WEBHOOK_INSTANCES is not configured');
     } else if (auth.reason === 'unknown-instance') {
-      logger.warn('Alert webhook unknown instance', { instance: req.headers['x-alertmanager-instance'] });
+      logger.warn('Alert webhook unknown instance', { instance: String(req.headers['x-alertmanager-instance']).slice(0, 64) });
     }
     return sendError(res, auth.status, auth.message);
   }
@@ -411,8 +411,8 @@ export const alertWebhook = withController('Alertmanager webhook relay', async (
   if (instance?.allowedOrgIds && instance.allowedOrgIds.length > 0) {
     const allowed = new Set(instance.allowedOrgIds);
     for (const alert of body.alerts) {
-      const orgId = (alert as { labels?: Record<string, string> }).labels?.org_id;
-      if (!orgId || !allowed.has(orgId)) {
+      const orgId = (alert as { labels?: Record<string, unknown> } | null)?.labels?.org_id;
+      if (typeof orgId !== 'string' || !allowed.has(orgId)) {
         logger.warn('Alert webhook rejected: org_id outside instance allowlist', {
           instance: instance.id,
           alertOrgId: orgId,

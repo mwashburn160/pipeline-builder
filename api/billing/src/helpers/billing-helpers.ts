@@ -66,14 +66,12 @@ export function calculatePeriodEnd(start: Date, interval: BillingInterval, ancho
  * so the series keeps its day through short months and any number of missed
  * renewals. Only for periods no provider owns. Stripe and Marketplace report
  * their own dates, and computing them here would disagree with the invoice.
- *
- * A row without a stored anchor uses its period's start day.
  */
 export function renewedPeriod(
-  subscription: { currentPeriodStart: Date; currentPeriodEnd: Date; interval: BillingInterval; billingAnchorDay?: number | null },
+  subscription: { currentPeriodStart?: Date; currentPeriodEnd: Date; interval: BillingInterval; billingAnchorDay: number },
   now: Date,
 ): { start: Date; end: Date } {
-  const anchor = subscription.billingAnchorDay ?? subscription.currentPeriodStart.getUTCDate();
+  const anchor = subscription.billingAnchorDay;
   let start = subscription.currentPeriodEnd;
   let end = calculatePeriodEnd(start, subscription.interval, anchor);
   while (end.getTime() <= now.getTime()) {
@@ -81,6 +79,38 @@ export function renewedPeriod(
     end = calculatePeriodEnd(start, subscription.interval, anchor);
   }
   return { start, end };
+}
+
+/**
+ * RESTART a subscription's billing period at `now` on `interval` — the one
+ * spelling for a cadence change, shared by the self-service and admin PUTs.
+ *
+ * Recomputing only the END from the old start is wrong for a cadence change:
+ * going annual -> monthly, `currentPeriodStart` can be up to a year old, so
+ * `start + 1 month` lands in the PAST and everything that reads
+ * `currentPeriodEnd` (renewal, the dunning clock, the portal's "next invoice")
+ * reads a date that has already gone; monthly -> annual left a one-month period
+ * on an annual plan. The cadence changed, so the period restarts now, anchored
+ * on today's UTC day. For a provider-backed sub the next webhook overwrites
+ * these with the provider's authoritative dates anyway. Mutates in place; the
+ * caller saves.
+ */
+export function restartPeriod(
+  subscription: { currentPeriodStart: Date; currentPeriodEnd: Date; billingAnchorDay: number },
+  interval: BillingInterval,
+  now: Date = new Date(),
+): void {
+  subscription.currentPeriodStart = now;
+  subscription.billingAnchorDay = now.getUTCDate();
+  subscription.currentPeriodEnd = calculatePeriodEnd(now, interval, subscription.billingAnchorDay);
+}
+
+/**
+ * Whether `err` is Mongoose's optimistic-concurrency refusal: a `save()` of a
+ * document marked with `increment()` whose `__v` moved since it was read.
+ */
+export function isVersionConflict(err: unknown): boolean {
+  return (err as { name?: string } | null)?.name === 'VersionError';
 }
 
 /**

@@ -61,6 +61,8 @@ const mockSubscriptionCreate = jest.fn<(...args: unknown[]) => Promise<unknown>>
 const mockSubscriptionDeleteOne = jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({ deletedCount: 1 });
 const mockSubscriptionFind = jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue([]);
 const mockSubscriptionDeleteMany = jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({ deletedCount: 0 });
+// The guarded cancelAtPeriodEnd flip (cancel / reactivate). Default: the claim wins.
+const mockSubscriptionUpdateOne = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
 jest.unstable_mockModule('../src/models/subscription.js', () => ({
   Subscription: {
@@ -69,6 +71,7 @@ jest.unstable_mockModule('../src/models/subscription.js', () => ({
     deleteOne: mockSubscriptionDeleteOne,
     find: mockSubscriptionFind,
     deleteMany: mockSubscriptionDeleteMany,
+    updateOne: mockSubscriptionUpdateOne,
   },
 }));
 
@@ -112,7 +115,7 @@ const mockBuildSubscriptionResponse = jest.fn((sub: any, planName?: string) => (
   ...(planName !== undefined && { planName }),
   status: sub.status,
 }));
-const mockCalculatePeriodEnd = jest.fn(() => new Date('2026-04-01'));
+const mockCalculatePeriodEnd = jest.fn((..._args: unknown[]) => new Date('2026-04-01'));
 const mockCreateBillingEvent = jest.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
 const mockSyncTierToQuotaService = jest.fn<(...args: unknown[]) => Promise<boolean>>().mockResolvedValue(true);
 // Double-billing prune: default to a no-op passthrough (keeps existing plan-change
@@ -155,6 +158,12 @@ jest.unstable_mockModule('../src/helpers/billing-helpers.js', () => ({
   billingServiceAuth: (_orgId: string) => 'Bearer service-token',
   calculatePeriodEnd: mockCalculatePeriodEnd,
   createBillingEvent: mockCreateBillingEvent,
+  isVersionConflict: (err: unknown) => (err as { name?: string } | null)?.name === 'VersionError',
+  restartPeriod: (sub: any, interval: string, now: Date = new Date()) => {
+    sub.currentPeriodStart = now;
+    sub.billingAnchorDay = now.getUTCDate();
+    sub.currentPeriodEnd = mockCalculatePeriodEnd(now, interval, sub.billingAnchorDay);
+  },
 }));
 jest.unstable_mockModule('../src/helpers/entitlement-sync.js', () => ({
   syncTierToQuotaService: mockSyncTierToQuotaService,
@@ -230,6 +239,7 @@ function makeSubscription(overrides: Record<string, unknown> = {}) {
     createdAt: new Date('2026-03-01'),
     updatedAt: new Date('2026-03-01'),
     save: jest.fn<AnyFn>().mockResolvedValue(undefined),
+    increment: jest.fn<AnyFn>(),
     ...overrides,
   };
 }
@@ -611,6 +621,33 @@ describe('PUT /subscriptions/:id', () => {
     expect(sub.save).toHaveBeenCalled();
   });
 
+  it('guards the plan-change save on __v (optimistic concurrency)', async () => {
+    const sub = makeSubscription();
+    mockSubscriptionFindOne.mockResolvedValue(sub);
+    mockPlanFindOne.mockResolvedValue({ _id: 'enterprise', name: 'Enterprise', tier: 'enterprise' });
+
+    await handler(mockReq({ params: { id: '64b000000000000000000001' } }), mockRes());
+
+    expect(sub.increment).toHaveBeenCalled();
+    expect(sub.increment.mock.invocationCallOrder[0]).toBeLessThan(sub.save.mock.invocationCallOrder[0]);
+  });
+
+  it('answers 409 — and runs no plan side effects — when a concurrent add-on/plan write moved __v', async () => {
+    const sub = makeSubscription({
+      save: jest.fn<AnyFn>().mockRejectedValue(Object.assign(new Error('No matching document found'), { name: 'VersionError' })),
+    });
+    mockSubscriptionFindOne.mockResolvedValue(sub);
+    mockPlanFindOne.mockResolvedValue({ _id: 'enterprise', name: 'Enterprise', tier: 'enterprise' });
+
+    const res = mockRes();
+    await handler(mockReq({ params: { id: '64b000000000000000000001' } }), res);
+
+    expect(mockSendError).toHaveBeenCalledWith(res, 409, expect.stringContaining('changed while the plan change'), 'CONFLICT');
+    // The stale add-on set must not be pushed to quota.
+    expect(mockSyncTierToQuotaService).not.toHaveBeenCalled();
+    expect(mockCreateBillingEvent).not.toHaveBeenCalled();
+  });
+
   it('returns 400 when neither planId nor interval provided', async () => {
     mockValidateBody.mockReturnValue({ ok: true, value: {} });
 
@@ -856,6 +893,7 @@ describe('POST /subscriptions/:id/cancel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsSystemAdmin.mockReturnValue(true);
+    mockSubscriptionUpdateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
   });
 
   it('cancels subscription at period end', async () => {
@@ -868,7 +906,12 @@ describe('POST /subscriptions/:id/cancel', () => {
     await handler(req, res);
 
     expect(sub.cancelAtPeriodEnd).toBe(true);
-    expect(sub.save).toHaveBeenCalled();
+    // ONE guarded write, never a read-then-save of the whole doc.
+    expect(mockSubscriptionUpdateOne).toHaveBeenCalledWith(
+      { _id: sub._id, cancelAtPeriodEnd: false },
+      { $set: { cancelAtPeriodEnd: true } },
+    );
+    expect(sub.save).not.toHaveBeenCalled();
     expect(mockCancelSubscription).toHaveBeenCalledWith('ext-sub-1');
     expect(mockSendSuccess).toHaveBeenCalledWith(res, 200, expect.objectContaining({
       message: expect.stringContaining('canceled'),
@@ -1030,6 +1073,32 @@ describe('POST /subscriptions/:id/cancel', () => {
     expect((sub as any).metadata).toEqual({ keep: 1 });
   });
 
+  it('refuses a cancel whose guarded flip lost (already scheduled / a concurrent cancel won): no provider call, no event', async () => {
+    const sub = makeSubscription();
+    mockSubscriptionFindOne.mockResolvedValue(sub);
+    mockSubscriptionUpdateOne.mockResolvedValue({ matchedCount: 0, modifiedCount: 0 });
+
+    const res = mockRes();
+    await handler(mockReq({ params: { id: '64b000000000000000000001' } }), res);
+
+    expect(mockSendError).toHaveBeenCalledWith(res, 409, expect.stringContaining('already scheduled to cancel'), 'CONFLICT');
+    expect(mockCancelSubscription).not.toHaveBeenCalled();
+    expect(mockCreateBillingEvent).not.toHaveBeenCalled();
+  });
+
+  it('reverts a definite provider failure with a write guarded on its own flip', async () => {
+    const sub = makeSubscription();
+    mockSubscriptionFindOne.mockResolvedValue(sub);
+    mockCancelSubscription.mockRejectedValue(new Error('Provider timeout'));
+
+    await handler(mockReq({ params: { id: '64b000000000000000000001' } }), mockRes());
+
+    expect(mockSubscriptionUpdateOne).toHaveBeenLastCalledWith(
+      { _id: sub._id, cancelAtPeriodEnd: true },
+      { $set: { cancelAtPeriodEnd: false } },
+    );
+  });
+
   it('does not emit to the central trail when the provider cancel fails', async () => {
     const sub = makeSubscription();
     mockSubscriptionFindOne.mockResolvedValue(sub);
@@ -1047,6 +1116,7 @@ describe('POST /subscriptions/:id/reactivate', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsSystemAdmin.mockReturnValue(true);
+    mockSubscriptionUpdateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
   });
 
   it('reactivates a canceled subscription', async () => {
@@ -1059,7 +1129,11 @@ describe('POST /subscriptions/:id/reactivate', () => {
     await handler(req, res);
 
     expect(sub.cancelAtPeriodEnd).toBe(false);
-    expect(sub.save).toHaveBeenCalled();
+    expect(mockSubscriptionUpdateOne).toHaveBeenCalledWith(
+      { _id: sub._id, cancelAtPeriodEnd: true },
+      { $set: { cancelAtPeriodEnd: false } },
+    );
+    expect(sub.save).not.toHaveBeenCalled();
     expect(mockReactivateSubscription).toHaveBeenCalledWith('ext-sub-1');
     expect(mockSendSuccess).toHaveBeenCalledWith(res, 200, expect.objectContaining({
       message: expect.stringContaining('reactivated'),
@@ -1072,6 +1146,19 @@ describe('POST /subscriptions/:id/reactivate', () => {
 
     expect(mockSubscriptionFindOne).not.toHaveBeenCalled();
     expect(mockSendError).toHaveBeenCalledWith(res, 404, expect.stringContaining('No canceled subscription'), 'NOT_FOUND');
+  });
+
+  it('refuses a reactivate whose guarded flip lost (a concurrent cancel/reactivate moved it): no provider call', async () => {
+    const sub = makeSubscription({ cancelAtPeriodEnd: true });
+    mockSubscriptionFindOne.mockResolvedValue(sub);
+    mockSubscriptionUpdateOne.mockResolvedValue({ matchedCount: 0, modifiedCount: 0 });
+
+    const res = mockRes();
+    await handler(mockReq({ params: { id: '64b000000000000000000001' } }), res);
+
+    expect(mockSendError).toHaveBeenCalledWith(res, 409, expect.stringContaining('no longer scheduled to cancel'), 'CONFLICT');
+    expect(mockReactivateSubscription).not.toHaveBeenCalled();
+    expect(mockCreateBillingEvent).not.toHaveBeenCalled();
   });
 
   it('returns 404 when no canceled subscription found', async () => {

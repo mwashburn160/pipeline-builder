@@ -57,7 +57,7 @@ jest.unstable_mockModule('../src/services/index.js', () => ({
 }));
 const mockHoldsTeamAccess = jest.fn<(...a: unknown[]) => Promise<boolean>>();
 jest.unstable_mockModule('../src/services/session/membership-context.js', () => ({
-  membershipForOrg: jest.fn(async () => undefined),
+  resolveOrgMembership: jest.fn(async () => undefined),
   holdsInheritedTeamAccess: (...a: unknown[]) => mockHoldsTeamAccess(...a),
 }));
 jest.unstable_mockModule('../src/services/session/access-tokens.js', () => ({

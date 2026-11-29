@@ -86,7 +86,13 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
           setError('Generate a configuration first using the button above.');
           return null;
         }
-        // The project is checked as it is typed; Create waits for a valid one.
+        // The project is checked as it is typed; Create waits for a valid one
+        // (the generated draft may have none — registering, deploying and
+        // running the pipeline all need it).
+        if (!props.project?.trim()) {
+          setError('Enter a project name in the review below before creating.');
+          return null;
+        }
         if (projectError) {
           setError(projectError);
           return null;

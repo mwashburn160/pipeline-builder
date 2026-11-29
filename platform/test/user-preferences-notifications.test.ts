@@ -36,7 +36,7 @@ jest.unstable_mockModule('../src/config/index.js', () => mockConfig({ auth: {} }
 jest.unstable_mockModule('../src/helpers/org-id.js', () => ({ toOrgId: (v: unknown) => v }));
 jest.unstable_mockModule('../src/utils/mongo-tx.js', () => ({ withMongoTransaction: (fn: (s: unknown) => unknown) => fn({}) }));
 jest.unstable_mockModule('../src/services/session/membership-context.js', () => ({
-  membershipForOrg: jest.fn(async () => undefined),
+  resolveOrgMembership: jest.fn(async () => undefined),
 }));
 jest.unstable_mockModule('../src/services/session/access-tokens.js', () => ({
   enforceOrgAssurance: async (_u: unknown, _m: unknown, a: unknown) => a,

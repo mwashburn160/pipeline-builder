@@ -4,7 +4,6 @@
 import {
   sendSuccess,
   sendBadRequest,
-  sendError,
   sendEntityNotFound,
   ErrorCode,
   getParam,
@@ -15,8 +14,10 @@ import {
 import { withRoute } from '@pipeline-builder/api-server';
 import { type Router, type RequestHandler } from 'express';
 import { canReadRepo } from './repo-access.js';
+import { denyRepoNotOwned } from './shared.js';
 import { isCosignCompanionTag } from '../../services/cosign-tags.js';
 import { COPY_PARALLEL_BLOBS } from '../../services/manifest-copy.js';
+import { isRepositoryName } from '../../services/namespaces.js';
 import {
   listRepositories,
   listTags,
@@ -42,7 +43,7 @@ export function decodeCatalogCursor(cursor: string): string | null {
   if (!cursor.startsWith(CURSOR_PREFIX)) return null;
   const last = Buffer.from(cursor.slice(CURSOR_PREFIX.length), 'base64url').toString('utf8');
   // A repository name: what Distribution itself accepts (lowercase path components).
-  return /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$/.test(last) && last.length <= 255 ? last : null;
+  return isRepositoryName(last) ? last : null;
 }
 
 /**
@@ -110,9 +111,7 @@ export function registerListRoutes(router: Router): void {
   router.get('/:name/tags', ...read, withRoute(async ({ req, res, ctx }) => {
     const name = getParam(req.params, 'name');
     if (!name) return sendBadRequest(res, 'Image name is required', ErrorCode.MISSING_REQUIRED_FIELD);
-    if (!canReadRepo(req.user, name)) {
-      return sendError(res, 403, `Forbidden: repo "${name}" is outside your organization.`, ErrorCode.ORG_MISMATCH, { reason: 'repo-not-owned', repo: name, access: 'read' });
-    }
+    if (!canReadRepo(req.user, name)) return denyRepoNotOwned(req, res, name, 'read');
 
     // A missing repo makes the registry 404 on tags/list. Map it to a clean
     // 404 (like the sibling manifest route below) rather than letting the raw
@@ -135,9 +134,7 @@ export function registerListRoutes(router: Router): void {
     const name = getParam(req.params, 'name');
     const reference = getParam(req.params, 'reference');
     if (!name || !reference) return sendBadRequest(res, 'name and reference are required', ErrorCode.MISSING_REQUIRED_FIELD);
-    if (!canReadRepo(req.user, name)) {
-      return sendError(res, 403, `Forbidden: repo "${name}" is outside your organization.`, ErrorCode.ORG_MISMATCH, { reason: 'repo-not-owned', repo: name, access: 'read' });
-    }
+    if (!canReadRepo(req.user, name)) return denyRepoNotOwned(req, res, name, 'read');
 
     try {
       const { body, digest, mediaType } = await getManifest(name, reference);

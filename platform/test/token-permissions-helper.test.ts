@@ -13,13 +13,13 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 
 let storedUser: Record<string, unknown> | null = { _id: 'u1', lastActiveOrgId: 'org-1', isSuperAdmin: false };
 let rolePermissions: string[] = [];
-const mockMembershipForOrg = jest.fn(async (..._args: unknown[]) => ({ organizationId: 'org-1', role: 'member', rolePermissions }));
+const mockResolveOrgMembership = jest.fn(async (..._args: unknown[]) => ({ organizationId: 'org-1', role: 'member', rolePermissions }));
 
 jest.unstable_mockModule('../src/models/index.js', () => ({
   User: { findById: () => ({ select: () => ({ lean: async () => storedUser }) }) },
 }));
 jest.unstable_mockModule('../src/services/session/membership-context.js', () => ({
-  membershipForOrg: mockMembershipForOrg,
+  resolveOrgMembership: mockResolveOrgMembership,
 }));
 jest.unstable_mockModule('../src/services/session/access-tokens.js', () => ({
   enforceOrgAssurance: async (_u: unknown, _m: unknown, a: unknown) => a,
@@ -36,7 +36,7 @@ const req = (user: Record<string, unknown>) => ({ user }) as any;
 beforeEach(() => {
   storedUser = { _id: 'u1', lastActiveOrgId: 'org-1', isSuperAdmin: false };
   rolePermissions = ['pipelines:read', 'pipelines:write', 'plugins:read'];
-  mockMembershipForOrg.mockClear();
+  mockResolveOrgMembership.mockClear();
 });
 
 describe('resolveRequestedPermissions', () => {
@@ -44,19 +44,19 @@ describe('resolveRequestedPermissions', () => {
 
   it('omitted → full access for an unrestricted caller', async () => {
     expect(await resolveRequestedPermissions(req(caller), 'u1', undefined, undefined)).toEqual({ ok: true });
-    expect(mockMembershipForOrg).not.toHaveBeenCalled();
+    expect(mockResolveOrgMembership).not.toHaveBeenCalled();
   });
 
   it('accepts a subset the creator holds now, normalized to catalog order', async () => {
     const out = await resolveRequestedPermissions(req(caller), 'u1', ['plugins:read', 'pipelines:read'], undefined);
     expect(out).toEqual({ ok: true, permissions: ['pipelines:read', 'plugins:read'] });
-    expect(mockMembershipForOrg).toHaveBeenCalledWith('u1', 'org-1');
+    expect(mockResolveOrgMembership).toHaveBeenCalledWith('u1', 'org-1');
   });
 
   it('resolves in the CALLING session\'s org, not lastActiveOrgId (another device may have switched)', async () => {
     storedUser = { _id: 'u1', lastActiveOrgId: 'org-b', isSuperAdmin: false };
     await resolveRequestedPermissions(req({ ...caller, organizationId: 'org-a' }), 'u1', ['pipelines:read'], undefined);
-    expect(mockMembershipForOrg).toHaveBeenCalledWith('u1', 'org-a');
+    expect(mockResolveOrgMembership).toHaveBeenCalledWith('u1', 'org-a');
   });
 
   it('refuses a permission the creator does not hold (403, naming it)', async () => {

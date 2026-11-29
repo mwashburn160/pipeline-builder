@@ -13,7 +13,6 @@ import { continueAfterStepUp } from '@/lib/api/errors';
 import type { MessageListFilters } from '@/lib/api/domains/messages';
 import type { Message, MessageType, MessagePriority } from '@/types';
 import { acquireLiveUnreadSource, setUnreadCount, useUnreadCount } from '@/lib/unread-count-store';
-import { useMutation } from './useMutation';
 import { useMessageNotifications } from './useMessageNotifications';
 import { usePolling } from './usePolling';
 
@@ -82,7 +81,6 @@ interface UseMessagesReturn {
   fetchUnreadCount: () => Promise<number | null>;
   /** Rejects with the server's error (also mirrored into `error`). */
   sendMessage: (data: SendMessageInput) => Promise<Message | null>;
-  replyToMessage: (threadId: string, content: string, attachmentIds?: string[]) => Promise<Message | null>;
   markAsRead: (id: string) => Promise<void>;
   markThreadAsRead: (id: string) => Promise<void>;
   /**
@@ -209,9 +207,13 @@ export function useMessages(orgId?: string | null, search = '', view: MessageVie
     }
   }, [fetchPage]);
 
+  // Synchronous twin of `loadingMore`: two clicks inside one render both see
+  // the state flag false, and would each fetch (and append) the same page.
+  const loadingMoreRef = useRef(false);
   const loadMore = useCallback(async () => {
     // Guard re-entrancy: a second click while a page is in flight is a no-op.
-    if (loadingMore) return;
+    if (loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
     const gen = queryGenRef.current;
     try {
       setLoadingMore(true);
@@ -233,9 +235,10 @@ export function useMessages(orgId?: string | null, search = '', view: MessageVie
       if (gen !== queryGenRef.current) return;
       setError(formatError(err, 'Failed to load more messages'));
     } finally {
+      loadingMoreRef.current = false;
       setLoadingMore(false);
     }
-  }, [loadingMore, messages.length, fetchPage]);
+  }, [messages.length, fetchPage]);
 
   const fetchUnreadCount = useCallback(async (): Promise<number | null> => {
     try {
@@ -281,19 +284,6 @@ export function useMessages(orgId?: string | null, search = '', view: MessageVie
       throw err;
     }
   }, [sendMessageRequest]);
-
-  const { run: replyRun } = useMutation({
-    fn: async (threadId: string, content: string, attachmentIds?: string[]): Promise<Message | null> => {
-      const result = await api.replyToMessage(threadId, content, attachmentIds);
-      return result.data || null;
-    },
-  });
-
-  const replyToMessage = useCallback(async (threadId: string, content: string, attachmentIds?: string[]): Promise<Message | null> => {
-    const result = (await replyRun(threadId, content, attachmentIds)) ?? null;
-    if (!result) setError('Failed to send reply');
-    return result;
-  }, [replyRun]);
 
   const markAsRead = useCallback(async (id: string) => {
     try {
@@ -456,7 +446,6 @@ export function useMessages(orgId?: string | null, search = '', view: MessageVie
     fetchMessages,
     fetchUnreadCount,
     sendMessage,
-    replyToMessage,
     markAsRead,
     markThreadAsRead,
     deleteMessage,

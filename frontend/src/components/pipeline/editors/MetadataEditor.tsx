@@ -25,10 +25,13 @@ interface MetadataEditorProps {
  * Numeric and boolean entries fall through to plain inputs.
  */
 function MetadataValueInput({
+  name,
   entry,
   disabled,
   onChange,
 }: {
+  /** Accessible name ("Metadata 2 value"). */
+  name: string;
   entry: MetadataEntry;
   disabled?: boolean;
   onChange: (v: string) => void;
@@ -41,6 +44,7 @@ function MetadataValueInput({
         type={entry.type === 'number' ? 'number' : 'text'}
         value={entry.value}
         onChange={(e) => onChange(e.target.value)}
+        aria-label={name}
         placeholder="Value"
         disabled={disabled}
         className={`w-full px-3 py-1.5 border ${border} rounded-lg text-sm bg-surface text-fg placeholder:text-fg-subtle focus:outline-none focus:ring-2 focus:ring-[color:var(--pb-ring)] focus:border-brand transition-colors`}
@@ -57,11 +61,14 @@ function MetadataValueInput({
  * current input. Selecting a predefined key also sets the entry's type.
  */
 function MetadataKeyCombobox({
+  name,
   value,
   onChange,
   onSelectPredefined,
   disabled,
 }: {
+  /** Accessible name ("Metadata 2 key"). */
+  name: string;
   value: string;
   onChange: (val: string) => void;
   onSelectPredefined: (opt: MetadataKeyOption) => void;
@@ -101,6 +108,7 @@ function MetadataKeyCombobox({
         onFocus={() => setOpen(true)}
         onKeyDown={(e) => handleKeyDown(e, flatKeys, handleSelect)}
         placeholder="Key (type or select)"
+        aria-label={name}
         disabled={disabled}
         autoComplete="off"
         className="w-full px-3 py-1.5 border border-default rounded-lg text-sm bg-surface text-fg placeholder:text-fg-subtle focus:outline-none focus:ring-2 focus:ring-[color:var(--pb-ring)] focus:border-brand transition-colors"
@@ -171,12 +179,14 @@ export default function MetadataEditor({ value, onChange, disabled, label }: Met
         {value.map((entry, idx) => (
           <div key={ids[idx]} className="flex items-center space-x-2">
             <MetadataKeyCombobox
+              name={`Metadata ${idx + 1} key`}
               value={entry.key}
               onChange={(v) => handleChange(idx, 'key', v)}
               onSelectPredefined={(opt) => handleSelectPredefined(idx, opt)}
               disabled={disabled}
             />
             <Select
+              aria-label={`Metadata ${idx + 1} type`}
               value={entry.type}
               onChange={(e) => handleChange(idx, 'type', e.target.value)}
               disabled={disabled}
@@ -188,6 +198,7 @@ export default function MetadataEditor({ value, onChange, disabled, label }: Met
             </Select>
             {entry.type === 'boolean' ? (
               <Select
+                aria-label={`Metadata ${idx + 1} value`}
                 value={entry.value}
                 onChange={(e) => handleChange(idx, 'value', e.target.value)}
                 disabled={disabled}
@@ -198,6 +209,7 @@ export default function MetadataEditor({ value, onChange, disabled, label }: Met
               </Select>
             ) : (
               <MetadataValueInput
+                name={`Metadata ${idx + 1} value`}
                 entry={entry}
                 disabled={disabled}
                 onChange={(v) => handleChange(idx, 'value', v)}

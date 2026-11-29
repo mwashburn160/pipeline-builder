@@ -159,7 +159,7 @@ export class SseTicketBroker {
    */
   async createTicket(orgId: string, requestId: string): Promise<CreateTicketResult> {
     // Ownership gate first — a cross-tenant mint attempt should never even
-    // consume cap budget. Only enforced when an owner is actually bound. Both
+    // consume cap budget. Fail-closed: an unbound subject is refused too. Both
     // sides are org-normalized so a producer/consumer casing drift can't
     // false-`forbidden` the real owner (mirrors requestId normalization).
     const normalized = normalizeRequestId(requestId);

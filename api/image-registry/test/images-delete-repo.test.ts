@@ -278,6 +278,30 @@ describe('DELETE /api/images/:name/manifests/:reference', () => {
     expect(status).toBe(200);
     expect(deleteManifest).toHaveBeenCalledTimes(1);
   });
+
+  it('a companion delete that fails AFTER the image is gone still evicts storage and leaves a failure row', async () => {
+    getManifest.mockImplementation(async (_name, ref) => {
+      if (ref === '1.0.0') return { digest };
+      if (ref === `sha256-${hex}.sig`) return { digest: 'sha256:sig' };
+      throw Object.assign(new Error('nope'), { response: { status: 404 } });
+    });
+    deleteManifest.mockImplementation(async (_name, d) => {
+      if (d === 'sha256:sig') throw Object.assign(new Error('registry 500'), { response: { status: 500 } });
+    });
+
+    const { status } = await delManifest('org-acme/foo', '1.0.0');
+
+    expect(status).toBe(500);
+    // The image itself was deleted: there is no undo, so it must be on the trail…
+    expect(recordAuditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'registry.image.delete',
+      outcome: 'failure',
+      targetId: 'org-acme/foo',
+      details: expect.objectContaining({ scope: 'tag', digest, partial: true, reason: 'companions-delete-failed' }),
+    }));
+    // …and the freed bytes must show.
+    expect(invalidateOrgStorageCache).toHaveBeenCalledWith('acme');
+  });
 });
 
 describe('an image a pipeline references is never deleted', () => {

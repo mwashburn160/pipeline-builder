@@ -491,6 +491,7 @@ describe('concurrent recurring applies (atomic claim)', () => {
     if (idGuard?.$ne !== undefined && subDoc.creditLedger.some((c: any) => c.discountId === idGuard.$ne)) return false;
     if ('recurringDiscount' in filter && filter.recurringDiscount === null && subDoc.recurringDiscount) return false;
     if (filter['recurringDiscount.discountId'] !== undefined && subDoc.recurringDiscount?.discountId !== filter['recurringDiscount.discountId']) return false;
+    if (filter.__v !== undefined && (subDoc.__v ?? 0) !== filter.__v) return false;
     const claim = subDoc.metadata?.discountApplyClaim;
     if (filter[`${CLAIM}.token`] !== undefined && claim?.token !== filter[`${CLAIM}.token`]) return false;
     if (filter.$or && claim && !(claim.at < filter.$or[1][`${CLAIM}.at`].$lt)) return false;
@@ -504,6 +505,7 @@ describe('concurrent recurring applies (atomic claim)', () => {
     if (update.$unset?.[CLAIM] !== undefined) { const { discountApplyClaim: _drop, ...rest } = subDoc.metadata ?? {}; subDoc.metadata = rest; }
     if (update.$push?.creditLedger) subDoc.creditLedger.push(update.$push.creditLedger);
     if (update.$inc?.creditBalanceCents) subDoc.creditBalanceCents += update.$inc.creditBalanceCents;
+    if (update.$inc?.__v) subDoc.__v = (subDoc.__v ?? 0) + update.$inc.__v;
   }
 
   // clearAllMocks keeps implementations, so put the suite-wide ones back after.
@@ -576,6 +578,34 @@ describe('concurrent recurring applies (atomic claim)', () => {
     expect(discountStore.get('disc_r3').timesRedeemed).toBe(0);
     expect(mockApplyUsageCredit).not.toHaveBeenCalled();
     expect(subDoc.recurringDiscount.discountId).toBe('disc_other');
+  });
+
+  it('an apply judged on a STALE add-on composition (an add-on change bumped __v since the read) loses the claim before reserving', async () => {
+    subDoc.__v = 3;
+    await mockDiscountCreate({ _id: 'disc_r5', value: 20, unit: 'percent', kind: 'onetime', isActive: true, maxRedemptions: 1 });
+    // Read at __v 3; an add-on commit lands (bumps __v) before the claim.
+    mockSubscriptionFindOne.mockImplementationOnce(async () => {
+      const snap = { ...subDoc, creditLedger: [...subDoc.creditLedger] };
+      subDoc.__v = 4;
+      return snap;
+    });
+
+    const r = await applyDiscountToOrg('org-cust', discountStore.get('disc_r5'));
+
+    expect(r).toMatchObject({ ok: false, code: 'DISCOUNT_APPLY_CONFLICT' });
+    expect(discountStore.get('disc_r5').timesRedeemed).toBe(0);
+    expect(mockApplyUsageCredit).not.toHaveBeenCalled();
+    expect(subDoc.creditLedger).toHaveLength(0);
+  });
+
+  it('the claim bumps __v, so a __v-guarded add-on/plan write that read before it is refused', async () => {
+    subDoc.__v = 7;
+    await mockDiscountCreate({ _id: 'disc_r6', value: 10, unit: 'percent', kind: 'onetime', isActive: true });
+
+    const r = await applyDiscountToOrg('org-cust', discountStore.get('disc_r6'));
+
+    expect(r.ok).toBe(true);
+    expect(subDoc.__v).toBe(8);
   });
 
   it('releases the claim when the apply fails after claiming (exhausted code)', async () => {

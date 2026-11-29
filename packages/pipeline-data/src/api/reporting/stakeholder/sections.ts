@@ -148,6 +148,17 @@ function scopeOf(c: SectionContext): AnalyticsScope {
   return { orgId: c.orgId, ...(c.orgIds ? { orgIds: c.orgIds } : {}), from: c.from, to: c.to, tz: c.tz };
 }
 
+/**
+ * The period's end as the INCLUSIVE `to` the event and DORA reads take: 1ms
+ * before `c.to`. A period is `[from, to)` and the next one starts at this one's
+ * `to`; those reads filter `<= to`, so passing `to` itself counted an event on
+ * the boundary in both periods. The analytics reads ({@link scopeOf}) are
+ * half-open already and take `c.to` as is.
+ */
+function closedTo(c: SectionContext): string {
+  return new Date(Date.parse(c.to) - 1).toISOString();
+}
+
 /** The previous period, when the context carries one (for the trend columns). */
 function previousOf(c: SectionContext): { from: string; to: string } | undefined {
   return c.previousFrom && c.previousTo ? { from: c.previousFrom, to: c.previousTo } : undefined;
@@ -184,21 +195,21 @@ registerReportSection({
   id: 'execution_count',
   title: 'Pipeline runs',
   comparable: true,
-  run: (s, c) => s.getExecutionCount(c.orgId, c.orgIds, { from: c.from, to: c.to }),
+  run: (s, c) => s.getExecutionCount(c.orgId, c.orgIds, { from: c.from, to: closedTo(c) }),
 });
 
 registerReportSection({
   id: 'success_rate',
   title: 'Success rate',
   comparable: true,
-  run: (s, c) => s.getSuccessRate(c.orgId, 'week', c.from, c.to, c.orgIds, { tz: c.tz, weekStart: c.weekStart }),
+  run: (s, c) => s.getSuccessRate(c.orgId, 'week', c.from, closedTo(c), c.orgIds, { tz: c.tz, weekStart: c.weekStart }),
 });
 
 registerReportSection({
   id: 'duration',
   title: 'Run duration',
   comparable: true,
-  run: (s, c) => s.getAverageDuration(c.orgId, c.from, c.to, c.orgIds),
+  run: (s, c) => s.getAverageDuration(c.orgId, c.from, closedTo(c), c.orgIds),
 });
 
 // ── What is blocking us ─────────────────────────────────────────────────────
@@ -208,21 +219,21 @@ registerReportSection({
   title: 'Top failing stages',
   // A list, not a number: "change" on a top-N list is meaningless.
   comparable: false,
-  run: (s, c) => s.getStageFailures(c.orgId, c.from, c.to, c.orgIds),
+  run: (s, c) => s.getStageFailures(c.orgId, c.from, closedTo(c), c.orgIds),
 });
 
 registerReportSection({
   id: 'stage_bottlenecks',
   title: 'Slowest stages',
   comparable: false,
-  run: (s, c) => s.getStageBottlenecks(c.orgId, c.from, c.to, c.orgIds),
+  run: (s, c) => s.getStageBottlenecks(c.orgId, c.from, closedTo(c), c.orgIds),
 });
 
 registerReportSection({
   id: 'action_failures',
   title: 'Top failing steps',
   comparable: false,
-  run: (s, c) => s.getActionFailures(c.orgId, c.from, c.to, c.orgIds),
+  run: (s, c) => s.getActionFailures(c.orgId, c.from, closedTo(c), c.orgIds),
 });
 
 registerReportSection({
@@ -230,7 +241,7 @@ registerReportSection({
   title: 'Recent failures',
   comparable: false,
   // Capped: a manager reads the top few, and the snapshot is stored forever.
-  run: (s, c) => s.getErrors(c.orgId, c.from, c.to, 10, c.orgIds),
+  run: (s, c) => s.getErrors(c.orgId, c.from, closedTo(c), 10, c.orgIds),
 });
 
 // ── Plugin / supply-chain posture ───────────────────────────────────────────
@@ -262,21 +273,21 @@ registerReportSection({
   id: 'build_success_rate',
   title: 'Plugin build success',
   comparable: true,
-  run: (s, c) => s.getBuildSuccessRate(c.orgId, 'week', c.from, c.to, c.orgIds, { tz: c.tz, weekStart: c.weekStart }),
+  run: (s, c) => s.getBuildSuccessRate(c.orgId, 'week', c.from, closedTo(c), c.orgIds, { tz: c.tz, weekStart: c.weekStart }),
 });
 
 registerReportSection({
   id: 'build_duration',
   title: 'Plugin build duration',
   comparable: true,
-  run: (s, c) => s.getBuildDuration(c.orgId, c.from, c.to, c.orgIds),
+  run: (s, c) => s.getBuildDuration(c.orgId, c.from, closedTo(c), c.orgIds),
 });
 
 registerReportSection({
   id: 'build_failures',
   title: 'Plugin build failures',
   comparable: false,
-  run: (s, c) => s.getBuildFailures(c.orgId, c.from, c.to, 10, c.orgIds),
+  run: (s, c) => s.getBuildFailures(c.orgId, c.from, closedTo(c), 10, c.orgIds),
 });
 
 // ── Deploy / DORA (paid) ────────────────────────────────────────────────────
@@ -288,7 +299,7 @@ registerReportSection({
   title: 'Delivery metrics (DORA)',
   requiresFeature: 'advanced_reporting',
   comparable: true,
-  run: (s, c) => s.getDoraMetrics(c.orgId, c.from, c.to, c.orgIds),
+  run: (s, c) => s.getDoraMetrics(c.orgId, c.from, closedTo(c), c.orgIds),
 });
 
 registerReportSection({
@@ -296,7 +307,7 @@ registerReportSection({
   title: 'Delivery trend',
   requiresFeature: 'advanced_reporting',
   comparable: false,
-  run: (s, c) => s.getDoraTrend(c.orgId, 'week', c.from, c.to, c.orgIds, { tz: c.tz, weekStart: c.weekStart }),
+  run: (s, c) => s.getDoraTrend(c.orgId, 'week', c.from, closedTo(c), c.orgIds, { tz: c.tz, weekStart: c.weekStart }),
 });
 
 registerReportSection({
@@ -306,7 +317,7 @@ registerReportSection({
   // not hand an org the data the dashboard withholds.
   requiresFeature: 'advanced_reporting',
   comparable: false,
-  run: (s, c) => s.getReportEnvironments(c.orgId, c.from, c.to, c.orgIds),
+  run: (s, c) => s.getReportEnvironments(c.orgId, c.from, closedTo(c), c.orgIds),
 });
 
 // ── The analytics sections ──────────────────────────────────────────────────

@@ -47,6 +47,7 @@ import {
   serviceEndpoint,
   type BillingInterval,
 } from '@pipeline-builder/api-core';
+import { BILLING_CURRENCY } from '../config/currency.js';
 import type { OfferType } from '../models/offer.js';
 
 const logger = createLogger('offers-notify');
@@ -102,11 +103,20 @@ export interface OfferEmailFacts {
   expiresAt?: Date | null;
 }
 
-/** `$12.99`, `$300` — cents in, no trailing `.00`. */
-export function money(cents: number): string {
-  const whole = Math.trunc(cents / 100);
-  const rem = Math.abs(cents % 100);
-  return rem === 0 ? `$${whole}` : `$${whole}.${String(rem).padStart(2, '0')}`;
+/**
+ * `$12.99`, `$300` — cents in, no trailing `.00`, in the BILLING currency.
+ *
+ * It hard-coded `$` before, so a deployment billing in CAD or EUR mailed its
+ * customers prices in the wrong currency, and a negative amount under a dollar
+ * lost its sign (`Math.trunc(-0.5)` is `-0`, which prints as `0`).
+ */
+export function money(cents: number, currency: string = BILLING_CURRENCY): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(cents / 100);
 }
 
 /** "9 of 10 pipelines" — the dimension, where it stands, in the dimension's own unit. */

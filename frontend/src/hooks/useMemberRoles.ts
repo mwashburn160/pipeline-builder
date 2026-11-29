@@ -1,13 +1,16 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
+import { useFetch } from '@/hooks/useFetch';
 import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import type { OrganizationMember, OrganizationRole } from '@/types';
 import { formatError, settledFailureMessage } from '@/lib/constants';
 import { settleEach } from '@/lib/settle-each';
+
+const NO_ROLES: OrganizationRole[] = [];
 
 interface UseMemberRolesOptions {
   orgId: string | undefined;
@@ -28,36 +31,26 @@ interface UseMemberRolesOptions {
 export function useMemberRoles({ orgId, canManageRoles, isAuthenticated, onRolesChanged }: UseMemberRolesOptions) {
   const toast = useToast();
 
-  // The org's full Role catalog — ONLY the manage-Roles modal's checkbox list
-  // needs it. `rolesListError` distinguishes a failed load from a genuinely
-  // empty catalog so the modal can offer a retry instead of silently showing
-  // no options.
-  const [roles, setRoles] = useState<OrganizationRole[]>([]);
-  const [rolesListError, setRolesListError] = useState<string | null>(null);
+  // The org's full Role catalog — needed only for the manage-Roles modal's
+  // checkbox list (a member's own Roles ship with the roster payload). Read
+  // through `useFetch`, so the list belongs to the org it was read for: a slow
+  // read for the previous org never lands after an org switch, and the list
+  // drops when the viewer can no longer manage roles. A failed load sets
+  // `rolesListError` so the modal shows a retry instead of an empty list that
+  // reads like "this org has no roles".
+  const rolesRead = useFetch(
+    (signal) => api.getOrganizationRoles(orgId!, undefined, { signal }),
+    [orgId],
+    { enabled: isAuthenticated && canManageRoles && !!orgId },
+  );
+  const roles: OrganizationRole[] = rolesRead.data?.data?.roles ?? NO_ROLES;
+  const rolesListError = rolesRead.error ? formatError(rolesRead.error, 'Failed to load roles') : null;
+  const fetchRoles = rolesRead.refetch;
 
   // Manage-Roles modal (multi-select of the org's Roles for one member).
   const [rolesTarget, setRolesTarget] = useState<OrganizationMember | null>(null);
   const [selectedRoleIds, setSelectedRoleIds] = useState<Set<string>>(new Set());
   const [rolesError, setRolesError] = useState<string | null>(null);
-
-  // The org's full Role catalog — needed only for the manage-Roles modal's
-  // checkbox list (a member's own Roles ship with the roster payload). A failed
-  // load sets `rolesListError` so the modal shows a retry instead of an empty
-  // list that reads like "this org has no roles".
-  const fetchRoles = useCallback(async () => {
-    if (!orgId || !canManageRoles) return;
-    setRolesListError(null);
-    try {
-      const res = await api.getOrganizationRoles(orgId);
-      setRoles(res.data?.roles ?? []);
-    } catch (err) {
-      setRolesListError(formatError(err, 'Failed to load roles'));
-    }
-  }, [orgId, canManageRoles]);
-
-  useEffect(() => {
-    if (isAuthenticated && canManageRoles && orgId) void fetchRoles();
-  }, [isAuthenticated, canManageRoles, orgId, fetchRoles]);
 
   // The Roles a member currently holds — read straight off the roster payload
   // (embedded per member), so no all-roles O(members×roles) scan is needed.

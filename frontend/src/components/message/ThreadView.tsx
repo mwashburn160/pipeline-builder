@@ -1,3 +1,6 @@
+// Copyright 2026 Pipeline Builder Contributors
+// SPDX-License-Identifier: Apache-2.0
+
 import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Send, Megaphone, MessageCircle, Trash2, Paperclip, X, RefreshCw, Pencil, Check, User, CheckCheck } from 'lucide-react';
 import { Textarea } from '@/components/ui/Textarea';
@@ -156,8 +159,6 @@ export function ThreadView({ rootMessage, currentOrgId, currentUserId, resolveOr
       || (isMine ? 'your organization' : 'another organization');
   };
 
-  // The counterparty org for the header: the recipient when the thread is one we
-  // started, else the sender.
   /**
    * A SUPPORT thread replies through its own route, and a wider set of people
    * may use it.
@@ -189,6 +190,8 @@ export function ThreadView({ rootMessage, currentOrgId, currentUserId, resolveOr
     : ownAnnouncement ? 'Announcements are one-way. Customers who reply get their own conversation, where you can answer them.'
       : NO_WRITE_REASON;
 
+  // The counterparty org for the header: the recipient when the thread is one we
+  // started, else the sender.
   const counterpartyOrgId = isRootMine ? rootMessage.recipientOrgId : rootMessage.orgId;
   const counterpartyName = isRootMine
     ? orgLabel(rootMessage.recipientOrgId, rootMessage.recipientOrgName)
@@ -458,7 +461,10 @@ export function ThreadView({ rootMessage, currentOrgId, currentUserId, resolveOr
         </div>
         {onDelete && (!canDelete || canDelete(rootMessage)) && (
           <IconButton
-            onClick={() => { onDelete(rootMessage.id); onBack(); }}
+            // Only ASKS: the caller confirms, and closes the thread once the
+            // delete lands. Leaving here first meant a cancelled confirm had
+            // already thrown the reader out of the conversation.
+            onClick={() => onDelete(rootMessage.id)}
             tone="danger"
             className={`flex-shrink-0 ${TAP_TARGET}`}
             title="Delete conversation"
@@ -525,7 +531,7 @@ export function ThreadView({ rootMessage, currentOrgId, currentUserId, resolveOr
                     {canEdit && !isEditing && (
                       <button
                         onClick={() => beginEdit(msg)}
-                        className="ml-auto opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity hover:underline inline-flex items-center gap-0.5"
+                        className="ml-auto opacity-60 group-hover:opacity-100 focus:opacity-100 transition-opacity hover:underline inline-flex items-center gap-0.5"
                         aria-label="Edit message"
                         title="Edit"
                       >

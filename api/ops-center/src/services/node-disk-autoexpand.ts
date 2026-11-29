@@ -34,6 +34,8 @@
  *             Redis holds the window AND the cross-replica lock, and this fails
  *             CLOSED without it.
  *   NO SHRINK a computed size that is not strictly larger is never submitted.
+ *   NO REGROW a volume whose filesystem resize was never requested (tagged
+ *             FS_PENDING_TAG) is not grown again — only the resize is retried.
  *
  * The blast radius is larger than the PVC path's by nature: this is the single
  * disk the entire ec2 deployment runs on, not one claim.
@@ -76,6 +78,15 @@ async function instanceId(): Promise<string> {
 
 /** Records the first-seen size so the ceiling is measured from it, not compounded. */
 export const ORIGINAL_TAG = 'pipeline-builder:autoexpand-original-gib';
+/**
+ * `true` from just before ModifyVolume until the filesystem resize has been
+ * requested. While it is set the volume is NEVER grown again — only the resize
+ * is retried. Without it the Redis cooldown merely deferred the second growth:
+ * once the window passed, a still-firing alert grew a volume whose filesystem
+ * had never been resized, again and again up to the ceiling. Lives on the
+ * volume (CreateTags overwrites, so clearing is `false`, no DeleteTags grant).
+ */
+export const FS_PENDING_TAG = 'pipeline-builder:autoexpand-fs-pending';
 
 export interface NodeDiskAutoExpandConfig {
   enabled: boolean;
@@ -90,6 +101,8 @@ export interface NodeDiskAutoExpandConfig {
 
 export type NodeDiskOutcome =
   | 'expanded'
+  /** A volume left fs-pending by an earlier run had its filesystem resize requested. */
+  | 'fs-resized'
   | 'cooldown'
   | 'at-ceiling'
   | 'disabled'
@@ -120,6 +133,24 @@ export function nextVolumeGi(
   const toGi = Math.min(Math.ceil(currentGi * cfg.stepFactor), Math.floor(ceilingGi));
   if (toGi <= currentGi) return { atCeiling: true, ceilingGi };
   return { toGi };
+}
+
+/**
+ * Run the one fixed resize document against this instance. Returns the SSM
+ * command id. No Parameters: the document resizes a fixed device, so there is
+ * nothing an attacker holding these credentials could inject.
+ */
+async function requestFsResize(cfg: NodeDiskAutoExpandConfig, instance: string): Promise<string | undefined> {
+  const { SSMClient, SendCommandCommand } = await import('@aws-sdk/client-ssm');
+  const ssm = new SSMClient({ region: cfg.region });
+  const sent = await ssm.send(new SendCommandCommand({
+    DocumentName: cfg.resizeDocument,
+    // This instance by id, not a tag match — the same reasoning as the volume
+    // lookup, and it keeps the SSM grant scopable to one instance ARN.
+    InstanceIds: [instance],
+    Comment: 'pipeline-builder: resize data filesystem after EBS growth',
+  }));
+  return sent.Command?.CommandId;
 }
 
 /**
@@ -178,9 +209,25 @@ export async function expandNodeDisk(cfg: NodeDiskAutoExpandConfig): Promise<Nod
 
     const volumeId = volume.VolumeId;
     const currentGi = volume.Size;
+    const tag = (tagKey: string) => volume.Tags?.find((t) => t.Key === tagKey)?.Value;
+    const setTags = (tags: { Key: string; Value: string }[]) =>
+      ec2.send(new CreateTagsCommand({ Resources: [volumeId], Tags: tags }));
+
+    // A previous run grew the volume and never got the filesystem resized: do
+    // NOT grow it again, retry only the resize (resize2fs is idempotent).
+    if (tag(FS_PENDING_TAG) === 'true') {
+      expanded = { volumeId, fromGi: currentGi, toGi: currentGi };
+      await requestFsResize(cfg, self);
+      await setTags([{ Key: FS_PENDING_TAG, Value: 'false' }]);
+      incCounter('node_disk_autoexpand_total', { result: 'fs-resized' });
+      setGauge('node_disk_autoexpand_fs_pending', { volume_id: volumeId }, 0);
+      logger.info('Node disk filesystem resize requested for a previously expanded volume', { volumeId, sizeGi: currentGi });
+      return { outcome: 'fs-resized', ...expanded };
+    }
+
     // First-seen size lives on the volume itself, so the ceiling survives a
     // platform restart and cannot compound off each new size.
-    const originalTag = volume.Tags?.find((t) => t.Key === ORIGINAL_TAG)?.Value;
+    const originalTag = tag(ORIGINAL_TAG);
     const originalGi = Number(originalTag) || currentGi;
 
     const decision = nextVolumeGi(currentGi, originalGi, cfg);
@@ -196,31 +243,33 @@ export async function expandNodeDisk(cfg: NodeDiskAutoExpandConfig): Promise<Nod
       };
     }
 
-    if (!originalTag) {
-      await ec2.send(new CreateTagsCommand({
-        Resources: [volumeId],
-        Tags: [{ Key: ORIGINAL_TAG, Value: String(currentGi) }],
-      }));
-    }
+    // Marked BEFORE the irreversible step, so a crash or a failed resize after
+    // it is remembered on the volume rather than only in this process.
+    await setTags([
+      ...(originalTag ? [] : [{ Key: ORIGINAL_TAG, Value: String(currentGi) }]),
+      { Key: FS_PENDING_TAG, Value: 'true' },
+    ]);
 
-    await ec2.send(new ModifyVolumeCommand({ VolumeId: volumeId, Size: decision.toGi }));
+    try {
+      await ec2.send(new ModifyVolumeCommand({ VolumeId: volumeId, Size: decision.toGi }));
+    } catch (err) {
+      // Nothing grew: clear the marker (best effort) so the next alert expands.
+      await setTags([{ Key: FS_PENDING_TAG, Value: 'false' }]).catch(() => undefined);
+      throw err;
+    }
     // Past this point the volume HAS grown. That is irreversible and billed, and
     // it changes what a failure below means — see the catch.
     expanded = { volumeId, fromGi: currentGi, toGi: decision.toGi };
 
     // The EBS volume is now larger; the filesystem is not. Only root on the
     // instance can fix that, hence the single fixed SSM document.
-    const { SSMClient, SendCommandCommand } = await import('@aws-sdk/client-ssm');
-    const ssm = new SSMClient({ region: cfg.region });
-    const sent = await ssm.send(new SendCommandCommand({
-      DocumentName: cfg.resizeDocument,
-      // This instance by id, not a tag match — the same reasoning as the volume
-      // lookup, and it keeps the SSM grant scopable to one instance ARN.
-      InstanceIds: [self],
-      // No Parameters: the document resizes a fixed device, so there is nothing
-      // an attacker holding these credentials could inject.
-      Comment: 'pipeline-builder: resize data filesystem after EBS growth',
-    }));
+    const commandId = await requestFsResize(cfg, self);
+    // Best effort: a marker left `true` only makes the next run retry the
+    // (idempotent) resize instead of growing — it must not turn this success
+    // into a reported failure.
+    await setTags([{ Key: FS_PENDING_TAG, Value: 'false' }]).catch((err) => {
+      logger.warn('Could not clear the fs-pending marker; the next run will re-request the resize', { volumeId, error: errorMessage(err) });
+    });
 
     incCounter('node_disk_autoexpand_total', { result: 'expanded' });
     setGauge('node_disk_autoexpand_at_ceiling', { volume_id: volumeId }, 0);
@@ -228,7 +277,7 @@ export async function expandNodeDisk(cfg: NodeDiskAutoExpandConfig): Promise<Nod
     // reaching here means the resize was requested, so the alert must resolve
     // rather than stay latched on a condition that has passed.
     setGauge('node_disk_autoexpand_fs_pending', { volume_id: volumeId }, 0);
-    logger.info('Node disk expanded', { volumeId, fromGi: currentGi, toGi: decision.toGi, ssmCommandId: sent.Command?.CommandId });
+    logger.info('Node disk expanded', { volumeId, fromGi: currentGi, toGi: decision.toGi, ssmCommandId: commandId });
     return { outcome: 'expanded', volumeId, fromGi: currentGi, toGi: decision.toGi };
   } catch (err) {
     // The cooldown is released ONLY when the irreversible step did not run.
@@ -244,6 +293,8 @@ export async function expandNodeDisk(cfg: NodeDiskAutoExpandConfig): Promise<Nod
     // window does pass it grows the volume a SECOND time while the filesystem has
     // still never been resized, repeating to the ceiling: paying 4x for a disk
     // that never got bigger, with every attempt logged only as a generic error.
+    // Holding the cooldown only defers that; the FS_PENDING_TAG marker is what
+    // stops it, by turning every later run into a resize-only retry.
     if (!expanded) {
       await redis.del(key).catch(() => undefined);
       incCounter('node_disk_autoexpand_total', { result: 'error' });

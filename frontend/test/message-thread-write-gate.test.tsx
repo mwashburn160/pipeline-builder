@@ -218,3 +218,19 @@ describe('ThreadView in a read-only (impersonation) session', () => {
     expect(screen.queryByText(/replying and attaching files need/i)).not.toBeInTheDocument();
   });
 });
+
+describe('ThreadView delete', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    getThread.mockResolvedValue({ data: { messages: [ROOT] } });
+  });
+
+  it('asks the caller to confirm and stays in the thread — a cancelled delete must not have closed it', async () => {
+    const onDelete = jest.fn<AnyFn>();
+    const onBack = jest.fn<AnyFn>();
+    renderThread(true, { onDelete, onBack });
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete conversation' }));
+    expect(onDelete).toHaveBeenCalledWith('m1');
+    expect(onBack).not.toHaveBeenCalled();
+  });
+});

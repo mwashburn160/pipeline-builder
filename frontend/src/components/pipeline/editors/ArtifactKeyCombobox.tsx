@@ -14,6 +14,12 @@ interface ArtifactKeyComboboxProps {
   disabled?: boolean;
   /** Placeholder text for the input. */
   placeholder?: string;
+  /** Set by a wrapping FormField: its label, error and hint point at the input. */
+  id?: string;
+  'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
+  /** The input's name when no FormField labels it (a row in a list). */
+  'aria-label'?: string;
 }
 
 /**
@@ -29,6 +35,10 @@ export default function ArtifactKeyCombobox({
   options,
   disabled,
   placeholder = 'Type or select artifact key',
+  id,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
+  'aria-label': ariaLabel,
 }: ArtifactKeyComboboxProps) {
   const { open, setOpen, filter, activeIndex, setActiveIndex, wrapperRef, inputRef, handleInputChange, handleKeyDown, dismiss, listboxId, optionId, inputAriaProps } = useCombobox(onChange);
 
@@ -57,6 +67,10 @@ export default function ArtifactKeyCombobox({
         placeholder={placeholder}
         disabled={disabled}
         autoComplete="off"
+        id={id}
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
+        aria-label={ariaLabel}
         className="input w-full"
         {...inputAriaProps}
       />

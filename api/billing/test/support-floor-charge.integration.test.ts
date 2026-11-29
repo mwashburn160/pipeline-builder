@@ -78,6 +78,7 @@ suite('Support size floor charge (real Mongo)', () => {
     interval: 'monthly',
     currentPeriodStart: new Date('2026-11-01T00:00:00Z'),
     currentPeriodEnd: new Date('2026-12-01T00:00:00Z'),
+    billingAnchorDay: 1,
     externalId: 'sub_ext',
     externalCustomerId: 'cus_1',
     addons: ADDONS,
@@ -123,6 +124,39 @@ suite('Support size floor charge (real Mongo)', () => {
     expect((await Subscription.findById(sub._id).lean()).supportFloorCharges).toEqual([]);
     expect((await charge(sub, '2026-11-01')).status).toBe('charged');
     expect(addInvoiceCharge).toHaveBeenCalledTimes(2);
+  });
+
+  it('a claim stranded without a provider reference (crash after the claim) is re-posted under the same key', async () => {
+    const line = expectedLine('monthly');
+    const sub = await seed({ supportFloorCharges: [{ periodKey: '2026-11-01', cents: line.cents, at: new Date(Date.now() - 20 * 60_000) }] });
+    expect(await charge(sub, '2026-11-01')).toEqual({ status: 'charged', cents: line.cents });
+    expect(addInvoiceCharge).toHaveBeenCalledTimes(1);
+    expect(addInvoiceCharge).toHaveBeenCalledWith('cus_1', 'sub_ext', line.cents, line.label, `support-floor-${sub._id}-2026-11-01`);
+    expect((await Subscription.findById(sub._id).lean()).supportFloorCharges)
+      .toEqual([expect.objectContaining({ periodKey: '2026-11-01', providerRef: 'ii_1' })]);
+    // Recorded now: a further redelivery charges nothing.
+    expect((await charge(await Subscription.findById(sub._id), '2026-11-01')).status).toBe('already_charged');
+    expect(addInvoiceCharge).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['still in flight', 60_000],
+    ['past the provider\'s idempotency window', 2 * 24 * 60 * 60_000],
+  ])('a reference-less claim %s is not re-posted', async (_label, ageMs) => {
+    const line = expectedLine('monthly');
+    const sub = await seed({ supportFloorCharges: [{ periodKey: '2026-11-01', cents: line.cents, at: new Date(Date.now() - ageMs) }] });
+    expect(await charge(sub, '2026-11-01')).toEqual({ status: 'already_charged' });
+    expect(addInvoiceCharge).not.toHaveBeenCalled();
+  });
+
+  it('a failed re-post keeps the claim (its age bounds the re-post window) and throws', async () => {
+    const line = expectedLine('monthly');
+    const at = new Date(Date.now() - 20 * 60_000);
+    const sub = await seed({ supportFloorCharges: [{ periodKey: '2026-11-01', cents: line.cents, at }] });
+    addInvoiceCharge.mockRejectedValueOnce(new Error('stripe down'));
+    await expect(charge(sub, '2026-11-01')).rejects.toThrow('stripe down');
+    expect((await Subscription.findById(sub._id).lean()).supportFloorCharges)
+      .toEqual([expect.objectContaining({ periodKey: '2026-11-01', at })]);
   });
 
   it('bills an ANNUAL interval once, at the ten-month figure — never per month', async () => {

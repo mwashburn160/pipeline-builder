@@ -45,6 +45,7 @@ import { bundleSelfServiceAllowed, bundlesEnabled, billingServiceAuth, createBil
 import { priceForInterval, getComboDiscounts } from '../helpers/combo-pricing.js';
 import { recurringDiscountStandingCents } from '../helpers/credit-floor.js';
 import { addonCostCents, evaluateCrossover } from '../helpers/crossover.js';
+import { noLiveApplyClaim } from '../helpers/discount-apply-claim.js';
 import { checkEntitlementOvercap, syncEntitlements } from '../helpers/entitlement-sync.js';
 import { attributeConversion } from '../helpers/offers-outcome.js';
 import { refuseTeamBilling } from '../helpers/root-org-guard.js';
@@ -125,7 +126,9 @@ async function commitAddonChange(args: {
   // saves only `planId`, which does not bump `__v`, so a version-only guard let
   // this commit and push the tier the caller READ over the one the row now holds.
   const committed = await Subscription.findOneAndUpdate(
-    { _id: subscription._id, __v: subscription.__v, planId: subscription.planId, interval: subscription.interval },
+    // ...and not while a floored discount apply holds the row: its floor was
+    // judged on this composition and is committed after a provider round-trip.
+    { _id: subscription._id, __v: subscription.__v, planId: subscription.planId, interval: subscription.interval, ...noLiveApplyClaim() },
     {
       $set: { addons: next, ...(subscription.externalId ? { 'metadata.providerAddonSyncPending': true } : {}) },
       $inc: { __v: 1 },

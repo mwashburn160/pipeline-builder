@@ -227,6 +227,32 @@ describe('charge.refunded', () => {
     expect(mockCreateBillingEvent).not.toHaveBeenCalled();
   });
 
+  it('attributes a resubscribed customer\'s refund to the subscription its INVOICE belongs to', async () => {
+    // cancel→resubscribe leaves two rows on one customer, so the customer alone is
+    // ambiguous — but the charge paid an invoice, and the invoice names its
+    // subscription. Skipping the clawback there let a customer cancel, resubscribe,
+    // take the signup promotion and refund it.
+    const sub = subDoc();
+    mockFindReversalSub.mockResolvedValue({ subscription: null, ambiguous: true });
+    mockInvoicesRetrieve.mockResolvedValueOnce({ id: 'in_r', parent: { subscription_details: { subscription: 'sub_new' } } });
+    mockFindByStripeId.mockResolvedValueOnce(sub);
+    await handleChargeRefunded({ id: 'ch_r', payment_intent: 'pi_r', customer: 'cus_multi', amount: 4900, amount_refunded: 4900 } as any);
+    expect(mockInvoicesRetrieve).toHaveBeenCalledWith('in_r');
+    expect(mockFindByStripeId).toHaveBeenCalledWith('sub_new');
+    expect(mockFindReversalSub).not.toHaveBeenCalled();
+    expect(mockClawback).toHaveBeenCalledWith(sub);
+  });
+
+  it('RE-THROWS a clawback failure so Stripe redelivers (the clawback is idempotent per row)', async () => {
+    // Swallowing it answered 200 and the subscribe-grab-refund defense never ran.
+    mockFindReversalSub.mockResolvedValue({ subscription: subDoc(), ambiguous: false });
+    mockClawback.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      handleChargeRefunded({ id: 'ch_f', payment_intent: 'pi_f', customer: 'cus_1', amount: 4900, amount_refunded: 4900 } as any),
+    ).rejects.toThrow('db down');
+    expect(mockCreateBillingEvent).not.toHaveBeenCalled();
+  });
+
   it('skips the ledger reversal for a charge with no invoice (non-subscription charge)', async () => {
     mockFindReversalSub.mockResolvedValue({ subscription: subDoc(), ambiguous: false });
     await handleChargeRefunded({ id: 'ch_4', payment_intent: null, customer: 'cus_1', amount: 500, amount_refunded: 500 } as any);
@@ -377,6 +403,18 @@ describe('charge.dispute.closed', () => {
     expect(mockRegrant).not.toHaveBeenCalled();
   });
 
+  it('WON for a resubscribed customer re-grants on the subscription its INVOICE belongs to', async () => {
+    mockChargesRetrieve.mockResolvedValue({ id: 'ch_d', payment_intent: 'pi_d', customer: 'cus_multi', amount: 4900 });
+    mockFindReversalSub.mockResolvedValue({ subscription: null, ambiguous: true });
+    const sub = subDoc();
+    mockInvoicesRetrieve.mockResolvedValueOnce({ id: 'in_d', parent: { subscription_details: { subscription: 'sub_new' } } });
+    mockFindByStripeId.mockResolvedValueOnce(sub);
+
+    await handleChargeDisputeClosed({ id: 'dp_n', charge: 'ch_d', amount: 4900, status: 'won' } as any);
+
+    expect(mockRegrant).toHaveBeenCalledWith(sub, 'dp_n');
+  });
+
   it('RE-THROWS a charge-retrieve failure so Stripe redelivers', async () => {
     mockChargesRetrieve.mockRejectedValue(new Error('stripe 503'));
     await expect(handleChargeDisputeClosed({ id: 'dp_x', charge: 'ch_x', amount: 4900, status: 'won' } as any)).rejects.toThrow('stripe 503');
@@ -466,11 +504,10 @@ describe('invoice.voided / invoice.marked_uncollectible', () => {
     expect(mockClawback).not.toHaveBeenCalled();
   });
 
-  it('is fail-soft: a clawback error still records the reversal event', async () => {
+  it('RE-THROWS a clawback error so Stripe redelivers instead of acking a reversal that clawed nothing back', async () => {
     mockFindByStripeId.mockResolvedValue(subDoc());
     mockClawback.mockRejectedValue(new Error('db down'));
-    await handleInvoiceReversal(voidedInvoice() as any, 'invoice_voided');
-    // clawedPromotions defaults to 0 on failure; the event still fires.
-    expect(mockCreateBillingEvent).toHaveBeenCalledWith('org-1', 'subscription_updated', expect.objectContaining({ reason: 'invoice_voided', clawedPromotions: 0 }), 'sub-1');
+    await expect(handleInvoiceReversal(voidedInvoice() as any, 'invoice_voided')).rejects.toThrow('db down');
+    expect(mockCreateBillingEvent).not.toHaveBeenCalled();
   });
 });

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '@/lib/api';
 import type { ApiResponse } from '@/types';
 import type { QueuedRunRequest, RunRequest, RunRequestStatus } from '@/lib/api/domains/pipelines';
-import { ApiError } from '@/lib/api/errors';
+import { isTransient, sleep } from './internal/pollRead';
 import { TERMINAL_RUN_REQUEST_STATUSES, isTerminalExecutionStatus } from '@/lib/pipeline-runners';
 
 /** Poll cadence: 1 s, then ×1.5 up to 5 s between reads. A request the server
@@ -55,22 +55,6 @@ type PollResult =
 /** An execution state a Stop ends in (normalized like `isTerminalExecutionStatus`). */
 function isStoppedExecutionStatus(s: string): boolean {
   return ['stopped', 'canceled', 'cancelled'].includes(s.toLowerCase().replace(/[\s_-]/g, ''));
-}
-
-/** Wait `ms`, or until `signal` aborts. The abort listener is taken back off
- *  when the timer wins: one signal spans every sleep of an hour-long follow. */
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) { resolve(); return; }
-    const onAbort = () => { clearTimeout(t); resolve(); };
-    const t = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
-/** Network errors, 429 and 5xx are worth another read; any other refusal is final. */
-function isTransient(e: unknown): boolean {
-  return !(e instanceof ApiError) || e.statusCode === 429 || e.statusCode >= 500 || e.statusCode === 0;
 }
 
 /**

@@ -122,3 +122,17 @@ describe('StepUpModal — the authenticator path', () => {
     expect(stepUpWithTotp).not.toHaveBeenCalled();
   });
 });
+
+describe('StepUpModal — authenticator code is single-flight', () => {
+  it('a double click on Verify sends the code once (a code is single-use)', async () => {
+    let resolve!: (v: unknown) => void;
+    stepUpWithTotp.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const onConfirmed = await renderModal(factors({ hasTotp: true }));
+    fireEvent.change(codeField(), { target: { value: '123456' } });
+    const verify = screen.getByRole('button', { name: /verify/i });
+    act(() => { fireEvent.click(verify); fireEvent.click(verify); });
+    await act(async () => { resolve({ success: true, data: { stepUpToken: 'totp-token', via: 'totp' } }); });
+    expect(stepUpWithTotp).toHaveBeenCalledTimes(1);
+    expect(onConfirmed).toHaveBeenCalledTimes(1);
+  });
+});

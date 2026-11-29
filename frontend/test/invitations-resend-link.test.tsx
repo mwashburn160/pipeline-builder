@@ -11,7 +11,7 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { mockAuthGuard } from './helpers/pageMocks';
+import { pageToast, mockAuthGuard } from './helpers/pageMocks';
 import InvitationsPage from '../src/components/invitations/InvitationsTab';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
@@ -61,5 +61,15 @@ describe('invitations — resend hands back the new link when no email went out'
     fireEvent.click(await screen.findByRole('button', { name: /^resend$/i }));
     await screen.findByRole('button', { name: /^resend$/i });
     expect(screen.queryByRole('textbox', { name: /invitation link for/i })).not.toBeInTheDocument();
+  });
+
+  it('does not claim "resent" when the email failed — warns and shows the link instead', async () => {
+    resendInvitation.mockResolvedValue({ success: true, data: { expiresAt: '2026-12-08T00:00:00Z', delivery: 'failed', acceptUrl: ACCEPT_URL } });
+    render(<InvitationsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /^resend$/i }));
+    const link = await screen.findByRole('textbox', { name: /invitation link for dev@x\.io/i });
+    expect(link).toHaveValue(ACCEPT_URL);
+    expect(pageToast.success).not.toHaveBeenCalled();
+    expect(pageToast.warning).toHaveBeenCalledWith('Invitation to dev@x.io renewed, but the email could not be sent — share the link below');
   });
 });

@@ -51,6 +51,16 @@ const AUTH_OPTS = { allowOrgHeaderOverride: true } as const;
 const LICENSE_BOUND_MESSAGE = 'This AWS Marketplace subscription is already linked to an organization';
 const ORG_SUBSCRIBED_MESSAGE = 'This organization already has an active subscription';
 
+/** A JSON string parsed (an already-parsed body as is), or undefined when it is not JSON. */
+function parseJson(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Put a consumed registration back after its claim failed to bind. Best
  * effort: a failure here is logged, never allowed to mask the claim's own error.
@@ -115,6 +125,20 @@ export function createMarketplaceRoutes(): Router {
         );
       }
 
+      // A body-supplied orgId is never honored here: this route is
+      // unauthenticated (AWS-redirected) and binding happens later in `claim`
+      // under the caller's authenticated org — accepting an orgId would let
+      // anyone pre-bind a marketplace subscription to an arbitrary org. Refused
+      // before the token is spent at AWS.
+      if (req.body?.orgId) {
+        incCounter('billing_marketplace_resolve_total', { result: 'org-id-rejected' });
+        return sendError(
+          res, 400,
+          'orgId is not accepted on this endpoint',
+          ErrorCode.VALIDATION_ERROR,
+        );
+      }
+
       try {
         const provider = getMarketplaceProvider();
         if (!provider) {
@@ -149,19 +173,6 @@ export function createMarketplaceRoutes(): Router {
           return sendError(
             res, 400,
             'This registration token is not for this product',
-            ErrorCode.VALIDATION_ERROR,
-          );
-        }
-
-        // A body-supplied orgId is never honored here: this route is
-        // unauthenticated (AWS-redirected) and binding happens later in `claim`
-        // under the caller's authenticated org — accepting an orgId would let
-        // anyone pre-bind a marketplace subscription to an arbitrary org.
-        if (req.body?.orgId) {
-          incCounter('billing_marketplace_resolve_total', { result: 'org-id-rejected' });
-          return sendError(
-            res, 400,
-            'orgId is not accepted on this endpoint',
             ErrorCode.VALIDATION_ERROR,
           );
         }
@@ -398,15 +409,15 @@ export function createMarketplaceRoutes(): Router {
       // processing failure doesn't permanently short-circuit SNS's retries.
       let claim: { messageId: string; token: string } | undefined;
       try {
-        // SNS may send text/plain — parse if needed
-        const snsMessage: SNSMessage = typeof req.body === 'string'
-          ? JSON.parse(req.body)
-          : req.body;
+        // SNS may send text/plain — parse if needed. An unparseable body is the
+        // sender's error (400), not ours (500).
+        const parsed = parseJson(req.body) as Partial<SNSMessage> | null | undefined;
 
         // Validate required fields
-        if (!snsMessage.Type || !snsMessage.MessageId || !snsMessage.Signature) {
+        if (!parsed || typeof parsed !== 'object' || !parsed.Type || !parsed.MessageId || !parsed.Signature) {
           return sendError(res, 400, 'Invalid SNS message format', ErrorCode.VALIDATION_ERROR);
         }
+        const snsMessage = parsed as SNSMessage;
 
         // Verify SNS signature
         const isValid = await verifySNSSignature(snsMessage);
@@ -486,7 +497,9 @@ export function createMarketplaceRoutes(): Router {
 
           case 'Notification': {
             // The license-events topic carries the EventBridge event as the Message.
-            const body: unknown = JSON.parse(snsMessage.Message);
+            // A Message that is not JSON can never succeed, so it is acked like any
+            // other non-Marketplace body instead of 500ing into SNS's retries.
+            const body = parseJson(snsMessage.Message);
             if (isMarketplaceEvent(body)) await processMarketplaceEvent(body);
             else logger.warn('SNS notification is not an AWS Marketplace event — ignoring', { messageId: snsMessage.MessageId });
             responseMessage = 'Notification processed';

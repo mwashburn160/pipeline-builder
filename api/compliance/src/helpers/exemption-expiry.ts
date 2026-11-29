@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Exemption expiry: the daily sweep that moves approved exemptions past their
- * `expiresAt` to `expired`, and warns each org before one lapses.
+ * Exemption expiry: the daily sweep that moves approved (and unreviewed pending)
+ * exemptions past their `expiresAt` to `expired`, and warns each org before one
+ * lapses.
  *
  * WHY A SWEEP, when enforcement already ignores a lapsed row at read time
  * (`expiresAt > now` in the active-exemption predicate). Because the STORED
@@ -37,7 +38,7 @@ import {
   type Scheduler,
 } from '@pipeline-builder/api-core';
 import { runWithTenantContext, schema, withTenantTx } from '@pipeline-builder/pipeline-data';
-import { and, eq, gt, isNull, lte } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
 import { inAppChannel } from './notification-channels.js';
 import { config } from '../config.js';
 
@@ -68,15 +69,17 @@ const describeRow = (r: LapsingRow) =>
   `- ${r.entityType} "${r.entityName ?? r.id}" (rule ${r.ruleId})${r.expiresAt ? ` — ${r.expiresAt.toISOString().slice(0, 10)}` : ''}`;
 
 /**
- * Flip approved exemptions whose `expiresAt` has passed to `expired`. One audit
- * row per affected org. Returns the number of rows expired.
+ * Flip approved AND pending exemptions whose `expiresAt` has passed to
+ * `expired`. A pending request that lapsed unreviewed can no longer be approved
+ * (review refuses it) and would otherwise sit `pending` forever. One audit row
+ * per affected org. Returns the number of rows expired.
  */
 export async function expireLapsedExemptions(now: Date = new Date()): Promise<number> {
   const expired = await withTenantTx(async (tx) => tx
     .update(schema.complianceExemption)
     .set({ status: 'expired', updatedBy: SYSTEM_ACTOR_ID, updatedAt: now })
     .where(and(
-      eq(schema.complianceExemption.status, 'approved'),
+      inArray(schema.complianceExemption.status, ['approved', 'pending']),
       lte(schema.complianceExemption.expiresAt, now),
     ))
     .returning({
@@ -143,12 +146,19 @@ export async function warnExpiringExemptions(now: Date = new Date()): Promise<nu
       logger.warn('Exemption expiry warning not delivered; will retry next sweep', { orgId, count: rows.length, error: result.error });
       continue;
     }
-    for (const r of rows) {
-      await withTenantTx(async (tx) => tx
-        .update(schema.complianceExemption)
-        .set({ expiryWarnedAt: now })
-        .where(eq(schema.complianceExemption.id, r.id)));
-    }
+    // One stamp for the org's batch, re-checking the predicate the select
+    // used: an exemption EXTENDED past the horizon while the notice was in
+    // flight (the extension clears the stamp) must stay unwarned, so its new
+    // date is warned in turn.
+    await withTenantTx(async (tx) => tx
+      .update(schema.complianceExemption)
+      .set({ expiryWarnedAt: now })
+      .where(and(
+        inArray(schema.complianceExemption.id, rows.map((r) => r.id)),
+        eq(schema.complianceExemption.status, 'approved'),
+        lte(schema.complianceExemption.expiresAt, horizon),
+        isNull(schema.complianceExemption.expiryWarnedAt),
+      )));
     warned += rows.length;
   }
   return warned;

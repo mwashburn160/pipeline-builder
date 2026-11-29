@@ -13,6 +13,7 @@ import { RetryError } from '@/components/ui/RetryError';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useToast } from '@/components/ui/Toast';
 import { useFetch } from '@/hooks/useFetch';
+import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import { ApiError } from '@/lib/api/errors';
 import type { KeptSetupImageView, PromotionResult } from '@/lib/api/pipeline-security-types';
@@ -41,27 +42,32 @@ export function KeptSetupImagesPanel({ can }: { can: (permission: Permission) =>
     if (!res.success || !res.data) throw new Error(res.message || 'Failed to load kept setup images');
     return res.data.images;
   }, []);
-  const [busy, setBusy] = useState<string | null>(null);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  // The image whose promotion is in flight (one at a time: the mutation's lock).
+  const [busy, setBusy] = useState<string | null>(null);
 
-  const promote = async (img: KeptSetupImageView) => {
-    setBusy(img.id);
-    try {
+  const promoteM = useMutation({
+    fn: async (img: KeptSetupImageView) => {
       const res = await api.promoteKeptSetupImage(img.id);
       if (!res.success || !res.data) throw new Error(res.message || 'Promotion failed');
-      setOutcomes((o) => ({ ...o, [img.id]: { ok: true, result: res.data } }));
-      toast.success(`Promoted ${res.data.plugin.name}@${res.data.plugin.version}`);
+      return res.data;
+    },
+    errorFallback: 'Promotion failed',
+    onSuccess: (result, img) => {
+      setOutcomes((o) => ({ ...o, [img.id]: { ok: true, result } }));
+      toast.success(`Promoted ${result.plugin.name}@${result.plugin.version}`);
       void read.refetch();
-    } catch (err) {
+    },
+    onError: (err, message, img) => {
       const details = err instanceof ApiError ? err.details : undefined;
       const findings = normalizeVulnFindings(details?.findings).map(describeFinding);
-      setOutcomes((o) => ({
-        ...o,
-        [img.id]: { ok: false, code: err instanceof ApiError ? err.code ?? null : null, message: formatError(err, 'Promotion failed'), findings },
-      }));
-    } finally {
-      setBusy(null);
-    }
+      setOutcomes((o) => ({ ...o, [img.id]: { ok: false, code: err instanceof ApiError ? err.code ?? null : null, message, findings } }));
+    },
+  });
+  const promote = async (img: KeptSetupImageView) => {
+    setBusy(img.id);
+    await promoteM.run(img);
+    setBusy(null);
   };
 
   const images = read.data ?? [];
@@ -100,10 +106,11 @@ export function KeptSetupImagesPanel({ can }: { can: (permission: Permission) =>
                     variant="secondary"
                     className="text-xs"
                     onClick={() => void promote(img)}
-                    disabled={!mayModerate || busy !== null}
+                    disabled={!mayModerate || promoteM.pending}
+                    aria-label={`Promote ${img.pluginName}@${img.pluginVersion}`}
                     title={mayModerate ? 'Re-run the current gates and store the version if it passes' : 'Requires plugins:moderate'}
                   >
-                    {busy === img.id ? <LoadingSpinner size="sm" /> : null}
+                    {promoteM.pending && busy === img.id ? <LoadingSpinner size="sm" /> : null}
                     Promote
                   </Button>
                 </div>

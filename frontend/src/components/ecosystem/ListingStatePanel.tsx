@@ -100,6 +100,9 @@ function NeedsAttention({ loading, error, onRetry, flagged, staleOrUnscanned, on
   );
 }
 
+/** Mirrors the slice in api/plugin's ecosystem console `listListings`. */
+const LISTING_CAP = 500;
+
 /**
  * Ecosystem console → Listings (`plugins:moderate`): set a
  * listing's state, yank / unyank versions and deprecate / clear them, with the
@@ -107,9 +110,6 @@ function NeedsAttention({ loading, error, onRetry, flagged, staleOrUnscanned, on
  * unyanking are two-person — they create a request for a second approver.
  * Every write is step-up gated.
  */
-/** Mirrors the slice in api/plugin's ecosystem console `listListings`. */
-const LISTING_CAP = 500;
-
 export function ListingStatePanel({ can }: Props) {
   const toast = useToast();
   const mayModerate = can('plugins:moderate');
@@ -241,7 +241,7 @@ export function ListingStatePanel({ can }: Props) {
                         href={pluginPagePath(l.publisherHandle, l.name)}
                         className="action-link inline-flex items-center gap-1 text-xs"
                         target="_blank"
-                        rel="noopener"
+                        rel="noopener noreferrer"
                       >
                         <Globe className="w-3.5 h-3.5" aria-hidden /> Public page
                       </Link>

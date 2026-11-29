@@ -5,6 +5,7 @@ import { RoleEditorModal } from '@/components/roles/RoleEditorModal';
 import { useFetch } from '@/hooks/useFetch';
 import { usePagination } from '@/hooks/usePagination';
 import { useDelete } from '@/hooks/useDelete';
+import { useMutation } from '@/hooks/useMutation';
 import { AccessDenied } from '@/components/ui/AccessDenied';
 import { useFormState } from '@/hooks/useFormState';
 import { useToast } from '@/components/ui/Toast';
@@ -98,7 +99,6 @@ export default function RolesTab() {
   // Remove confirmation — carries the Role + member so the warning can name
   // the exact consequence (revokes org-admin / platform-admin).
   const [removeTarget, setRemoveTarget] = useState<{ role: OrganizationRole; member: OrganizationRole['members'][number] } | null>(null);
-  const [removeLoading, setRemoveLoading] = useState(false);
 
   // Role-based UI: a Role that grants platform admin (Superadmins) can only be
   // managed by an existing platform admin; org admins manage the rest.
@@ -140,21 +140,27 @@ export default function RolesTab() {
     });
   };
 
-  const handleRemove = async () => {
-    if (!orgId || !removeTarget) return;
-    const { role, member } = removeTarget;
-    setRemoveLoading(true);
-    try {
-      const res = await api.removeRoleMember(orgId, role.id, member.id);
+  // A `useMutation`: a double click on Remove sends one removal, and a step-up
+  // refusal goes to the global dialog instead of an error toast.
+  const remove = useMutation({
+    fn: async (target: NonNullable<typeof removeTarget>) => {
+      const res = await api.removeRoleMember(orgId!, target.role.id, target.member.id);
       if (!res.success) throw new Error(res.message || 'Failed to remove from role');
+    },
+    scopeKey: orgId,
+    errorFallback: 'Failed to remove from role',
+    toast: { error: true },
+    onSuccess: (_r, { role, member }) => {
       toast.success(`Removed ${member.username} from ${role.name}`);
       setRemoveTarget(null);
       void fetchRoles();
-    } catch (err) {
-      toast.error(formatError(err, 'Failed to remove from role'));
-    } finally {
-      setRemoveLoading(false);
-    }
+    },
+    onStepUpResumed: () => { setRemoveTarget(null); void fetchRoles(); },
+  });
+  const removeLoading = remove.pending;
+  const handleRemove = async () => {
+    if (!orgId || !removeTarget) return;
+    await remove.run(removeTarget);
   };
 
   // Create / edit a custom Role. `editorRole === null` = create;

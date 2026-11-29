@@ -85,7 +85,10 @@ export function Tooltip({ content, children, delay = 300, multiline = false, cla
     else setSide('right'); // best effort — clipping is unavoidable
   }, [visible]);
 
+  // One pending timer at a time: hover and focus often arrive together, and an
+  // orphaned first timer would still pop the bubble after both had left.
   const show = () => {
+    clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => setVisible(true), delay);
   };
 
@@ -97,6 +100,8 @@ export function Tooltip({ content, children, delay = 300, multiline = false, cla
   const sideClasses = SIDE_CLASSES[side];
 
   return (
+    // Listens for its trigger's hover/focus/Escape; the wrapper itself is not a control.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <span
       ref={wrapperRef}
       className={`relative inline-flex${className ? ` ${className}` : ''}`}
@@ -104,6 +109,14 @@ export function Tooltip({ content, children, delay = 300, multiline = false, cla
       onMouseLeave={hide}
       onFocus={show}
       onBlur={hide}
+      // Dismissible without moving the pointer or focus (WCAG 1.4.13). Only a
+      // SHOWING tooltip takes the key, so an enclosing dialog still closes on
+      // the next Escape.
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !visible) return;
+        e.stopPropagation();
+        hide();
+      }}
       aria-describedby={visible ? tooltipId : undefined}
     >
       {children}

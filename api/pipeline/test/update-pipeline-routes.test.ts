@@ -26,7 +26,7 @@ jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
 // Registered? (the freeze rule) — no pipeline here is.
 const mockFindRegistration = jest.fn(async (..._a: unknown[]): Promise<unknown> => null);
 jest.unstable_mockModule('../src/services/pipeline-registry-service.js', () => ({
-  pipelineRegistryService: { findByPipelineId: (...a: unknown[]) => mockFindRegistration(...a) },
+  pipelineRegistryService: { findByPipelineId: (...a: unknown[]) => mockFindRegistration(...a), deployInFlight: async () => false },
 }));
 
 const mockFindById = jest.fn<AnyFn>();

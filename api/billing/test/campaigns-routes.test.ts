@@ -132,6 +132,13 @@ describe('POST /admin/campaigns', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
+  it('answers 409 (not a 500) when a concurrent create of the same slug wins the unique key', async () => {
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
+    await call(handler('post', '/admin/campaigns'), { body: { id: 'summer26', name: 'Summer' } });
+    expect(mockSendError).toHaveBeenCalledWith({}, 409, "Campaign 'summer26' already exists", 'DUPLICATE_ENTRY');
+    expect(mockRecordAudit).not.toHaveBeenCalled();
+  });
+
   it('refuses an inverted window', async () => {
     await call(handler('post', '/admin/campaigns'), { body: { id: 'x', name: 'X', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-11-01T00:00:00Z' } });
     expect(mockSendBadRequest).toHaveBeenCalledWith({}, 'startsAt must be before endsAt', 'VALIDATION_ERROR');

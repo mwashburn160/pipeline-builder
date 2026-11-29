@@ -356,9 +356,7 @@ export abstract class SessionClient {
    */
   setOrganizationId(orgId: string) {
     this.organizationId = orgId;
-    if (typeof window !== 'undefined') {
-      try { localStorage.setItem('organizationId', orgId); } catch { /* localStorage may be unavailable */ }
-    }
+    writeStore('local', 'organizationId', orgId);
   }
 
   /**

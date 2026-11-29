@@ -8,6 +8,7 @@ import { catalogDisplayValue } from '@/components/plugin/CatalogFieldEditor';
 import { TrustTierBadge } from '@/components/public-directory/TrustTierBadge';
 import { CATALOG_FIELD_LABELS, CATALOG_SOURCE_LABELS } from '@/lib/plugin-catalog';
 import { diffLines } from '@/lib/line-diff';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { Section } from './ReviewSection';
 import type { AddedRemoved, ReviewDiff } from '@/types/ecosystem';
 
@@ -188,7 +189,7 @@ export function ReviewDiffView({ review }: { review: ReviewDiff }) {
           <p className="text-xs">
             Critical {count(review.vuln.previous?.critical)} to {count(review.vuln.current.critical)}, high{' '}
             {count(review.vuln.previous?.high)} to {count(review.vuln.current.high)}.
-            {' '}{review.vuln.current.scannedAt ? `Scanned ${new Date(review.vuln.current.scannedAt).toLocaleString()}.` : 'Not scanned.'}
+            {' '}{review.vuln.current.scannedAt ? `Scanned ${formatDateTime(review.vuln.current.scannedAt)}.` : 'Not scanned.'}
           </p>
           {(review.vuln.newCritical > 0 || review.vuln.newHigh > 0) && (
             <p className="text-xs font-medium text-danger-strong">
@@ -232,7 +233,7 @@ export function ReviewDiffView({ review }: { review: ReviewDiff }) {
       <Section title="Publisher history">
         <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
           <TrustTierBadge tier={review.publisherHistory.tier} />
-          <span>Since {new Date(review.publisherHistory.createdAt).toLocaleDateString()}</span>
+          <span>Since {formatDate(review.publisherHistory.createdAt)}</span>
           <span>{review.publisherHistory.listings} listings</span>
           <span>{review.publisherHistory.approved} approved</span>
           <span>{review.publisherHistory.rejected} rejected</span>

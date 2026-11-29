@@ -27,7 +27,8 @@ const PAD = { top: 8, right: 8, bottom: 18, left: 32 };
 export function StackedBarPanel({ queryKey, title, span = 12, groupBy = 'event' }: StackedBarPanelProps) {
   const { data, loading, error } = useObservabilityLogs(queryKey);
   const series: DataSeries[] = (data && 'series' in data) ? data.series : [];
-  const empty = !loading && !error && series.length === 0;
+  // Series that carry no samples are no data too — not a chart of zero bars.
+  const empty = !loading && !error && series.every((s) => s.values.length === 0);
 
   if (empty || loading || error) {
     return <Panel title={title} span={span} loading={loading} error={error} empty={empty}>{null}</Panel>;
@@ -114,7 +115,7 @@ export function StackedBarPanel({ queryKey, title, span = 12, groupBy = 'event' 
       {/* Legend (deduped across all series — bar colors map per-series index). */}
       <div className="flex flex-wrap gap-3 mt-2 text-xs text-fg-muted">
         {series.map((s, i) => (
-          <span key={s.labels[groupBy] ?? `series-${i}`} className="inline-flex items-center gap-1.5">
+          <span key={i} className="inline-flex items-center gap-1.5">
             <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: cyclic(SERIES_COLORS, i) }} />
             {s.labels[groupBy] ?? `series ${i + 1}`}
           </span>
@@ -128,8 +129,8 @@ export function StackedBarPanel({ queryKey, title, span = 12, groupBy = 'event' 
           <tr><th scope="col">Series</th><th scope="col">Total</th></tr>
         </thead>
         <tbody>
-          {totals.map((t) => (
-            <tr key={t.label}><td>{t.label}</td><td>{t.total}</td></tr>
+          {totals.map((t, i) => (
+            <tr key={i}><td>{t.label}</td><td>{t.total}</td></tr>
           ))}
         </tbody>
       </table>

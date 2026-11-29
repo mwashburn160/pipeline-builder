@@ -7,6 +7,7 @@ import api from '@/lib/api';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { RetryError } from '@/components/ui/RetryError';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { useFetch } from '@/hooks/useFetch';
@@ -74,6 +75,8 @@ export function StorageReclaimCard() {
   const canRead = can('plugins:read');
   const canManage = can('plugins:write');
   const [pruning, setPruning] = useState<string | null>(null);
+  /** The version awaiting confirmation: retiring deletes its image for good. */
+  const [confirming, setConfirming] = useState<ReclaimCandidate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { data, loading, error: loadError, refetch } = useFetch<StorageReclaimPlan | null>(
     async (signal) => (await api.getStorageReclaim({ signal })).data ?? null,
@@ -81,7 +84,9 @@ export function StorageReclaimCard() {
     { enabled: canRead },
   );
 
-  if (!canRead || loading) return null;
+  // Only the FIRST read hides the card: the re-read after a retire keeps the
+  // list (and any refusal message) on screen.
+  if (!canRead || (loading && !data)) return null;
   // A failed read is reported, never rendered as an empty list: "nothing to
   // free" is the opposite of "we could not look".
   if (loadError) {
@@ -164,7 +169,7 @@ export function StorageReclaimCard() {
                     variant="ghost"
                     size="sm"
                     disabled={pruning !== null}
-                    onClick={() => void prune(c)}
+                    onClick={() => setConfirming(c)}
                     className="shrink-0 text-danger-strong"
                     aria-label={`Retire ${c.pluginName ?? c.repo} ${c.tag}`}
                   >
@@ -181,6 +186,22 @@ export function StorageReclaimCard() {
           );
         })}
       </ul>
+
+      {confirming && (
+        <ConfirmDialog
+          title={`Retire ${confirming.pluginName ?? confirming.repo} ${confirming.tag}?`}
+          confirmLabel="Retire version"
+          tone="danger"
+          loading={pruning !== null}
+          onConfirm={() => { const c = confirming; void prune(c).finally(() => setConfirming(null)); }}
+          onCancel={() => setConfirming(null)}
+        >
+          <p className="text-sm text-fg-muted">
+            This deletes the version&apos;s image from the registry and frees {confirming.marginalLabel}.
+            It cannot be undone — a pipeline that needs this version later would need it published again.
+          </p>
+        </ConfirmDialog>
+      )}
     </Card>
   );
 }

@@ -545,6 +545,9 @@ describe('StakeholderReportStore', () => {
       expect(tx.of('select')[2].whereSql()).toContain('"org_id"');
       expect(tx.of('select')[2].whereSql()).toContain('"status"');
       expect(tx.of('select')[3].whereSql()).toContain('"org_id"');
+      // A soft-deleted definition's links are revoked by a SECOND statement after
+      // the delete; the owner read must not resolve one that statement missed.
+      expect(tx.of('select')[3].whereSql()).toContain('"deleted_at"');
     });
 
     /**

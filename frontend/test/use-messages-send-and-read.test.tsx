@@ -126,3 +126,23 @@ describe('useMessages().deleteMessage', () => {
     expect(result.current.error).toBe('Delete refused');
   });
 });
+
+describe('useMessages().loadMore', () => {
+  it('a second call in the same render does not fetch the same page again', async () => {
+    getMessages.mockResolvedValueOnce({
+      data: { messages: [row('m-1'), row('m-2')], pagination: { total: 4, hasMore: true } },
+    });
+    const { result } = renderHook(() => useMessages('org-1'));
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    getMessages.mockClear();
+    getMessages.mockResolvedValue({ data: { messages: [row('m-3'), row('m-4')], pagination: { total: 4, hasMore: false } } });
+
+    // Two clicks before `loadingMore` re-renders the button disabled.
+    await act(async () => {
+      const first = result.current.loadMore;
+      await Promise.all([first(), first()]);
+    });
+    expect(getMessages).toHaveBeenCalledTimes(1);
+    expect(result.current.messages.map((m) => m.id)).toEqual(['m-1', 'm-2', 'm-3', 'm-4']);
+  });
+});

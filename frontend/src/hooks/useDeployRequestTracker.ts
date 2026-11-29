@@ -6,7 +6,7 @@ import { RUN_REQUEST_TTL_MS } from '@pipeline-builder/api-core/pipeline-runners'
 import api from '@/lib/api';
 import type { ApiResponse } from '@/types';
 import type { DeployRequestDto, QueuedDeployDto } from '@/lib/api/domains/pipelines';
-import { ApiError } from '@/lib/api/errors';
+import { isTransient, sleep } from './internal/pollRead';
 import { isFinishedDeployStatus } from '@/lib/pipeline-deploys';
 
 /**
@@ -29,20 +29,6 @@ export const DEPLOY_POLL = {
 export type DeployPollResult =
   | { kind: 'settled'; deploy: DeployRequestDto }
   | { kind: 'lost'; error: unknown; deploy: DeployRequestDto | null };
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) { resolve(); return; }
-    const onAbort = () => { clearTimeout(t); resolve(); };
-    const t = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
-/** Network errors, 429 and 5xx are worth another read; any other refusal is final. */
-function isTransient(e: unknown): boolean {
-  return !(e instanceof ApiError) || e.statusCode === 429 || e.statusCode >= 500 || e.statusCode === 0;
-}
 
 /** When the page stops waiting for `d` (ms since epoch), or null when unknown. */
 function giveUpAt(d: DeployRequestDto | null): number | null {

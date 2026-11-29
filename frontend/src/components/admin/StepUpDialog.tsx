@@ -110,9 +110,7 @@ function optionLabel(option: ReauthProvider): string {
 export function StepUpDialog({ action, title, details, onConfirmed, requireStrongFactor = false, confirmDisabledReason = null, onClose }: StepUpModalProps) {
   const [password, setPassword] = useState('');
   const [pendingProvider, setPendingProvider] = useState<string | null>(null);
-  const [passkeyPending, setPasskeyPending] = useState(false);
   const [totpCode, setTotpCode] = useState('');
-  const [totpPending, setTotpPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The control the dialog opens on. Which one that is isn't known until the
   // account's factors arrive — a TOTP-only account has no password field at all
@@ -139,8 +137,10 @@ export function StepUpDialog({ action, title, details, onConfirmed, requireStron
     onClose();
   }, [onConfirmed, onClose]);
 
-  // The password path. (Passkey / TOTP / provider ceremonies keep their own
-  // pending flags: each waits on a browser prompt or popup, not just a write.)
+  // Each confirm path is a `useMutation`, so its lock is synchronous: a double
+  // click cannot send a single-use code twice or start a second passkey
+  // ceremony while the first prompt is up. (The provider round trip keeps its
+  // own pending id: it waits on a popup with an abort the Cancel button owns.)
   const passwordConfirm = useMutation({
     fn: async (pw: string) => {
       const res = await api.stepUpVerify(pw);
@@ -162,39 +162,36 @@ export function StepUpDialog({ action, title, details, onConfirmed, requireStron
     await runPasswordConfirm(password);
   }, [password, runPasswordConfirm, confirmDisabledReason]);
 
+  const passkeyConfirm = useMutation({
+    fn: async () => { await finish(await stepUpWithPasskey()); },
+    // A dismissed browser prompt is a cancel, not a failure — say nothing.
+    formatError: (err) => webauthnErrorMessage(err, 'Could not confirm with that passkey') ?? '',
+    onError: (_err, message) => setError(message || null),
+  });
+  const { run: runPasskeyConfirm, pending: passkeyPending } = passkeyConfirm;
   const handlePasskey = useCallback(async () => {
-    setPasskeyPending(true);
     setError(null);
-    try {
-      await finish(await stepUpWithPasskey());
-    } catch (err) {
-      // A dismissed browser prompt is a cancel, not a failure — say nothing.
-      setError(webauthnErrorMessage(err, 'Could not confirm with that passkey'));
-    } finally {
-      setPasskeyPending(false);
-    }
-  }, [finish]);
+    await runPasskeyConfirm();
+  }, [runPasskeyConfirm]);
 
+  const totpConfirm = useMutation({
+    fn: async (code: string) => {
+      const res = await api.stepUpWithTotp(code);
+      if (!res.success || !res.data?.stepUpToken) throw new Error(res.message || 'Verification failed');
+      await finish(res.data.stepUpToken);
+    },
+    // The server's wording is specific (wrong code vs. locked out); showing it
+    // verbatim beats re-deriving a message the backend may disagree with.
+    errorFallback: 'Could not confirm with that code',
+    onError: (_err, message) => setError(message),
+  });
+  const { run: runTotpConfirm, pending: totpPending } = totpConfirm;
   const handleTotp = useCallback(async () => {
     const code = totpCode.trim();
     if (!code) { setError('Enter the code from your authenticator app'); return; }
-    setTotpPending(true);
     setError(null);
-    try {
-      const res = await api.stepUpWithTotp(code);
-      if (res.success && res.data?.stepUpToken) {
-        await finish(res.data.stepUpToken);
-      } else {
-        setError(res.message || 'Verification failed');
-      }
-    } catch (err) {
-      // The server's wording is specific (wrong code vs. locked out); showing it
-      // verbatim beats re-deriving a message the backend may disagree with.
-      setError(formatError(err, 'Could not confirm with that code'));
-    } finally {
-      setTotpPending(false);
-    }
-  }, [totpCode, finish]);
+    await runTotpConfirm(code);
+  }, [totpCode, runTotpConfirm]);
 
   const handleProvider = useCallback(async (option: ReauthProvider) => {
     const controller = new AbortController();

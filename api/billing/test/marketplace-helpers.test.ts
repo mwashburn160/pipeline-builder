@@ -91,6 +91,7 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock());
 
 const {
   verifySNSSignature,
+  confirmSNSSubscription,
 } = await import('../src/helpers/marketplace-helpers.js');
 type SNSMessage = import('../src/helpers/marketplace-helpers.js').SNSMessage;
 
@@ -189,5 +190,22 @@ describe('verifySNSSignature', () => {
       SigningCertURL: 'not a url',
     });
     expect(result).toBe(false);
+  });
+});
+
+describe('confirmSNSSubscription', () => {
+  it('fetches an https SubscribeURL on the SNS host', async () => {
+    await expect(confirmSNSSubscription('https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&Token=t')).resolves.toBeUndefined();
+  });
+
+  // Signed and topic-checked, but the URL is still a server-side GET: pin it to
+  // SNS like the signing cert, so it can never be pointed at an internal host.
+  it.each([
+    'http://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription',
+    'https://evil.com/?Action=ConfirmSubscription',
+    'https://169.254.169.254/latest/meta-data/',
+    'not a url',
+  ])('refuses %s without fetching it', async (url) => {
+    await expect(confirmSNSSubscription(url)).rejects.toThrow('SubscribeURL');
   });
 });

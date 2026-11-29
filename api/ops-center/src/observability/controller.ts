@@ -62,6 +62,9 @@ const AUDIT_PAGE = { def: 50, max: 500 };
 /** Most queries one batch may carry — a dashboard's panel count, with headroom. */
 const MAX_BATCH_QUERIES = 50;
 
+/** Most matchers one silence may carry (a real silence has a handful). */
+const MAX_SILENCE_MATCHERS = 32;
+
 /** Mirrors `PLATFORM_INTERNAL.auditActivity`'s per-filter limit. */
 const AUDIT_VAR_MAX_LENGTH = 256;
 const INVALID_RANGE = "Invalid range — must be one of '1h', '6h', '24h'";
@@ -388,6 +391,10 @@ export const observabilitySilenceCreate = withController('Observability silence 
     sendError(res, 400, 'matchers[] is required');
     return;
   }
+  if (body.matchers.length > MAX_SILENCE_MATCHERS) {
+    sendError(res, 400, `At most ${MAX_SILENCE_MATCHERS} matchers per silence`);
+    return;
+  }
   if (typeof body.durationMs !== 'number' || body.durationMs <= 0 || body.durationMs > 7 * 24 * 60 * 60 * 1000) {
     sendError(res, 400, 'durationMs is required and must be 1ms..7d');
     return;
@@ -403,7 +410,7 @@ export const observabilitySilenceCreate = withController('Observability silence 
   // user-input attack surface).
   const cleanedMatchers: Array<{ name: string; value: string; isRegex: boolean; isEqual: boolean }> = [];
   for (const m of body.matchers) {
-    if (!isReasonableString(m.name, 128) || !isReasonableString(m.value, 256)) {
+    if (!m || !isReasonableString(m.name, 128) || !isReasonableString(m.value, 256)) {
       sendError(res, 400, 'Each matcher needs a 1..128 char name and 1..256 char value');
       return;
     }
@@ -422,12 +429,14 @@ export const observabilitySilenceCreate = withController('Observability silence 
       sendError(res, 400, 'organizationId is required for non-sysadmin silences');
       return;
     }
-    const orgMatcher = cleanedMatchers.find(m => m.name === 'org_id');
-    if (orgMatcher && orgMatcher.value !== orgId) {
+    // EVERY org_id matcher must name the caller's org: a second one naming
+    // another org would make the silence "owned" by that org too.
+    const orgMatchers = cleanedMatchers.filter(m => m.name === 'org_id');
+    if (orgMatchers.some(m => m.value !== orgId)) {
       forbid(req, res, 'org-scope', 'You can only silence alerts in your own organization');
       return;
     }
-    if (!orgMatcher) cleanedMatchers.push({ name: 'org_id', value: orgId, isRegex: false, isEqual: true });
+    if (orgMatchers.length === 0) cleanedMatchers.push({ name: 'org_id', value: orgId, isRegex: false, isEqual: true });
   }
 
   const now = new Date();

@@ -31,7 +31,7 @@ export function BulkSelectionBanner({ count, noun, actionLabel, onClear, onActio
         <strong>{count}</strong> {noun}{count === 1 ? '' : 's'} selected
       </span>
       <div className="flex items-center gap-2">
-        <button onClick={onClear} className="action-link text-sm">Clear</button>
+        <button type="button" onClick={onClear} className="action-link text-sm">Clear</button>
         <Button
           variant="danger"
           onClick={onAction}
@@ -66,7 +66,7 @@ export function BulkResultSummary({ failed, errors, children, onDismiss }: BulkR
         </ul>
       )}
       {onDismiss && (
-        <button onClick={onDismiss} className="mt-1 text-xs underline">Dismiss</button>
+        <button type="button" onClick={onDismiss} className="mt-1 text-xs underline">Dismiss</button>
       )}
     </div>
   );

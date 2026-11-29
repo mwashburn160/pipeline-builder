@@ -34,15 +34,15 @@ import { Router } from 'express';
 import type { RequestHandler } from 'express';
 import { v7 as uuid } from 'uuid';
 
-import { compliancePreflight, queuePluginBuild } from '../helpers/build-submission.js';
 import { resolveBuildShape } from '../helpers/build-shape.js';
-import { getOrgTier } from '../queue/connections.js';
+import { compliancePreflight, queuePluginBuild } from '../helpers/build-submission.js';
 import { BUILD_TEMP_ROOT } from '../helpers/docker-build.js';
 import { enforceNameShadowingPolicy } from '../helpers/name-shadowing-gate.js';
 import { createBuildJobData } from '../helpers/plugin-helpers.js';
 import { pluginIdentityProblem } from '../helpers/plugin-identity.js';
 import { validateBuildArgs } from '../helpers/plugin-spec.js';
 import { admitBuildOnCredits } from '../queue/build-credits.js';
+import { getOrgTier } from '../queue/connections.js';
 import { deletePluginArtifact, pluginArtifactKey, putPluginArtifact } from '../services/plugin-artifact-storage.js';
 import { pluginService } from '../services/plugin-service.js';
 

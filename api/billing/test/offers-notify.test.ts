@@ -137,4 +137,13 @@ describe('money', () => {
   it('pads a single-digit remainder', () => {
     expect(money(1205)).toBe('$12.05');
   });
+
+  it('quotes the billing currency, not a hard-coded dollar sign', () => {
+    expect(money(1199, 'eur')).toBe('€11.99');
+    expect(money(30_000, 'cad')).toBe('CA$300');
+  });
+
+  it('keeps the sign of a negative amount under one unit', () => {
+    expect(money(-50)).toBe('-$0.50');
+  });
 });

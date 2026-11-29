@@ -139,4 +139,40 @@ describe('useCopyToClipboard', () => {
     act(() => { jest.advanceTimersByTime(500); });
     await waitFor(() => expect(result.current.state).toBe('idle'));
   });
+
+  it('schedules no reset after unmounting mid-write', async () => {
+    let finish: () => void = () => undefined;
+    mockClipboard({ writeText: () => new Promise<void>((r) => { finish = r; }) });
+    const { result, unmount } = renderHook(() => useCopyToClipboard(1500));
+
+    let pending: Promise<void> = Promise.resolve();
+    act(() => { pending = result.current.copy('x'); });
+    unmount();
+    const setSpy = jest.spyOn(global, 'setTimeout');
+    await act(async () => { finish(); await pending; });
+
+    // Cleanup already ran: a timer started now would never be cleared.
+    expect(setSpy.mock.calls.filter(([, ms]) => ms === 1500)).toHaveLength(0);
+    setSpy.mockRestore();
+  });
+
+  it('overlapping copies reset 1s after the LAST write lands', async () => {
+    const finishers: Array<() => void> = [];
+    mockClipboard({ writeText: () => new Promise<void>((r) => { finishers.push(r); }) });
+    const { result } = renderHook(() => useCopyToClipboard(1000));
+
+    let a: Promise<void> = Promise.resolve();
+    let b: Promise<void> = Promise.resolve();
+    act(() => { a = result.current.copy('a'); });
+    act(() => { b = result.current.copy('b'); });
+    await act(async () => { finishers[0]!(); await a; });
+    act(() => { jest.advanceTimersByTime(600); });
+    await act(async () => { finishers[1]!(); await b; });
+
+    // The first write's timer must not cut the second's feedback short.
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(result.current.state).toBe('copied');
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(result.current.state).toBe('idle');
+  });
 });

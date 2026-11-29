@@ -68,6 +68,28 @@ describe('chunkMarkdown', () => {
     expect(chunks[0].text).toContain('pb deploy');
   });
 
+  it('closes a fence only on the SAME marker, so a ~~~ line inside ``` does not reopen headings', () => {
+    const md = [
+      '# Shell',
+      '```text',
+      '~~~',
+      '# still a comment',
+      '```',
+      'after',
+    ].join('\n');
+    const chunks = chunkMarkdown(md, { id: 'shell.md' });
+    expect(chunks.map((c) => c.title)).toEqual(['Shell']);
+    expect(chunks[0].text).toContain('# still a comment');
+  });
+
+  it('strips CRLF front-matter and does not keep a carriage return in titles', () => {
+    const md = '---\r\ntitle: x\r\n---\r\n# Title\r\nbody\r\n';
+    const chunks = chunkMarkdown(md, { id: 'crlf.md' });
+    expect(chunks.map((c) => c.title)).toEqual(['Title']);
+    expect(chunks[0].text).not.toContain('title: x');
+    expect(chunks[0].text).not.toContain('\r');
+  });
+
   it('gives non-Latin headings distinct positional anchors', () => {
     const md = '# デプロイ\nfirst\n\n# 設定\nsecond\n\n# 🚀\nthird\n\n# Real Heading\nfourth';
     const ids = chunkMarkdown(md, { id: 'ja.md' }).map((c) => c.id);

@@ -13,7 +13,7 @@ import {
   type TestSigningKey,
 } from '@pipeline-builder/api-core/testing';
 import jwt from 'jsonwebtoken';
-import { apiCoreMock } from './helpers/mock-api-core.js';
+import { apiCoreMock, loggerMock } from './helpers/mock-api-core.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const privateKeyPem = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
@@ -29,7 +29,9 @@ const mockPost = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
 // ESM module mocks must be registered with jest.unstable_mockModule BEFORE the
 // module under test is (dynamically) imported.
-jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock());
+// One logger for the resolver, so a test can read what it logged.
+const resolverLogger = loggerMock();
+jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({ createLogger: () => resolverLogger }));
 
 jest.unstable_mockModule('axios', () => ({
   default: { post: (...args: unknown[]) => mockPost(...args) },
@@ -359,6 +361,21 @@ describe('resolveIdentity — platform-user path', () => {
   it('returns null when platform call throws', async () => {
     mockPost.mockRejectedValueOnce(new Error('ECONNREFUSED'));
     await expect(resolveIdentityWithPlatform('user@acme.com', 'pw')).resolves.toBeNull();
+  });
+
+  it('never logs the raw login identifier (an email — or a password pasted into the username field)', async () => {
+    mockPost.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    await resolveIdentityWithPlatform('Victim@Acme.com', 'pw');
+    mockPost.mockResolvedValueOnce({ status: 200, data: { success: true, data: { mfaRequired: true, challengeId: 'c' } } });
+    await resolveIdentityWithPlatform('Victim@Acme.com', 'pw');
+    mockPost.mockResolvedValueOnce({ status: 200, data: { unexpected: true } });
+    await resolveIdentityWithPlatform('Victim@Acme.com', 'pw');
+
+    const logged = JSON.stringify((resolverLogger.warn as jest.Mock).mock.calls);
+    expect(logged).not.toMatch(/victim@acme\.com/i);
+    // Still correlatable: the same hashed handle the /token audit row carries.
+    const { usernameHash } = await import('../src/services/auth-resolver.js');
+    expect(logged).toContain(usernameHash('Victim@Acme.com'));
   });
 
   it('returns null when JWT from platform is missing organizationId', async () => {

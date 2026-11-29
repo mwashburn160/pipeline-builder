@@ -999,7 +999,7 @@ const CONTROLS: Control[] = [
           warnings: [], advisories: [],
         }], policy: {} },
       },
-      find: button(/^approve$/i),
+      find: button(/^approve installing acme\/tf$/i),
     },
   },
   {

@@ -13,9 +13,8 @@ import { useFetch } from '@/hooks/useFetch';
 import type {
   CalendarDay, DeploymentCalendarReport, ProductionDeployOutcome, RunnerReliabilityReport,
 } from '@/lib/api/domains/reporting-delivery';
-import { ExportCSVButton, ReportEmpty, SectionCardSkeleton, SectionHeading, StatCardSkeleton, fmtDate } from '../ReportHelpers';
+import { ExportCSVButton, ReportEmpty, SectionCardSkeleton, SectionHeading, StatCardSkeleton, fmtDate, fmtWait, periodLabel } from '../ReportHelpers';
 import { useReportBucketing, type SharedFilters, type TabDataStatus } from '../useReportData';
-import { fmtSeconds } from './SecurityTab';
 
 interface DeliveryTabProps {
   filters: SharedFilters;
@@ -24,8 +23,6 @@ interface DeliveryTabProps {
   onStatus: (status: TabDataStatus) => void;
 }
 
-/** The bucket label without the midnight time part. */
-const periodLabel = (p: string) => p.replace(/ 00:00:00$/, '');
 const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
 
 const OUTCOME_LABEL: Record<ProductionDeployOutcome, string> = {
@@ -115,7 +112,7 @@ export function RunnerPanel({ loading, data }: { loading: boolean; data: RunnerR
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard variant="detailed" label="Run requests" value={totals.requests} sub={`${totals.started} started · ${totals.pending} pending`} />
             <StatCard variant="detailed" label="Failure rate" value={pct(totals.failureRatePct)} sub={`${totals.failed} failed · ${totals.expired} expired · ${totals.refused} refused`} />
-            <StatCard variant="detailed" label="Median time to start" value={fmtSeconds(latency.medianSeconds)} sub={`p90 ${fmtSeconds(latency.p90Seconds)} · n = ${latency.n}`} />
+            <StatCard variant="detailed" label="Median time to start" value={fmtWait(latency.medianSeconds)} sub={`p90 ${fmtWait(latency.p90Seconds)} · n = ${latency.n}`} />
             <StatCard variant="detailed" label="Runners" value={runners.length} sub={`${runners.filter((r) => r.health === 'unreachable').length} unreachable`} />
           </div>
           <Card className="mt-4 overflow-x-auto">

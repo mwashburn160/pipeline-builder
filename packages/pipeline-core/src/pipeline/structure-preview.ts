@@ -87,17 +87,17 @@ function pluginRef(plugin: { name?: string; publisher?: string } | undefined): s
 }
 
 /**
- * How the role is obtained. `roleArn`/`roleName`/`oidcRole` all mean the pipeline
+ * How the role is obtained (RoleConfig's `type`). `roleArn`/`roleName`/`oidc` all mean the pipeline
  * assumes something the config names; only the absent/default case is the
  * platform's own least-privilege role.
  */
 function describeIam(role: PreviewInput['role']): PreviewIam {
   const roleType = role?.type ?? 'default';
   const opts = role?.options ?? {};
-  const ref = (opts.roleArn ?? opts.roleName ?? opts.roleArnToAssume) as string | undefined;
+  const ref = (opts.roleArn ?? opts.roleName) as string | undefined;
   return {
     roleType,
-    callerSupplied: roleType === 'roleArn' || roleType === 'roleName' || roleType === 'oidcRole',
+    callerSupplied: roleType === 'roleArn' || roleType === 'roleName' || roleType === 'oidc',
     ...(ref ? { roleRef: ref } : {}),
   };
 }

@@ -10,7 +10,7 @@
  *
  *   - `upstream-4xx` — the backend answered and refused the request. No
  *     user-supplied text reaches a backend query unescaped, so this is our bug.
- *   - `unreachable`  — connection failure, timeout, or a 5xx. On a LEAN deploy
+ *   - `unreachable`  — connection failure, timeout, a 5xx, or an unreadable 2xx body. On a LEAN deploy
  *     (no prometheus/alertmanager/loki) this is the normal state, and a 5xx is
  *     the backend being unhealthy — neither is a catalog bug.
  */
@@ -92,7 +92,15 @@ export async function callUpstream<T>(url: string, opts: CallUpstreamOptions): P
   }
 
   if (opts.parse === 'none') return undefined as T;
-  return await res.json() as T;
+  try {
+    return await res.json() as T;
+  } catch (err) {
+    // The body read is still under the timeout signal: a stall mid-body, or a
+    // proxy answering 200 with an HTML page, is a backend that is not there.
+    const e: UpstreamError = { kind: 'unreachable', message: errorMessage(err) };
+    logger.warn(`${opts.backend} returned an unreadable body`, { ...opts.logContext, error: e.message });
+    throw e;
+  }
 }
 
 export interface UpstreamFailureMessages {

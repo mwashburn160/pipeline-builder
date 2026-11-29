@@ -100,6 +100,7 @@ export function ProposalCard({ proposal, status, error, commitAllowed, isReadOnl
       ) : (
         <div className="mt-2 flex items-center gap-2">
           <button
+            type="button"
             onClick={() => onCommit()}
             disabled={status === 'creating' || !ready || !allowed}
             title={allowed ? undefined : blockedReason}

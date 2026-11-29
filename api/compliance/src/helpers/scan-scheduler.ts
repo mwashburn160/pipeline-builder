@@ -4,7 +4,7 @@
 import { createLogger, errorMessage, createScheduler, nextCronRun, recordAudit, type Scheduler, SYSTEM_ACTOR_ID, SYSTEM_ORG_ID, leaderLockKey, DEFAULT_LEADER_LOCK_TTL_MS } from '@pipeline-builder/api-core';
 import { Config } from '@pipeline-builder/pipeline-core';
 import { schema, withTenantTx, runWithTenantContext } from '@pipeline-builder/pipeline-data';
-import { asc, eq, and, isNull, lte, sql } from 'drizzle-orm';
+import { asc, eq, and, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { executeScan, recoverStaleScans } from './scan-executor.js';
 
 const logger = createLogger('scan-scheduler');
@@ -91,8 +91,16 @@ async function processPendingScans(): Promise<void> {
   }
 }
 
-/** Check active schedules that are due and create scan records for them. */
-async function checkDueSchedules(): Promise<void> {
+/**
+ * Check active schedules that are due and create scan records for them.
+ *
+ * A due schedule whose org already has a pending or running scan of the same
+ * target is ADVANCED without queuing another: a frequent cron (every minute)
+ * on an org whose scan outlasts the interval otherwise stacked a backlog of
+ * identical full-org scans, each re-notifying every blocked entity. The same
+ * coalescing the rule-change trigger applies.
+ */
+export async function checkDueSchedules(): Promise<void> {
   const now = new Date();
 
   // System-org schedules are skipped: the system org is exempt from compliance,
@@ -106,6 +114,8 @@ async function checkDueSchedules(): Promise<void> {
       lte(schema.complianceScanSchedule.nextRunAt, now),
       sql`lower(${schema.complianceScanSchedule.orgId}) <> ${SYSTEM_ORG_ID}`,
     ))
+    // Most-overdue first, so 10 per tick drains the backlog in order.
+    .orderBy(asc(schema.complianceScanSchedule.nextRunAt))
     .limit(10));
 
   for (const schedule of dueSchedules) {
@@ -134,11 +144,26 @@ async function checkDueSchedules(): Promise<void> {
           .where(and(
             eq(schema.complianceScanSchedule.id, schedule.id),
             eq(schema.complianceScanSchedule.nextRunAt, claimedNextRunAt),
-            // A schedule deleted between the select and this claim must not fire.
+            // A schedule deleted or paused between the select and this claim must not fire.
             isNull(schema.complianceScanSchedule.deletedAt),
+            eq(schema.complianceScanSchedule.isActive, true),
           ))
           .returning({ id: schema.complianceScanSchedule.id });
         if (claimed.length === 0) return false; // lost the race — another runner claimed it
+        const [inFlight] = await tx.select({ id: schema.complianceScan.id })
+          .from(schema.complianceScan)
+          .where(and(
+            eq(schema.complianceScan.orgId, schedule.orgId),
+            eq(schema.complianceScan.target, schedule.target),
+            inArray(schema.complianceScan.status, ['pending', 'running']),
+          ))
+          .limit(1);
+        if (inFlight) {
+          logger.info('Scheduled scan skipped: a scan of this target is already queued or running', {
+            scheduleId: schedule.id, orgId: schedule.orgId, target: schedule.target, inFlightScanId: inFlight.id,
+          });
+          return false;
+        }
         const [scan] = await tx.insert(schema.complianceScan).values({
           orgId: schedule.orgId,
           target: schedule.target,

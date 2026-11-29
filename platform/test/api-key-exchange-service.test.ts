@@ -40,12 +40,12 @@ jest.unstable_mockModule('../src/models/index.js', () => ({
   },
 }));
 
-const mockMembershipForOrg = jest.fn<(...a: unknown[]) => Promise<unknown>>();
+const mockResolveOrgMembership = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockSignApiKeyToken = jest.fn<(...a: unknown[]) => Promise<string>>(async () => 'minted.user.jwt');
 const mockSignServiceAccountToken = jest.fn<(...a: unknown[]) => Promise<string>>(async () => 'minted.sa.jwt');
 const mockEnforceOrgAssurance = jest.fn<(...a: any[]) => Promise<unknown>>();
 jest.unstable_mockModule('../src/services/session/membership-context.js', () => ({
-  membershipForOrg: (...a: unknown[]) => mockMembershipForOrg(...a),
+  resolveOrgMembership: (...a: unknown[]) => mockResolveOrgMembership(...a),
 }));
 jest.unstable_mockModule('../src/services/session/access-tokens.js', () => ({
   enforceOrgAssurance: (...a: unknown[]) => mockEnforceOrgAssurance(...a),
@@ -93,7 +93,7 @@ beforeEach(() => {
   record = null;
   users.clear();
   users.set(USER_ID, { _id: USER_ID, email: 'holder@acme.test', username: 'holder', tokenVersion: 3 });
-  mockMembershipForOrg.mockResolvedValue(membership);
+  mockResolveOrgMembership.mockResolvedValue(membership);
   mockSignApiKeyToken.mockResolvedValue('minted.user.jwt');
   mockPatUpdateOne.mockImplementation(() => ({ catch: () => undefined }));
   // Faithful to utils/token.ts: an org past its MFA grace refuses a
@@ -146,7 +146,7 @@ describe('a personal access key', () => {
 
   it('REFUSES a single-factor key once its org requires MFA — the same rule a session gets', async () => {
     storeKey(PAT);
-    mockMembershipForOrg.mockResolvedValue({ ...membership, mfaEnforced: true });
+    mockResolveOrgMembership.mockResolvedValue({ ...membership, mfaEnforced: true });
 
     expect(await apiKeyService.exchange(PAT)).toMatchObject({ ok: false, reason: 'mfa_required' });
     expect(mockSignApiKeyToken).not.toHaveBeenCalled();
@@ -164,7 +164,7 @@ describe('a personal access key', () => {
 
   it('lets a capability-SCOPED key through an MFA-requiring org (the machine carve-out)', async () => {
     storeKey(PAT, { scope: 'reporting:ingest' });
-    mockMembershipForOrg.mockResolvedValue({ ...membership, mfaEnforced: true });
+    mockResolveOrgMembership.mockResolvedValue({ ...membership, mfaEnforced: true });
     expect((await apiKeyService.exchange(PAT)).ok).toBe(true);
   });
 
@@ -186,7 +186,7 @@ describe('a personal access key', () => {
 
     expect(result.ok).toBe(true);
     expect((result as any).organizationId).toBeUndefined();
-    expect(mockMembershipForOrg).not.toHaveBeenCalled();
+    expect(mockResolveOrgMembership).not.toHaveBeenCalled();
     expect(mockSignApiKeyToken).toHaveBeenCalledWith(expect.anything(), undefined, 'key-1', expect.anything(), undefined, undefined);
   });
 
@@ -221,11 +221,11 @@ describe('a personal access key', () => {
   });
 
   it('refuses a key whose ORG went away or whose membership was removed', async () => {
-    // `membershipForOrg` answers undefined for a removed/deactivated membership
+    // `resolveOrgMembership` answers undefined for a removed/deactivated membership
     // AND for a soft-deleted org. Issuing an org-less token here would let the
     // key act outside any tenant.
     storeKey(PAT);
-    mockMembershipForOrg.mockResolvedValue(undefined);
+    mockResolveOrgMembership.mockResolvedValue(undefined);
 
     expect(await apiKeyService.exchange(PAT)).toMatchObject({ ok: false, reason: 'authority_revoked' });
     expect(mockSignApiKeyToken).not.toHaveBeenCalled();

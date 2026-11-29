@@ -226,11 +226,12 @@ export default function NotificationsTab() {
   }, [canReadPlugins, remediations.data, remediations.error]);
 
   const attempted = [
-    joinEnabled ? pipelineItems : false,
-    canReviewCompliance ? exemptionItems : false,
-    canReadMessages ? messageItems : false,
-    canReadPlugins ? remediationItems : false,
-  ].filter((r) => r !== false);
+    { label: 'failing pipelines', result: joinEnabled ? pipelineItems : false },
+    { label: 'exemption requests', result: canReviewCompliance ? exemptionItems : false },
+    { label: 'unread messages', result: canReadMessages ? messageItems : false },
+    { label: 'plugin security fixes', result: canReadPlugins ? remediationItems : false },
+  ].filter((s) => s.result !== false);
+  const failedSources = attempted.filter((s) => s.result === null).map((s) => s.label);
   const loading = owned.loading || counts.loading || exemptions.loading || unread.loading || remediations.loading;
 
   // Source order is preserved before the (stable) severity sort.
@@ -242,7 +243,9 @@ export default function NotificationsTab() {
   // Only surface an error when EVERY attempted source failed — a partial
   // failure still shows whatever loaded, and a total failure must not read as
   // "Inbox zero" (indistinguishable from a clean inbox).
-  const allFailed = attempted.length > 0 && attempted.every((r) => r === null);
+  // A PARTIAL failure is named above whatever did load: with the other sources
+  // empty it would otherwise read as "Inbox zero" too.
+  const allFailed = attempted.length > 0 && failedSources.length === attempted.length;
 
   const refetchOwned = owned.refetch;
   const refetchCounts = counts.refetch;
@@ -268,12 +271,18 @@ export default function NotificationsTab() {
         </IconButton>
       }
     >
-      <div className="page-section">
+      <div className="page-section space-y-3">
+        {!allFailed && failedSources.length > 0 && (
+          <RetryError
+            message={`Couldn't load ${failedSources.join(', ')} — this list may be incomplete.`}
+            onRetry={fetchAll}
+          />
+        )}
         {loading && items.length === 0 ? (
           <Card><p className="text-sm text-fg-subtle py-6 text-center">Loading your action items…</p></Card>
         ) : allFailed ? (
           <RetryError message="Could not load your action items. Please retry." onRetry={fetchAll} />
-        ) : items.length === 0 ? (
+        ) : items.length === 0 && failedSources.length > 0 ? null : items.length === 0 ? (
           <Card>
             <EmptyState
               icon={CheckCircle2}

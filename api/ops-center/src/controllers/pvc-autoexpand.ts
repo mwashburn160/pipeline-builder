@@ -13,8 +13,9 @@
  * Auth is the same per-instance shared secret (helpers/alertmanager-auth.ts).
  *
  * Only alerts that actually describe a filling PersistentVolume are acted on —
- * `status: firing`, a known alertname, and both `namespace` and
- * `persistentvolumeclaim` labels. Anything else is counted and ignored rather
+ * `status: firing`, a known alertname, `namespace` equal to
+ * PVC_AUTOEXPAND_NAMESPACE (the one ops-center's Role covers) and a valid
+ * `persistentvolumeclaim` name. Anything else is counted and ignored rather
  * than rejected, because Alertmanager groups alerts and a batch legitimately
  * arrives with a mix.
  */
@@ -22,6 +23,7 @@
 import { createLogger, sendError, sendSuccess, SYSTEM_ORG_ID } from '@pipeline-builder/api-core';
 import { config } from '../config/index.js';
 import { authenticateAlertmanager } from '../helpers/alertmanager-auth.js';
+import { webhookAlerts } from '../helpers/alertmanager-payload.js';
 import { recordAuditEvent } from '../helpers/audit.js';
 import { withController } from '../helpers/controller-helper.js';
 import { incCounter } from '../observability/metrics.js';
@@ -32,10 +34,8 @@ const logger = createLogger('pvc-autoexpand');
 /** The alerts that mean "a PersistentVolume is running out of room". */
 const ACTIONABLE = new Set(['PersistentVolumeFillingUp', 'PersistentVolumeCriticallyFull']);
 
-interface IncomingAlert {
-  status?: string;
-  labels?: Record<string, string>;
-}
+/** RFC 1123 DNS subdomain — the shape of a PersistentVolumeClaim name. */
+const CLAIM_NAME = /^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$/;
 
 export const pvcAutoExpandWebhook = withController('PVC auto-expand', async (req, res) => {
   const auth = authenticateAlertmanager(req);
@@ -46,10 +46,14 @@ export const pvcAutoExpandWebhook = withController('PVC auto-expand', async (req
     return sendError(res, auth.status, auth.message);
   }
 
-  const body = req.body as { alerts?: IncomingAlert[] } | undefined;
-  if (!body || !Array.isArray(body.alerts)) {
+  const alerts = webhookAlerts(req.body);
+  if (!alerts) {
     return sendError(res, 400, 'Invalid webhook payload');
   }
+  // Only claims in the namespace ops-center's Role covers (the same one the
+  // drift sweep reads), named like a real claim: the labels become metric
+  // labels and Redis keys, so anything else must not reach the service.
+  const { namespace: allowedNamespace } = config.pvcAutoExpand;
 
   // De-duplicate within the batch: Alertmanager can group the warning and the
   // critical rule for the SAME claim into one POST, and acting twice would burn
@@ -57,12 +61,11 @@ export const pvcAutoExpandWebhook = withController('PVC auto-expand', async (req
   const seen = new Set<string>();
   const targets: { namespace: string; claim: string }[] = [];
   let ignored = 0;
-  for (const alert of body.alerts) {
-    const labels = alert.labels ?? {};
-    if (alert.status !== 'firing' || !ACTIONABLE.has(labels.alertname ?? '')) { ignored++; continue; }
+  for (const { status, labels } of alerts) {
+    if (status !== 'firing' || !ACTIONABLE.has(labels.alertname ?? '')) { ignored++; continue; }
     const namespace = labels.namespace;
     const claim = labels.persistentvolumeclaim;
-    if (!namespace || !claim) { ignored++; continue; }
+    if (namespace !== allowedNamespace || !claim || !CLAIM_NAME.test(claim)) { ignored++; continue; }
     const key = `${namespace}/${claim}`;
     if (seen.has(key)) continue;
     seen.add(key);

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, it, expect } from '@jest/globals';
-import { pickRuleAttributes } from '../src/utils/compliance-attributes.js';
 import { RULE_FIELDS, parseRuleField, ruleFieldError } from '../src/types/wire-vocabulary.js';
+import { pickRuleAttributes } from '../src/utils/compliance-attributes.js';
 
 describe('ruleFieldError', () => {
   it.each([

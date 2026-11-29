@@ -19,6 +19,13 @@ describe('formatRelativeTime', () => {
     expect(out.toLowerCase()).toMatch(/min/);
   });
 
+  it('rounds past and future alike: 30 s either side reads as one minute, never "this minute"', () => {
+    expect(formatRelativeTime(NOW - 30_000, NOW)).toBe(formatRelativeTime(NOW - 60_000, NOW));
+    expect(formatRelativeTime(NOW + 30_000, NOW)).toBe(formatRelativeTime(NOW + 60_000, NOW));
+    // The same half-unit tie one level up: 30 min ago rounds AWAY from now too.
+    expect(formatRelativeTime(NOW - 90 * 60_000, NOW)).toBe(formatRelativeTime(NOW - 2 * 60 * 60_000, NOW));
+  });
+
   it('returns hours for sub-day deltas', () => {
     const out = formatRelativeTime(NOW - 3 * 60 * 60_000, NOW);
     expect(out).toMatch(/3/);

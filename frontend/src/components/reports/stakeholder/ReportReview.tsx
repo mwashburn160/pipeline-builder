@@ -250,6 +250,24 @@ function ShareLinks({ runId, published, canShare, readOnly, externalSharing }: {
   );
 }
 
+/**
+ * "9/1/2026 – 9/30/2026" for a run's period. The bounds are UTC instants of the
+ * period's civil start/end in the REPORT's timezone, and the end is EXCLUSIVE
+ * (the next period's start), so both are read in that zone and the end shown is
+ * the last included day. Without a snapshot (no zone known) the viewer's zone.
+ */
+function periodRange(start: string, endExclusive: string, timeZone?: string): string {
+  const fmt = (ms: number) => {
+    try {
+      return new Date(ms).toLocaleDateString(undefined, timeZone ? { timeZone } : undefined);
+    } catch {
+      // An unknown zone name: the viewer's zone beats no date at all.
+      return new Date(ms).toLocaleDateString();
+    }
+  };
+  return `${fmt(Date.parse(start))} – ${fmt(Date.parse(endExclusive) - 1)}`;
+}
+
 interface ReportReviewProps {
   run: ReportRun;
   /** `reports:write` — may edit the notes on an unpublished run. */
@@ -399,7 +417,7 @@ export function ReportReview({ run, canAuthor, canShare, externalSharing, readOn
           <div>
             <h3 className="h3">{run.periodLabel}</h3>
             <p className="text-xs text-fg-muted">
-              {new Date(run.periodStart).toLocaleDateString()} – {new Date(run.periodEnd).toLocaleDateString()}
+              {periodRange(run.periodStart, run.periodEnd, run.snapshot?.timezone)}
               {run.version > 1 && ` · version ${run.version}`}
             </p>
           </div>

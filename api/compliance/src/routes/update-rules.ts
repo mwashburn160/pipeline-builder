@@ -4,7 +4,7 @@
 import { sendSuccess, sendBadRequest, sendEntityNotFound, ErrorCode, audited, getParam, requirePermission, validateBody, actorId, recordAudit } from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
 import { Router } from 'express';
-import { ComplianceRuleUpdateSchema } from './rule-schemas.js';
+import { ComplianceRuleUpdateSchema, INVERTED_WINDOW_MESSAGE, isWindowInverted } from './rule-schemas.js';
 import { auditedChanges } from '../helpers/audit-changes.js';
 import { rejectIfInheritedRule } from '../helpers/inherited-rule-guard.js';
 import { complianceRuleService } from '../services/compliance-rule-service.js';
@@ -28,6 +28,17 @@ export function createUpdateRuleRoutes(): Router {
     }
 
     const { expectedUpdatedAt, ...body } = validation.value;
+
+    // The prior row: the audit's before → after, and the stored bound a
+    // one-sided window edit is checked against.
+    const before = await complianceRuleService.findById(id, orgId);
+    if (before) {
+      const from = body.effectiveFrom !== undefined ? body.effectiveFrom : before.effectiveFrom;
+      const until = body.effectiveUntil !== undefined ? body.effectiveUntil : before.effectiveUntil;
+      if (isWindowInverted(from, until)) {
+        return sendBadRequest(res, `effectiveUntil: ${INVERTED_WINDOW_MESSAGE}`, ErrorCode.VALIDATION_ERROR);
+      }
+    }
     const updateData: Record<string, unknown> = { ...body };
 
     if (body.effectiveFrom !== undefined) {
@@ -40,8 +51,6 @@ export function createUpdateRuleRoutes(): Router {
     // A bad regex operator or an unknown `set:` tag raises a ValidationError,
     // which `withRoute` answers as a 400 — no try/catch here. A stale
     // `expectedUpdatedAt` raises ConcurrencyConflictError → 412.
-    // The prior row, read only for the audit's before → after.
-    const before = await complianceRuleService.findById(id, orgId);
     const updated = await complianceRuleService.update(id, updateData, orgId, userId, { expectedUpdatedAt });
     if (!updated) {
       // Not in the caller's org — a team editing its parent's propagated rule gets a clear 403.

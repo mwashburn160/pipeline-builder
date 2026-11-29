@@ -85,8 +85,8 @@ describe('RunnerPanel', () => {
     render(<RunnerPanel loading={false} data={RUNNERS} />);
     expect(screen.getByText('Run requests')).toBeInTheDocument();
     expect(screen.getAllByText('50%').length).toBeGreaterThan(0);
-    expect(screen.getByText('1m')).toBeInTheDocument();
-    expect(screen.getByText('p90 1m · n = 3')).toBeInTheDocument();
+    expect(screen.getByText('60s')).toBeInTheDocument();
+    expect(screen.getByText('p90 84s · n = 3')).toBeInTheDocument();
     expect(screen.getByText('RUNNER_PERMISSION_DENIED')).toBeInTheDocument();
     const runners = screen.getByRole('table', { name: /runners/i });
     expect(within(runners).getByText('own-runner')).toBeInTheDocument();
@@ -99,6 +99,13 @@ describe('RunnerPanel', () => {
   it('says deploys through a runner and discovery probes are not counted as runs', () => {
     render(<RunnerPanel loading={false} data={RUNNERS} />);
     expect(screen.getByText(/Start and stop requests only \(deploys through a runner and discovery probes are not runs\)/)).toBeInTheDocument();
+  });
+
+  it('shows a seconds-scale time to start in seconds, not rounded up to a minute', () => {
+    // A runner that starts in 12s read "1m" (and an instant start read "1m" too).
+    render(<RunnerPanel loading={false} data={{ ...RUNNERS, latency: { n: 2, medianSeconds: 12, p90Seconds: 0 } }} />);
+    expect(screen.getByText('12s')).toBeInTheDocument();
+    expect(screen.getByText('p90 0s · n = 2')).toBeInTheDocument();
   });
 
   it('shows an empty state for a range with no run requests', () => {

@@ -1,3 +1,6 @@
+// Copyright 2026 Pipeline Builder Contributors
+// SPDX-License-Identifier: Apache-2.0
+
 import { useState, useEffect, useRef } from 'react';
 import { useIsDirty } from '@/hooks/useIsDirty';
 import { Send, Paperclip, X } from 'lucide-react';
@@ -340,8 +343,9 @@ export function ComposeModal({ isOpen, onClose, onSend, canWrite, isSuperAdmin, 
       onClose={onClose}
       maxWidth="max-w-md"
       footer={footer}
-      // Drafts are deliberately not persisted (see the unmount note above), so a
-      // stray backdrop click was an unrecoverable way to lose a written message.
+      // Drafts are deliberately not persisted (each open starts fresh, see the
+      // reset effect above), so a stray backdrop click was an unrecoverable way
+      // to lose a written message.
       dirty={dirty}
       discardMessage="This message hasn't been sent. Closing now discards it."
     >
@@ -353,6 +357,8 @@ export function ComposeModal({ isOpen, onClose, onSend, canWrite, isSuperAdmin, 
           {isSuperAdmin && (
             <div className="flex gap-2">
               <button
+                type="button"
+                aria-pressed={!isAnnouncement}
                 onClick={() => setIsAnnouncement(false)}
                 className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
                   !isAnnouncement
@@ -363,6 +369,8 @@ export function ComposeModal({ isOpen, onClose, onSend, canWrite, isSuperAdmin, 
                 Message
               </button>
               <button
+                type="button"
+                aria-pressed={isAnnouncement}
                 onClick={() => setIsAnnouncement(true)}
                 className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
                   isAnnouncement
@@ -516,6 +524,7 @@ export function ComposeModal({ isOpen, onClose, onSend, canWrite, isSuperAdmin, 
             onChange={(e) => setContent(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Type your message... (Enter to send, Shift+Enter for new line)"
+            aria-label="Message"
             rows={4}
             className="resize-none"
           />

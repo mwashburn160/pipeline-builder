@@ -26,6 +26,7 @@ import {
   isRunnerErrorCode, isRunnerKeyServiceUnavailable, runnerErrorStatus, type PendingRunRequestStatus, type RunnerApiErrorCode, type RunnerErrorCode, type RunnerLinkDetail, type RunnerLinkStatus, type RunnerReplyErrorCode,
   type RunnersUnavailableReason, type DeployGrantRejectionReason, type DeployTargetReason,
 } from '@pipeline-builder/api-core/pipeline-runners';
+import { isUniqueViolation } from '@pipeline-builder/pipeline-data';
 import { deliverPush } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
 import { PLATFORM_SIDE, recordRunnerFailure, recordRunnerSuccess, updateGraceExpired } from './lifecycle.js';
@@ -170,12 +171,6 @@ export interface QueuedRun {
   runnerId: string;
   /** An already-pending start of the same pipeline was returned instead of a new one (G12). */
   reused: boolean;
-}
-
-/** A Postgres unique violation (drizzle wraps the driver error as `cause`). */
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
-  return e?.code === '23505' || e?.cause?.code === '23505';
 }
 
 /** A below-minimum runner past its upgrade grace is refused. */

@@ -14,6 +14,8 @@ export const CE_ALREADY_EXISTS = 'CE_ALREADY_EXISTS';
 export const CE_NOT_EXTENDABLE = 'CE_NOT_EXTENDABLE';
 /** The requested expiry is not in the future, or not later than the current one. */
 export const CE_EXPIRY_NOT_LATER = 'CE_EXPIRY_NOT_LATER';
+/** A pending request whose `expiresAt` passed before anyone reviewed it — approving it would waive nothing. */
+export const CE_LAPSED = 'CE_LAPSED';
 
 /** Entity ids per batched exemption lookup — far under Postgres's bind-parameter cap. */
 export const EXEMPTION_LOOKUP_CHUNK = 5000;
@@ -31,6 +33,8 @@ type ExemptionInsert = ComplianceExemptionRequest;
 
 /** Closed decisions a new request for the same (rule, entity) may reopen. */
 const REOPENABLE_STATUSES: ComplianceExemptionStatus[] = ['rejected', 'expired'];
+/** Live statuses that close on their own once `expiresAt` passes. */
+const LAPSING_STATUSES: ComplianceExemptionStatus[] = ['pending', 'approved'];
 
 /**
  * The conflict clause both create paths share, on the (org, rule, entity)
@@ -69,7 +73,7 @@ function reopenClosedRequest(now: Date) {
     setWhere: or(
       inArray(schema.complianceExemption.status, REOPENABLE_STATUSES),
       and(
-        eq(schema.complianceExemption.status, 'approved'),
+        inArray(schema.complianceExemption.status, LAPSING_STATUSES),
         lte(schema.complianceExemption.expiresAt, now),
       ),
     ),
@@ -233,7 +237,10 @@ class ComplianceExemptionService {
 
   /**
    * Approve or reject a pending exemption. Refuses self-approval (the
-   * approver cannot be the requester); rejection is allowed.
+   * approver cannot be the requester); rejection is allowed. Refuses
+   * (CE_LAPSED) approving a request whose `expiresAt` has already passed: the
+   * row would read as an approval while waiving nothing. A rejection reason is
+   * only stored on a rejection.
    */
   async review(
     id: string,
@@ -243,8 +250,9 @@ class ComplianceExemptionService {
     rejectionReason?: string,
   ) {
     return withTenantTx(async (tx) => {
+      const now = new Date();
       const [existing] = await tx
-        .select({ createdBy: schema.complianceExemption.createdBy })
+        .select({ createdBy: schema.complianceExemption.createdBy, expiresAt: schema.complianceExemption.expiresAt })
         .from(schema.complianceExemption)
         .where(and(
           eq(schema.complianceExemption.id, id),
@@ -256,15 +264,18 @@ class ComplianceExemptionService {
       if (decision === 'approved' && existing.createdBy === reviewerId) {
         throw new Error(CE_SELF_APPROVE);
       }
+      if (decision === 'approved' && existing.expiresAt && existing.expiresAt.getTime() <= now.getTime()) {
+        throw new Error(CE_LAPSED);
+      }
 
       const [updated] = await tx
         .update(schema.complianceExemption)
         .set({
           status: decision,
           approvedBy: decision === 'approved' ? reviewerId : undefined,
-          rejectionReason: rejectionReason ?? null,
+          rejectionReason: decision === 'rejected' ? (rejectionReason ?? null) : null,
           updatedBy: reviewerId,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .where(and(
           eq(schema.complianceExemption.id, id),

@@ -80,7 +80,7 @@ jest.unstable_mockModule('../src/models/index.js', () => ({
 // user-admin transitively imports utils/token via user-profile; mock so we
 // don't pull in the real JWT signing path (which would demand env vars).
 jest.unstable_mockModule('../src/services/session/membership-context.js', () => ({
-  membershipForOrg: jest.fn(async () => undefined),
+  resolveOrgMembership: jest.fn(async () => undefined),
 }));
 jest.unstable_mockModule('../src/services/session/access-tokens.js', () => ({
   enforceOrgAssurance: async (_u: unknown, _m: unknown, a: unknown) => a,

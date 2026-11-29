@@ -67,7 +67,9 @@ describe('previewStructure', () => {
   });
 
   it('flags an OIDC role as caller-supplied too', () => {
-    expect(previewStructure({ role: { type: 'oidcRole', options: {} } } as Parameters<typeof previewStructure>[0]).iam.callerSupplied).toBe(true);
+    // `oidc` is RoleConfig's discriminant (core/role-types.ts).
+    const preview = previewStructure({ role: { type: 'oidc', options: { roleName: 'GhDeploy' } } } as Parameters<typeof previewStructure>[0]);
+    expect(preview.iam).toEqual({ roleType: 'oidc', callerSupplied: true, roleRef: 'GhDeploy' });
   });
 
   it('handles a config with no stages at all', () => {

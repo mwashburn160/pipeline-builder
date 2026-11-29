@@ -13,17 +13,31 @@ const quotasShape: z.ZodRawShape = Object.fromEntries(
   VALID_QUOTA_TYPES.map((t) => [t, quotaLimit.optional()]),
 );
 
-/** PUT /quotas/:orgId  update org name, slug, tier, and/or quota limits. */
-export const UpdateQuotaSchema = z.object({
-  name: z.string().trim().min(1, 'name must be a non-empty string').optional(),
-  slug: z.string().trim().min(1, 'slug must be a non-empty string')
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'slug must be lowercase alphanumeric with hyphens (e.g. "my-org")')
-    .optional(),
+/**
+ * The tier + limits body both limit writes share. STRICT: the org's name and
+ * slug are platform-owned identity — the slug is set once at creation and never
+ * changes (platform refuses a change with `ORG_SLUG_IMMUTABLE`) — so a body
+ * naming either is a 400 here rather than a write past platform's rule.
+ */
+const limitsBody = {
   tier: z.enum(VALID_TIERS as readonly [string, ...string[]]).optional(),
-  quotas: z.object(quotasShape).optional(),
-}).refine( (data) => data.name !== undefined || data.slug !== undefined || data.tier !== undefined || data.quotas !== undefined,
-  { message: 'At least one field (name, slug, tier, or quotas) is required.' },
-);
+  quotas: z.object(quotasShape).strict().optional(),
+};
+const hasLimitChange = (d: { tier?: string; quotas?: unknown }) => d.tier !== undefined || d.quotas !== undefined;
+const LIMIT_CHANGE_REQUIRED = { message: 'At least one field (tier or quotas) is required.' };
+
+/** PUT /quotas/:orgId  update an org's tier and/or quota limits (staff). */
+export const UpdateQuotaSchema = z.object(limitsBody).strict().refine(hasLimitChange, LIMIT_CHANGE_REQUIRED);
+
+/**
+ * PUT /quotas/entitlement-sync/:orgId  billing's tier + limits push. Carries the
+ * moment of the entitlement change (`occurredAt`, REQUIRED): a push older than
+ * the last one applied is a redelivered retry and is skipped, not applied.
+ */
+export const EntitlementSyncSchema = z.object({
+  ...limitsBody,
+  occurredAt: z.string().datetime({ offset: true }),
+}).strict().refine(hasLimitChange, LIMIT_CHANGE_REQUIRED);
 
 /** Bounded opaque attribution string (ids, route patterns). */
 const attributionText = z.string().trim().min(1).max(200);

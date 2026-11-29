@@ -9,7 +9,7 @@ import { DeleteConfirmModal } from '@/components/ui/DeleteConfirmModal';
 import { Input } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Checkbox';
 import api from '@/lib/api';
-import { formatError } from '@/lib/constants';
+import { useMutation } from '@/hooks/useMutation';
 
 interface RegistryGcModalProps {
   /** Whether the GC form modal is shown. Kept mounted so the prefix survives close/reopen. */
@@ -29,22 +29,18 @@ export function RegistryGcModal({ open, onClose, onRealRunComplete }: RegistryGc
   const toast = useToast();
   const [gcPrefix, setGcPrefix] = useState('');
   const [gcDryRun, setGcDryRun] = useState(true);
-  const [gcRunning, setGcRunning] = useState(false);
   // Real-run confirmation, shown as an in-app modal.
   const [confirmGc, setConfirmGc] = useState(false);
 
-  const executeGc = useCallback(async () => {
-    const prefix = gcPrefix.trim();
-    if (!prefix) return;
-    setConfirmGc(false);
-    setGcRunning(true);
-    try {
-      const res = await api.runRegistryGc({ prefix, dryRun: gcDryRun });
-      const r = res.data;
+  // A `useMutation`: its lock is synchronous, so a double click starts ONE
+  // sweep (a state flag disables the button only a render later).
+  const gc = useMutation({
+    fn: async (prefix: string, dryRun: boolean) => {
+      const r = (await api.runRegistryGc({ prefix, dryRun })).data;
       if (r) {
         const repos = `${r.reposScanned} repo${r.reposScanned === 1 ? '' : 's'}`;
         const companions = r.companionsDeleted > 0 ? ` and ${r.companionsDeleted} signature/attestation companion${r.companionsDeleted === 1 ? '' : 's'}` : '';
-        const summary = gcDryRun
+        const summary = dryRun
           ? `Dry-run: ${r.candidates} candidate${r.candidates === 1 ? '' : 's'}${companions} across ${repos} (nothing deleted)`
           : `GC: deleted ${r.deleted} of ${r.candidates} candidate${r.candidates === 1 ? '' : 's'}${companions} across ${repos}`;
         // A repo whose sweep failed still answers 200 — never call that complete.
@@ -52,16 +48,22 @@ export function RegistryGcModal({ open, onClose, onRealRunComplete }: RegistryGc
         else toast.success(summary);
       }
       // Close + refresh the repo list only after a real run may have emptied repos.
-      if (!gcDryRun) {
+      if (!dryRun) {
         onClose();
         onRealRunComplete();
       }
-    } catch (err) {
-      toast.error(formatError(err, 'Registry GC failed'));
-    } finally {
-      setGcRunning(false);
-    }
-  }, [gcPrefix, gcDryRun, toast, onClose, onRealRunComplete]);
+    },
+    errorFallback: 'Registry GC failed',
+    toast: { error: true },
+  });
+  const { run: runGc, pending: gcRunning } = gc;
+
+  const executeGc = useCallback(async () => {
+    const prefix = gcPrefix.trim();
+    if (!prefix) return;
+    setConfirmGc(false);
+    await runGc(prefix, gcDryRun);
+  }, [gcPrefix, gcDryRun, runGc]);
 
   // Real runs delete manifests — gate behind an explicit in-app confirm. Dry-runs
   // only walk + count, so they run immediately without the confirm step.

@@ -118,7 +118,22 @@ export function registerDeleteRoutes(router: Router): void {
       const { digest } = await getManifest(name, reference);
       if (await refuseIfInUse(req, res, userId, name, [digest])) return;
       await deleteManifest(name, digest);
-      const deletedCompanions = await deleteCosignCompanions(name, digest);
+      // The image is gone from here on, with no undo — so whatever the
+      // companions do, its bytes stop counting and the delete is on the trail.
+      let deletedCompanions: number;
+      try {
+        deletedCompanions = await deleteCosignCompanions(name, digest);
+      } catch (err) {
+        invalidateStorageAfterDelete(name);
+        recordRegistryAudit(req, userId, {
+          action: 'registry.image.delete',
+          ownerOrgId: repoOwnerOrgId(name),
+          targetId: name,
+          outcome: 'failure',
+          details: { scope: 'tag', repo: name, ref: reference, digest, partial: true, reason: 'companions-delete-failed' },
+        });
+        throw err;
+      }
       invalidateStorageAfterDelete(name);
       ctx.log('COMPLETED', 'Deleted manifest', { name, reference, digest, deletedCompanions });
       // The operator-facing Loki line; `recordRegistryAudit` below is its durable

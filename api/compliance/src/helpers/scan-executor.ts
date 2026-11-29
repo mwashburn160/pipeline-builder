@@ -188,10 +188,13 @@ async function executeScanInternal(scanId: string): Promise<void> {
       const entities = await fetchEntities(target, scan.orgId);
       totalEntities += entities.length;
 
-      // Update total count
-      await withTenantTx(async (tx) => tx.update(schema.complianceScan)
-        .set({ totalEntities })
-        .where(eq(schema.complianceScan.id, scanId)));
+      // Update total count — guarded like every progress write, so a scan
+      // cancelled while its entities loaded stops here.
+      if (!(await updateRunningScan(scanId, { totalEntities }))) {
+        logger.info('Scan no longer running, aborting executor', { scanId });
+        incCounter('compliance_scans_total', { outcome: 'cancelled' });
+        return;
+      }
 
       const rules = await complianceRuleService.findActiveByOrgAndTarget(scan.orgId, target, parentOrgId);
       if (rules.length === 0) {
@@ -417,6 +420,16 @@ async function fetchEntities(target: RuleTarget, orgId: string): Promise<EntityR
 
       all.push(...rows);
 
+      // Pathological-memory guard, checked BEFORE the last-page exit so a short
+      // final page cannot carry the total past the bound unnoticed. Failing
+      // here is deliberate: a truncated green scan is a false pass; an honest
+      // failure is not.
+      if (all.length > ENTITY_MAX_TOTAL) {
+        throw new Error(
+          `entity count for ${target} exceeded safety bound ${ENTITY_MAX_TOTAL}`,
+        );
+      }
+
       // A short page (fewer rows than requested) is the last page.
       if (rows.length < pageSize) break;
 
@@ -428,14 +441,6 @@ async function fetchEntities(target: RuleTarget, orgId: string): Promise<EntityR
         throw new Error(`cannot paginate ${target} entities: last row has no id`);
       }
       cursor = lastId;
-
-      // Pathological-memory guard. Failing here is deliberate: a truncated green
-      // scan is a false pass; an honest failure is not.
-      if (all.length > ENTITY_MAX_TOTAL) {
-        throw new Error(
-          `entity count for ${target} exceeded safety bound ${ENTITY_MAX_TOTAL}`,
-        );
-      }
     }
     return all;
   } catch (err) {

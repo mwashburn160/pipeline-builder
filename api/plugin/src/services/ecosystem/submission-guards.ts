@@ -7,7 +7,6 @@
  * proof-of-work, and the per-email / per-IP daily caps.
  */
 
-import { incCounter } from '@pipeline-builder/api-server';
 import { createHash, createHmac } from 'crypto';
 
 import {
@@ -22,6 +21,7 @@ import {
   verifyProofOfWork,
   type ProofOfWorkChallenge,
 } from '@pipeline-builder/api-core';
+import { incCounter } from '@pipeline-builder/api-server';
 import { type PluginSubmission } from '@pipeline-builder/pipeline-data';
 
 import { EcosystemError } from './context.js';

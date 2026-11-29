@@ -77,6 +77,12 @@ export interface OrganizationDocument extends Document {
   /** Soft-delete marker (written by the platform). A soft-deleted team leaves
    *  the quota pool, matching the platform's live-only subtree. */
   deletedAt?: Date | null;
+  /**
+   * The `occurredAt` of the last billing entitlement sync applied to this org's
+   * tier and limits — the watermark that refuses an older, redelivered sync
+   * (`QuotaService.syncEntitlements`). Quota-owned; absent until the first sync.
+   */
+  entitlementSyncedAt?: Date | null;
 }
 
 // Schema
@@ -144,6 +150,9 @@ const organizationSchema = new Schema<OrganizationDocument>( {
   parentOrgId: { type: String, default: null, index: true },
   // Declared so hierarchy filters on it aren't stripped as unknown paths.
   deletedAt: { type: Date, default: null },
+  // Billing entitlement-sync watermark (see OrganizationDocument). No default:
+  // absent means never synced, which any sync passes.
+  entitlementSyncedAt: { type: Date },
   // Enum derived from api-core's VALID_TIERS so a new tier surfaces here automatically.
   tier: { type: String, enum: [...VALID_TIERS], default: 'developer' },
   // No default — see SCOPE above: an absent limit is the tier preset, resolved at read time.

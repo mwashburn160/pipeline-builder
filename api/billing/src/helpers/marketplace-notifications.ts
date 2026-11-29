@@ -24,6 +24,7 @@ import { syncEntitlements } from './entitlement-sync.js';
 import { licenseIdOf, type MarketplaceEvent } from './marketplace-license.js';
 import { MANAGEABLE_SUBSCRIPTION_STATUSES } from './subscription-status.js';
 import { config } from '../config.js';
+import { MarketplacePendingRegistration } from '../models/marketplace-pending-registration.js';
 import { Plan } from '../models/plan.js';
 import { Subscription, type BillingInterval } from '../models/subscription.js';
 import { AWSMarketplaceProvider, type EntitlementResult } from '../providers/aws-marketplace-provider.js';
@@ -46,11 +47,8 @@ const ANNUAL_TERM_THRESHOLD_MS = 180 * 24 * 60 * 60 * 1000;
  * field in ResolveCustomer / GetEntitlements, so we infer it from the
  * entitlement's `ExpirationDate` horizon (see {@link ANNUAL_TERM_THRESHOLD_MS}):
  * a term more than ~6 months out is annual, otherwise monthly. When the
- * entitlement carries no expiration we can't tell — default to `'monthly'`.
- *
- * TODO(marketplace): if the product listing later exposes a dedicated
- * billing-term dimension (or ResolveCustomer surfaces the offer cadence), map
- * that authoritative value here instead of inferring from the expiration horizon.
+ * entitlement carries no expiration we can't tell — default to `'monthly'`
+ * (metered as low-confidence).
  */
 export function deriveMarketplaceInterval(entitlement: EntitlementResult | undefined, now: Date): BillingInterval {
   const exp = entitlement?.expirationDate;
@@ -319,6 +317,8 @@ export async function processMarketplaceEvent(event: MarketplaceEvent): Promise<
     return;
   }
 
+  if (handler === handleLicenseDeprovisioned) await dropPendingRegistrations(licenseId);
+
   const licenseArn = await storedLicenseArn(licenseId);
   if (!licenseArn) {
     // A License Updated event also fires at purchase, before the buyer has
@@ -329,6 +329,20 @@ export async function processMarketplaceEvent(event: MarketplaceEvent): Promise<
 
   logger.info('Processing marketplace license event', { detailType, licenseId });
   await handler(licenseArn);
+}
+
+/**
+ * Drop any registration resolved for this license but not claimed yet. A
+ * deprovision can land inside the registration window, and the pending row
+ * would otherwise still bind the dead license to an org as an ACTIVE paid
+ * subscription that no later event cancels. Matched on the `l-…` id like
+ * {@link storedLicenseArn}.
+ */
+async function dropPendingRegistrations(licenseId: string): Promise<void> {
+  const { deletedCount } = await MarketplacePendingRegistration.deleteMany({
+    awsLicenseArn: { $regex: `[:/]${licenseId}$`, $options: 'i' },
+  });
+  if (deletedCount) logger.info('Dropped an unclaimed registration for a deprovisioned license', { licenseId });
 }
 
 /**

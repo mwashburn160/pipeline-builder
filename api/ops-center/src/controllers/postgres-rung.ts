@@ -21,6 +21,7 @@
 import { createLogger, sendError, sendSuccess, SYSTEM_ORG_ID } from '@pipeline-builder/api-core';
 import { config } from '../config/index.js';
 import { authenticateAlertmanager } from '../helpers/alertmanager-auth.js';
+import { webhookAlerts } from '../helpers/alertmanager-payload.js';
 import { recordAuditEvent } from '../helpers/audit.js';
 import { withController } from '../helpers/controller-helper.js';
 import { incCounter } from '../observability/metrics.js';
@@ -47,11 +48,6 @@ const ACTIONABLE: Record<string, { workload: Workload; direction: Direction }> =
   PostgresReadReplicaUnderutilised: { workload: 'replica', direction: 'down' },
 };
 
-interface IncomingAlert {
-  status?: string;
-  labels?: Record<string, string>;
-}
-
 export const postgresRungWebhook = withController('Postgres rung scaling', async (req, res) => {
   const auth = authenticateAlertmanager(req);
   if (!auth.ok) {
@@ -61,8 +57,8 @@ export const postgresRungWebhook = withController('Postgres rung scaling', async
     return sendError(res, auth.status, auth.message);
   }
 
-  const body = req.body as { alerts?: IncomingAlert[] } | undefined;
-  if (!body || !Array.isArray(body.alerts)) {
+  const alerts = webhookAlerts(req.body);
+  if (!alerts) {
     return sendError(res, 400, 'Invalid webhook payload');
   }
 
@@ -76,13 +72,12 @@ export const postgresRungWebhook = withController('Postgres rung scaling', async
   // small on a saturated single primary costs writes.
   const decisions = new Map<Workload, Direction>();
   let ignored = 0;
-  for (const alert of body.alerts) {
-    const labels = alert.labels ?? {};
+  for (const { status, labels } of alerts) {
     // Own keys only: `constructor` / `toString` resolve on a plain object's
     // prototype and would read as a match with no workload.
     const name = labels.alertname ?? '';
     const match = Object.hasOwn(ACTIONABLE, name) ? ACTIONABLE[name] : undefined;
-    if (alert.status !== 'firing' || !match) { ignored++; continue; }
+    if (status !== 'firing' || !match) { ignored++; continue; }
     const existing = decisions.get(match.workload);
     if (existing === 'up') continue;
     decisions.set(match.workload, match.direction === 'up' ? 'up' : (existing ?? 'down'));

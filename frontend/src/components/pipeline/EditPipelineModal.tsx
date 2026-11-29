@@ -202,7 +202,7 @@ export default function EditPipelineModal({ pipeline, canPublish, onClose, onSav
   const accessStatusSlot = (
     <div className="mt-4 pt-4 border-t border-default">
       <h3 className="text-sm font-medium text-fg-muted mb-3">Access & Status</h3>
-      <div className="grid grid-cols-2 gap-4 mb-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
         <div>
           <label className="label" htmlFor="editPipelineVisibility">Visibility</label>
           <VisibilitySelect
@@ -314,7 +314,7 @@ export default function EditPipelineModal({ pipeline, canPublish, onClose, onSav
           {/* System Information (collapsible, read-only) */}
           <div className="mb-4">
             <CollapsibleSection title="System information" hasContent={true}>
-              <div className="mt-3 grid grid-cols-2 gap-4">
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <ReadonlyField label="ID" value={p.id} valueClassName="font-mono" />
                 <ReadonlyField label="Org ID" value={p.orgId} />
                 <ReadonlyField label="Project" value={p.project} />

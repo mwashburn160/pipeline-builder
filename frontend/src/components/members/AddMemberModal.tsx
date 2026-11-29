@@ -13,6 +13,7 @@ import { useFetch } from '@/hooks/useFetch';
 import { useFormState } from '@/hooks/useFormState';
 import api from '@/lib/api';
 import { ApiError, MEMBER_INVITATION_REQUIRED } from '@/lib/api/errors';
+import { INVITATIONS_HREF, invitationsHref } from '@/lib/tabbed-pages';
 
 interface AddMemberModalProps {
   /** The org the member joins. */
@@ -135,7 +136,7 @@ export function AddMemberModal({ orgId, offerTeams, canInvite, onClose, onAdded 
           discovered after the failure. */}
       <p className="text-xs text-fg-subtle mb-4">
         {canInvite ? (
-          <>No account yet? <Link href="/dashboard/members?tab=invitations" className="action-link underline">Send them an invitation</Link> instead.</>
+          <>No account yet? <Link href={INVITATIONS_HREF} className="action-link underline">Send them an invitation</Link> instead.</>
         ) : 'If they have no account yet, an admin with invitation access needs to invite them first.'}
       </p>
       <Input
@@ -171,7 +172,7 @@ export function AddMemberModal({ orgId, offerTeams, canInvite, onClose, onAdded 
         <p className="mt-2 text-sm text-fg-muted">
           {canInvite ? (
             <>
-              <Link href={`/dashboard/members?tab=invitations&email=${encodeURIComponent(email.trim().toLowerCase())}`} className="action-link font-medium underline">
+              <Link href={invitationsHref(email.trim().toLowerCase())} className="action-link font-medium underline">
                 Send {email.trim().toLowerCase()} an invitation
               </Link>{' '}instead — they&apos;ll join once they accept.
             </>

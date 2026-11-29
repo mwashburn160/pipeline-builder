@@ -25,7 +25,7 @@ import { isValidObjectId } from 'mongoose';
 import { config } from '../config.js';
 import { applyPlanTierChange, applyTierIncludedAddonPrune } from '../helpers/addon-prune.js';
 import { syncProviderAddons, type PrunedAddon } from '../helpers/addon-prune.js';
-import { billingServiceAuth, calculatePeriodEnd, createBillingEvent } from '../helpers/billing-helpers.js';
+import { billingServiceAuth, calculatePeriodEnd, createBillingEvent, isVersionConflict, restartPeriod } from '../helpers/billing-helpers.js';
 import { checkEntitlementOvercap, syncEntitlements } from '../helpers/entitlement-sync.js';
 import { attributeConversion } from '../helpers/offers-outcome.js';
 import { evaluatePromotions, clawbackRecentPromotions } from '../helpers/promotion-engine.js';
@@ -37,7 +37,7 @@ import { setMetadataKey } from '../helpers/subscription-metadata.js';
 import { buildSubscriptionResponse } from '../helpers/subscription-response.js';
 import { MANAGEABLE_SUBSCRIPTION_STATUSES } from '../helpers/subscription-status.js';
 import { Plan } from '../models/plan.js';
-import { Subscription } from '../models/subscription.js';
+import { Subscription, type SubscriptionDocument } from '../models/subscription.js';
 import { isProviderOutcomeUnknown } from '../providers/payment-provider.js';
 import { getPaymentProvider } from '../providers/provider-factory.js';
 import { SubscriptionCreateSchema, SubscriptionUpdateSchema } from '../validation/schemas.js';
@@ -159,6 +159,28 @@ async function preflightCreate(req: Request, res: Response, orgId: string) {
 function findManageableSubscription(id: string | undefined, orgId: string, extra: Record<string, unknown> = {}) {
   if (!id || !isValidObjectId(id)) return Promise.resolve(null);
   return Subscription.findOne({ _id: id, orgId, status: { $in: [...MANAGEABLE_SUBSCRIPTION_STATUSES] }, ...extra });
+}
+
+/**
+ * Flip `cancelAtPeriodEnd` to `value` with ONE write guarded on it currently
+ * being the opposite, mirroring the result onto the in-memory doc. Returns false
+ * when another request already moved it — the caller lost the race and must not
+ * act on its read. The mirror is UNMARKED as modified: a later `save()` of the
+ * same doc (the reconcile-pending marker) must not write this field back over a
+ * flip a concurrent request made after ours.
+ */
+async function setCancelAtPeriodEnd(
+  subscription: Pick<SubscriptionDocument, '_id' | 'cancelAtPeriodEnd'> & { unmarkModified?: (path: string) => void },
+  value: boolean,
+): Promise<boolean> {
+  const res = await Subscription.updateOne(
+    { _id: subscription._id, cancelAtPeriodEnd: !value },
+    { $set: { cancelAtPeriodEnd: value } },
+  );
+  if (res.modifiedCount === 0) return false;
+  subscription.cancelAtPeriodEnd = value;
+  subscription.unmarkModified?.('cancelAtPeriodEnd');
+  return true;
 }
 
 /**
@@ -495,25 +517,33 @@ export function createSubscriptionRoutes(): Router {
 
     let oldIntervalForEvent: string | undefined;
     if (intervalChanged) {
-      const oldInterval = subscription.interval;
+      oldIntervalForEvent = subscription.interval;
       subscription.interval = effectiveInterval;
-      // RE-ANCHOR the period at the change, rather than recomputing the end from
-      // the old start. Going annual → monthly, `currentPeriodStart` can be up to
-      // a year old, so `start + 1 month` lands in the PAST: the subscription
-      // immediately looks expired, and everything that reads
-      // `currentPeriodEnd` (renewal, the dunning clock, the portal's "next
-      // invoice") reads a date that has already gone. The cadence changed, so
-      // the period restarts now; for a provider-backed sub the next webhook
-      // overwrites both fields with the provider's authoritative dates anyway.
-      subscription.currentPeriodStart = new Date();
-      subscription.billingAnchorDay = subscription.currentPeriodStart.getUTCDate();
-      subscription.currentPeriodEnd = calculatePeriodEnd(
-        subscription.currentPeriodStart, effectiveInterval, subscription.billingAnchorDay,
-      );
-      oldIntervalForEvent = oldInterval;
+      // The cadence changed, so the period restarts now (see restartPeriod).
+      restartPeriod(subscription, effectiveInterval);
     }
 
-    await subscription.save();
+    // OPTIMISTIC CONCURRENCY. Everything above was judged against the row as
+    // read — the over-cap gate and the prune against its add-ons, the deferred
+    // entitlement sync against `subscription.addons` — but a plan change that
+    // prunes nothing saves only `planId`, which does not bump `__v`. So an add-on
+    // committed in between (commitAddonChange guards on `__v` and bumps it)
+    // survived the save while the plan-change sync pushed the STALE add-on set to
+    // quota, and two concurrent plan changes both "won". `increment()` makes this
+    // save guarded on, and a bump of, `__v`: the loser is refused instead. The
+    // provider was already moved; its `customer.subscription.updated` webhook
+    // adopts the plan, and a retry targets the same price, so it is safe.
+    subscription.increment();
+    try {
+      await subscription.save();
+    } catch (err) {
+      if (isVersionConflict(err)) {
+        return sendError(res, 409,
+          'The subscription changed while the plan change was being applied — reload and try again',
+          ErrorCode.CONFLICT);
+      }
+      throw err;
+    }
 
     // Recorded post-save, like the plan_changed row, so a failed save can't leave
     // an interval_changed row for a change the document never kept.
@@ -612,8 +642,15 @@ export function createSubscriptionRoutes(): Router {
     // the provider may well have applied the cancel, so reverting would tell the
     // customer "still renewing" while the provider ends it. Keep the intent, mark
     // the row, and let the lifecycle reconcile adopt the provider's real state.
-    subscription.cancelAtPeriodEnd = true;
-    await subscription.save();
+    //
+    // The flip is ONE conditional write guarded on the row not already being
+    // scheduled to cancel — a read-then-save let two concurrent cancels (a
+    // double-click, a retried request) both pass, both run the clawback and both
+    // write a `subscription_canceled` row, and let a cancel racing a reactivate
+    // persist whichever saved last regardless of what the provider applied.
+    if (!(await setCancelAtPeriodEnd(subscription, true))) {
+      return sendError(res, 409, 'This subscription is already scheduled to cancel', ErrorCode.CONFLICT);
+    }
     try {
       await getPaymentProvider().cancelSubscription(subscription.externalId || '');
     } catch (err) {
@@ -624,8 +661,7 @@ export function createSubscriptionRoutes(): Router {
           + 'it will be reconciled automatically on the next billing reconcile pass, and retrying is safe.',
           ErrorCode.SERVICE_UNAVAILABLE, { outcome: 'unknown', reconcilePending: true });
       }
-      subscription.cancelAtPeriodEnd = false;
-      await subscription.save();
+      await setCancelAtPeriodEnd(subscription, false);
       logger.error('Provider cancel failed; reverted local cancelAtPeriodEnd', {
         orgId, subscriptionId, error: errorMessage(err),
       });
@@ -695,8 +731,11 @@ export function createSubscriptionRoutes(): Router {
     // local flip if the upstream reactivate fails (otherwise the user thinks
     // they're active but the provider will still terminate at period end).
     // An UNKNOWN provider outcome is not reverted (see cancel above).
-    subscription.cancelAtPeriodEnd = false;
-    await subscription.save();
+    // Claimed with the same guarded write as cancel, so a concurrent cancel or a
+    // second reactivate cannot both act on one read.
+    if (!(await setCancelAtPeriodEnd(subscription, false))) {
+      return sendError(res, 409, 'This subscription is no longer scheduled to cancel', ErrorCode.CONFLICT);
+    }
     try {
       await getPaymentProvider().reactivateSubscription(subscription.externalId || '');
     } catch (err) {
@@ -707,8 +746,7 @@ export function createSubscriptionRoutes(): Router {
           + 'it will be reconciled automatically on the next billing reconcile pass.',
           ErrorCode.SERVICE_UNAVAILABLE, { outcome: 'unknown', reconcilePending: true });
       }
-      subscription.cancelAtPeriodEnd = true;
-      await subscription.save();
+      await setCancelAtPeriodEnd(subscription, true);
       logger.error('Provider reactivate failed; reverted local cancelAtPeriodEnd', {
         orgId, subscriptionId, error: errorMessage(err),
       });

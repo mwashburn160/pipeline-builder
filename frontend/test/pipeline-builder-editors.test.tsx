@@ -492,6 +492,8 @@ describe('DefaultsSection / PipelineConfigSection', () => {
     expect(screen.getByLabelText('Pipeline name')).toHaveAttribute('placeholder', 'acme-web-pipeline');
     // The organization is the org identity: read-only.
     expect(screen.getByLabelText('Organization')).toHaveAttribute('readonly');
+    // Project and organization stack on a phone.
+    expect(screen.getByLabelText('Organization').closest('.grid')).toHaveClass('grid-cols-1', 'sm:grid-cols-2');
   });
 
   it('PipelineConfigSection previews a lossy project\'s derived name with the hash elided', () => {

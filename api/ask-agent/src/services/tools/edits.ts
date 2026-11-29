@@ -98,7 +98,7 @@ function baseUpdatedAtOf(current: Record<string, unknown>): { baseUpdatedAt?: st
 }
 
 export function editTools(deps: AgentToolDeps): ToolSet {
-  const { pipeline, plugin, orgId, onRefusedFields } = deps;
+  const { pipeline, plugin, onRefusedFields } = deps;
 
   /**
    * The shared body of every edit tool: read → diff → refuse what is off the
@@ -290,7 +290,7 @@ export function editTools(deps: AgentToolDeps): ToolSet {
         return {
           ...proposal,
           validation: validateTemplateDraft(asRecord(merged)),
-          compliance: await checkDraft(deps, 'pipeline', pipelineAttributes(asRecord(merged).props, orgId)),
+          compliance: await checkDraft(deps, 'pipeline', await pipelineAttributes(deps, asRecord(merged).props)),
         };
       },
     }),

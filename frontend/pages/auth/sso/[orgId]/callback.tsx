@@ -101,13 +101,15 @@ export default function SsoCallbackPage() {
       return;
     }
 
+    // Only a sign-in THIS tab started completes here (login CSRF): an arrival
+    // whose state isn't the one recorded before leaving for the IdP is refused.
+    // Consumed BEFORE the IdP-error branch, so a refused sign-in cannot leave
+    // a live intent behind for a code planted in this tab later.
+    const intent = takeSsoIntent();
     if (idpError) {
       setError(`Single sign-on was cancelled or denied by your identity provider (${idpError}).`);
       return;
     }
-    // Only a sign-in THIS tab started completes here (login CSRF): an arrival
-    // whose state isn't the one recorded before leaving for the IdP is refused.
-    const intent = takeSsoIntent();
     if (!orgId || !code || !state || intent !== state) {
       setError('This single sign-on link has no pending sign-in. Start again from the sign-in page.');
       return;

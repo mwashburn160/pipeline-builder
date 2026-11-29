@@ -344,6 +344,18 @@ describe('queueing after a completed pass', () => {
     await queuePassRemediations([], { enqueue });
     expect((await rowsOf(id))[0]).toMatchObject({ stage: 'done', outcome: 'superseded' });
   });
+
+  it('one live remediation the sweep fails on does not stop the sweep of the rest', async () => {
+    const ids = [await plugin(ORG, 'a', '1.0.0', { flagged: true }), await plugin(ORG, 'b', '1.0.0', { flagged: true })];
+    await queuePassRemediations([cand(ids[0]!, 'a', '1.0.0', [finding()]), cand(ids[1]!, 'b', '1.0.0', [finding()])], { enqueue });
+    await raw.query("UPDATE plugin_remediations SET stage = 'rolling_out'");
+    for (const name of ['a', 'b']) await plugin(ORG, name, '1.1.0', { createdBy: 'owner' });
+    // Whichever row the sweep reaches first, moving its rollout to the owner's version fails.
+    rollout.startTenantRollout.mockRejectedValueOnce(new Error('pipeline service down'));
+    const r = await queuePassRemediations([], { enqueue });
+    expect(r.superseded).toBe(2);
+    for (const id of ids) expect((await rowsOf(id))[0]).toMatchObject({ stage: 'done', outcome: 'superseded' });
+  });
 });
 
 /** Engine ports for the job tests: one build that clears the finding (or not). */

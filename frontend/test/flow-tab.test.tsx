@@ -27,7 +27,8 @@ jest.mock('@/lib/api', () => {
   return { __esModule: true, default: client, api: client };
 });
 
-import { ApprovalsPanel, FlowTab, QueuePanel, QueueTrendPanel, fmtWait } from '../src/components/reports/tabs/FlowTab';
+import { ApprovalsPanel, FlowTab, QueuePanel, QueueTrendPanel } from '../src/components/reports/tabs/FlowTab';
+import { fmtWait } from '../src/components/reports/ReportHelpers';
 import type { ApprovalWaitReport, QueueTrendPoint, QueueWaitReport } from '../src/lib/api/domains/reporting-flow';
 
 const WINDOW = { from: '2026-09-01T05:00:00.000Z', to: '2026-10-01T05:00:00.000Z' };

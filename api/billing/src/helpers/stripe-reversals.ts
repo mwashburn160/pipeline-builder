@@ -54,13 +54,40 @@ async function chargeInvoiceId(charge: Stripe.Charge, stripe: Stripe | null): Pr
 }
 
 /**
+ * The local subscription a charge-level reversal belongs to, and whether the
+ * charge alone could not tell. The charge's INVOICE names its subscription, so
+ * that decides first: resolving by customer only made every customer who had
+ * cancelled and resubscribed (two rows, one customer) ambiguous, and the
+ * clawback then never ran for them — cancel, resubscribe, take the signup
+ * promotion, refund. The customer is the fallback for a charge that paid no
+ * invoice, or an invoice whose subscription has no local row. A failed invoice
+ * read throws so Stripe redelivers.
+ */
+async function reversalSubscription(
+  charge: Stripe.Charge,
+  invoiceId: string | undefined,
+  stripe: Stripe | null,
+): Promise<{ subscription: SubscriptionDocument | null; ambiguous: boolean }> {
+  if (invoiceId && stripe) {
+    const stripeSubscriptionId = invoiceSubscriptionId(await stripe.invoices.retrieve(invoiceId));
+    const bySubscription = stripeSubscriptionId ? await findSubscriptionByStripeId(stripeSubscriptionId) : null;
+    if (bySubscription) return { subscription: bySubscription, ambiguous: false };
+  }
+  const customerId = idOf(charge.customer);
+  return customerId ? findReversalSubscription(customerId) : { subscription: null, ambiguous: false };
+}
+
+/**
  * Shared reversal tail: claw back promotion credits granted inside the clawback
  * window (the subscribe-grab-refund defense; charge reversals only when FULL —
  * see {@link isFullReversal}) and record a `subscription_updated`
  * row tagging the reversal reason. `clawbackRecentPromotions` reverses via atomic
  * updates (no `subscription.save()` — a save here would overwrite the
- * tombstoned rows with the stale in-memory ones), so this NEVER saves the subscription. Fail-soft: a clawback error must not
- * fail the webhook (the ledger reversal already recorded the money movement).
+ * tombstoned rows with the stale in-memory ones), so this NEVER saves the
+ * subscription. A clawback error THROWS: answering 200 told Stripe the reversal
+ * was done and the fraud defense never ran. The redelivery is safe — the ledger
+ * reversal converges (precedence + `$min`) and the clawback tombstones each row
+ * under a guard, so nothing is reversed twice.
  */
 async function clawbackAndRecordReversal(
   subscription: SubscriptionDocument,
@@ -71,16 +98,9 @@ async function clawbackAndRecordReversal(
   /** Tags the clawback with its reversal (`dispute:<id>`) so a won dispute can undo it. */
   clawbackRef?: string,
 ): Promise<void> {
-  let clawedPromotions = 0;
-  if (clawback) {
-    try {
-      clawedPromotions = await (clawbackRef ? clawbackRecentPromotions(subscription, undefined, clawbackRef) : clawbackRecentPromotions(subscription));
-    } catch (err) {
-      logger.warn('Promotion clawback failed during reversal', {
-        orgId: subscription.orgId, reason, error: errorMessage(err),
-      });
-    }
-  }
+  const clawedPromotions = clawback
+    ? await (clawbackRef ? clawbackRecentPromotions(subscription, undefined, clawbackRef) : clawbackRecentPromotions(subscription))
+    : 0;
   await createBillingEvent(subscription.orgId, 'subscription_updated', {
     provider: 'stripe', reason, clawedPromotions, ...(clawback ? {} : { clawbackSkipped: 'partial_reversal' }), ...details,
   }, subscription._id.toString());
@@ -102,10 +122,11 @@ function isFullReversal(chargeCents: number, reversedCents: number): boolean {
 /**
  * Apply a charge-level reversal (refund or dispute): reverse the ledger row for the
  * charge's invoice and claw back recently-granted promotion credits. The
- * subscription is resolved from the charge's CUSTOMER (a Charge/Dispute has no
- * subscription field); the ledger row is reversed by the INVOICE the charge paid.
- * Both are independent — a charge with no invoice (non-subscription charge) skips
- * the ledger reversal; a charge with no matched local subscription skips clawback.
+ * subscription is resolved by {@link reversalSubscription} (a Charge/Dispute has
+ * no subscription field); the ledger row is reversed by the INVOICE the charge
+ * paid. Both are independent — a charge with no invoice (non-subscription charge)
+ * skips the ledger reversal; a charge with no matched local subscription skips
+ * clawback.
  */
 async function applyChargeReversal(
   charge: Stripe.Charge,
@@ -125,13 +146,11 @@ async function applyChargeReversal(
     await reverseLedgerInvoice(invoiceId, ledgerStatus, netAmountPaidCents);
   }
 
-  const { subscription, ambiguous } = customerId
-    ? await findReversalSubscription(customerId)
-    : { subscription: null, ambiguous: false };
+  const { subscription, ambiguous } = await reversalSubscription(charge, invoiceId, stripe);
   if (!subscription) {
     if (ambiguous) {
-      // Multiple subs share this customer (cancel→resubscribe): the charge can't be
-      // attributed to one from the charge alone. Ledger is already reversed (keyed
+      // Multiple subs share this customer (cancel→resubscribe) and no invoice named
+      // one of them: the charge can't be attributed. Ledger is already reversed (keyed
       // by invoice); skip the sub-scoped clawback so we don't claw the wrong sub's
       // promotions, and flag it for operator review.
       incCounter('billing_charge_reversal_ambiguous_sub_total', { reason });
@@ -259,9 +278,7 @@ export async function handleChargeDisputeClosed(dispute: Stripe.Dispute): Promis
   }
 
   const customerId = idOf(charge.customer);
-  const { subscription, ambiguous } = customerId
-    ? await findReversalSubscription(customerId)
-    : { subscription: null, ambiguous: false };
+  const { subscription, ambiguous } = await reversalSubscription(charge, invoiceId, stripe);
   if (!subscription) {
     logger.warn('Won dispute without a single matching local subscription — ledger restored, nothing re-granted', {
       disputeId: dispute.id, chargeId, invoiceId, customerId, ambiguous,

@@ -326,16 +326,28 @@ function sanitizeErrorData(data: unknown): string {
   return String(data);
 }
 
+/** Query parameters that carry a credential (matched case-insensitively). */
+const SENSITIVE_QUERY_PARAMS = new Set(['token', 'key', 'secret', 'password', 'apikey', 'access_token']);
+
+/**
+ * A URL safe to print: credential query parameters masked and userinfo dropped.
+ * Axios reports the request URL RELATIVE to the base URL, so a relative one is
+ * parsed against a placeholder origin and printed relative again.
+ */
 function sanitizeUrl(url: string): string {
+  const relative = !/^[a-z][a-z0-9+.-]*:\/\//i.test(url);
+  let urlObj: URL;
   try {
-    const urlObj = new URL(url);
-    ['token', 'key', 'secret', 'password', 'apiKey'].forEach(param => {
-      if (urlObj.searchParams.has(param)) urlObj.searchParams.set(param, '[REDACTED]');
-    });
-    return urlObj.toString();
+    urlObj = new URL(url, 'http://relative.invalid');
   } catch {
     return url;
   }
+  urlObj.username = '';
+  urlObj.password = '';
+  for (const param of [...urlObj.searchParams.keys()]) {
+    if (SENSITIVE_QUERY_PARAMS.has(param.toLowerCase())) urlObj.searchParams.set(param, '[REDACTED]');
+  }
+  return relative ? `${urlObj.pathname}${urlObj.search}${urlObj.hash}` : urlObj.toString();
 }
 
 function sanitizeValue(value: unknown): string {

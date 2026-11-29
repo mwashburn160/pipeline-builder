@@ -184,7 +184,7 @@ export default function EditTemplateModal({ template, canPublish, onClose, onSav
   const templateMetaSlot = (
     <div className="mt-4 pt-4 border-t border-default space-y-4">
       <h3 className="text-sm font-medium text-fg-muted">Template details</h3>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="label" htmlFor={`${uid}-template-name`}>Template name</label>
           <Input id={`${uid}-template-name`} value={name} onChange={(e) => setName(e.target.value)} placeholder="node-service" disabled={loading} />
@@ -311,7 +311,7 @@ export default function EditTemplateModal({ template, canPublish, onClose, onSav
           {/* System Information (collapsible, read-only) */}
           <div className="mb-4">
             <CollapsibleSection title="System information" hasContent={true}>
-              <div className="mt-3 grid grid-cols-2 gap-4">
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <ReadonlyField label="ID" value={t.id} valueClassName="font-mono" />
                 <ReadonlyField label="Org ID" value={t.orgId} />
                 <ReadonlyField label="Created by" value={t.createdBy} />

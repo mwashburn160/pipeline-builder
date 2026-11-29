@@ -92,6 +92,8 @@ jest.unstable_mockModule('../src/helpers/billing-helpers.js', () => ({
   billingServiceAuth: () => 'Bearer service-token',
   createBillingEvent: async () => undefined,
   calculatePeriodEnd: () => new Date(),
+  isVersionConflict: () => false,
+  restartPeriod: () => undefined,
 }));
 jest.unstable_mockModule('../src/helpers/entitlement-sync.js', () => ({
   checkEntitlementOvercap: async () => [],

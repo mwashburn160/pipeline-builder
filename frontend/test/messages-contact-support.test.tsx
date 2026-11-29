@@ -64,7 +64,7 @@ function renderCompose(canWrite: boolean, onSend: jest.Mock<AnyFn>) {
 
 /** Type a body and press Send. */
 function compose(text: string) {
-  fireEvent.change(screen.getByRole('textbox', { name: '' }) ?? screen.getByPlaceholderText(/type your message/i), { target: { value: text } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: text } });
   fireEvent.click(screen.getByRole('button', { name: /^send$/i }));
 }
 

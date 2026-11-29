@@ -569,7 +569,7 @@ class OrgDomainService {
       if (!stillEligible) throw new Error(JOIN_NOT_ELIGIBLE);
       // The decision commits WITH the membership (admin approved → reactivating
       // a prior membership is allowed; an already-active one is left alone).
-      await this.createMembership(orgId, reqDoc.userId, { allowReactivate: true, decided });
+      await this.createMembership(orgId, reqDoc.userId, { allowReactivate: true, decided, filedEmail: reqDoc.email });
     } else {
       await markDecided(decided);
     }
@@ -590,7 +590,7 @@ class OrgDomainService {
   private async createMembership(
     orgId: string,
     userId: Types.ObjectId,
-    opts: { allowReactivate: boolean; decided?: JoinDecision },
+    opts: { allowReactivate: boolean; decided?: JoinDecision; filedEmail?: string },
   ): Promise<void> {
     await withMongoTransaction(async (session) => {
       // An admin approval: claim the request FIRST, conditionally on it still
@@ -601,7 +601,16 @@ class OrgDomainService {
       // The account may have been deleted since the request was filed (account
       // deletion removes its join requests, but a decision can race it). Read in
       // the transaction so the membership is never created for a missing user.
-      if (!(await User.exists({ _id: userId }).session(session))) throw new Error(JOIN_REQUESTER_GONE);
+      const requester = await User.findById(userId).select('email isEmailVerified').session(session).lean();
+      if (!requester) throw new Error(JOIN_REQUESTER_GONE);
+      // An approval admits the address the request was FILED with (what the
+      // admin's queue shows, and what eligibility was re-checked against). A
+      // requester who has since moved the account to another address — or whose
+      // address is no longer verified — no longer proves the domain.
+      if (opts.decided && opts.filedEmail !== undefined
+        && (!requester.isEmailVerified || requester.email.toLowerCase() !== opts.filedEmail.toLowerCase())) {
+        throw new Error(JOIN_NOT_ELIGIBLE);
+      }
       await withSeatGuard({ userId, orgId, session, errorCode: JOIN_SEAT_LIMIT }, async () => {
         const existing = await UserOrganization.findOne({ userId, organizationId: orgId }).session(session);
         if (existing) {

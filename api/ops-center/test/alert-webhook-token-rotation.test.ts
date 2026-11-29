@@ -126,3 +126,14 @@ describe('alert-relay token rotation', () => {
     expect((await call('tok'))._status).toBe(401);
   });
 });
+
+describe('alert-relay instance org allowlist', () => {
+  it('refuses a malformed (null) alert entry as outside the allowlist rather than throwing', async () => {
+    instances.push({ id: 'alertmanager', token: 'tok', allowedOrgIds: ['org-a'] });
+    const r = res();
+    const rq = { headers: { 'authorization': 'Bearer tok', 'x-alertmanager-instance': 'alertmanager' }, body: { alerts: [null] } };
+    await (alertWebhook as unknown as (rq: Request, rs: Response) => Promise<void>)(rq as unknown as Request, r);
+    expect(r._status).toBe(403);
+    expect(mockRelay).not.toHaveBeenCalled();
+  });
+});

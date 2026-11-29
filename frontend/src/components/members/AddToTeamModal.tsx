@@ -6,6 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
 import { ModalFooter } from '@/components/ui/ModalFooter';
 import type { FormState } from '@/hooks/useFormState';
+import { invitationsHref } from '@/lib/tabbed-pages';
 
 interface AddToTeamModalProps {
   target: { orgId: string; orgName: string } | null;
@@ -69,7 +70,7 @@ export function AddToTeamModal({
         <p className="mt-2 text-sm text-fg-muted">
           {canInvite ? (
             <>
-              <Link href={`/dashboard/members?tab=invitations&email=${encodeURIComponent(inviteEmail)}`} className="action-link font-medium underline">
+              <Link href={invitationsHref(inviteEmail)} className="action-link font-medium underline">
                 Invite {inviteEmail} to the organization
               </Link>{' '}first — once they accept, add them to {target.orgName}.
             </>

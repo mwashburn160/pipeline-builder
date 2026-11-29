@@ -35,7 +35,7 @@ import type { ClientInfo } from '../helpers/client-info.js';
 import { publishAccessKeyRevocation } from '../helpers/session-revocation.js';
 import { PersonalAccessToken, User, type PersonalAccessTokenData } from '../models/index.js';
 import { enforceOrgAssurance, signApiKeyToken, signServiceAccountToken, type SessionAuth } from './session/access-tokens.js';
-import { membershipForOrg } from './session/membership-context.js';
+import { resolveOrgMembership } from './session/membership-context.js';
 
 const logger = createLogger('api-key-service');
 
@@ -449,7 +449,7 @@ class ApiKeyService {
    *   - the key exists, is not revoked and has not expired;
    *   - the user still exists;
    *   - the org the key was minted against still has a LIVE membership for that
-   *     user and is not soft-deleted (`membershipForOrg` refuses both).
+   *     user and is not soft-deleted (`resolveOrgMembership` refuses both).
    * `isSuperAdmin`, role, permissions, tier and features are re-read from the
    * user + org, so a demotion reaches the key within one token lifetime.
    *
@@ -482,7 +482,7 @@ class ApiKeyService {
 
     let membership;
     if (record.organizationId) {
-      membership = await membershipForOrg(String(record.userId), String(record.organizationId));
+      membership = await resolveOrgMembership(String(record.userId), String(record.organizationId));
       // No live membership (removed / deactivated / ownership moved) or a
       // soft-deleted org: the key's authority is gone. Refuse rather than issue
       // an org-less token that would silently act outside any tenant.

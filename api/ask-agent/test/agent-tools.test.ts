@@ -588,6 +588,23 @@ describe('policy — check_compliance', () => {
     expect(JSON.stringify(out)).not.toContain('secretish');
   });
 
+  it('judges a pipeline as the create route will store it: the CALLER\'s org identity, the project slot, the derived name', async () => {
+    pipeline.get.mockImplementation(async (path: unknown) => (path === '/pipelines/identity' ? { data: { organization: 'acme' } } : {}));
+    const tools = makeTools();
+    await tools.check_compliance.execute({ target: 'pipeline', attributes: { props: { project: 'Spring-Boot', organization: 'attacker-org' } } }, {});
+    await tools.check_compliance.execute({ target: 'pipeline', attributes: { props: { project: 'api' } } }, {});
+    const judged = compliance.post.mock.calls.map((c) => (c[1] as { attributes: Record<string, unknown> }).attributes);
+    // Never the model's organization, never the org id: the identity the create sets.
+    const { deployedPipelineNames } = await import('@pipeline-builder/pipeline-core');
+    const derived = (project: string) => deployedPipelineNames({ project, organization: 'acme', props: { project, organization: 'acme' } }).pipelineName;
+    expect(judged[0]).toMatchObject({ project: 'spring_boot', organization: 'acme', pipelineName: derived('Spring-Boot'), visibility: 'private' });
+    expect(judged[0]!.props).toMatchObject({ organization: 'acme' });
+    expect(judged[1]).toMatchObject({ project: 'api', organization: 'acme', pipelineName: derived('api') });
+    expect(JSON.stringify(judged)).not.toContain('attacker-org');
+    // One identity read per turn.
+    expect(pipeline.get.mock.calls.filter((c) => c[0] === '/pipelines/identity')).toHaveLength(1);
+  });
+
   it('takes no org input — the dry-run is scoped by the forwarded token', () => {
     const tools = makeTools();
     expect(Object.keys(tools.check_compliance.inputSchema.shape ?? {}).sort()).toEqual(['attributes', 'target']);

@@ -147,7 +147,7 @@ export const sendInvitation = withController('Send invitation', async (req, res)
         orgId: targetOrgId,
         inviterId: req.user!.sub,
         // The permission the ROUTE proved, and separately the admin ceiling.
-        inviterCanManage: userHasPermission(req, 'invitations:manage') || isSystemAdmin(req),
+        inviterCanManage: invitationManager(req),
         inviterIsAdmin: isAdminOrgRole(req.user?.role) || isSystemAdmin(req),
         email,
         role: body.role,
@@ -432,11 +432,12 @@ export const resendInvitation = withController('Resend invitation', async (req, 
     invitationId as string, orgId, req.user!.sub, invitationManager(req),
   );
 
-  // A configured transport that REFUSED is a real failure; a deployment with no
-  // mail at all is not, and 500-ing there would make resend permanently broken
-  // on every install that runs without email.
+  // A transport that REFUSED is reported as `delivery: 'failed'`, NOT a 500: the
+  // invitation is already re-armed under the new token (the old link is dead),
+  // so an error response would lose the only copy of the new link and leave
+  // the re-arm unaudited. Same answer `send` gives for an undelivered invite.
   if (delivery === 'failed') {
-    return sendError(res, 500, 'Failed to send invitation email');
+    logger.warn('Failed to send invitation email, but invitation re-armed', { invitationId });
   }
 
   audit(req, 'invitation.resend', {

@@ -10,7 +10,7 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import RolesPage from '../src/components/roles/RolesTab';
 import { mockAuthGuard } from './helpers/pageMocks';
 
@@ -19,9 +19,13 @@ jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks'
 jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule());
 
 const getOrganizationRoles = jest.fn<AnyFn>();
+const removeRoleMember = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  default: { getOrganizationRoles: (...a: unknown[]) => getOrganizationRoles(...a) },
+  default: {
+    getOrganizationRoles: (...a: unknown[]) => getOrganizationRoles(...a),
+    removeRoleMember: (...a: unknown[]) => removeRoleMember(...a),
+  },
 }));
 
 const role = (i: number) => ({
@@ -74,5 +78,19 @@ describe('RolesPage', () => {
     render(<RolesPage />);
     expect(await screen.findByText('user1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /new role/i })).not.toBeInTheDocument();
+  });
+
+  it('a double click on Remove sends one removal', async () => {
+    serve(2);
+    let resolve!: (v: unknown) => void;
+    removeRoleMember.mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<RolesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove user1 from Role 1' }));
+    const confirm = await screen.findByRole('button', { name: 'Remove' });
+    act(() => { fireEvent.click(confirm); fireEvent.click(confirm); });
+    resolve({ success: true });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument());
+    expect(removeRoleMember).toHaveBeenCalledTimes(1);
+    expect(removeRoleMember).toHaveBeenCalledWith('org-1', 'r1', 'u1');
   });
 });

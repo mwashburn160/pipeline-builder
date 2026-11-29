@@ -20,26 +20,38 @@ import { z } from 'zod';
 import { canReadRepo, canWriteRepo } from './repo-access.js';
 import { denyRepoNotOwned, logger, recordRegistryAudit, RegistryMetrics } from './shared.js';
 import { copyManifestTree, InvalidManifestError, SourceIncompleteError } from '../../services/manifest-copy.js';
-import { inSystemNamespace, repoOwnerOrgId, repoTenant } from '../../services/namespaces.js';
+import { inSystemNamespace, isRepositoryName, repoOwnerOrgId, repoTenant } from '../../services/namespaces.js';
 import {
   getManifest,
   headManifest,
   isNotFound,
 } from '../../services/registry-client.js';
 
+/** A Distribution tag (the `<ref>` of `<repo>:<ref>`). */
+const TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+
+/**
+ * `<repo>:<ref>` where `<repo>` is a repository name Distribution could store
+ * and `<ref>` a tag. Checked here, before the namespace gate: a `.` segment
+ * (`./public/a/b`) reads as an unrecognized namespace to that prefix check,
+ * then resolves into another one once the registry URL is normalized.
+ */
+const repoRef = (field: 'source' | 'target') => z.string().refine((s) => {
+  const i = s.lastIndexOf(':');
+  return i > 0 && isRepositoryName(s.slice(0, i)) && TAG_RE.test(s.slice(i + 1));
+}, `Invalid ${field} — expected "<repo>:<tag>"`);
+
 const CopyImageSchema = z.object({
-  source: z.string().regex(/^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_.-]+$/, 'Invalid source — expected "<repo>:<ref>"'),
-  target: z.string().regex(/^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_.-]+$/, 'Invalid target — expected "<repo>:<ref>"'),
+  source: repoRef('source'),
+  target: repoRef('target'),
   overwrite: z.boolean().optional().default(false),
   /** Required when source/target live in different `org-*` tenants. */
   allowCrossTenant: z.boolean().optional().default(false),
 });
 
 /**
- * Split a `<repo>:<ref>` string into its components. Repo paths can
- * contain `/` (`org-acme/foo`), so we split on the LAST colon — not naive
- * `split(':')`. The Zod regex guarantees exactly one `:` in the valid
- * input, but this function is robust to that contract.
+ * Split a `<repo>:<ref>` string into its components, on the LAST colon (the
+ * schema guarantees there is exactly one: neither grammar admits a `:`).
  */
 function parseRepoRef(s: string): { repo: string; ref: string } {
   const i = s.lastIndexOf(':');

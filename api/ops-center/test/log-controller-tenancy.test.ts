@@ -163,4 +163,78 @@ describe('log export', () => {
       details: expect.objectContaining({ truncated: true, lines: 1 }),
     }));
   });
+
+  // A `# TRUNCATED` comment line is not JSON: it broke every JSONL consumer
+  // (jq, a line-by-line JSON.parse) at the very end of a truncated export.
+  it('marks a truncated JSONL export with a JSON line, keeping every line parseable', async () => {
+    iterateLogs = async function* () {
+      yield [{ time: 1, line: 'a', labels: {} }];
+      throw new Error('loki went away');
+    };
+    const written: string[] = [];
+    const res = {
+      destroyed: false,
+      setHeader() { return res; },
+      write: (c: string) => { written.push(c); return true; },
+      end() { return res; },
+    };
+    try {
+      await (ctl.logExport as unknown as (req: unknown, r: unknown) => Promise<void>)(
+        { user: MEMBER, query: { range: '1h', format: 'jsonl' }, headers: {} }, res,
+      );
+    } finally {
+      iterateLogs = async function* () { /* nothing */ };
+    }
+    const lines = written.join('').split('\n').filter(Boolean);
+    expect(lines).toHaveLength(2);
+    for (const l of lines) expect(() => JSON.parse(l)).not.toThrow();
+    expect(JSON.parse(lines[1]!)).toMatchObject({ truncated: true });
+  });
+
+  // `lines` was counted BEFORE the byte cap check, so the page that tipped the
+  // export over the cap — and was never written — was audited as exported.
+  it('audits only the lines actually written when the byte cap stops the export', async () => {
+    const big = 'x'.repeat(60 * 1024 * 1024);
+    iterateLogs = async function* () {
+      yield [{ time: 1, line: big, labels: {} }];
+      yield [{ time: 2, line: big, labels: {} }];
+    };
+    const res = { destroyed: false, setHeader() { return res; }, write: () => true, end() { return res; } };
+    try {
+      await (ctl.logExport as unknown as (req: unknown, r: unknown) => Promise<void>)(
+        { user: MEMBER, query: { range: '1h', format: 'jsonl' }, headers: {} }, res,
+      );
+    } finally {
+      iterateLogs = async function* () { /* nothing */ };
+    }
+    expect(audit).toHaveBeenCalledWith(expect.anything(), 'observability.logs.export', expect.objectContaining({
+      details: expect.objectContaining({ truncated: true, lines: 1 }),
+    }));
+  });
+
+  // iterateLogs ENDS (rather than throws) at its wall-clock deadline, so the
+  // export used to finish as if complete — a silently partial download.
+  it('marks an export cut short by the wall-clock deadline as truncated', async () => {
+    const realNow = Date.now;
+    let now = realNow();
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    iterateLogs = async function* () {
+      yield [{ time: 1, line: 'a', labels: {} }];
+      now += 61_000; // the deadline passes; the walk returns
+    };
+    const written: string[] = [];
+    const res = { destroyed: false, setHeader() { return res; }, write: (c: string) => { written.push(c); return true; }, end() { return res; } };
+    try {
+      await (ctl.logExport as unknown as (req: unknown, r: unknown) => Promise<void>)(
+        { user: MEMBER, query: { range: '1h' }, headers: {} }, res,
+      );
+    } finally {
+      iterateLogs = async function* () { /* nothing */ };
+      jest.restoreAllMocks();
+    }
+    expect(written.join('')).toContain('# TRUNCATED');
+    expect(audit).toHaveBeenCalledWith(expect.anything(), 'observability.logs.export', expect.objectContaining({
+      details: expect.objectContaining({ truncated: true, lines: 1 }),
+    }));
+  });
 });

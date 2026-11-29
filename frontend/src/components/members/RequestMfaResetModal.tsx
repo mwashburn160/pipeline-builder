@@ -9,9 +9,9 @@ import { Callout } from '@/components/ui/Callout';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
+import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import { MfaRequiredError } from '@/lib/api/errors';
-import { formatError } from '@/lib/constants';
 import type { OrganizationMember } from '@/types';
 
 /** Shortest reason the server accepts — enough to say what happened. */
@@ -46,24 +46,28 @@ export function RequestMfaResetModal({
   const toast = useToast();
   const [reason, setReason] = useState('');
   const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const trimmed = reason.trim();
 
-  const submit = async (stepUpToken: string) => {
-    setConfirming(false);
-    try {
+  // `useMutation` locks synchronously: the step-up dialog closes before the call
+  // settles, and a second click must not file the same reset again.
+  const reset = useMutation({
+    fn: async (stepUpToken: string) => {
       const res = await api.requestMfaReset(orgId, { userId: member.id, reason: trimmed }, stepUpToken);
-      if (res.success) {
-        toast.success(res.message || 'Reset requested — another admin must approve it');
-        onRequested();
-        onClose();
-      } else {
-        setError(res.message || 'Could not request the reset');
-      }
-    } catch (err) {
-      if (err instanceof MfaRequiredError) { onClose(); return; }
-      setError(formatError(err, 'Could not request the reset'));
-    }
+      if (!res.success) throw new Error(res.message || 'Could not request the reset');
+      return res;
+    },
+    errorFallback: 'Could not request the reset',
+    onSuccess: (res) => {
+      toast.success(res.message || 'Reset requested — another admin must approve it');
+      onRequested();
+      onClose();
+    },
+    onError: (err) => { if (err instanceof MfaRequiredError) onClose(); },
+  });
+
+  const submit = (stepUpToken: string) => {
+    setConfirming(false);
+    void reset.run(stepUpToken);
   };
 
   return (
@@ -81,7 +85,7 @@ export function RequestMfaResetModal({
             Confirm who is asking first — through a channel you already trust. Resetting a factor for
             someone impersonating a colleague hands them the account.
           </Callout>
-          {error && <Callout variant="danger">{error}</Callout>}
+          {reset.error && <Callout variant="danger">{reset.error}</Callout>}
           <FormField label="Reason" hint={`Recorded in the audit log and shown to the approver (at least ${MIN_RESET_REASON} characters).`}>
             <textarea
               value={reason}
@@ -95,7 +99,7 @@ export function RequestMfaResetModal({
           </FormField>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button type="button" disabled={trimmed.length < MIN_RESET_REASON} onClick={() => setConfirming(true)}>
+            <Button type="button" loading={reset.pending} disabled={trimmed.length < MIN_RESET_REASON} onClick={() => setConfirming(true)}>
               Request reset
             </Button>
           </div>

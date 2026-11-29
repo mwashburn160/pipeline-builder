@@ -1,6 +1,6 @@
 // GENERATED FROM docs/error-handling.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 30213bc73e7fddf4dcc64670e6aeb6d91278489418b15d1ac3f40e08a188eaf7
+// SOURCE-SHA256: dc975bfdbd9fe63853e41d0c2f06c6f186866989a63a4d534f6ef03389b308d0
 // SPDX-License-Identifier: Apache-2.0
 import { TriangleAlert } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -192,7 +192,8 @@ export const errorHandlingTopic: HelpTopic = {
             [
               "PIPELINE_IDENTITY_FROZEN",
               "409",
-              "A write would change the CodePipeline or stack name of a pipeline already registered as deployed — a second stack would be deployed and the first orphaned. details.current, details.next"
+              "A write would change the CodePipeline or stack name of a pipeline already registered as deployed, or being deployed through a pipeline runner — a second stack would be deployed and the first orphaned. details.current, details.next, details.lock (registered \\",
+              "deploying)"
             ],
             [
               "PIPELINE_PROJECT_COLLISION",

@@ -27,7 +27,7 @@ jest.unstable_mockModule('../src/observability/alertmanager-client.js', () => ({
 }));
 jest.unstable_mockModule('../src/helpers/audit.js', () => ({ audit: jest.fn() }));
 
-const { observabilitySilencesList, observabilitySilenceDelete } = await import('../src/observability/controller.js');
+const { observabilitySilencesList, observabilitySilenceDelete, observabilitySilenceCreate } = await import('../src/observability/controller.js');
 const { makeRes } = await import('./helpers/pglite-controller.js');
 
 const m = (value: string, over: Partial<Matcher> = {}): Matcher => ({ name: 'org_id', value, isRegex: false, isEqual: true, ...over });
@@ -76,5 +76,31 @@ describe('silence ownership for a non-sysadmin', () => {
     await observabilitySilenceDelete(req({ method: 'DELETE', params: { id: 's-own' } }) as never, res as never);
     expect(res.statusCode).toBeLessThan(300);
     expect(mockDeleteSilence).toHaveBeenCalledWith('s-own');
+  });
+});
+
+describe('silence creation for a non-sysadmin', () => {
+  // A second org_id matcher naming ANOTHER org made the silence "owned" by that
+  // org too: it appeared in org-b's list and org-b could expire it.
+  it('refuses a foreign org_id matcher anywhere in the list, not only the first', async () => {
+    const res = makeRes();
+    await observabilitySilenceCreate(req({
+      method: 'POST',
+      body: {
+        matchers: [{ name: 'org_id', value: 'org-a' }, { name: 'org_id', value: 'org-b' }],
+        durationMs: 60_000,
+        comment: 'maintenance',
+      },
+    }) as never, res as never);
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('refuses an unbounded matcher list', async () => {
+    const res = makeRes();
+    await observabilitySilenceCreate(req({
+      method: 'POST',
+      body: { matchers: Array.from({ length: 500 }, (_, i) => ({ name: `l${i}`, value: 'v' })), durationMs: 60_000, comment: 'c' },
+    }) as never, res as never);
+    expect(res.statusCode).toBe(400);
   });
 });

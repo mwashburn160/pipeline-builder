@@ -91,15 +91,62 @@ export async function getAttachmentStreamOrNull(key: string): Promise<Readable |
 }
 
 /**
+ * The most source pixels a thumbnail is decoded from (40 MP — a large phone
+ * photo). Decoding allocates width × height × 4 bytes BEFORE any downscale, and
+ * a few-KB file can declare a 60000 × 60000 canvas (~14 GB), so one upload could
+ * take the pod down. A larger source is simply not thumbnailed.
+ */
+const THUMB_MAX_SOURCE_PIXELS = 40_000_000;
+
+/**
+ * The pixel dimensions a PNG, JPEG or GIF declares in its header, read from the
+ * BYTES (never from the uploader's claimed content type), or null for anything
+ * else or a truncated header. The decoder sniffs the bytes too, so a BMP or TIFF
+ * labelled `image/png` would otherwise be decoded with no size check at all.
+ */
+export function imageDimensions(buf: Buffer): { width: number; height: number } | null {
+  // PNG: signature, then the IHDR chunk's width/height.
+  if (buf.length >= 24 && buf.readUInt32BE(0) === 0x89504e47 && buf.readUInt32BE(4) === 0x0d0a1a0a) {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  }
+  // GIF: "GIF8", then the logical screen size (little-endian).
+  if (buf.length >= 10 && buf.toString('latin1', 0, 4) === 'GIF8') {
+    return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+  }
+  // JPEG: walk the segments to the first start-of-frame marker.
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) return null;
+      const marker = buf[i + 1]!;
+      // Fill bytes / standalone markers carry no length.
+      if (marker === 0xff) { i += 1; continue; }
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+      // SOF0–SOF15, except DHT (C4), JPG (C8) and DAC (CC).
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+      }
+      i += 2 + buf.readUInt16BE(i + 2);
+    }
+  }
+  return null;
+}
+
+/**
  * Generate a downscaled thumbnail (≤ {@link THUMB_MAX_DIM} on the long edge) from
  * an image buffer using PURE-JS jimp (no native deps — the alpine service image
  * needs no libvips). Returns null when:
+ *  - the bytes are not a PNG / JPEG / GIF, or declare more than
+ *    {@link THUMB_MAX_SOURCE_PIXELS} (checked from the header, before decoding);
  *  - the image is already within the thumbnail box (no point upscaling), or
- *  - it can't be decoded (e.g. webp — the default jimp codecs don't cover it),
+ *  - it can't be decoded,
  * so the caller just serves the original. NEVER throws — thumbnailing is
  * best-effort and must never fail an upload.
  */
 export async function generateThumbnail(buffer: Buffer, contentType: string): Promise<{ body: Buffer; contentType: string } | null> {
+  const dims = imageDimensions(buffer);
+  if (!dims || dims.width * dims.height > THUMB_MAX_SOURCE_PIXELS) return null;
+  if (dims.width <= THUMB_MAX_DIM && dims.height <= THUMB_MAX_DIM) return null;
   try {
     const img = await Jimp.read(buffer);
     if (img.width <= THUMB_MAX_DIM && img.height <= THUMB_MAX_DIM) return null;

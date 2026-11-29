@@ -269,3 +269,39 @@ describe('injectOrgId  tokenizer-level tenancy bypasses (survey 2026-09-21)', ()
     expect(validateOrgIdMatchers('up{job=`org_id="acme"`}', 'acme').ok).toBe(false);
   });
 });
+
+describe('injectOrgId — keywords Prometheus also accepts as metric names', () => {
+  // Prometheus' grammar lets aggregator / set-operator / `offset` / `by` /
+  // `without` tokens name a metric (`metric_identifier`), so treating them as
+  // keywords everywhere left e.g. `rate(sum[5m])` reading every tenant's `sum`.
+  it('scopes an aggregator name used as a range-selector metric', () => {
+    expect(injectOrgId('rate(sum[5m])', 'acme')).toBe('rate(sum{org_id="acme"}[5m])');
+    expect(injectOrgId('rate(offset[5m])', 'acme')).toBe('rate(offset{org_id="acme"}[5m])');
+  });
+
+  it('scopes a bare aggregator name in operand position', () => {
+    expect(injectOrgId('count', 'acme')).toBe('count{org_id="acme"}');
+    expect(injectOrgId('max > 1', 'acme')).toBe('max{org_id="acme"} > 1');
+    expect(injectOrgId('up / min', 'acme')).toBe('up{org_id="acme"} / min{org_id="acme"}');
+  });
+
+  it('scopes a set-operator / offset / by name in operand position', () => {
+    expect(injectOrgId('up or or', 'acme')).toBe('up{org_id="acme"} or or{org_id="acme"}');
+    expect(injectOrgId('offset + 1', 'acme')).toBe('offset{org_id="acme"} + 1');
+    expect(injectOrgId('(without)', 'acme')).toBe('(without{org_id="acme"})');
+  });
+
+  it('keeps the real keyword uses untouched', () => {
+    expect(injectOrgId('sum without (a) (up) or on (b) group_left (c) count(up) > bool 1', 'acme'))
+      .toBe('sum without (a) (up{org_id="acme"}) or on (b) group_left (c) count(up{org_id="acme"}) > bool 1');
+    expect(injectOrgId('sum(up) by (job) unless up offset -5m', 'acme'))
+      .toBe('sum(up{org_id="acme"}) by (job) unless up{org_id="acme"} offset -5m');
+    expect(injectOrgId('up * on (a) group_left up', 'acme'))
+      .toBe('up{org_id="acme"} * on (a) group_left up{org_id="acme"}');
+    expect(injectOrgId('topk(3, up) + inf', 'acme')).toBe('topk(3, up{org_id="acme"}) + inf');
+  });
+
+  it('validation mode flags an unscoped keyword-named metric', () => {
+    expect(validateOrgIdMatchers('rate(sum[5m])', 'acme').ok).toBe(false);
+  });
+});

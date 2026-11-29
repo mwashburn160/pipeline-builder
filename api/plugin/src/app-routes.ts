@@ -11,8 +11,8 @@ import { createDeployGeneratedPluginRoutes } from './routes/deploy-generated-plu
 import { createEcosystemConsoleRoutes } from './routes/ecosystem-console.js';
 import { createGeneratePluginRoutes } from './routes/generate-plugin.js';
 import { createInstallRoutes } from './routes/installs.js';
-import { createInternalRoutes } from './routes/internal.js';
 import { createInternalRemediationRoutes } from './routes/internal-remediation.js';
+import { createInternalRoutes } from './routes/internal.js';
 import { createKeptSetupImageRoutes } from './routes/kept-setup-images.js';
 import { createOrgToolchainDefaultRoutes } from './routes/org-toolchain-default.js';
 import { createPipelineSecurityRoutes } from './routes/pipeline-security.js';

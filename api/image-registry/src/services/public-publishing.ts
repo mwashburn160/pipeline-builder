@@ -203,9 +203,12 @@ export async function verifyPublication(repository: string, digest: string): Pro
     return hit;
   }
 
+  // A payload counts only when it NAMES this digest and this repository: one
+  // missing either claim cannot be bound to them (cosign always writes both),
+  // so it is ignored rather than read as a match.
   const signatures = (await verifyPluginSignature(repository, digest)).filter((s) =>
-    (!s.manifestDigest || s.manifestDigest === digest)
-    && (!s.dockerReference || s.dockerReference === repository
+    s.manifestDigest === digest
+    && (s.dockerReference === repository
       || s.dockerReference === `${config.registry.host}:${config.registry.port}/${repository}`));
 
   let result: PublicationVerification;

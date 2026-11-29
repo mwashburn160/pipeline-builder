@@ -183,3 +183,32 @@ describe('error containment', () => {
     expect(reportBoundaryError).toHaveBeenCalledWith('ask-panel', '/dashboard');
   });
 });
+
+describe('mobile navigation drawer', () => {
+  it('closes (and releases the scroll lock) when the viewport widens to the desktop sidebar', () => {
+    // A tablet rotated from portrait to landscape: the drawer is `lg:hidden`, so
+    // left open it is invisible yet still traps Tab and locks page scroll.
+    const listeners: Array<(e: { matches: boolean }) => void> = [];
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches: false, media: query, onchange: null,
+        addEventListener: (_: string, l: (e: { matches: boolean }) => void) => { listeners.push(l); },
+        removeEventListener: (_: string, l: (e: { matches: boolean }) => void) => { listeners.splice(listeners.indexOf(l), 1); },
+        addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+      }),
+    });
+    try {
+      render(<DashboardLayout title="Home"><p>home</p></DashboardLayout>);
+      fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+      expect(screen.getByRole('dialog', { name: 'Navigation menu' })).toBeTruthy();
+      expect(document.body.style.overflow).toBe('hidden');
+      act(() => { for (const l of [...listeners]) l({ matches: true }); });
+      expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).toBeNull();
+      expect(document.body.style.overflow).toBe('');
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    }
+  });
+});

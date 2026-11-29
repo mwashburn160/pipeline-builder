@@ -53,6 +53,20 @@ export function repoOwnerOrgId(repo: string): string | undefined {
 }
 
 /**
+ * Distribution's repository-name grammar: lowercase alphanumeric path
+ * components (separated inside by `.`, `_`, `__` or a run of `-`) joined by
+ * single `/`, at most 255 characters. Nothing outside it can name a stored
+ * repository, so a name that fails it is refused before it reaches an
+ * authorization decision or a registry URL — in particular a `.` / `..`
+ * segment, which a URL parser normalizes away AFTER the namespace was judged.
+ */
+const REPOSITORY_NAME_RE = /^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*$/;
+
+export function isRepositoryName(name: string): boolean {
+  return name.length <= 255 && REPOSITORY_NAME_RE.test(name);
+}
+
+/**
  * The repository-name grammar (publisher handle as ONE registry path component,
  * plugin / quarantine / public / system repositories, sha256 digests). Defined
  * ONCE in api-core beside the internal endpoint contracts whose bodies are

@@ -22,7 +22,6 @@
  * carries on in the background with the claim kept.
  */
 
-import { isOfficialPublisher } from './util.js';
 import { actorId, ConflictError, ErrorCode } from '@pipeline-builder/api-core';
 import { incCounter } from '@pipeline-builder/api-server';
 import { type PluginPublishRequest, type Publisher } from '@pipeline-builder/pipeline-data';
@@ -38,6 +37,7 @@ import {
 import { needsTwoPerson, requiredDecisionPermission } from './policy.js';
 import { OPEN_STATUSES, plugins, publishers, requests, versions } from './store.js';
 import { rejectSubmission } from './submission-moderation.js';
+import { isOfficialPublisher } from './util.js';
 import { assertVerifiedEligible, checkVerifiedEligibility } from './verified-eligibility.js';
 
 

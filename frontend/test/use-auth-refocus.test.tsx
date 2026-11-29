@@ -228,3 +228,37 @@ describe('useAuth when an impersonation starts in place', () => {
     await waitFor(() => expect(result.current.user?.id).toBe('target'));
   });
 });
+
+describe('useAuth when the backend calls fail', () => {
+  beforeEach(() => {
+    mockApi.getProfile.mockImplementation(async () => profile());
+    mockApi.restoreSession.mockImplementation(async () => true);
+    mockApi.logout.mockImplementation(async () => undefined);
+    mockApi.isAuthenticated.mockImplementation(() => true);
+  });
+
+  it('settles the session state when restoring the session throws', async () => {
+    mockApi.restoreSession.mockImplementation(async () => { throw new Error('locks unavailable'); });
+    mockApi.isAuthenticated.mockImplementation(() => false);
+    const wrapper = ({ children }: { children: ReactNode }) => <AuthProvider>{children}</AuthProvider>;
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    // Not stuck behind a loader forever: the visitor is treated as signed out.
+    await waitFor(() => expect(result.current.isInitialized).toBe(true));
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.user).toBeNull();
+  });
+
+  it('signs out locally and resolves when the server sign-out call fails', async () => {
+    const wrapper = ({ children }: { children: ReactNode }) => <AuthProvider>{children}</AuthProvider>;
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.user?.id).toBe('u1'));
+
+    mockApi.logout.mockImplementation(async () => { throw new Error('network down'); });
+    // `logout` is wired straight to click handlers: a rejection here is an
+    // unhandled promise rejection, for a sign-out that did happen locally.
+    await act(async () => { await expect(result.current.logout()).resolves.toBeUndefined(); });
+    expect(result.current.user).toBeNull();
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/');
+  });
+});

@@ -275,6 +275,26 @@ describe('PromptGenerateTab reports what became of its draft', () => {
   });
 });
 
+describe('PromptGenerateTab — a draft without a project', () => {
+  it('is not handed to Create: the project is asked for first', async () => {
+    const props = { project: '', organization: 'acme', synth: { source: { type: 'github', options: { repo: 'acme/demo' } } }, stages: [] };
+    streamPipelineFromPrompt.mockImplementation(async function* () { yield { type: 'done', data: { props } }; });
+    const ref = createRef<PromptGenerateTabRef>();
+    render(<PromptGenerateTab ref={ref} />);
+    fireEvent.change(await screen.findByLabelText('Describe your pipeline'), { target: { value: 'a node pipeline' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Generate from prompt/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Generate from prompt/ }));
+    await screen.findByText('Ready to submit');
+    let got: unknown = 'unset';
+    await act(async () => { got = await ref.current!.getProps(); });
+    expect(got).toBeNull();
+    expect(await screen.findByText(/Enter a project name/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'demo' } });
+    await act(async () => { got = await ref.current!.getProps(); });
+    expect(got).toMatchObject({ project: 'demo' });
+  });
+});
+
 describe('AIPluginBuilderTab reports what became of its draft', () => {
   const PLUGIN_DRAFT_ID = 'q'.repeat(32);
 

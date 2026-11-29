@@ -189,10 +189,15 @@ export default function MessagesTab() {
   // The open thread closes only once the delete actually happened: a failed
   // delete (error banner) leaves it open, and a step-up-parked one closes when
   // the replay lands.
+  // Closing the deleted thread also drops it from the URL, as Back and the bulk
+  // actions do — a stale `?message=` would name a conversation that is gone.
+  const closeDeleted = useEventCallback((id: string) => {
+    setSelectedMessage((prev) => (prev?.id === id ? null : prev));
+    if (router.query[MESSAGE_QUERY_KEY] === id) writeMessageParam(null);
+  });
   const handleDelete = useCallback(async (id: string) => {
-    const closeIfOpen = () => setSelectedMessage((prev) => (prev?.id === id ? null : prev));
-    if (await deleteMessage(id, closeIfOpen)) closeIfOpen();
-  }, [deleteMessage]);
+    if (await deleteMessage(id, () => closeDeleted(id))) closeDeleted(id);
+  }, [deleteMessage, closeDeleted]);
   const del = useDelete<string>(handleDelete);
 
   const bulk = useInboxBulkActions({

@@ -20,6 +20,7 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { useFetch } from '@/hooks/useFetch';
 import api from '@/lib/api';
 import { formatError } from '@/lib/constants';
+import { formatDate } from '@/lib/format';
 import type { EcosystemPublisher } from '@/types/ecosystem';
 import { EcosystemActionDialog } from './EcosystemActionDialog';
 import { VerifiedEligibilityChecks } from './EcosystemEligibility';
@@ -169,7 +170,7 @@ export function PublisherVerificationPanel({ can, holds }: Props) {
                       <span className="font-mono text-fg-muted">@{p.handle}</span>
                       <TrustTierBadge tier={p.tier} />
                       {p.suspendedAt && <Badge color="red">Suspended</Badge>}
-                      {p.verifiedGraceUntil && <Badge color="yellow">Verified grace until {new Date(p.verifiedGraceUntil).toLocaleDateString()}</Badge>}
+                      {p.verifiedGraceUntil && <Badge color="yellow">Verified grace until {formatDate(p.verifiedGraceUntil)}</Badge>}
                     </div>
                     <p className="text-xs text-fg-muted">
                       {p.listingCount} listing{p.listingCount === 1 ? '' : 's'}

@@ -21,7 +21,8 @@
 
 import { tool } from '@pipeline-builder/ai-core';
 import type { ToolSet } from '@pipeline-builder/ai-core';
-import { RULE_TARGETS, type RuleTarget } from '@pipeline-builder/api-core';
+import { pickRuleAttributes, RULE_TARGETS, type RuleTarget } from '@pipeline-builder/api-core';
+import { deployedPipelineNames, replaceNonAlphanumeric } from '@pipeline-builder/pipeline-core';
 import { z } from 'zod';
 
 import type { ComplianceFinding, ComplianceNote } from '../proposals.js';
@@ -96,16 +97,53 @@ export async function checkDraft(
   }
 }
 
-/** Attributes a drafted PIPELINE is judged on — the same shape the create route sends. */
-export function pipelineAttributes(props: unknown, orgId: string): Record<string, unknown> {
+/** The caller's org pipeline identity per turn (its tool deps): one read, null when unreadable. */
+const identityByTurn = new WeakMap<object, Promise<string | null>>();
+
+/** The caller's org pipeline identity (`GET /pipelines/identity`: its slug, a team's `<root>-<team>`), or null. */
+function callerPipelineOrganization(deps: Pick<AgentToolDeps, 'pipeline'>): Promise<string | null> {
+  let identity = identityByTurn.get(deps);
+  if (!identity) {
+    identity = deps.pipeline.get('/pipelines/identity')
+      .then((res) => {
+        const organization = unwrap<{ organization?: unknown }>(res)?.organization;
+        return typeof organization === 'string' && organization ? organization : null;
+      })
+      .catch(() => null);
+    identityByTurn.set(deps, identity);
+  }
+  return identity;
+}
+
+/**
+ * Attributes a drafted PIPELINE is judged on — the document the create route
+ * judges (pipeline-write `createOnePipeline`): the organization is the CALLER's
+ * org identity, whatever the draft or the model says (the create overrides it
+ * too; the draft's own only when the identity can't be read), the project its
+ * slot (`spring-boot` → `spring_boot`), the pipeline name the derived one, and
+ * visibility `private` (what the Ask panel commits).
+ */
+export async function pipelineAttributes(deps: Pick<AgentToolDeps, 'pipeline'>, props: unknown): Promise<Record<string, unknown>> {
   const p = asRecord(props);
-  return {
-    project: p.project,
-    organization: p.organization ?? orgId,
-    pipelineName: p.pipelineName,
-    props: p,
+  const own = typeof p.organization === 'string' && p.organization ? p.organization : undefined;
+  const organization = (await callerPipelineOrganization(deps)) ?? own;
+  const judged = { ...p, ...(organization ? { organization } : {}) };
+  const project = typeof p.project === 'string' && p.project ? p.project : undefined;
+  let pipelineName = typeof p.pipelineName === 'string' && p.pipelineName ? p.pipelineName : undefined;
+  if (project && organization) {
+    try {
+      pipelineName = deployedPipelineNames({ pipelineName: pipelineName ?? null, project, organization, props: judged }).pipelineName;
+    } catch {
+      // Not derivable (an unresolvable `{{ … }}` project): judged as drafted.
+    }
+  }
+  return pickRuleAttributes('pipeline', {
+    project: project ? replaceNonAlphanumeric(project, '_').toLowerCase() : p.project,
+    organization: organization?.toLowerCase(),
+    pipelineName,
+    props: judged,
     visibility: 'private',
-  };
+  });
 }
 
 /**
@@ -140,7 +178,7 @@ export function complianceTools(deps: AgentToolDeps): ToolSet {
       // model names.
       execute: async ({ target, attributes }) => {
         const note = await checkDraft(deps, target, target === 'pipeline'
-          ? pipelineAttributes(asRecord(attributes).props ?? attributes, deps.orgId)
+          ? await pipelineAttributes(deps, asRecord(attributes).props ?? attributes)
           : pluginAttributes(attributes));
         return { compliance: note };
       },

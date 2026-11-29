@@ -143,10 +143,10 @@ router.post('/alert-destinations/:id/purge', ...authed, requirePermission('obser
 router.post('/alert-destinations/:id/test', ...authed, requirePermission('observability:write'), audited('alert.destination.test'), testAlertDestination);
 
 /**
- * Alertmanager webhook relay  shared-secret auth, not JWT. Mounted on the
- * `/observability/*` prefix so it's covered by the existing per-org rate
- * limiter (Alertmanager bursts can be smoothed but rarely block; the
- * per-destination delivery timeout in alert-relay.ts is the real backpressure).
+ * Alertmanager webhook relay  shared-secret auth, not JWT. Rate-limited by its
+ * own per-IP burst bucket (`alertWebhookLimiter`, mounted ahead of this router
+ * in app-routes.ts) so it never shares a tenant budget; the per-destination
+ * delivery timeout in alert-relay.ts is the real backpressure.
  */
 router.post('/alert-webhook', alertWebhook);
 

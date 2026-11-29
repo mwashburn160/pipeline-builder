@@ -85,6 +85,23 @@ describe('SAML landing page — a test connection', () => {
     Object.defineProperty(window, 'opener', { value: null, configurable: true });
   });
 
+  it('LOGIN CSRF: a refused assertion spends the pending intent, so a later planted handoff cannot use it', () => {
+    sessionStorage.setItem('pb_sso_intent', 'saml-state');
+    mockQuery = { orgId: 'org-1', error: 'SAML_INVALID_ASSERTION' };
+    render(<SamlLandingPage />);
+    expect(screen.getByText(/response could not be verified/i)).toBeInTheDocument();
+    expect(sessionStorage.getItem('pb_sso_intent')).toBeNull();
+  });
+
+  it('an error code that names an inherited object key reads as the generic refusal', () => {
+    for (const error of ['__proto__', 'constructor', 'toString']) {
+      mockQuery = { orgId: 'org-1', error };
+      const { unmount } = render(<SamlLandingPage />);
+      expect(screen.getByText(/Single sign-on could not be completed/)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it('explains a refused single-logout message', () => {
     mockQuery = { orgId: 'org-1', error: 'SAML_INVALID_LOGOUT' };
     render(<SamlLandingPage />);

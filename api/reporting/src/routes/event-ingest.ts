@@ -303,7 +303,11 @@ export function createEventIngestRoutes(sseManager: SSEManager): Router {
     const parsed = validateBody(req, ingestBatchSchema);
     if (!parsed.ok) return sendBadRequest(res, parsed.error, ErrorCode.VALIDATION_ERROR);
 
-    const { events } = parsed.value;
+    // A uuid pipeline id is matched against the registry's uuid column, which reads
+    // lower case: an upper-case `pb.pipeline-id` tag otherwise matched no row, so its
+    // events were skipped as unregistered for good (and a first-event registration of
+    // it never retried them). Non-uuid ids (plugin builds) are kept as sent.
+    const events = parsed.value.events.map((e) => (isPipelineUuid(e.pipelineId) ? { ...e, pipelineId: e.pipelineId.toLowerCase() } : e));
 
     // Fan each registered terminal deploy/stage outcome into Prometheus
     // counters (exposed on this service's /metrics, scraped by in-cluster
@@ -478,7 +482,9 @@ export function createEventIngestRoutes(sseManager: SSEManager): Router {
   // commit — lead time far too short, `commitCount` stuck at 1. Same ingest scope
   // and the same tenancy allow-list as the write path.
   router.get('/last-deploy-commit', requireIngestScope, withRoute(async ({ req, res, ctx }) => {
-    const pipelineId = typeof req.query.pipelineId === 'string' ? req.query.pipelineId : '';
+    const raw = typeof req.query.pipelineId === 'string' ? req.query.pipelineId : '';
+    // Matched as the ingest matches it: a uuid by the registry's lower-case spelling.
+    const pipelineId = isPipelineUuid(raw) ? raw.toLowerCase() : raw;
     if (!pipelineId) {
       return sendBadRequest(res, 'pipelineId is required', ErrorCode.VALIDATION_ERROR);
     }

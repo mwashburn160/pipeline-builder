@@ -19,7 +19,7 @@ import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { useToast } from '@/components/ui/Toast';
 import { StepUpModal } from '@/components/admin/StepUpModal';
 import { useFormState } from '@/hooks/useFormState';
-import { formatError } from '@/lib/constants';
+import { useMutation } from '@/hooks/useMutation';
 import { ORG_SLUG_FIXED_HINT } from '@/lib/org-slug';
 import { TIER_KEYS, getTierMeta } from '@/lib/tiers';
 import type { OrganizationDetail } from '@/lib/api/domains/organizations-lifecycle';
@@ -65,7 +65,6 @@ export function OrgIdentityCard({
   // Validated identity changes, held while the step-up dialog is open.
   const [pendingEdit, setPendingEdit] = useState<IdentityChanges | null>(null);
   const [pendingTier, setPendingTier] = useState<PlanTier | null>(null);
-  const [tierError, setTierError] = useState<string | null>(null);
 
   const currentTier: PlanTier = org.tier ?? 'developer';
   const isTeam = !!org.parentOrgId;
@@ -111,20 +110,24 @@ export function OrgIdentityCard({
     });
   };
 
+  // A `useMutation`: the picker stays locked until the change lands, so a
+  // second pick cannot start a second step-up and re-tier the org twice.
+  const tierChange = useMutation({
+    fn: (tier: PlanTier, stepUpToken: string) => api.updateOrganizationTier(org.id, tier, stepUpToken),
+    scopeKey: org.id,
+    errorFallback: 'Failed to update tier',
+    // The tier is a column in the org list.
+    invalidates: ['organizations'],
+    onSuccess: (_res, tier) => {
+      toast.success(`Tier changed to ${getTierMeta(tier).label}`);
+      onChanged();
+    },
+  });
   const executeTierChange = async (stepUpToken: string) => {
     const tier = pendingTier;
     setPendingTier(null);
     if (!tier) return;
-    setTierError(null);
-    try {
-      await api.updateOrganizationTier(org.id, tier, stepUpToken);
-      toast.success(`Tier changed to ${getTierMeta(tier).label}`);
-      // The tier is a column in the org list.
-      invalidate.organizations();
-      onChanged();
-    } catch (e) {
-      setTierError(formatError(e, 'Failed to update tier'));
-    }
+    await tierChange.run(tier, stepUpToken);
   };
 
   return (
@@ -156,6 +159,7 @@ export function OrgIdentityCard({
               }}
               className="text-xs"
               aria-label="Change pricing tier"
+              disabled={tierChange.pending}
             >
               {tierOptions.map((tier) => (
                 <option key={tier} value={tier}>{getTierMeta(tier).label}</option>
@@ -164,7 +168,7 @@ export function OrgIdentityCard({
           )}
         </div>
       </div>
-      <ErrorAlert message={tierError} onDismiss={() => setTierError(null)} />
+      <ErrorAlert message={tierChange.error} onDismiss={tierChange.reset} />
       <dl className="text-sm space-y-2">
         <div>
           <dt className="text-fg-muted">Org id</dt>

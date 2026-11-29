@@ -35,6 +35,9 @@ export function useImageDetail(name: string | null, reference: string | null) {
       return;
     }
     const ctrl = new AbortController();
+    // The previous image's detail is not a placeholder for this one: shown while
+    // this read loads (or beside its error), it describes the wrong tag.
+    setKind(null);
     setLoading(true);
     setError(null);
 

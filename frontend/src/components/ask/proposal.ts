@@ -404,8 +404,12 @@ export function proposalReady(p: Proposal): boolean {
       return !!p.props?.project;
     case 'plugin':
       return !!(p.config && p.dockerfile);
-    case 'template':
-      return !!(p.template as { name?: string } | undefined)?.name;
+    case 'template': {
+      // The same two fields `commitCreate` requires — an enabled Create that
+      // could only be refused as incomplete is a broken button.
+      const t = p.template as { name?: string; props?: unknown } | undefined;
+      return !!(t?.name && t.props);
+    }
     default: {
       const rows = proposalDiff(p).rows;
       if (!rows.some((r) => !r.redaction)) return false;

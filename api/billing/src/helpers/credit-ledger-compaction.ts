@@ -195,7 +195,9 @@ export function compactCreditLedger(
       const t = new Date(r.appliedAt);
       if (t.getTime() > appliedAt.getTime()) appliedAt = t;
     }
-    if (grantCount > 0) carryTotals.set(family, { discountId: rows[0].discountId, campaign: rows[0].campaign, cents, grantCount, appliedAt });
+    // Always set: a folding family has folded rows (rows > keep), and rows that
+    // are all clawback tombstones still carry spent cents with ZERO grants.
+    carryTotals.set(family, { discountId: rows[0].discountId, campaign: rows[0].campaign, cents, grantCount, appliedAt });
   }
 
   const out: CreditLedgerEntry[] = [];

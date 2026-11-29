@@ -80,6 +80,24 @@ describe('toggleFavorite', () => {
     expect(updatePreferences).not.toHaveBeenCalled();
   });
 
+  it('keeps a toggle localStorage refused (quota) instead of reading back the older stored copy', () => {
+    toggleFavorite('alice', 'org-a', 'plugin-1'); // persisted
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+    try {
+      toggleFavorite('alice', 'org-a', 'plugin-2'); // refused: lives only in memory
+      expect(favs('alice', 'org-a')).toEqual(new Set(['plugin-1', 'plugin-2']));
+    } finally {
+      setItem.mockRestore();
+    }
+    // Once storage takes writes again, the next one persists the whole record.
+    toggleFavorite('alice', 'org-a', 'plugin-3');
+    expect(favs('alice', 'org-a')).toEqual(new Set(['plugin-1', 'plugin-2', 'plugin-3']));
+    expect(JSON.parse(window.localStorage.getItem(preferencesStorageKey('alice', 'org-a')!)!).prefs.favorites)
+      .toEqual(['plugin-1', 'plugin-2', 'plugin-3']);
+  });
+
   it('survives a corrupted cache entry', () => {
     window.localStorage.setItem(preferencesStorageKey('alice', 'org-a')!, '{not json');
     expect(favs('alice', 'org-a').size).toBe(0);

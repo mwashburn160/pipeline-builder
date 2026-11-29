@@ -127,6 +127,16 @@ describe('parseScope', () => {
     expect(parseScope('repository:noActions:')).toBeNull();
     expect(parseScope('::')).toBeNull();
   });
+
+  it('rejects a repository scope whose name is outside the Distribution grammar', () => {
+    // `./quarantine/x` would dodge every prefix rule (it reads as an
+    // unrecognized namespace, which a superadmin may push to).
+    for (const name of ['./quarantine/x', 'org-acme/../public/a/b', 'Org-Acme/x', 'org-acme//x', '/org-acme/x', 'org-acme/x/']) {
+      expect(parseScope(`repository:${name}:pull`)).toBeNull();
+    }
+    // Non-repository types are not repository names (registry:catalog:*).
+    expect(parseScope('registry:catalog:*')).toEqual({ type: 'registry', name: 'catalog', actions: ['*'] });
+  });
 });
 
 describe('authorizeScope', () => {

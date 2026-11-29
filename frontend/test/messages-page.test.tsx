@@ -45,12 +45,14 @@ jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() =>
 const getMessages = jest.fn<AnyFn>();
 const getMessage = jest.fn<AnyFn>();
 const markMessageAsRead = jest.fn<AnyFn>();
+const deleteMessage = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: {
     getMessages: (...a: unknown[]) => getMessages(...a),
     getMessage: (...a: unknown[]) => getMessage(...a),
     markMessageAsRead: (...a: unknown[]) => markMessageAsRead(...a),
+    deleteMessage: (...a: unknown[]) => deleteMessage(...a),
     getUnreadCount: () => Promise.resolve({ data: { count: 0 } }),
   },
 }));
@@ -106,6 +108,31 @@ describe('message deep link', () => {
       undefined,
       { shallow: true },
     ));
+  });
+});
+
+describe('deleting the open message', () => {
+  it('closes the thread AND drops it from the URL, like Back does', async () => {
+    const mine = { ...linked, createdBy: 'u1' };
+    mockRouter.query = { message: 'm-old' };
+    getMessage.mockResolvedValue({ success: true, data: { message: mine } });
+    getMessages.mockResolvedValue({ data: { messages: [mine], pagination: { total: 1, limit: 25, offset: 0, hasMore: false } } });
+    deleteMessage.mockResolvedValue({ success: true });
+
+    render(<MessagesPage />);
+    expect(await screen.findByTestId('thread')).toBeInTheDocument();
+    mockRouter.replace.mockClear();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete message' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete$/ }));
+
+    await waitFor(() => expect(deleteMessage).toHaveBeenCalledWith('m-old'));
+    await waitFor(() => expect(screen.queryByTestId('thread')).not.toBeInTheDocument());
+    expect(mockRouter.replace).toHaveBeenCalledWith(
+      expect.objectContaining({ query: expect.not.objectContaining({ message: expect.anything() }) }),
+      undefined,
+      { shallow: true },
+    );
   });
 });
 

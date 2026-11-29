@@ -115,6 +115,22 @@ describe('device approval page', () => {
 
     // Upper-cased as typed; the backend normalizes the separator either way.
     await waitFor(() => expect(getDeviceAuthorization).toHaveBeenCalledWith('BCDF-GHJK'));
+    expect(await screen.findByText('Approve this sign-in?')).toBeInTheDocument();
+    // One lookup per submit, not one from the handler plus one from the code effect.
+    expect(getDeviceAuthorization).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-checks the same code when it is submitted again after a failure', async () => {
+    query = {};
+    getDeviceAuthorization.mockRejectedValueOnce(new Error('network down'));
+    render(<DeviceApprovalPage />);
+    fireEvent.change(await screen.findByLabelText('Device code'), { target: { value: 'BCDF-GHJK' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText(/network down/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Approve this sign-in?')).toBeInTheDocument();
+    expect(getDeviceAuthorization).toHaveBeenCalledTimes(2);
   });
 
   it('remembers where to come back to when the visitor is signed out', async () => {

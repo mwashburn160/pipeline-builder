@@ -219,6 +219,24 @@ describe('the daily rollup statement', () => {
     expect(row.failures_by_category).toEqual({ timeout: 1 });
   });
 
+  /**
+   * The rollup is the RETAINED form: it must outlive the events. An org's event
+   * retention can be shorter than the rebuild window (1 day vs 7), so a pass can
+   * rebuild a day whose events the sweep has partly deleted. That rebuild must not
+   * overwrite the full day with what is left of it.
+   */
+  it('keeps a day intact when the retention sweep has deleted some of its events', async () => {
+    await seedEvent({ at: `${DAY}T01:00:00Z` });
+    await seedEvent({ at: `${DAY}T02:00:00Z`, status: 'FAILED', failureCategory: 'timeout' });
+    await seedEvent({ at: `${DAY}T20:00:00Z` });
+    await rebuild();
+    await owner((db) => db.query('DELETE FROM pipeline_events WHERE created_at < $1', [`${DAY}T12:00:00Z`]));
+    await rebuild();
+    const [row] = await rollups();
+    expect(row).toMatchObject({ runs: 3, succeeded: 2, failed: 1 });
+    expect(row.failures_by_category).toEqual({ timeout: 1 });
+  });
+
   it('keeps orgs and pipelines apart', async () => {
     await seedEvent({ pipelineId: PIPE_A });
     await seedEvent({ pipelineId: PIPE_B });

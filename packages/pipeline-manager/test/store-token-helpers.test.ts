@@ -102,6 +102,24 @@ describe('retirePreviousKey', () => {
     await expect(retirePreviousKey(client, provisioned, { keyId: 'key-1', serviceAccountId: 'sa-1' })).resolves.toBeUndefined();
     expect(warn.mock.calls.flat().join(' ')).toContain('could not revoke the previous one (key-1)');
   });
+
+  // --from-key: the pasted key is retired only once its replacement is STORED.
+  // It used to be revoked inside adoptServiceAccountKey, before the secret
+  // write — a failed write then left the operator with no working key at all.
+  it('retires an adopted (pasted) key with the new key, alongside the previous one', async () => {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    await retirePreviousKey(client, provisioned, { keyId: 'key-1', serviceAccountId: 'sa-1' }, 'key-pasted');
+    expect(revokeSiblingKey.mock.calls).toEqual([[client, 'pb_sa_new', 'key-1'], [client, 'pb_sa_new', 'key-pasted']]);
+  });
+
+  it('retires the adopted key even when the secret named another account\'s key, and only once when they are the same', async () => {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    await retirePreviousKey(client, provisioned, { keyId: 'key-1', serviceAccountId: 'sa-other' }, 'key-pasted');
+    expect(revokeSiblingKey.mock.calls).toEqual([[client, 'pb_sa_new', 'key-pasted']]);
+    revokeSiblingKey.mockReset();
+    await retirePreviousKey(client, provisioned, { keyId: 'key-pasted', serviceAccountId: 'sa-1' }, 'key-pasted');
+    expect(revokeSiblingKey).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('readKeyInput (--from-key)', () => {

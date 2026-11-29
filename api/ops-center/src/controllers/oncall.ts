@@ -129,6 +129,15 @@ export function pageDecision(alert: OnCallAlert): PagerDutyEvent | null {
   };
 }
 
+/** Severities the ignored counter is labelled with; anything else is `other`,
+ *  so a payload's label values cannot mint new series. */
+const IGNORED_SEVERITY_LABELS: ReadonlySet<string> = new Set(['critical', 'warning', 'info', 'none']);
+
+function ignoredSeverityLabel(severity: unknown): string {
+  if (severity === undefined) return 'none';
+  return typeof severity === 'string' && IGNORED_SEVERITY_LABELS.has(severity) ? severity : 'other';
+}
+
 export const oncallWebhook = withController('On-call paging webhook', async (req, res) => {
   const auth = authenticateAlertmanager(req);
   if (!auth.ok) return sendError(res, auth.status, auth.message);
@@ -156,7 +165,10 @@ export const oncallWebhook = withController('On-call paging webhook', async (req
     });
   }
 
-  for (const alert of body.alerts) {
+  for (const entry of body.alerts as unknown[]) {
+    // A malformed entry is ignored, never thrown on: a 500 makes Alertmanager
+    // re-send the whole group and re-page the valid alerts in it.
+    const alert: OnCallAlert = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as OnCallAlert : {};
     const event = pageDecision(alert);
     if (!event) {
       // Not a pageable alert. `severity: info` / `none` alerts route here
@@ -165,7 +177,7 @@ export const oncallWebhook = withController('On-call paging webhook', async (req
       // "logged-only" as its comment claimed. Counting them here is what makes
       // them exist.
       ignored += 1;
-      incCounter('oncall_alerts_ignored_total', { severity: alert.labels?.severity ?? 'none' });
+      incCounter('oncall_alerts_ignored_total', { severity: ignoredSeverityLabel(alert.labels?.severity) });
       continue;
     }
 

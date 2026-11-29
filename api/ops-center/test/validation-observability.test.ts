@@ -43,5 +43,30 @@ describe('dashboard schemas', () => {
     expect(obs.createDashboardSchema.safeParse({ name: 'd', visibility: 'world' }).success).toBe(false);
     expect(obs.createDashboardSchema.safeParse({ name: 'd', panels: [{ queryKey: 'k', title: 't', span: 13 }] }).success).toBe(false);
   });
+
+  // layoutJson is stored verbatim and fed to every viewer's grid: an object must
+  // be the `{ [panelKey]: {x, y, w, h, minW?, minH?} }` map, nothing else.
+  it('accepts a well-formed layout and refuses arbitrary objects stored as one', () => {
+    const ok = obs.updateDashboardSchema.parse({ layoutJson: { a: { x: 0, y: 1, w: 6, h: 2 }, b: { x: 6, y: 1, w: 6, h: 2, minW: 2 } } });
+    expect(ok.layoutJson).toEqual({ a: { x: 0, y: 1, w: 6, h: 2 }, b: { x: 6, y: 1, w: 6, h: 2, minW: 2 } });
+    expect(obs.updateDashboardSchema.safeParse({ layoutJson: { a: { x: 'left', y: 0, w: 1, h: 1 } } }).success).toBe(false);
+    expect(obs.updateDashboardSchema.safeParse({ layoutJson: { a: { x: 0, y: 0, w: 1, h: 1, html: '<b>' } } }).success).toBe(false);
+    expect(obs.updateDashboardSchema.safeParse({ layoutJson: { a: { nested: { deep: true } } } }).success).toBe(false);
+    expect(obs.updateDashboardSchema.safeParse({ layoutJson: { a: { x: -1, y: 0, w: 1, h: 1 } } }).success).toBe(false);
+    const huge = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`p${i}`, { x: 0, y: i, w: 1, h: 1 }]));
+    expect(obs.updateDashboardSchema.safeParse({ layoutJson: huge }).success).toBe(false);
+  });
 });
 
+
+describe('alert rule schemas', () => {
+  // The PromQL rewriter splices into the expression once per selector, so an
+  // unbounded expr is quadratic work on the request thread.
+  it('caps the expression and the free-text fields', () => {
+    const base = { name: 'n', expr: 'up', summary: 's' };
+    expect(obs.createAlertRuleSchema.safeParse(base).success).toBe(true);
+    expect(obs.createAlertRuleSchema.safeParse({ ...base, expr: 'up+'.repeat(2000) }).success).toBe(false);
+    expect(obs.updateAlertRuleSchema.safeParse({ expr: 'up+'.repeat(2000) }).success).toBe(false);
+    expect(obs.createAlertRuleSchema.safeParse({ ...base, forDuration: '1m'.repeat(100) }).success).toBe(false);
+  });
+});

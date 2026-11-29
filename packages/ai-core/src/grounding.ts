@@ -66,8 +66,8 @@ function slugify(heading: string): string {
  * @returns One GroundingDoc per section (empty sections skipped)
  */
 export function chunkMarkdown(markdown: string, meta: { id: string; url?: string }): GroundingDoc[] {
-  // Strip YAML front-matter if present.
-  const body = markdown.replace(/^---\n[\s\S]*?\n---\n?/, '');
+  // Normalize CRLF, then strip YAML front-matter if present.
+  const body = markdown.replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---\n?/, '');
   const lines = body.split('\n');
 
   const chunks: GroundingDoc[] = [];
@@ -99,14 +99,17 @@ export function chunkMarkdown(markdown: string, meta: { id: string; url?: string
   // Track fenced code blocks (``` or ~~~) so shell/YAML comment lines starting with
   // `#` inside a fence are NOT mistaken for Markdown headings (which would split a
   // runnable example across chunks and fabricate bogus section titles).
-  let inFence = false;
+  // A fence closes only on its own marker character with at least the opening
+  // length (CommonMark), so a `~~~` line inside a ``` block stays code.
+  let fence: string | undefined;
   for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker && (!fence || (marker[0] === fence[0] && marker.length >= fence.length))) {
+      fence = fence ? undefined : marker;
       buf.push(line);
       continue;
     }
-    const m = inFence ? null : /^#{1,6}\s+(.*)$/.exec(line);
+    const m = fence ? null : /^#{1,6}\s+(.*)$/.exec(line);
     if (m) {
       flush();
       heading = m[1].trim();

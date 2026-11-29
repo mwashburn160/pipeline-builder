@@ -272,6 +272,11 @@ export default function RuleEditor({ rule, onSave, onCancel }: RuleEditorProps) 
     const fieldError = (form.useConditions ? form.conditions.map(c => c.field) : [form.field])
       .map(f => f.trim()).filter(Boolean).map(f => ruleFieldError(form.target, f)).find(Boolean);
     if (fieldError) { setError(`Unknown field: ${fieldError}`); return; }
+    // The API checks each bound alone, so an inverted window saved a rule that
+    // is never in effect. `YYYY-MM-DD` strings compare as days.
+    if (form.effectiveFrom && form.effectiveUntil && form.effectiveUntil < form.effectiveFrom) {
+      setError('Effective until must be on or after Effective from.'); return;
+    }
 
     setError(null);
     setConflict(false);
@@ -394,11 +399,11 @@ export default function RuleEditor({ rule, onSave, onCancel }: RuleEditorProps) 
         <div className="grid grid-cols-3 gap-3">
           <div>
             <label htmlFor="rule-effective-from" className="block text-xs font-medium text-fg-muted mb-1">Effective from</label>
-            <Input id="rule-effective-from" type="date" value={form.effectiveFrom} onChange={e => set('effectiveFrom', e.target.value)} />
+            <Input id="rule-effective-from" type="date" value={form.effectiveFrom} max={form.effectiveUntil || undefined} onChange={e => set('effectiveFrom', e.target.value)} />
           </div>
           <div>
             <label htmlFor="rule-effective-until" className="block text-xs font-medium text-fg-muted mb-1">Effective until</label>
-            <Input id="rule-effective-until" type="date" value={form.effectiveUntil} onChange={e => set('effectiveUntil', e.target.value)} />
+            <Input id="rule-effective-until" type="date" value={form.effectiveUntil} min={form.effectiveFrom || undefined} onChange={e => set('effectiveUntil', e.target.value)} />
           </div>
           <div className="flex items-end pb-2">
             <label className="flex items-center gap-2 text-sm text-fg-muted">

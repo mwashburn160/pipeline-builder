@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-guide.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: fb9cf84f437e75846f63bcff70ac2a5f459bfe88af625500b7e3fbc66d10dc35
+// SOURCE-SHA256: 0d227e4d62372efe418ef64cee6575eb46a25faf0f3c0a8dacfdd8c62d95c13e
 // SPDX-License-Identifier: Apache-2.0
 import { Code2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -340,7 +340,7 @@ export const developerGuideTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "The project and organization never change on update (400 PIPELINE_PROJECT_IMMUTABLE, 400 PIPELINE_ORGANIZATION_MISMATCH), and once a pipeline is registered as deployed, nothing that changes its CodePipeline or stack name may change either (409 PIPELINE_IDENTITY_FROZEN): the new names would deploy a second stack and orphan the first. The registry records the names a pipeline actually deployed as and flags any that differ from these (identityMismatch); the pipeline page then warns that pipeline runners can't operate it."
+          "content": "The project and organization never change on update (400 PIPELINE_PROJECT_IMMUTABLE, 400 PIPELINE_ORGANIZATION_MISMATCH), and once a pipeline is registered as deployed, or while a pipeline runner is deploying it, nothing that changes its CodePipeline or stack name may change either (409 PIPELINE_IDENTITY_FROZEN): the new names would deploy a second stack and orphan the first. The registry records the names a pipeline actually deployed as and flags any that differ from these (identityMismatch); the pipeline page then warns that pipeline runners can't operate it."
         }
       ]
     },

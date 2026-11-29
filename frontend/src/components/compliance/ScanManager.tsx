@@ -29,7 +29,7 @@ export default function ScanManager({ onViewScan, readOnly = false }: ScanManage
   const [targetFilter, setTargetFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [triggeredByFilter, setTriggeredByFilter] = useState('');
-  // A running scan awaiting the "stop it?" confirmation.
+  // A running or queued scan awaiting the "stop it?" confirmation.
   const [cancelTarget, setCancelTarget] = useState<ComplianceScan | null>(null);
 
   const {
@@ -150,7 +150,7 @@ export default function ScanManager({ onViewScan, readOnly = false }: ScanManage
               <Eye className="h-4 w-4" />
             </IconButton>
           )}
-          {!readOnly && scan.status === 'running' && (
+          {!readOnly && (scan.status === 'running' || scan.status === 'pending') && (
             <IconButton tone="danger" onClick={() => setCancelTarget(scan)} title="Cancel scan" aria-label="Cancel scan">
               <Square className="h-4 w-4" />
             </IconButton>

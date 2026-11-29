@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useBillingEnabled } from '@/hooks/useBillingEnabled';
+import { useDialogBehavior } from '@/hooks/useDialogBehavior';
 import { hasPermission, isMutationPermission } from '@/lib/auth-helpers';
 import { NAV_SECTIONS, QUICK_ACTIONS, isNavItemVisible, navItemLockedFeature } from '@/lib/nav';
 import { isSystemOrgActive } from '@/lib/ecosystem-access';
@@ -56,6 +57,7 @@ export function CommandPaletteDialog({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [resourceItems, setResourceItems] = useState<CommandItem[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
@@ -236,25 +238,17 @@ export function CommandPaletteDialog({
     return map;
   }, [flatItems]);
 
-  // Scroll-lock background while the palette is open — matches Modal so
-  // the page doesn't visibly shift if the operator scrolls during a search.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = previous; };
-  }, []);
+  // The shared overlay behaviour: focus into the search field, the page-scroll
+  // lock (counted with any dialog beneath — ⌘K opens over an open Modal), focus
+  // back to the opener on close, and registration as the TOPMOST overlay, so a
+  // dialog beneath stops trapping Tab. Escape and Tab are answered by the
+  // handler below, which stops them here before the hook's document listener.
+  useDialogBehavior({ panelRef, onClose, initialFocusRef: inputRef });
 
-  // Focus the search input as soon as the palette mounts, on the next
-  // animation frame (more reliable than a fixed millisecond wait).
-  useEffect(() => {
-    const id = requestAnimationFrame(() => inputRef.current?.focus());
-    return () => cancelAnimationFrame(id);
-  }, []);
-
-  // Keyboard navigation. The palette has exactly one focusable element
-  // (the input), so a full focus trap is unnecessary — but we do swallow
-  // Tab so it doesn't escape to background DOM, and we clamp Arrow keys
-  // against the filtered-empty case (where length-1 would underflow to -1).
+  // Keyboard navigation. Focus never leaves the input (the options are reached
+  // with the arrows, combobox-style), so Tab is swallowed rather than walking
+  // the option buttons; Arrow keys are clamped against the filtered-empty case
+  // (where length-1 would underflow to -1).
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -263,8 +257,8 @@ export function CommandPaletteDialog({
       return;
     }
     if (e.key === 'Tab') {
-      // Single focusable element — Tab is a no-op.
       e.preventDefault();
+      e.stopPropagation();
       return;
     }
     if (filtered.length === 0) return;
@@ -286,20 +280,6 @@ export function CommandPaletteDialog({
     el?.scrollIntoView({ block: 'nearest' });
   }, [selectedIndex]);
 
-  // Reset index on query change
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
-
-  // Hand focus back to whatever was focused when the palette opened. Without
-  // this, dismissing it dropped focus to <body> and a keyboard user restarted
-  // from the top of the page.
-  useEffect(() => {
-    const previouslyFocused = document.activeElement;
-    return () => {
-      if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) previouslyFocused.focus();
-    };
-  }, []);
 
   return (
     <div
@@ -309,6 +289,7 @@ export function CommandPaletteDialog({
     >
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the dialog's own key handling and a stopPropagation for the backdrop, as in Modal */}
       <div
+        ref={panelRef}
         className="palette-pop-in w-full max-w-lg bg-surface rounded-xl shadow-2xl border border-default overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
@@ -323,7 +304,9 @@ export function CommandPaletteDialog({
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            // The selection restarts with the query, in the same render: an
+            // effect left one frame pointing past the end of a shorter list.
+            onChange={(e) => { setQuery(e.target.value); setSelectedIndex(0); }}
             placeholder="Type a command or search..."
             className="flex-1 py-3.5 bg-transparent text-sm text-fg placeholder:text-fg-subtle outline-none"
             role="combobox"
@@ -357,6 +340,7 @@ export function CommandPaletteDialog({
                   return (
                     <button
                       key={item.id}
+                      type="button"
                       id={optionId(idx)}
                       data-index={idx}
                       onClick={item.action}

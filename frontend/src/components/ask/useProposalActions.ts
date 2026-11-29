@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Permission } from '@pipeline-builder/api-core/permissions';
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
 import { formatError } from '@/lib/constants';
 import type { ChatMessage } from './ask-chat';
@@ -37,14 +37,20 @@ export function useProposalActions({ messages, setMessages, can, isReadOnly, dra
     [can, isReadOnly],
   );
 
+  // Cards with a commit in flight. A ref, not the `creating` status: that is
+  // state, so a double click lands both calls before the button disables, and
+  // a create kind committed twice is two pipelines.
+  const committing = useRef(new Set<number>());
+
   /** Commit a proposal via the normal write API (the user's own session). */
   const commitProposal = useCallback(async (index: number) => {
     const p = messages[index]?.proposal;
-    if (!p) return;
+    if (!p || committing.current.has(index)) return;
     // Re-checked here, not only on the button: the write call would 403 anyway,
     // and a refused proposal should never look like a failed draft.
     if (!commitAllowed(p)) return;
     const patch = (u: Partial<ChatMessage>) => setMessages((prev) => prev.map((m, i) => (i === index ? { ...m, ...u } : m)));
+    committing.current.add(index);
     patch({ proposalStatus: 'creating', proposalError: undefined });
     try {
       await runCommit(p);
@@ -60,6 +66,8 @@ export function useProposalActions({ messages, setMessages, can, isReadOnly, dra
         proposalStatus: e instanceof StaleDraftError ? 'stale' : 'error',
         proposalError: formatError(e, 'Failed to apply.'),
       });
+    } finally {
+      committing.current.delete(index);
     }
   }, [messages, setMessages, commitAllowed, draftOutcome, pendingDraftIndex]);
 

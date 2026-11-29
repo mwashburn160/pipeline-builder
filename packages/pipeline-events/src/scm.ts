@@ -230,9 +230,12 @@ async function resolveGitHub(owner: string, repo: string, sha: string, sinceSha:
   };
   if (token) headers.Authorization = `Bearer ${token}`;
   const rateLimited = (r: Response) => r.status === 403 || r.status === 429;
+  // Every segment comes from the event or the reporting API: encode each so a
+  // `?`, `#` or `/` in one cannot rewrite the request the token is sent with.
+  const base = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
   if (sinceSha) {
-    const r = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${repo}/compare/${sinceSha}...${sha}`, { headers }, SCM_FETCH_TIMEOUT_MS);
+    const r = await fetchWithTimeout(`${base}/compare/${encodeURIComponent(sinceSha)}...${encodeURIComponent(sha)}`, { headers }, SCM_FETCH_TIMEOUT_MS);
     if (rateLimited(r)) { scmCooldownUntil = Date.now() + SCM_COOLDOWN_MS; return {}; }
     if (r.ok) {
       const j = await r.json() as {
@@ -253,7 +256,7 @@ async function resolveGitHub(owner: string, repo: string, sha: string, sinceSha:
     }
     // fall through to single-commit resolution
   }
-  const r2 = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${repo}/commits/${sha}`, { headers }, SCM_FETCH_TIMEOUT_MS);
+  const r2 = await fetchWithTimeout(`${base}/commits/${encodeURIComponent(sha)}`, { headers }, SCM_FETCH_TIMEOUT_MS);
   if (rateLimited(r2)) { scmCooldownUntil = Date.now() + SCM_COOLDOWN_MS; return {}; }
   if (r2.ok) {
     const j = await r2.json() as { commit?: { committer?: { date?: string }; author?: { date?: string } } };
@@ -264,7 +267,7 @@ async function resolveGitHub(owner: string, repo: string, sha: string, sinceSha:
 }
 
 async function resolveBitbucket(owner: string, repo: string, sha: string): Promise<CommitInfo> {
-  const r = await fetchWithTimeout(`https://api.bitbucket.org/2.0/repositories/${owner}/${repo}/commit/${sha}`, {
+  const r = await fetchWithTimeout(`https://api.bitbucket.org/2.0/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commit/${encodeURIComponent(sha)}`, {
     headers: { 'User-Agent': 'pipeline-builder-forwarder', 'Accept': 'application/json' },
   }, SCM_FETCH_TIMEOUT_MS);
   if (r.status === 429) { scmCooldownUntil = Date.now() + SCM_COOLDOWN_MS; return {}; }

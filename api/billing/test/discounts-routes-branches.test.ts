@@ -151,6 +151,20 @@ describe('admin: mint', () => {
   });
 });
 
+describe('admin: mint — a reused alias', () => {
+  it('answers 409 naming the alias (the unique index used to surface as a 500) and records nothing', async () => {
+    Discount.create.mockRejectedValueOnce(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
+    await call('post', '/admin/discounts', { body: { code: 'USD5', alias: 'launch' } });
+    expect(sendError).toHaveBeenCalledWith({}, 409, "The alias 'LAUNCH' is already in use", 'DUPLICATE_ENTRY');
+    expectNoEffects();
+  });
+
+  it('rethrows any other create failure', async () => {
+    Discount.create.mockRejectedValueOnce(new Error('connection reset'));
+    await expect(call('post', '/admin/discounts', { body: { code: 'USD5' } })).rejects.toThrow('connection reset');
+  });
+});
+
 describe('admin: issue a token (Mode B)', () => {
   it('needs an id, an existing and ACTIVE discount', async () => {
     await call('post', '/admin/discounts/:id/token', { params: {} });

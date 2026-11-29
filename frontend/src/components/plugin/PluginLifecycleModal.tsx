@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FormField } from '@/components/ui/FormField';
 import { Textarea } from '@/components/ui/Textarea';
 import { useToast } from '@/components/ui/Toast';
+import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import type { PluginSummary } from '@/lib/api/domains/plugins';
 import { formatError } from '@/lib/constants';
@@ -83,21 +84,14 @@ export function PluginLifecycleModal({ plugin, action, onClose, onDone, canOpera
 }) {
   const toast = useToast();
   const [text, setText] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const copy = COPY[action];
   const ref = `${plugin.name}@${plugin.version}`;
   const managed = isManagedToolchainVersion(plugin);
 
-  const submit = async () => {
-    const trimmed = text.trim();
-    if (action === 'yank' && !trimmed) {
-      setError('A reason is required.');
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
+  // One write at a time (a second confirm before the dialog re-renders joins
+  // the first); a step-up refusal goes to the global dialog, not the error line.
+  const lifecycle = useMutation({
+    fn: async (trimmed: string) => {
       if (action === 'yank') {
         const res = await api.yankPlugin(plugin.id, trimmed);
         const promoted = res.data?.promotedDefault;
@@ -112,13 +106,24 @@ export function PluginLifecycleModal({ plugin, action, onClose, onDone, canOpera
         await api.deprecatePlugin(plugin.id, { deprecated: false });
         toast.success(copy.done);
       }
+    },
+    scopeKey: plugin.id,
+    formatError: (err) => (action === 'unyank' ? unyankError(err) : null) ?? formatError(err, copy.failed),
+    onSuccess: () => {
       onDone();
       onClose();
-    } catch (err) {
-      setError((action === 'unyank' ? unyankError(err) : null) ?? formatError(err, copy.failed));
-    } finally {
-      setLoading(false);
+    },
+  });
+  const loading = lifecycle.pending;
+  const error = lifecycle.error;
+
+  const submit = async () => {
+    const trimmed = text.trim();
+    if (action === 'yank' && !trimmed) {
+      lifecycle.setError('A reason is required.');
+      return;
     }
+    await lifecycle.run(trimmed);
   };
 
   if (managed) {

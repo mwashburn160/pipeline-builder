@@ -57,7 +57,7 @@ const makeInstance = () => ({
 const axiosCreate = jest.fn(makeInstance);
 jest.unstable_mockModule('axios', () => ({ default: { create: axiosCreate } }));
 
-const { headBlob, listTags, deleteManifest, getManifest } = await import('../src/services/registry-client.js');
+const { headBlob, listTags, deleteManifest, getManifest, getBlobStream, mountBlob } = await import('../src/services/registry-client.js');
 const { copyManifestTree } = await import('../src/services/manifest-copy.js');
 
 beforeEach(() => {
@@ -71,9 +71,9 @@ describe('registry-client auth caching', () => {
     const mintsBefore = authorizeAndIssue.mock.calls.length;
     const createsBefore = axiosCreate.mock.calls.length;
 
-    await headBlob('org-acme/reuse', 'sha256:aaa');
-    await headBlob('org-acme/reuse', 'sha256:bbb');
-    await headBlob('org-acme/reuse', 'sha256:ccc');
+    await headBlob('org-acme/reuse', `sha256:${'a'.repeat(64)}`);
+    await headBlob('org-acme/reuse', `sha256:${'b'.repeat(64)}`);
+    await headBlob('org-acme/reuse', `sha256:${'c'.repeat(64)}`);
 
     expect(authorizeAndIssue.mock.calls.length - mintsBefore).toBe(1);
     expect(axiosCreate.mock.calls.length - createsBefore).toBe(1);
@@ -84,7 +84,7 @@ describe('registry-client auth caching', () => {
 
     // listTags + headBlob on the same repo both need repository:<repo>:pull.
     await listTags('org-acme/shared');
-    await headBlob('org-acme/shared', 'sha256:ddd');
+    await headBlob('org-acme/shared', `sha256:${'d'.repeat(64)}`);
 
     expect(authorizeAndIssue.mock.calls.length - mintsBefore).toBe(1);
   });
@@ -92,8 +92,8 @@ describe('registry-client auth caching', () => {
   it('mints a DISTINCT token per repo (scopes differ)', async () => {
     const mintsBefore = authorizeAndIssue.mock.calls.length;
 
-    await headBlob('org-acme/a', 'sha256:eee');
-    await headBlob('org-acme/b', 'sha256:fff');
+    await headBlob('org-acme/a', `sha256:${'e'.repeat(64)}`);
+    await headBlob('org-acme/b', `sha256:${'f'.repeat(64)}`);
 
     expect(authorizeAndIssue.mock.calls.length - mintsBefore).toBe(2);
   });
@@ -101,8 +101,8 @@ describe('registry-client auth caching', () => {
   it('mints a DISTINCT token when the actions differ (delete vs pull)', async () => {
     const mintsBefore = authorizeAndIssue.mock.calls.length;
 
-    await headBlob('org-acme/mixed', 'sha256:ggg'); // pull
-    await deleteManifest('org-acme/mixed', 'sha256:hhh'); // delete
+    await headBlob('org-acme/mixed', `sha256:${'1'.repeat(64)}`); // pull
+    await deleteManifest('org-acme/mixed', `sha256:${'2'.repeat(64)}`); // delete
 
     expect(authorizeAndIssue.mock.calls.length - mintsBefore).toBe(2);
   });
@@ -178,6 +178,40 @@ describe('encodeRepoName guard', () => {
       const err = await listTags(bad).then(() => null, (e: unknown) => e);
       expect(err).toBeInstanceOf(ValidationError);
       expect((err as { statusCode: number }).statusCode).toBe(400);
+    }
+  });
+
+  it('rejects names outside the Distribution grammar — a `.` segment would be normalized away by the URL parser', async () => {
+    const { ValidationError } = await import('@pipeline-builder/api-core');
+    // `./quarantine/x` passes a prefix check as an unrecognized namespace, then
+    // resolves to `/v2/quarantine/x/...` once the URL is normalized.
+    for (const bad of ['./quarantine/x', 'org-acme/./x', 'org-acme/.', 'Org-Acme/x', 'org-acme/x y', 'org-acme/-x']) {
+      const err = await listTags(bad).then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(ValidationError);
+    }
+  });
+
+  it('validates the source repository of a cross-mount, not only the target', async () => {
+    const { ValidationError } = await import('@pipeline-builder/api-core');
+    const err = await mountBlob('./quarantine/x', 'org-acme/dst', `sha256:${'a'.repeat(64)}`).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(ValidationError);
+  });
+});
+
+describe('reference + digest guards', () => {
+  it('rejects a manifest reference that is neither a tag nor a digest (`..` would climb out of /manifests/)', async () => {
+    const { ValidationError } = await import('@pipeline-builder/api-core');
+    for (const bad of ['..', '.', '.hidden', 'a b', 'x'.repeat(129)]) {
+      const err = await getManifest('org-acme/x', bad).then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(ValidationError);
+    }
+  });
+
+  it('rejects a blob digest that is not sha256/sha512 hex before any request', async () => {
+    const { ValidationError } = await import('@pipeline-builder/api-core');
+    for (const call of [() => headBlob('org-acme/x', '..'), () => getBlobStream('org-acme/x', 'sha256:zz'), () => deleteManifest('org-acme/x', 'latest')]) {
+      const err = await call().then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(ValidationError);
     }
   });
 });

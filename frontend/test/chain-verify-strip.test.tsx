@@ -82,3 +82,12 @@ it.each([
 
   expect(screen.getByText(text)).toBeInTheDocument();
 });
+
+it('announces the verdict in a live region (a tamper alert must not be silent)', async () => {
+  verifyAuditChain.mockResolvedValueOnce({ success: true, data: { ok: false, count: 3, unverifiable: 0, reason: 'hash-mismatch', brokenAt: 'ev-2' } });
+  render(<ChainVerifyStrip orgId="org-a" renderOrgRef={(id) => id} />);
+  const status = screen.getByRole('status');
+  expect(status).toBeEmptyDOMElement();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /verify integrity/i })); });
+  expect(status).toHaveTextContent(/tamper detected/i);
+});

@@ -9,7 +9,7 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { mockAuthGuard } from './helpers/pageMocks';
 import type { AnyFn } from './helpers/mock-fn';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { OrgHierarchyCard } from '../src/components/admin/org-detail/OrgHierarchyCard';
 import { OrgIdentityCard } from '../src/components/admin/org-detail/OrgIdentityCard';
 import { OrgSeatsCard } from '../src/components/admin/org-detail/OrgSeatsCard';
@@ -100,6 +100,20 @@ describe('OrgHierarchyCard', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it('locks the dialog while the move is in flight, so a second step-up cannot start another', async () => {
+    let resolve!: (v: unknown) => void;
+    moveOrganization.mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<OrgHierarchyCard org={base({ parentOrgId: 'root-1', parentOrgName: 'Acme' })} onChanged={jest.fn<AnyFn>()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Move organization' }));
+    fireEvent.click(screen.getByRole('radio', { name: /make top-level/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(moveOrganization).toHaveBeenCalledTimes(1));
+    expect(within(screen.getByRole('dialog', { name: /Move Platform/ })).getByRole('button', { name: /^(Move|Moving)/ })).toBeDisabled();
+    resolve({ success: true, data: { organization: {} } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Move organization' })).toBeInTheDocument());
+  });
+
   it('makes a team top-level with a null parent', async () => {
     render(<OrgHierarchyCard org={base({ parentOrgId: 'root-1' })} onChanged={jest.fn<AnyFn>()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Move organization' }));
@@ -157,6 +171,20 @@ describe('OrgIdentityCard — team tier', () => {
 });
 
 describe('OrgIdentityCard — cache invalidation', () => {
+  it('locks the tier picker while a change is in flight', async () => {
+    let resolve!: (v: unknown) => void;
+    const updateOrganizationTier = jest.fn<AnyFn>().mockReturnValue(new Promise((r) => { resolve = r; }));
+    (jest.requireMock<Record<string, unknown>>('@/lib/api').default as Record<string, unknown>).updateOrganizationTier = updateOrganizationTier;
+
+    render(<OrgIdentityCard org={base({ tier: 'pro' })} onChanged={jest.fn<AnyFn>()} onShowMembers={jest.fn<AnyFn>()} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Change pricing tier' }), { target: { value: 'team' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(updateOrganizationTier).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('combobox', { name: 'Change pricing tier' })).toBeDisabled();
+    resolve({ success: true, data: {} });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Change pricing tier' })).toBeEnabled());
+  });
+
   it('drops the cached org lists after a tier change, so the switcher and lists agree', async () => {
     const { invalidate } = jest.requireMock<Record<string, unknown>>('@/lib/api-cache') as { invalidate: { organizations: jest.Mock<AnyFn> } };
     const updateOrganizationTier = jest.fn<AnyFn>().mockResolvedValue({ success: true, data: {} });

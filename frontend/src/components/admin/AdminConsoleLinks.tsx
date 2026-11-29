@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useState } from 'react';
+import { useMutation } from '@/hooks/useMutation';
 import { ExternalLink, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -41,7 +42,40 @@ export function AdminConsoleLinks({ user }: { user: Pick<User, 'isSuperAdmin' | 
   const { deployTarget, adminConsolesEnabled } = useFeatures();
   const { can } = useAuthGuard();
   const [mfaPrompt, setMfaPrompt] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  // A `useMutation`, and the tab is opened INSIDE it: its lock is synchronous,
+  // so a double click opens one tab and mints one audited session instead of
+  // two. `fn` runs synchronously up to its first await, so the window still
+  // opens inside the click (no pop-up blocker intervenes).
+  const openGated = useMutation({
+    fn: async (console_: AdminConsole, href: string) => {
+      const win = window.open('about:blank', '_blank');
+      try {
+        await api.ensureFreshToken();
+        // THE SERVER MINTS THE COOKIE, and audits it. This used to be a local
+        // `document.cookie` write, which meant opening a cross-tenant database
+        // shell produced no server-side record — platform can only count the
+        // gateway's per-asset check, not audit it. One call per console entry is
+        // the one point where that access is a discrete act.
+        //
+        // It also re-checks the class's permission, the system org and AAL2, so
+        // a refusal lands HERE with a message instead of as a bare 401 from the
+        // gateway after the tab has already opened.
+        await api.openConsoleSession(console_.requires);
+      } catch (e) {
+        win?.close();
+        throw e;
+      }
+      if (win) {
+        win.opener = null;
+        win.location.href = href;
+      } else {
+        window.location.href = href;
+      }
+    },
+    errorFallback: 'Could not open the console',
+  });
+  const error = openGated.error;
 
   const consoles = visibleConsoles({
     deployTarget,
@@ -57,7 +91,7 @@ export function AdminConsoleLinks({ user }: { user: Pick<User, 'isSuperAdmin' | 
   const gated = consolesAreGated(deployTarget);
 
   const open = (console_: AdminConsole, href: string) => {
-    setError(null);
+    openGated.reset();
     // Ungated target: no cookie to mint and nothing to be MFA-grade for. Open it.
     if (!gated) {
       window.open(href, '_blank', 'noopener');
@@ -67,33 +101,7 @@ export function AdminConsoleLinks({ user }: { user: Pick<User, 'isSuperAdmin' | 
       setMfaPrompt(true);
       return;
     }
-    // Open synchronously (so no pop-up blocker intervenes), then point it at the
-    // console once the cookie is written for a token with time left on it.
-    const win = window.open('about:blank', '_blank');
-    void (async () => {
-      try {
-        await api.ensureFreshToken();
-        // THE SERVER MINTS THE COOKIE, and audits it. This used to be a local
-        // `document.cookie` write, which meant opening a cross-tenant database
-        // shell produced no server-side record — platform can only count the
-        // gateway's per-asset check, not audit it. One call per console entry is
-        // the one point where that access is a discrete act.
-        //
-        // It also re-checks the class's permission, the system org and AAL2, so
-        // a refusal lands HERE with a message instead of as a bare 401 from the
-        // gateway after the tab has already opened.
-        await api.openConsoleSession(console_.requires);
-        if (win) {
-          win.opener = null;
-          win.location.href = href;
-        } else {
-          window.location.href = href;
-        }
-      } catch (e) {
-        win?.close();
-        setError(e instanceof Error ? e.message : 'Could not open the console');
-      }
-    })();
+    void openGated.run(console_, href);
   };
 
   return (
@@ -109,7 +117,7 @@ export function AdminConsoleLinks({ user }: { user: Pick<User, 'isSuperAdmin' | 
           ? 'The gateway checks it, plus the system org and a second factor, on every request.'
           : 'On this target the gateway checks nothing — reaching it already means local access.'}
       </p>
-      <ErrorAlert message={error} onDismiss={() => setError(null)} />
+      <ErrorAlert message={error} onDismiss={openGated.reset} />
       <ul className="grid gap-2 sm:grid-cols-2" aria-label="Operator consoles">
         {consoles.map((c) => {
           const access = consoleAccess(c, deployTarget);

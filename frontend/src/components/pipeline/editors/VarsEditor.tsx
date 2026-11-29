@@ -38,6 +38,7 @@ export default function VarsEditor({ value, onChange, disabled }: VarsEditorProp
       {value.map((entry, idx) => (
         <VarRow
           key={ids[idx]}
+          name={`Variable ${idx + 1}`}
           entry={entry}
           disabled={disabled}
           inputCls={inputCls}
@@ -60,8 +61,10 @@ export default function VarsEditor({ value, onChange, disabled }: VarsEditorProp
 }
 
 function VarRow({
-  entry, disabled, inputCls, onKeyChange, onValueChange, onTypeChange, onRemove,
+  name, entry, disabled, inputCls, onKeyChange, onValueChange, onTypeChange, onRemove,
 }: {
+  /** The row's accessible name prefix ("Variable 2"). */
+  name: string;
   entry: MetadataEntry;
   disabled?: boolean;
   inputCls: string;
@@ -80,13 +83,14 @@ function VarRow({
           type="text"
           value={entry.key}
           onChange={(e) => onKeyChange(e.target.value)}
+          aria-label={`${name} name`}
           placeholder="Name (e.g. orgId)"
           disabled={disabled}
           autoComplete="off"
           className={`${inputCls} border-default`}
         />
         {entry.type === 'boolean' ? (
-          <Select value={entry.value} onChange={(e) => onValueChange(e.target.value)} disabled={disabled} className={`${inputCls} ${valueBorder}`}>
+          <Select aria-label={`${name} value`} value={entry.value} onChange={(e) => onValueChange(e.target.value)} disabled={disabled} className={`${inputCls} ${valueBorder}`}>
             <option value="true">true</option>
             <option value="false">false</option>
           </Select>
@@ -95,12 +99,13 @@ function VarRow({
             type={entry.type === 'number' ? 'number' : 'text'}
             value={entry.value}
             onChange={(e) => onValueChange(e.target.value)}
+            aria-label={`${name} value`}
             placeholder="Value"
             disabled={disabled}
             className={`${inputCls} ${valueBorder}`}
           />
         )}
-        <Select value={entry.type} onChange={(e) => onTypeChange(e.target.value)} disabled={disabled} className={`${inputCls} border-default`}>
+        <Select aria-label={`${name} type`} value={entry.type} onChange={(e) => onTypeChange(e.target.value)} disabled={disabled} className={`${inputCls} border-default`}>
           <option value="string">String</option>
           <option value="number">Number</option>
           <option value="boolean">Boolean</option>

@@ -26,19 +26,26 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   isValidQuotaType: jest.fn(),
 }));
 
-const { UpdateQuotaSchema, IncrementQuotaSchema, ResetQuotaSchema } = await import('../src/validation/schemas.js');
+const { UpdateQuotaSchema, EntitlementSyncSchema, IncrementQuotaSchema, ResetQuotaSchema } = await import('../src/validation/schemas.js');
 
 // Tests
 
 describe('UpdateQuotaSchema', () => {
-  it('should accept valid name update', () => {
-    const result = UpdateQuotaSchema.safeParse({ name: 'My Org' });
-    expect(result.success).toBe(true);
+  // The org's NAME and SLUG are platform-owned identity: the slug is set once
+  // at creation and never changes (it names the org's pipelines and runner
+  // prefixes; platform refuses a change with ORG_SLUG_IMMUTABLE). This route
+  // edits tier and limits only, so a body naming either is a 400, never a
+  // silent write past platform's rule.
+  it('rejects a slug change', () => {
+    expect(UpdateQuotaSchema.safeParse({ slug: 'my-org' }).success).toBe(false);
   });
 
-  it('should accept valid slug update', () => {
-    const result = UpdateQuotaSchema.safeParse({ slug: 'my-org' });
-    expect(result.success).toBe(true);
+  it('rejects a name change', () => {
+    expect(UpdateQuotaSchema.safeParse({ name: 'My Org' }).success).toBe(false);
+  });
+
+  it('rejects an identity field riding along a limit change', () => {
+    expect(UpdateQuotaSchema.safeParse({ tier: 'pro', slug: 'other' }).success).toBe(false);
   });
 
   it('should accept valid tier update', () => {
@@ -68,16 +75,6 @@ describe('UpdateQuotaSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('should reject invalid slug format', () => {
-    const result = UpdateQuotaSchema.safeParse({ slug: 'UPPER_CASE' });
-    expect(result.success).toBe(false);
-  });
-
-  it('should reject empty name', () => {
-    const result = UpdateQuotaSchema.safeParse({ name: '' });
-    expect(result.success).toBe(false);
-  });
-
   it('should reject quota below -1', () => {
     const result = UpdateQuotaSchema.safeParse({ quotas: { plugins: -5 } });
     expect(result.success).toBe(false);
@@ -90,11 +87,31 @@ describe('UpdateQuotaSchema', () => {
 
   it('should accept combined update', () => {
     const result = UpdateQuotaSchema.safeParse({
-      name: 'Updated Org',
       tier: 'enterprise',
       quotas: { plugins: -1 },
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe('EntitlementSyncSchema', () => {
+  const occurredAt = '2026-11-01T10:00:00.000Z';
+
+  it('accepts billing\'s body: tier, limits and the change moment', () => {
+    const result = EntitlementSyncSchema.safeParse({ tier: 'pro', quotas: { plugins: 500 }, occurredAt });
+    expect(result.success).toBe(true);
+  });
+
+  it('requires `occurredAt`: without it a stale retry cannot be told from a fresh sync', () => {
+    expect(EntitlementSyncSchema.safeParse({ tier: 'pro' }).success).toBe(false);
+  });
+
+  it('rejects a non-ISO `occurredAt`', () => {
+    expect(EntitlementSyncSchema.safeParse({ tier: 'pro', occurredAt: 'yesterday' }).success).toBe(false);
+  });
+
+  it('rejects identity fields like the staff route', () => {
+    expect(EntitlementSyncSchema.safeParse({ tier: 'pro', slug: 'x', occurredAt }).success).toBe(false);
   });
 });
 

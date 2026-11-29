@@ -21,6 +21,7 @@ import { useFetch } from '@/hooks/useFetch';
 import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import { formatError } from '@/lib/constants';
+import { formatDate } from '@/lib/format';
 import { isInPublicDirectory, LISTING_STATE_COLORS, LISTING_STATE_LABELS } from '@/lib/ecosystem';
 import { pluginPagePath } from '@/lib/public-directory/links';
 import type { ListingVersionView, ListingView } from '@/types/ecosystem';
@@ -166,7 +167,7 @@ export function PublisherListingsPanel({ canPublish, canManage }: Props) {
                     {l.versions.map((v) => (
                       <tr key={v.id} data-testid={`version-${l.name}-${v.version}`}>
                         <td className="py-1.5 font-mono">{v.version}{v.breaking && <span className="ml-1 text-warning-strong">(breaking)</span>}</td>
-                        <td className="py-1.5 text-fg-muted">{new Date(v.publishedAt).toLocaleDateString()}</td>
+                        <td className="py-1.5 text-fg-muted">{formatDate(v.publishedAt)}</td>
                         <td className="py-1.5">
                           <span className="inline-flex flex-wrap gap-1">
                             {v.yankedAt ? <Badge color="red">Yanked</Badge> : v.pausedAt ? <Badge color="yellow">Paused</Badge> : <Badge color="green">Available</Badge>}

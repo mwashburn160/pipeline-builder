@@ -229,6 +229,13 @@ function policyResponse(over: Record<string, unknown> = {}) {
 }
 
 describe('PolicyTab', () => {
+  it('says the policy could not be loaded when the read answers without one (instead of loading forever)', async () => {
+    api.getInstallPolicy.mockReturnValue(Promise.resolve({ success: true, statusCode: 200 }));
+    render(<PolicyTab canManage />);
+    expect(await screen.findByText(/Could not load the plugin policy/)).toBeInTheDocument();
+    expect(screen.queryByText(/Loading the policy/)).not.toBeInTheDocument();
+  });
+
   it('is read-only without plugin_installs:manage', async () => {
     api.getInstallPolicy.mockReturnValue(ok(policyResponse({ canEdit: false })));
     render(<PolicyTab canManage={false} />);
@@ -313,14 +320,43 @@ describe('ApprovalsTab', () => {
     render(<ApprovalsTab />);
     const rows = await screen.findAllByTestId('approval-row');
     expect(api.listPluginInstalls).toHaveBeenCalledWith({ status: 'pending_approval' }, expect.anything());
-    fireEvent.click(within(at(rows, 0)).getByRole('button', { name: 'Approve' }));
+    fireEvent.click(within(at(rows, 0)).getByRole('button', { name: /^Approve/ }));
     await waitFor(() => expect(api.approvePluginInstall).toHaveBeenCalledWith('i1'));
 
-    fireEvent.click(within(at(rows, 1)).getByRole('button', { name: 'Deny' }));
+    fireEvent.click(within(at(rows, 1)).getByRole('button', { name: /^Deny/ }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'unvetted' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Deny' }));
     await waitFor(() => expect(api.denyPluginInstall).toHaveBeenCalledWith('i2', 'unvetted'));
+  });
+
+  it('keeps a request locked while ITS approval runs, even after another one finishes', async () => {
+    api.listPluginInstalls.mockReturnValue(ok({ installs: [installView({ status: 'pending_approval' }), installView({ id: 'i2', name: 'other', status: 'pending_approval' })], policy: POLICY }));
+    const release: Record<string, (v: unknown) => void> = {};
+    api.approvePluginInstall.mockImplementation((id: unknown) => new Promise((r) => { release[id as string] = r; }));
+    render(<ApprovalsTab />);
+    const rows = await screen.findAllByTestId('approval-row');
+    fireEvent.click(within(at(rows, 0)).getByRole('button', { name: /^Approve/ }));
+    fireEvent.click(within(at(rows, 1)).getByRole('button', { name: /^Approve/ }));
+    await waitFor(() => expect(api.approvePluginInstall).toHaveBeenCalledTimes(2));
+
+    release.i1?.({ success: true, data: { install: installView() } });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    // i2's approval is still out: its buttons stay locked, and a click starts nothing.
+    const second = within(at(screen.getAllByTestId('approval-row'), 1));
+    expect(second.getByRole('button', { name: /^Approve/ })).toBeDisabled();
+    expect(second.getByRole('button', { name: /^Deny/ })).toBeDisabled();
+    fireEvent.click(second.getByRole('button', { name: /^Approve/ }));
+    expect(api.approvePluginInstall).toHaveBeenCalledTimes(2);
+    release.i2?.({ success: true, data: { install: installView() } });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
+  });
+
+  it('names the request on each Approve / Deny button', async () => {
+    api.listPluginInstalls.mockReturnValue(ok({ installs: [installView({ id: 'i2', name: 'other', status: 'pending_approval' })], policy: POLICY }));
+    render(<ApprovalsTab />);
+    expect(await screen.findByRole('button', { name: 'Approve installing acme/other' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Deny installing acme/other' })).toBeInTheDocument();
   });
 
   it('empty state', async () => {

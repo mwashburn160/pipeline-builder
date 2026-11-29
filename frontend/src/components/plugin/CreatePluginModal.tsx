@@ -113,8 +113,7 @@ export default function CreatePluginModal({ canPublish, onClose, onCreated, init
   const loading = upload.pending;
   const error = validationError || upload.error;
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = e.target.files?.[0];
+  const acceptFile = (selected: File | undefined) => {
     if (selected) {
       const validTypes = ['application/zip', 'application/x-zip-compressed', 'application/gzip', 'application/x-gzip'];
       const validExtensions = ['.zip', '.tar.gz', '.tgz'];
@@ -129,6 +128,13 @@ export default function CreatePluginModal({ canPublish, onClose, onCreated, init
       setCatalogEdits({});
       setValidationError(null);
     }
+  };
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => acceptFile(e.target.files?.[0]);
+  // The drop zone says "or drag and drop", so a dropped archive is taken like a picked one.
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (uploadDisabled) return;
+    acceptFile(e.dataTransfer.files?.[0]);
   };
 
   const handleUpload = async () => {
@@ -182,9 +188,13 @@ export default function CreatePluginModal({ canPublish, onClose, onCreated, init
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  // A Wizard / AI tab queueing or running a build (it owns that build's SSE
+  // subscription, so unmounting it would lose the build's completion).
+  const [tabBuilding, setTabBuilding] = useState(false);
+
   // Disable tab-switching mid-build so the user can't tear down the SSE
-  // subscription while events are still streaming in.
-  const tabDisabled = isBuilding;
+  // subscription while events are still streaming in — on whichever tab.
+  const tabDisabled = isBuilding || tabBuilding;
 
   const tabItems: TabBarItem[] = [
     { id: 'ai', label: 'AI Builder' },
@@ -232,7 +242,7 @@ export default function CreatePluginModal({ canPublish, onClose, onCreated, init
 
   const aiFooter = (
     <div className="flex justify-end">
-      <Button variant="secondary" onClick={onClose}>
+      <Button variant="secondary" onClick={onClose} disabled={tabBuilding}>
         Cancel
       </Button>
     </div>
@@ -289,7 +299,7 @@ export default function CreatePluginModal({ canPublish, onClose, onCreated, init
             <div className="space-y-4">
               <div>
                 <span className="label" id={`${uid}-plugin-file`}>Plugin file (.zip or .tar.gz)</span>
-                <div role="group" aria-labelledby={`${uid}-plugin-file`} className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-default border-dashed rounded-xl hover:border-gray-400 dark:hover:border-gray-500 transition-colors bg-gray-50/50 dark:bg-gray-800/50">
+                <div role="group" aria-labelledby={`${uid}-plugin-file`} onDragOver={(e) => e.preventDefault()} onDrop={handleDrop} className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-default border-dashed rounded-xl hover:border-gray-400 dark:hover:border-gray-500 transition-colors bg-gray-50/50 dark:bg-gray-800/50">
                   <div className="space-y-1 text-center">
                     <Upload className="mx-auto h-12 w-12 text-fg-subtle" />
                     <div className="flex text-sm text-fg-muted">
@@ -346,6 +356,7 @@ export default function CreatePluginModal({ canPublish, onClose, onCreated, init
           disabled={false}
           onCreated={onCreated}
           onClose={onClose}
+          onBuildingChange={setTabBuilding}
         />
       ) : !aiEntitled ? (
         // The plugin service puts `requireFeature('ai_generation')` on
@@ -366,6 +377,7 @@ export default function CreatePluginModal({ canPublish, onClose, onCreated, init
           disabled={false}
           onCreated={onCreated}
           onClose={onClose}
+          onBuildingChange={setTabBuilding}
         />
       )}
     </Modal>
