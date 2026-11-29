@@ -55,7 +55,7 @@ export async function submitGatedWrite(page: Page): Promise<void> {
   await expect(create).toBeVisible();
   await create.getByRole('tab', { name: 'Upload' }).click();
   await create.getByLabel('Pipeline Props (JSON)').fill(JSON.stringify(GATED_PIPELINE_PROPS));
-  await create.getByRole('button', { name: 'Create', exact: true }).click();
+  await create.getByRole('button', { name: 'Create only', exact: true }).click();
 }
 
 const b64 = (buf: Buffer) => buf.toString('base64');

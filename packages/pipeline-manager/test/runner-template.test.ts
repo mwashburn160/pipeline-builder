@@ -16,12 +16,12 @@ import { describe, it, expect } from '@jest/globals';
 
 const {
   buildRunnerTemplate, CDK_BOOTSTRAP_ROLE_KINDS, DEFAULT_CDK_QUALIFIER, DEFAULT_WAF_RATE_LIMIT, pipelineActionResources, runnerStackParameters,
-  RUNNER_DEPLOY_BUILD_ACTIONS, RUNNER_PIPELINE_ACTIONS, runnerStackName, runnerFunctionName, DEPLOY_RESULT_FILE,
+  RUNNER_DEPLOY_BUILD_ACTIONS, RUNNER_PIPELINE_ACTIONS, runnerFunctionName, DEPLOY_RESULT_FILE,
   DEPLOY_TIMEOUT_MAX_MINUTES,
 } = await import('../src/utils/runner-template.js');
 const {
   DEPLOY_BUILD_QUEUED_TIMEOUT_MINUTES, DEPLOY_BUILD_TIMEOUT_MINUTES, DEPLOY_JOB_EXPORTED_VARIABLES, DEPLOY_JOB_OVERRIDE_ENV,
-  deployGrantEncryptionContext, deployLogGroupName, deployProjectName, RUNNER_TUNABLE_DEFAULTS, DEPLOY_GRANT_KMS_CONTEXT_KEYS,
+  deployGrantEncryptionContext, deployLogGroupName, deployProjectName, RUNNER_TUNABLE_DEFAULTS, DEPLOY_GRANT_KMS_CONTEXT_KEYS, runnerStackName,
 } = await import('@pipeline-builder/api-core/pipeline-runners');
 const YAML = await import('yaml');
 

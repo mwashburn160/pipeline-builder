@@ -18,7 +18,7 @@ import {
 import { planUndeploy, startUndeploy } from '../../src/helpers/undeploy-on-purge.js';
 import { interpretReply } from '../../src/runners/delivery.js';
 import { authenticateDeploySession, exchangeDeployGrant, hashDeployToken } from '../../src/runners/deploy-grants.js';
-import { deployTargets, startDeploy, type DeployPipelineFacts } from '../../src/runners/deploy-routing.js';
+import { deployTargets, newPipelineDeployTargets, startDeploy, type DeployPipelineFacts } from '../../src/runners/deploy-routing.js';
 import { cancelDeploy, deployClaimFor, pollDeploys, readDeploy, recordDeployResult } from '../../src/runners/deploys.js';
 import { processDelivery, runSweep } from '../../src/runners/lifecycle.js';
 import { RunnerRouteError } from '../../src/runners/routing.js';
@@ -123,13 +123,69 @@ describe('runner selection (deploy-targets and POST deploys)', () => {
     const narrow = deployable({ label: 'narrow', pipelinePrefixes: ['other-'] });
     const down = deployable({ label: 'down', health: 'unreachable' });
     const deps = withRunners(good, old, narrow, down);
-    const targets = await deployTargets(deps, facts());
+    const targets = await deployTargets(deps, facts(), 'user-1');
     expect(targets.autoRunnerId).toBe(good.id);
     expect(Object.fromEntries(targets.runners.map((r) => [r.label, r.reason]))).toEqual({ prod: null, old: 'deploy_not_enabled', narrow: 'prefix_mismatch', down: 'unhealthy' });
     expect(targets.setupCommand).toBe('pipeline-manager infra setup-runner --enable-deploy');
     const queued = await startDeploy(deps, facts(), {}, 'user-1');
     expect(queued).toMatchObject({ status: 'queued', runnerLabel: 'prod', region: 'us-east-1', reused: false });
     expect(deps.enqueued.map((e) => e.requestId)).toEqual([queued.requestId]);
+  });
+
+  it('an own runner with deploys off carries the AWS console page that turns them on; a parent\'s runner and a deployable one do not', async () => {
+    process.env.PLATFORM_BASE_URL = 'https://pb.example.com';
+    try {
+      const old = runnerRow({ label: 'old', functionUrl: 'https://abc123.lambda-url.eu-west-1.on.aws/', regions: ['eu-west-1', 'us-east-1'] });
+      const parentOld = runnerRow({ orgId: PARENT, label: 'parent-old', shareWithTeams: true });
+      const good = deployable({ label: 'prod' });
+      const deps = withRunners(old, parentOld, good);
+      deps.ancestors.push(PARENT);
+      const byLabel = Object.fromEntries((await deployTargets(deps, facts(), 'user-1')).runners.map((r) => [r.label, r]));
+      expect(byLabel.old!.enableDeploy).toEqual({
+        consoleUrl: expect.stringMatching(/^https:\/\/eu-west-1\.console\.aws\.amazon\.com\/cloudformation\/home\?region=eu-west-1#\/stacks\/update\/template\?/),
+        stackName: `pipeline-builder-runner-${old.id}`,
+        region: 'eu-west-1',
+        parameters: { EnableDeploy: 'true', RegistryPullHost: 'pb.example.com', RegistryCredentialSecretName: `pipeline-builder/${ORG}/registry-push` },
+        registrySecretName: `pipeline-builder/${ORG}/registry-push`,
+        bootstrapRegions: ['eu-west-1', 'us-east-1'],
+      });
+      expect(byLabel.old!.enableDeploy!.consoleUrl).toContain(`stackId=pipeline-builder-runner-${old.id}`);
+      expect(byLabel.old!.enableDeploy!.consoleUrl).toContain('param_EnableDeploy=true');
+      expect(byLabel['parent-old']!.reason).toBe('deploy_not_enabled');
+      expect(byLabel['parent-old']!.enableDeploy).toBeNull();
+      expect(byLabel.prod!.enableDeploy).toBeNull();
+    } finally {
+      delete process.env.PLATFORM_BASE_URL;
+    }
+  });
+
+  it('lastUsedRunnerId: the runner the caller last deployed through, while it can still deploy this pipeline', async () => {
+    const a = deployable({ label: 'a' });
+    const b = deployable({ label: 'b' });
+    const deps = withRunners(a, b);
+    expect((await deployTargets(deps, facts(), 'user-1')).lastUsedRunnerId).toBeNull();
+    await startDeploy(deps, facts({ pipelineId: '11111111-1111-4111-8111-111111111111' }), { runnerId: b.id }, 'user-1');
+    await startDeploy(deps, facts({ pipelineId: '22222222-2222-4222-8222-222222222222' }), { runnerId: a.id }, 'user-2');
+    expect((await deployTargets(deps, facts(), 'user-1')).lastUsedRunnerId).toBe(b.id);
+    expect((await deployTargets(deps, facts(), 'user-2')).lastUsedRunnerId).toBe(a.id);
+    // No longer able to deploy it (here: its allowlist no longer covers the name) → not offered as the default.
+    deps.store.runners.set(b.id, { ...b, pipelinePrefixes: ['other-'] });
+    expect((await deployTargets(deps, facts(), 'user-1')).lastUsedRunnerId).toBeNull();
+  });
+
+  it('a pipeline not created yet: the targets for its would-be name, with the caller\'s last-used runner', async () => {
+    const a = deployable({ label: 'a', pipelinePrefixes: ['acme-'] });
+    const b = deployable({ label: 'b', pipelinePrefixes: ['other-'] });
+    const deps = withRunners(a, b);
+    const t = await newPipelineDeployTargets(deps, { orgId: ORG, pipelineName: 'acme-shop-pipeline' }, 'user-1');
+    expect(t).toMatchObject({ available: true, pipelineName: 'acme-shop-pipeline', autoRunnerId: a.id, lastUsedRunnerId: null });
+    expect(Object.fromEntries(t.runners.map((r) => [r.label, r.reason]))).toEqual({ a: null, b: 'prefix_mismatch' });
+    expect(t).not.toHaveProperty('pipelineId');
+    expect(t).not.toHaveProperty('activeRequestId');
+    deps.availability.available = false;
+    deps.availability.reason = 'paused';
+    expect(await newPipelineDeployTargets(deps, { orgId: ORG, pipelineName: 'acme-shop-pipeline' }, 'user-1'))
+      .toMatchObject({ available: false, unavailableReason: 'paused', runners: [], autoRunnerId: null, lastUsedRunnerId: null });
   });
 
   it('several deployable → 409 DEPLOY_RUNNER_REQUIRED with the choices; naming one deploys through it', async () => {

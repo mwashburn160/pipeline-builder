@@ -73,7 +73,7 @@ import { DecryptCommand, KMSClient } from '@aws-sdk/client-kms';
 import { DescribeSecretCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import {
-  DEPLOY_JOB_ENV, DEPLOY_JOB_MODES, DEPLOY_JOB_PROTOCOL_VERSION, DEPLOY_RESULT_OK, PIPELINE_ID_TAG, deployGrantEncryptionContext,
+  cdkBootstrapCommand, DEPLOY_JOB_ENV, DEPLOY_JOB_MODES, DEPLOY_JOB_PROTOCOL_VERSION, DEPLOY_RESULT_OK, MIN_CDK_BOOTSTRAP_VERSION, PIPELINE_ID_TAG, deployGrantEncryptionContext,
   type DeployJobMode, type DeployJobResultCode, type DeploySessionDto, type DeployStage,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import { deployedPipelineNames } from '@pipeline-builder/pipeline-core';
@@ -81,7 +81,7 @@ import { Command } from 'commander';
 import { assertShellSafe, shellQuote } from '../config/cli.constants.js';
 import type { Pipeline } from '../types/index.js';
 import type { PlatformReadClient } from '../utils/api-client.js';
-import { bootstrapCommandHint, cdkBootstrapRoleArn, MIN_CDK_BOOTSTRAP_VERSION, readBootstrapVersion } from '../utils/cdk-bootstrap.js';
+import { cdkBootstrapRoleArn, readBootstrapVersion } from '../utils/cdk-bootstrap.js';
 import { executeCdkShellCommand, resolveBoilerplatePath } from '../utils/cdk-utils.js';
 import { assemblyStack, dockerImageAssetCount, templateSecretNames } from '../utils/deploy-assembly.js';
 import { runDeploy, type RunDeployInput } from '../utils/deploy-runner.js';
@@ -307,11 +307,11 @@ async function precheck(job: JobEnv, deps: DeployJobDeps, kinds: string[]): Prom
     throw err;
   }
   if (version === undefined) {
-    throw new JobFailure('CDK_NOT_BOOTSTRAPPED', `${job.region} has no CDK bootstrap (qualifier ${job.qualifier}). Run: ${bootstrapCommandHint(job.region, job.qualifier)}`);
+    throw new JobFailure('CDK_NOT_BOOTSTRAPPED', `${job.region} has no CDK bootstrap (qualifier ${job.qualifier}). Run: ${cdkBootstrapCommand(job.region, job.qualifier)}`);
   }
   if (version < MIN_CDK_BOOTSTRAP_VERSION) {
     throw new JobFailure('CDK_BOOTSTRAP_OUTDATED',
-      `${job.region}'s CDK bootstrap is version ${version}; deploys need ${MIN_CDK_BOOTSTRAP_VERSION} or newer. Run: ${bootstrapCommandHint(job.region, job.qualifier)}`);
+      `${job.region}'s CDK bootstrap is version ${version}; deploys need ${MIN_CDK_BOOTSTRAP_VERSION} or newer. Run: ${cdkBootstrapCommand(job.region, job.qualifier)}`);
   }
   const { accountId, partition } = await deps.caller();
   let first: AwsCredentials | undefined;

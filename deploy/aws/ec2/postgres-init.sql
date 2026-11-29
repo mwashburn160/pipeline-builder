@@ -537,7 +537,9 @@ CREATE TABLE IF NOT EXISTS pipeline_registry (    id UUID PRIMARY KEY DEFAULT ge
 CREATE TABLE IF NOT EXISTS pipeline_runners (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     org_id VARCHAR(255) NOT NULL,
-    label VARCHAR(100) NOT NULL,
+    -- 1-32 lowercase letters, digits or '-' (api-core RUNNER_LABEL_PATTERN, the
+    -- CLI's --label); unique per org among non-revoked runners (index below).
+    label VARCHAR(32) NOT NULL,
     function_url TEXT,
     share_with_teams BOOLEAN NOT NULL DEFAULT true,
     version VARCHAR(32),
@@ -1126,6 +1128,10 @@ CREATE INDEX IF NOT EXISTS registry_org_region_idx
 -- Pipeline runner / run request indexes
 CREATE INDEX IF NOT EXISTS pipeline_runners_org_idx
     ON pipeline_runners(org_id, status);
+-- One label per org among its non-revoked runners: the CLI finds a runner by
+-- its label, and the deploy picker lists runners by it (409 RUNNER_LABEL_TAKEN).
+CREATE UNIQUE INDEX IF NOT EXISTS pipeline_runners_org_label_uq
+    ON pipeline_runners(org_id, label) WHERE status <> 'revoked';
 CREATE INDEX IF NOT EXISTS pipeline_run_requests_runner_status_idx
     ON pipeline_run_requests(runner_id, status);
 CREATE INDEX IF NOT EXISTS pipeline_run_requests_status_expiry_idx

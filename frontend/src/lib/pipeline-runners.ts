@@ -12,7 +12,7 @@
  */
 
 import {
-  DEPLOY_SETUP_COMMAND, RUNNER_DELIVERY_FAILURE_CLASSES, TERMINAL_RUN_REQUEST_STATUSES as TERMINAL_RUN_REQUEST_STATUS_LIST,
+  DEPLOY_SETUP_COMMAND, RUNNER_DELIVERY_FAILURE_CLASSES, RUNNER_LABEL_MESSAGE, RUNNER_LABEL_PATTERN, TERMINAL_RUN_REQUEST_STATUSES as TERMINAL_RUN_REQUEST_STATUS_LIST,
   type RunnerDeliveryFailureClass, type RunnerErrorCode, type RunnerHealth, type RunnerStatus, type RunnersUnavailableReason, type RunRequestStatus,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import type { BadgeColor } from '@/components/ui/Badge';
@@ -184,6 +184,11 @@ const COPY = {
   RUNNER_LIMIT: {
     title: 'Your organization has reached its pipeline runner limit.',
     body: 'Revoke a runner you no longer use before registering another.',
+    link: 'runners',
+  },
+  RUNNER_LABEL_TAKEN: {
+    title: 'Another pipeline runner already has that label.',
+    body: 'Labels name one runner each (setup-runner --label finds a runner by it): pick another label, or revoke the runner that has it.',
     link: 'runners',
   },
   RUN_REQUEST_RATE_LIMITED: {
@@ -477,4 +482,17 @@ export function setupRunnerCommand(opts: { region: string; label?: string; allow
   if (opts.allowIps && opts.allowIps.length > 0) parts.push('--api-gateway', `--allow-ip ${opts.allowIps.map(asCidr).join(' ')}`);
   if (opts.label?.trim()) parts.push(`--label ${shellQuote(opts.label.trim())}`);
   return parts.join(' ');
+}
+
+/**
+ * Why `label` can't be a runner's label, as it is typed (null: it can). The
+ * one rule the CLI's --label and the API enforce (api-core
+ * RUNNER_LABEL_PATTERN), and unique among the org's other non-revoked runners
+ * (`taken`): the API answers 409 RUNNER_LABEL_TAKEN otherwise.
+ */
+export function runnerLabelProblem(label: string, taken: readonly string[] = []): string | null {
+  const value = label.trim();
+  if (!RUNNER_LABEL_PATTERN.test(value)) return `Label ${RUNNER_LABEL_MESSAGE}.`;
+  if (taken.includes(value)) return `Another runner is already labelled "${value}".`;
+  return null;
 }

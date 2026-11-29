@@ -1,4 +1,5 @@
-import { useState, useImperativeHandle, useRef, forwardRef, useId } from 'react';
+import { useEffect, useState, useImperativeHandle, useRef, forwardRef, useId } from 'react';
+import { useReportDraftName, type PipelineDraftName } from '@/components/pipeline/DeployWithField';
 import { Upload } from 'lucide-react';
 import { BuilderProps } from '@/types';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
@@ -26,6 +27,24 @@ export interface UploadConfigTabRef {
 interface UploadConfigTabProps {
   /** Whether the tab inputs should be disabled. */
   disabled?: boolean;
+  /** The config's name (project, pipeline name) once it parses with a usable project — what "Deploy with" judges. */
+  onDraftChange?: (draft: PipelineDraftName | null) => void;
+}
+
+/** The project and pipeline name of an uploaded / pasted config (either format), or null when it does not parse or has none. */
+function draftNameOfJson(text: string, identity: string | null): PipelineDraftName | null {
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { return null; }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  let r = raw as Record<string, unknown>;
+  if (r.props && typeof r.props === 'object' && !Array.isArray(r.props)) {
+    const inner = r.props as Record<string, unknown>;
+    if (inner.synth && typeof inner.synth === 'object') r = inner;
+  }
+  const project = typeof r.project === 'string' ? r.project.trim() : '';
+  if (!project || projectFieldError(project, identity)) return null;
+  const pipelineName = typeof r.pipelineName === 'string' ? r.pipelineName.trim() : '';
+  return { project, ...(pipelineName ? { pipelineName } : {}) };
 }
 
 /**
@@ -39,7 +58,7 @@ interface UploadConfigTabProps {
  * shared naming limits.
  */
 const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
-  ({ disabled }, ref) => {
+  ({ disabled, onDraftChange }, ref) => {
     const uid = useId();
     const [propsInput, setPropsInput] = useState('');
     const [propsFile, setPropsFile] = useState<File | null>(null);
@@ -47,6 +66,15 @@ const UploadConfigTab = forwardRef<UploadConfigTabRef, UploadConfigTabProps>(
     const descriptionRef = useRef('');
     const keywordsRef = useRef('');
     const { organization: identity } = usePipelineIdentity();
+    // What "Deploy with" judges: the config's name, re-read as it is pasted or uploaded.
+    const [draftText, setDraftText] = useState('');
+    useEffect(() => {
+      if (!propsFile) { setDraftText(propsInput); return undefined; }
+      let live = true;
+      void Promise.resolve().then(() => propsFile.text()).then((t) => { if (live) setDraftText(t); }, () => { if (live) setDraftText(''); });
+      return () => { live = false; };
+    }, [propsFile, propsInput]);
+    useReportDraftName(onDraftChange, draftNameOfJson(draftText, identity));
 
     useImperativeHandle(ref, () => ({
       getProps: async (): Promise<BuilderProps | null> => {

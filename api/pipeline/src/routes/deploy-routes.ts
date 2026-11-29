@@ -4,7 +4,8 @@
 /**
  * Deploying a never-deployed pipeline through a pipeline runner.
  *
- * - GET  /pipelines/:pipelineId/deploy-targets                 pipelines:write — every eligible runner, deployable or not (with its reason), and the one used when none is named.
+ * - GET  /pipelines/deploy-targets?project=…[&pipelineName=…]   pipelines:write — the same for a pipeline NOT CREATED YET (the create form's "Deploy with"), by the name it will get.
+ * - GET  /pipelines/:pipelineId/deploy-targets                 pipelines:write — every eligible runner, deployable or not (with its reason), the one used when none is named, and the caller's last-used one.
  * - POST /pipelines/:pipelineId/deploys                        pipelines:write + MFA-grade + step-up — queue the deploy (202 QueuedDeployDto); DEPLOY_REQUESTS_PER_HOUR per org (fail closed).
  * - GET  /pipelines/:pipelineId/deploys/latest                 pipelines:read — the pipeline's most recent deploy (404 when it has none).
  * - GET  /pipelines/:pipelineId/deploys/:requestId             pipelines:read — one deploy's progress (DeployRequestDto).
@@ -19,7 +20,8 @@
  */
 
 import { actorId, audited, ErrorCode, getParam, recordAudit, requireAssurance, requirePermission, requireStepUp, sendBadRequest, sendError, sendSuccess, toolchainReleasePin } from '@pipeline-builder/api-core';
-import { AWS_REGION_PATTERN, type DeployTargetsDto } from '@pipeline-builder/api-core/pipeline-runners';
+import { AWS_REGION_PATTERN, type DeployTargetsDto, type NewPipelineDeployTargetsDto } from '@pipeline-builder/api-core/pipeline-runners';
+import { pipelineNameError, projectNameError } from '@pipeline-builder/api-core/pipeline-naming';
 import { createAuthenticatedWithOrgRoute, withRoute } from '@pipeline-builder/api-server';
 import { deployedPipelineNames } from '@pipeline-builder/pipeline-core';
 import { ManagedToolchainError, resolveManagedToolchain } from '@pipeline-builder/pipeline-data';
@@ -27,7 +29,8 @@ import { Router, type Request, type RequestHandler, type Response } from 'expres
 import { z } from 'zod';
 import { requireRunnersAvailable } from './runner-routes.js';
 import { checkPipelineUpdateCompliance } from '../helpers/pipeline-update-compliance.js';
-import { startDeploy, deployTargets, type DeployPipelineFacts } from '../runners/deploy-routing.js';
+import { pipelineOrganizationOf } from '../helpers/pipeline-organization.js';
+import { startDeploy, deployTargets, newPipelineDeployTargets, type DeployPipelineFacts } from '../runners/deploy-routing.js';
 import { cancelDeploy, deployDto, readDeploy } from '../runners/deploys.js';
 import { runnerDeps } from '../runners/deps.js';
 import { RunnerRouteError } from '../runners/routing.js';
@@ -35,6 +38,11 @@ import { pipelineRegistryService } from '../services/pipeline-registry-service.j
 import { pipelineService } from '../services/pipeline-service.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const NewTargetsQuery = z.object({
+  project: z.string().trim().min(1, 'project is required').max(200),
+  pipelineName: z.string().trim().min(1).max(200).optional(),
+});
 
 const StartSchema = z.object({
   runnerId: z.string().regex(UUID, 'runnerId must be a runner id').optional(),
@@ -74,7 +82,22 @@ export function createDeployRoutes(): Router {
   const stepUp = [requireAssurance({ minAssurance: 2 }) as RequestHandler, requireStepUp as RequestHandler];
   const notFound = (res: Response) => sendError(res, 404, 'Pipeline not found.', ErrorCode.NOT_FOUND);
 
-  router.get('/:pipelineId/deploy-targets', ...base, requirePermission('pipelines:write'), withRoute(async ({ req, res, orgId }) => {
+  // Literal path: registered before `/:pipelineId/…` (and the read router's `/:id`).
+  router.get('/deploy-targets', ...base, requirePermission('pipelines:write'), withRoute(async ({ req, res, orgId, userId }) => {
+    const q = NewTargetsQuery.safeParse(req.query ?? {});
+    if (!q.success) return sendBadRequest(res, q.error.issues[0]?.message ?? 'Invalid query', ErrorCode.VALIDATION_ERROR);
+    const organization = await pipelineOrganizationOf(orgId);
+    const invalid = projectNameError(q.data.project, organization) ?? (q.data.pipelineName ? pipelineNameError(q.data.pipelineName) : null);
+    if (invalid) return sendBadRequest(res, invalid, ErrorCode.PIPELINE_NAME_INVALID);
+    const { pipelineName } = deployedPipelineNames({ pipelineName: q.data.pipelineName ?? '', project: q.data.project, organization, props: {} });
+    const dto: NewPipelineDeployTargetsDto = await newPipelineDeployTargets(runnerDeps(), {
+      orgId, ...(req.user?.parentOrganizationId ? { parentOrgId: req.user.parentOrganizationId } : {}), pipelineName,
+    }, userId);
+    res.setHeader('Cache-Control', 'no-store');
+    return sendSuccess(res, 200, dto);
+  }));
+
+  router.get('/:pipelineId/deploy-targets', ...base, requirePermission('pipelines:write'), withRoute(async ({ req, res, orgId, userId }) => {
     const row = await ownPipeline(req, orgId);
     if (!row) return notFound(res);
     const names = namesOf(row);
@@ -82,7 +105,7 @@ export function createDeployRoutes(): Router {
     const registered = (await pipelineRegistryService.deploymentOf(row.id)) !== null;
     const dto: DeployTargetsDto = await deployTargets(runnerDeps(), {
       pipelineId: row.id, orgId, ...(req.user?.parentOrganizationId ? { parentOrgId: req.user.parentOrganizationId } : {}), ...names, registered,
-    });
+    }, userId);
     return sendSuccess(res, 200, dto);
   }));
 

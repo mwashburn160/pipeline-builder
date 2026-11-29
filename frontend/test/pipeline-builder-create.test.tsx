@@ -263,7 +263,7 @@ describe('pipeline builder — the assembled create request', () => {
     click(screen.getByRole('button', { name: 'Preview JSON' }));
     expect(await screen.findByText('JSON Preview')).toBeInTheDocument();
 
-    click(screen.getByRole('button', { name: /^Create$/ }));
+    click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(apiFn('createPipeline')).toHaveBeenCalledTimes(1));
 
     const [body, opts] = apiFn('createPipeline').mock.calls[0] as [Record<string, any>, unknown];
@@ -323,7 +323,7 @@ describe('pipeline builder — the assembled create request', () => {
     change(screen.getByLabelText('Plugin Name *'), 'cdk-synth');
     next();
     await screen.findByRole('button', { name: '+ Add Stage' });
-    click(screen.getByRole('button', { name: /^Create$/ }));
+    click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(apiFn('createPipeline')).toHaveBeenCalledTimes(1));
     expect(at(apiFn('createPipeline').mock.calls, 0)[0]).toMatchObject({ description: 'Web app', keywords: ['web', 'prod'] });
   });
@@ -340,14 +340,14 @@ describe('pipeline builder — the assembled create request', () => {
     click(screen.getByRole('button', { name: '+ Add Step' }));
     expect(screen.getByText('Steps (2)')).toBeInTheDocument();
     click(at(screen.getAllByRole('button', { name: 'Remove Step' }), 1));
-    click(screen.getByRole('button', { name: /^Create$/ }));
+    click(screen.getByRole('button', { name: 'Create only' }));
     expect(await screen.findByText('Stage name is required')).toBeInTheDocument();
     expect(screen.getByText('Plugin name is required')).toBeInTheDocument();
     expect(apiFn('createPipeline')).not.toHaveBeenCalled();
 
     // Removing the stage clears the refusal; a stage-less pipeline is valid.
     click(screen.getByRole('button', { name: 'Remove Stage' }));
-    click(screen.getByRole('button', { name: /^Create$/ }));
+    click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(apiFn('createPipeline')).toHaveBeenCalledTimes(1));
     expect((at(apiFn('createPipeline').mock.calls, 0)[0] as { props: { synth: { plugin: { name: string } } } }).props.synth.plugin.name).toBe('cdk-synth');
   });

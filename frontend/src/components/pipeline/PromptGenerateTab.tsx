@@ -18,7 +18,8 @@ import { streamAgentDraft } from '@/lib/ask-agent-draft';
 import { AI_MAX_PROMPT_LENGTH, formatJSON } from '@/lib/constants';
 import { useUnmountedRef } from '@/hooks/useUnmountedRef';
 import { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
-import { GeneratedConfigReview, GenerationProgress, stageProgress, useGeneratedProps } from '@/components/pipeline/GeneratedConfigReview';
+import { draftNameOf, GeneratedConfigReview, GenerationProgress, stageProgress, useGeneratedProps } from '@/components/pipeline/GeneratedConfigReview';
+import { useReportDraftName, type PipelineDraftName } from '@/components/pipeline/DeployWithField';
 import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
 
 /**
@@ -42,6 +43,8 @@ export interface PromptGenerateTabRef {
 interface PromptGenerateTabProps {
   /** Whether the tab inputs should be disabled. */
   disabled?: boolean;
+  /** The generated draft's name (project, pipeline name) as it settles — null while there is none usable. */
+  onDraftChange?: (draft: PipelineDraftName | null) => void;
 }
 
 /**
@@ -51,7 +54,7 @@ interface PromptGenerateTabProps {
  * but drives the prompt endpoint instead of repo analysis.
  */
 const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProps>(
-  ({ disabled }, ref) => {
+  ({ disabled, onDraftChange }, ref) => {
     const uid = useId();
     const [prompt, setPrompt] = useState('');
     const [generatedProps, setGeneratedProps] = useState<BuilderProps | null>(null);
@@ -72,6 +75,7 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
     });
+    useReportDraftName(onDraftChange, draftNameOf(generating ? null : withOverrides(), projectError));
     // What became of each generated draft (the AI usage report's acceptance rate).
     const draftOutcome = useAiDraftOutcome();
 

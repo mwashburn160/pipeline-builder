@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useEffectEvent } from 'react';
-import { Plus, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Rocket, ShieldCheck } from 'lucide-react';
 import { useFeatureGate } from '@/hooks/useFeatureGate';
 import { FeatureLock } from '@/components/ui/FeatureLock';
 import type { BuilderProps, Visibility } from '@/types';
@@ -21,6 +21,7 @@ import FormBuilderTab, { FormBuilderTabRef } from './FormBuilderTab';
 import { WIZARD_STEPS } from '@/lib/wizard-validation';
 import { JsonPreviewPanel } from './JsonPreviewPanel';
 import { DeployNextStep } from './PipelineDeployGuidance';
+import { DeployWithField, type DeployWithChoice, type PipelineDraftName } from './DeployWithField';
 import { useBuilderWizard } from '@/hooks/useBuilderWizard';
 import { useIsDirty } from '@/hooks/useIsDirty';
 
@@ -45,17 +46,27 @@ interface CreatePipelineModalProps {
   /**
    * The pipeline the last submit created. When set the modal shows the next
    * step — deploy it — in place of the form: a created pipeline is only a
-   * config, and nothing runs or reports until it is deployed.
+   * config, and nothing runs or reports until it is deployed. After Create and
+   * deploy, that deploy starts there at once (one step-up) on the runner the
+   * review's "Deploy with" chose.
    */
   createdPipelineId?: string | null;
 }
 
 /**
- * Modal for creating a new pipeline configuration.
+ * Modal for creating a new pipeline configuration — every create entry point
+ * (dashboard Generate, the Pipelines page, onboarding) opens this one.
  *
- * Offers three input modes via tabs: Git URL (repo analysis + AI generation),
- * Upload (JSON file/paste), and Wizard (step-by-step form). The Wizard tab uses a
- * multi-step flow with Previous/Next navigation, while the other tabs submit directly.
+ * Offers four input modes via tabs: Git URL (repo analysis + AI generation),
+ * From prompt, Upload (JSON file/paste), and Wizard (step-by-step form). The
+ * Wizard tab uses a multi-step flow with Previous/Next navigation, while the
+ * other tabs submit directly.
+ *
+ * The review ends with "Deploy with" (DeployWithField): the pipeline runner
+ * that would deploy the draft. "Create and deploy" creates the row and then
+ * deploys through that runner (DeployPipelinePanel's autoStart: one step-up,
+ * progress in place, registered on success; a failure keeps the saved
+ * pipeline with Retry / Change runner). "Create only" just creates it.
  */
 export default function CreatePipelineModal({
   isOpen, onClose, onSubmit,
@@ -83,6 +94,12 @@ export default function CreatePipelineModal({
   const ownFieldsDirty = useIsDirty({ visibility });
   const aiRef = useRef<GitUrlTabRef>(null);
   const promptRef = useRef<PromptGenerateTabRef>(null);
+  // "Deploy with": each tab's draft name, the runner it resolved to, and what the last submit asked for.
+  const [drafts, setDrafts] = useState<Partial<Record<'upload' | 'form' | 'ai' | 'prompt', PipelineDraftName | null>>>({});
+  const [deployChoice, setDeployChoice] = useState<DeployWithChoice | null>(null);
+  const [deployIntent, setDeployIntent] = useState<DeployWithChoice | null>(null);
+  const [submitting, setSubmitting] = useState<'create' | 'deploy' | null>(null);
+  const reportDraft = (tab: 'upload' | 'form' | 'ai' | 'prompt') => (d: PipelineDraftName | null) => setDrafts((prev) => (prev[tab] === d ? prev : { ...prev, [tab]: d }));
 
   // Reset wizard/preview/compliance state whenever the modal (re)opens. The
   // component is rendered unconditionally and only gated by `if (!isOpen)`, so
@@ -95,6 +112,7 @@ export default function CreatePipelineModal({
       resetWizard();
       setPreviewError(null);
       setComplianceResult(null);
+      setDeployIntent(null);
     }
   }, [isOpen, resetWizard]);
 
@@ -143,7 +161,19 @@ export default function CreatePipelineModal({
     if (!preview.show(props)) setPreviewError('Fix validation errors above before previewing.');
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (intent: 'create' | 'deploy' = 'create') => {
+    const choice = intent === 'deploy' ? deployChoice : null;
+    if (intent === 'deploy' && !choice) return;
+    setDeployIntent(choice);
+    setSubmitting(intent);
+    try {
+      await submitCreate();
+    } finally {
+      setSubmitting(null);
+    }
+  };
+
+  const submitCreate = async () => {
     // From Git: a configuration without a project or organization asks for them first.
     const props = activeTab === 'ai' ? (await aiRef.current?.getPropsForCreate() ?? null) : await resolveProps();
     if (!props) return;
@@ -213,6 +243,9 @@ export default function CreatePipelineModal({
   const isSubmitDisabled = createLoading || aiGated;
   const isWizardTab = activeTab === 'form';
   const isLastStep = currentStep === WIZARD_STEPS.length - 1;
+  // The review is where the deploy target is resolved: every direct-submit tab, the wizard's last step.
+  const showDeployWith = !aiGated && (!isWizardTab || isLastStep);
+  const draft = drafts[activeTab] ?? null;
 
   const accessSlot = (
     <div className="mt-4 pt-4 border-t border-default">
@@ -249,8 +282,8 @@ export default function CreatePipelineModal({
   const jsonPreview = <JsonPreviewPanel preview={preview} />;
 
   const footer = (
-    <div className="flex items-center justify-between">
-      <div className="flex items-center space-x-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="secondary"
           onClick={handlePreview}
@@ -268,7 +301,7 @@ export default function CreatePipelineModal({
         </Button>
       </div>
 
-      <div className="flex items-center space-x-3">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <Button
           variant="secondary"
           onClick={onClose}
@@ -290,22 +323,24 @@ export default function CreatePipelineModal({
             <ChevronRight className="w-4 h-4 ml-1" />
           </Button>
         ) : (
-          <Button
-            onClick={handleSubmit}
-            disabled={isSubmitDisabled}
-          >
-            {createLoading ? (
-              <>
-                <LoadingSpinner size="sm" className="mr-2" />
-                Creating...
-              </>
-            ) : (
-              <>
-                <Plus className="w-4 h-4 mr-2" />
-                Create
-              </>
-            )}
-          </Button>
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => { void handleSubmit('create'); }}
+              disabled={isSubmitDisabled}
+            >
+              {createLoading && submitting !== 'deploy' ? <LoadingSpinner size="sm" className="mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
+              Create only
+            </Button>
+            <Button
+              onClick={() => { void handleSubmit('deploy'); }}
+              disabled={isSubmitDisabled || !deployChoice}
+              title={deployChoice ? `Create it, then deploy it to ${deployChoice.label}` : 'Choose a pipeline runner under "Deploy with" first'}
+            >
+              {createLoading && submitting === 'deploy' ? <LoadingSpinner size="sm" className="mr-2" /> : <Rocket className="w-4 h-4 mr-2" />}
+              Create and deploy
+            </Button>
+          </>
         )}
       </div>
     </div>
@@ -325,7 +360,7 @@ export default function CreatePipelineModal({
         )}
       >
         <SuccessAlert message={createSuccess} className="mb-4" />
-        <DeployNextStep pipelineId={createdPipelineId} />
+        <DeployNextStep pipelineId={createdPipelineId} autoStart={deployIntent ?? undefined} />
       </Modal>
     );
   }
@@ -354,15 +389,16 @@ export default function CreatePipelineModal({
           </p>
         </div>
       ) : activeTab === 'upload' ? (
-        <UploadConfigTab ref={uploadRef} disabled={createLoading} />
+        <UploadConfigTab ref={uploadRef} disabled={createLoading} onDraftChange={reportDraft('upload')} />
       ) : activeTab === 'ai' ? (
-        <GitUrlTab ref={aiRef} disabled={createLoading} initialUrl={initialGitUrl} autoGenerate={!!initialGitUrl} />
+        <GitUrlTab ref={aiRef} disabled={createLoading} initialUrl={initialGitUrl} autoGenerate={!!initialGitUrl} onDraftChange={reportDraft('ai')} />
       ) : activeTab === 'prompt' ? (
-        <PromptGenerateTab ref={promptRef} disabled={createLoading} />
+        <PromptGenerateTab ref={promptRef} disabled={createLoading} onDraftChange={reportDraft('prompt')} />
       ) : (
         <FormBuilderTab
           ref={formRef}
           onDirtyChange={setFormDirty}
+          onDraftChange={reportDraft('form')}
           disabled={createLoading}
           currentStep={currentStep}
           onStepChange={setCurrentStep}
@@ -374,6 +410,8 @@ export default function CreatePipelineModal({
           mode submits directly, so it shows here — no tab creates with an
           unseen sharing rung. */}
       {!isWizardTab && !aiGated && accessSlot}
+
+      {showDeployWith && <DeployWithField key={activeTab} draft={draft} onChange={setDeployChoice} disabled={createLoading} />}
 
       {previewError && (
         <div className="mt-4 rounded-xl bg-warning-bg border border-warning-border p-3">

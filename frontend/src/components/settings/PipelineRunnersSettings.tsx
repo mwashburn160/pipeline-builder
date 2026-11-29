@@ -4,7 +4,8 @@
 import { useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Server } from 'lucide-react';
-import { DEPLOY_CAPABILITY } from '@pipeline-builder/api-core/pipeline-runners';
+import { DEPLOY_CAPABILITY, RUNNER_LABEL_MAX_LENGTH } from '@pipeline-builder/api-core/pipeline-runners';
+import { EnableDeploysInAws, useRecheckWhileEnabling } from '@/components/pipeline/EnableDeploysInAws';
 import { StepUpModal } from '@/components/admin/StepUpModal';
 import { HelpCodeBlock } from '@/components/help/HelpCodeBlock';
 import { Badge } from '@/components/ui/Badge';
@@ -44,6 +45,7 @@ import {
   isRunnerError,
   runnerBadge,
   runnerErrorCopy,
+  runnerLabelProblem,
   runnerTestFailureCopy,
   setupRunnerCommand,
 } from '@/lib/pipeline-runners';
@@ -209,6 +211,9 @@ function InstallInstructions({ egressIps }: { egressIps: string[] | null }) {
   // The command is copied into a shell, so only a real region code goes into it;
   // anything else shows the `<region>` placeholder beside the field's error.
   const commandRegion = regionValid ? region : '';
+  // Optional (the CLI defaults it); when typed, the CLI's own rule — an invalid one stays out of the command.
+  const labelError = label.trim() ? runnerLabelProblem(label) : null;
+  const commandLabel = labelError ? '' : label;
   return (
     <div className="space-y-3 rounded-md bg-surface-muted p-3 text-xs" data-testid="runner-install">
       <p className="text-fg-muted">
@@ -224,20 +229,20 @@ function InstallInstructions({ egressIps }: { egressIps: string[] | null }) {
         >
           <Input value={region} onChange={(e) => setRegion(e.target.value.trim())} className="max-w-[12rem] font-mono" spellCheck={false} />
         </FormField>
-        <FormField label="Runner label (optional)">
-          <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={100} placeholder="Production" />
+        <FormField label="Runner label (optional)" error={labelError ?? undefined}>
+          <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={RUNNER_LABEL_MAX_LENGTH} placeholder="production" spellCheck={false} autoCapitalize="none" />
         </FormField>
       </div>
       <p className="text-fg-muted">
         The platform sends each signed request to the runner&apos;s Function URL. Add{' '}
         <code>--api-gateway --allow-ip &lt;cidr&gt;</code> to put it behind an IP allowlist instead.
       </p>
-      <HelpCodeBlock content={setupRunnerCommand({ region: commandRegion, label })} language="bash" />
+      <HelpCodeBlock content={setupRunnerCommand({ region: commandRegion, label: commandLabel })} language="bash" />
       {ips.length > 0 && (
         <div className="space-y-2" data-testid="runner-egress">
           <div className="text-fg-muted">The platform pushes from these addresses — allow them with the API Gateway variant:</div>
           <CopyableId value={ips.map(asCidr).join(' ')} size="sm" label="Copy the platform egress addresses" />
-          <HelpCodeBlock content={setupRunnerCommand({ region: commandRegion, label, allowIps: ips })} language="bash" />
+          <HelpCodeBlock content={setupRunnerCommand({ region: commandRegion, label: commandLabel, allowIps: ips })} language="bash" />
         </div>
       )}
       <p className="text-fg-muted">
@@ -316,8 +321,15 @@ function UnhealthyBanner({ runner, readOnly, locked, onTest }: { runner: Pipelin
 /** One of this org's own runners: its badges and details, and (active or
  *  pending) its controls. Every write goes through `onWrite`, i.e. the panel's
  *  one step-up dialog. */
-function OwnRunnerCard({ runner, readOnly, locked, saving, testResult: result, renameLabel, onRenameLabel, onWrite }: {
+function OwnRunnerCard({
+  runner, readOnly, locked, saving, testResult: result, renameLabel, onRenameLabel, takenLabels, enabling, onEnableOpened, onWrite,
+}: {
   runner: PipelineRunner;
+  /** The labels of the org's OTHER non-revoked runners (a rename must not reuse one). */
+  takenLabels: readonly string[];
+  /** "Enable deploys in AWS" was opened for it and it has not reported deploys yet. */
+  enabling: boolean;
+  onEnableOpened: () => void;
   readOnly: boolean;
   /** Read-only, or a write in flight. */
   locked: boolean;
@@ -333,6 +345,9 @@ function OwnRunnerCard({ runner, readOnly, locked, saving, testResult: result, r
   // A runner whose setup has not finished can be renamed, shared or
   // revoked, but not tested (it has never answered a ping).
   const manageable = active || runner.status === 'pending';
+  // Checked as it is typed: the CLI's label rule, and no other live runner's label.
+  const renameDraft = renameLabel?.trim() ?? '';
+  const renameProblem = renameLabel !== null && renameDraft && renameDraft !== runner.label ? runnerLabelProblem(renameDraft, takenLabels) : null;
   return (
     <div className="rounded-lg border border-default p-3" data-testid={`runner-${runner.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -404,6 +419,13 @@ function OwnRunnerCard({ runner, readOnly, locked, saving, testResult: result, r
         </div>
       )}
 
+      {runner.enableDeploy && !readOnly && (
+        <div className="mt-3 border-t border-default pt-3">
+          <p className="text-xs text-fg-muted mb-2">Deploys are off on this runner: pipelines can&apos;t be deployed through it from the dashboard yet.</p>
+          <EnableDeploysInAws runnerLabel={runner.label} link={runner.enableDeploy} waiting={enabling} onOpened={onEnableOpened} />
+        </div>
+      )}
+
       {renameLabel !== null && (
         <form
           className="mt-3 flex flex-wrap items-end gap-2"
@@ -412,14 +434,15 @@ function OwnRunnerCard({ runner, readOnly, locked, saving, testResult: result, r
             e.preventDefault();
             const label = renameLabel.trim();
             if (!label || label === runner.label) { onRenameLabel(null); return; }
+            if (renameProblem) return;
             onWrite({ kind: 'update', runner, body: { label } });
           }}
         >
-          <FormField label="Label">
-            <Input value={renameLabel} onChange={(e) => onRenameLabel(e.target.value)} maxLength={100} />
+          <FormField label="Label" error={renameProblem ?? undefined}>
+            <Input value={renameLabel} onChange={(e) => onRenameLabel(e.target.value)} maxLength={RUNNER_LABEL_MAX_LENGTH} spellCheck={false} autoCapitalize="none" />
           </FormField>
           <Button type="button" variant="ghost" size="sm" onClick={() => onRenameLabel(null)}>Cancel</Button>
-          <Button type="submit" size="sm" disabled={saving || !renameLabel.trim()}>Save</Button>
+          <Button type="submit" size="sm" disabled={saving || !renameLabel.trim() || !!renameProblem}>Save</Button>
         </form>
       )}
     </div>
@@ -466,6 +489,10 @@ export function PipelineRunnersSettings({ orgId, readOnly = false, parentOrgName
   const [widenAck, setWidenAck] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; label: string } | null>(null);
   const [results, setResults] = useState<Record<string, PipelineRunnerTestResult>>({});
+  // Runners "Enable deploys in AWS" was opened for: re-read until each reports deploy:1.
+  const [enabling, setEnabling] = useState<ReadonlySet<string>>(() => new Set());
+  const waitingForDeploys = (dto?.own ?? []).some((r) => enabling.has(r.id) && !deploysEnabled(r));
+  useRecheckWhileEnabling(waitingForDeploys, read.refetch);
   const [installOpen, setInstallOpen] = useState<boolean | null>(null);
   // Whether the write in flight is a key write (its error copy differs).
   const keyWriteInFlight = useRef(false);
@@ -589,6 +616,9 @@ export function PipelineRunnersSettings({ orgId, readOnly = false, parentOrgName
               testResult={results[runner.id]}
               renameLabel={renaming?.id === runner.id ? renaming.label : null}
               onRenameLabel={(label) => setRenaming(label === null ? null : { id: runner.id, label })}
+              takenLabels={dto.own.filter((r) => r.id !== runner.id && r.status !== 'revoked').map((r) => r.label)}
+              enabling={enabling.has(runner.id) && !deploysEnabled(runner)}
+              onEnableOpened={() => setEnabling((prev) => new Set(prev).add(runner.id))}
               onWrite={openPending}
             />
           ))}

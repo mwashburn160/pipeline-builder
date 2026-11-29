@@ -18,6 +18,7 @@ import { WIZARD_STEPS, validateStep, getStepStatuses } from '@/lib/wizard-valida
 import { formatError } from '@/lib/constants';
 import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
 import { pipelineNameFieldError, projectFieldError } from '@/lib/pipeline-naming';
+import { useReportDraftName, type PipelineDraftName } from '@/components/pipeline/DeployWithField';
 
 /** Methods exposed to parent modals via React ref. */
 export interface FormBuilderTabRef {
@@ -61,6 +62,8 @@ interface FormBuilderTabProps {
    * `<Modal dirty>` so closing mid-edit asks before discarding.
    */
   onDirtyChange?: (dirty: boolean) => void;
+  /** The draft's name (project, pipeline name) while both are valid — what the create form's "Deploy with" judges. */
+  onDraftChange?: (draft: PipelineDraftName | null) => void;
   /**
    * Leave out the "Toolchain" release selector — for TEMPLATES, which never
    * carry `toolchain` (the server strips it on save and ignores it on
@@ -83,7 +86,7 @@ interface FormBuilderTabProps {
  * through a ref for the parent modal to retrieve assembled BuilderProps.
  */
 const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
-  ({ disabled, initialProps, initialDescription, initialKeywords, currentStep = 0, onStepChange, accessStatusSlot, onDirtyChange, hideToolchain = false, existingPipeline }, ref) => {
+  ({ disabled, initialProps, initialDescription, initialKeywords, currentStep = 0, onStepChange, accessStatusSlot, onDirtyChange, onDraftChange, hideToolchain = false, existingPipeline }, ref) => {
     const initialStateRef = useRef<FormBuilderState | undefined>(
       initialProps
         ? {
@@ -114,6 +117,10 @@ const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
     if (pristineRef.current === null) pristineRef.current = serializedState;
     const isDirty = pristineRef.current !== serializedState;
     useEffect(() => { onDirtyChange?.(isDirty); }, [isDirty, onDirtyChange]);
+    const draftProject = state.project.trim();
+    const draftName = state.pipelineName.trim();
+    const draftUsable = !!draftProject && !projectFieldError(draftProject, state.organization.trim() || null) && !pipelineNameFieldError(state.pipelineName);
+    useReportDraftName(onDraftChange, draftUsable ? { project: draftProject, ...(draftName ? { pipelineName: draftName } : {}) } : null);
     const { plugins } = usePlugins();
     // The Official catalog is not in `GET /plugins`: listings (installed
     // or implicit Official) come from the catalog, for artifact-key output dirs.

@@ -11,6 +11,7 @@
  * - GET    /pipelines/runners                         own + inherited runners, signingKey status.
  * - POST   /pipelines/runners                         register (creates the org key on the first runner).
  * - PATCH  /pipelines/runners/:id                     rename / share / share deploys with teams / new URL.
+ *   Labels follow RUNNER_LABEL_PATTERN and are unique per org among non-revoked runners (409 RUNNER_LABEL_TAKEN).
  * - POST   /pipelines/runners/:id/test                signed ping, 5/min/org.
  * - DELETE /pipelines/runners/:id                     revoke.
  * - POST   /pipelines/runners/signing-key             generate the first key.
@@ -64,6 +65,8 @@ import {
   RUNNER_KEY_MODES,
   RUNNER_KEY_ROTATION_STATES,
   RUNNER_KEY_WRITES_PER_HOUR,
+  RUNNER_LABEL_MESSAGE,
+  RUNNER_LABEL_PATTERN,
   runnerErrorStatus,
   type RunnerDeliveriesDto,
   type RunnersUnavailableReason,
@@ -95,7 +98,8 @@ import { readRunRequest } from '../runners/run-request-status.js';
 import { runnerSettings } from '../runners/vocabulary.js';
 
 const REGION = z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'regions must be AWS region names');
-const LABEL = z.string().trim().min(1, 'label is required').max(100);
+/** The CLI's rule (api-core RUNNER_LABEL_PATTERN): what `setup-runner --label` can type back. */
+const LABEL = z.string().trim().min(1, 'label is required').regex(RUNNER_LABEL_PATTERN, `label ${RUNNER_LABEL_MESSAGE}`);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORG_ID = /^[0-9a-f]{24}$/i;
 

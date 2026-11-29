@@ -26,6 +26,7 @@ import { ApiError, StepUpRequiredError } from '../src/lib/api/errors';
 import { PIPELINE_RUNNERS_HREF } from '../src/lib/pipeline-runners';
 import { DEPLOY_ERROR_COPY } from '../src/lib/pipeline-deploys';
 import { at } from './helpers/at';
+import { ENABLE_DEPLOY_RECHECK_MS } from '../src/components/pipeline/EnableDeploysInAws';
 
 jest.mock('@/components/admin/StepUpModal', () => ({
   __esModule: true,
@@ -53,13 +54,13 @@ jest.mock('@/lib/api', () => ({
 import { DeployPipelinePanel } from '../src/components/pipeline/DeployPipelinePanel';
 
 const runner = (over: Record<string, unknown> = {}) => ({
-  id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, ...over,
+  id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, ...over,
 });
 const targets = (runners: unknown[], over: Record<string, unknown> = {}) => ({
   success: true,
   data: {
     pipelineId: 'p1', available: true, unavailableReason: null, alreadyDeployed: false, activeRequestId: null, runners,
-    autoRunnerId: null, setupCommand: DEPLOY_SETUP_COMMAND, ...over,
+    autoRunnerId: null, lastUsedRunnerId: null, setupCommand: DEPLOY_SETUP_COMMAND, ...over,
   },
 });
 const deploy = (over: Record<string, unknown> = {}) => ({
@@ -406,5 +407,103 @@ describe('round 8 regressions', () => {
     await act(async () => { await jest.advanceTimersByTimeAsync(2500); });
     expect(api.getPipelineDeploy).toHaveBeenCalledWith('p1', 'd9', expect.anything());
     expect(screen.getByTestId('deploy-progress')).toBeInTheDocument();
+  });
+});
+
+const ENABLE = {
+  consoleUrl: 'https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/update/template?stackId=pipeline-builder-runner-r1',
+  stackName: 'pipeline-builder-runner-r1', region: 'us-east-1',
+  parameters: { EnableDeploy: 'true', RegistryPullHost: 'pb.example.com', RegistryCredentialSecretName: 'pipeline-builder/o/registry-push' },
+  registrySecretName: 'pipeline-builder/o/registry-push', bootstrapRegions: ['us-east-1'],
+};
+
+describe('turning deploys on without the CLI', () => {
+  it('an own runner with deploys off offers "Enable deploys in AWS"; once opened, the targets are re-read until it can deploy', async () => {
+    jest.useFakeTimers();
+    api.getDeployTargets.mockResolvedValue(targets([runner({ deployable: false, reason: 'deploy_not_enabled', enableDeploy: ENABLE })]));
+    render(<DeployPipelinePanel pipelineId="p1" />);
+    const link = await screen.findByRole('link', { name: /Enable deploys in AWS for prod/ });
+    expect(link).toHaveAttribute('href', ENABLE.consoleUrl);
+    expect(screen.getByTestId('enable-deploy-checklist')).toHaveTextContent('pipeline-builder/o/registry-push');
+    fireEvent.click(link);
+    expect(api.getDeployTargets).toHaveBeenCalledTimes(1);
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    await act(async () => { jest.advanceTimersByTime(ENABLE_DEPLOY_RECHECK_MS); });
+    expect(api.getDeployTargets).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' })).toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(ENABLE_DEPLOY_RECHECK_MS * 3); });
+    expect(api.getDeployTargets).toHaveBeenCalledTimes(2);
+  });
+
+  it('a parent\'s runner with deploys off (no enableDeploy) offers no button', async () => {
+    api.getDeployTargets.mockResolvedValue(targets([runner({ isOwn: false, ownerOrgName: 'Acme', deployable: false, reason: 'deploy_not_enabled' })]));
+    render(<DeployPipelinePanel pipelineId="p1" />);
+    await screen.findByTestId('deploy-no-runner-reasons');
+    expect(screen.queryByRole('link', { name: /Enable deploys in AWS/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('the default and the deployability report', () => {
+  it('several deployable: the caller\'s last-used runner is pre-selected', async () => {
+    api.getDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'dr' })], { lastUsedRunnerId: 'r2' }));
+    render(<DeployPipelinePanel pipelineId="p1" />);
+    expect(await screen.findByRole('combobox', { name: /pipeline runner/i })).toHaveValue('r2');
+    expect(screen.getByRole('button', { name: 'Deploy to dr (us-east-1)' })).toBeInTheDocument();
+  });
+
+  it('onDeployability: true while a runner can deploy it, false when none can (or it is already deployed)', async () => {
+    const seen: boolean[] = [];
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    const { unmount } = render(<DeployPipelinePanel pipelineId="p1" onDeployability={(v) => seen.push(v)} />);
+    await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' });
+    expect(seen.at(-1)).toBe(true);
+    unmount();
+    api.getDeployTargets.mockResolvedValue(targets([runner({ deployable: false, reason: 'unhealthy' })]));
+    render(<DeployPipelinePanel pipelineId="p1" onDeployability={(v) => seen.push(v)} />);
+    await screen.findByTestId('deploy-no-runner-reasons');
+    expect(seen.at(-1)).toBe(false);
+  });
+});
+
+describe('autoStart (Create and deploy)', () => {
+  it('opens the ONE step-up for the chosen runner and region as soon as the targets agree, then follows the deploy', async () => {
+    api.getDeployTargets.mockResolvedValue(targets([runner({ regions: ['us-east-1', 'eu-west-1'] }), runner({ id: 'r2', label: 'dr' })]));
+    render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'eu-west-1' }} />);
+    const dialog = await screen.findByTestId('stepup-modal');
+    expect(dialog).toHaveTextContent('Deploy to prod (eu-west-1)?');
+    fireEvent.click(within(dialog).getByText('Confirm step-up'));
+    await waitFor(() => expect(api.startPipelineDeploy).toHaveBeenCalledWith('p1', { runnerId: 'r1', region: 'eu-west-1' }, 'tok'));
+    expect(await screen.findByTestId('deploy-progress')).toBeInTheDocument();
+    expect(api.startPipelineDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancelling that step-up leaves the normal choice (no second dialog)', async () => {
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} />);
+    fireEvent.click(within(await screen.findByTestId('stepup-modal')).getByText('Cancel step-up'));
+    expect(await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' })).toBeInTheDocument();
+    expect(screen.queryByTestId('stepup-modal')).not.toBeInTheDocument();
+    expect(api.startPipelineDeploy).not.toHaveBeenCalled();
+  });
+
+  it('skips the deploy when the pipeline is already registered, or a deploy is already running (it is followed instead)', async () => {
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1', alreadyDeployed: true }));
+    const { unmount } = render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} />);
+    expect(await screen.findByText('This pipeline is already deployed.')).toBeInTheDocument();
+    expect(screen.queryByTestId('stepup-modal')).not.toBeInTheDocument();
+    unmount();
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1', activeRequestId: 'd1' }));
+    api.getPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'deploying', stage: 'synthesizing' }) });
+    render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} />);
+    expect(await screen.findByTestId('deploy-progress')).toBeInTheDocument();
+    expect(screen.queryByTestId('stepup-modal')).not.toBeInTheDocument();
+    expect(api.startPipelineDeploy).not.toHaveBeenCalled();
+  });
+
+  it('a runner that can no longer deploy it falls back to the choice (no dialog)', async () => {
+    api.getDeployTargets.mockResolvedValue(targets([runner({ deployable: false, reason: 'unhealthy' }), runner({ id: 'r2', label: 'dr' })], { autoRunnerId: 'r2' }));
+    render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} />);
+    expect(await screen.findByRole('button', { name: 'Deploy to dr (us-east-1)' })).toBeInTheDocument();
+    expect(screen.queryByTestId('stepup-modal')).not.toBeInTheDocument();
   });
 });

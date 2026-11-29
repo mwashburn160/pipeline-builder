@@ -386,6 +386,47 @@ describe('runner admin', () => {
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'pipeline.runner.register', outcome: 'failure', details: { label: 'x', reason: 'RUNNER_PING_FAILED' } }));
   });
 
+  it('labels follow the CLI rule (1-32 lowercase letters, digits or \'-\') on register and rename, with the shared message', async () => {
+    const { RUNNER_LABEL_MESSAGE } = await import('@pipeline-builder/api-core/pipeline-runners');
+    for (const label of ['Test', 'has space', 'a'.repeat(33), '-lead', 'prod_1', 'prod.1']) {
+      const r = await call('post', '/runners', { body: { label } });
+      expect([label, r.statusCode, r.body.code]).toEqual([label, 400, 'VALIDATION_ERROR']);
+      expect(r.body.message).toContain(RUNNER_LABEL_MESSAGE);
+    }
+    expect((await call('post', '/runners', { body: { label: 'a'.repeat(32) } })).statusCode).toBe(201);
+    const r0 = runnerRow({ label: 'prod-1' }); deps.store.runners.set(r0.id, r0);
+    const rename = await call('patch', '/runners/:id', { params: { id: r0.id }, body: { label: 'Test' } });
+    expect([rename.statusCode, rename.body.code]).toEqual([400, 'VALIDATION_ERROR']);
+    expect(deps.store.runners.get(r0.id)!.label).toBe('prod-1');
+  });
+
+  it('labels are unique per org among non-revoked runners: register and rename answer 409 RUNNER_LABEL_TAKEN', async () => {
+    await (await import('../../src/runners/keys.js')).generateOrgKey(deps, ORG, { userId: 'u' });
+    const taken = runnerRow({ label: 'prod' }); deps.store.runners.set(taken.id, taken);
+    const gone = runnerRow({ label: 'old', status: 'revoked' }); deps.store.runners.set(gone.id, gone);
+    const elsewhere = runnerRow({ label: 'shared', orgId: PARENT }); deps.store.runners.set(elsewhere.id, elsewhere);
+    const dup = await call('post', '/runners', { body: { label: 'prod' } });
+    expect([dup.statusCode, dup.body.code]).toEqual([409, 'RUNNER_LABEL_TAKEN']);
+    expect(dup.body.message).toContain('"prod"');
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'pipeline.runner.register', outcome: 'failure', details: { label: 'prod', reason: 'RUNNER_LABEL_TAKEN' } }));
+    // A revoked runner's label, and another org's, are free.
+    expect((await call('post', '/runners', { body: { label: 'old' } })).statusCode).toBe(201);
+    expect((await call('post', '/runners', { body: { label: 'shared' } })).statusCode).toBe(201);
+    const other = runnerRow({ label: 'dr' }); deps.store.runners.set(other.id, other);
+    const rename = await call('patch', '/runners/:id', { params: { id: other.id }, body: { label: 'prod' } });
+    expect([rename.statusCode, rename.body.code]).toEqual([409, 'RUNNER_LABEL_TAKEN']);
+    expect(deps.store.runners.get(other.id)!.label).toBe('dr');
+    // Keeping its own label is not a conflict.
+    expect((await call('patch', '/runners/:id', { params: { id: taken.id }, body: { label: 'prod', shareWithTeams: false } })).statusCode).toBe(200);
+    // A concurrent writer that wins the race: the database's unique index (23505) answers the same 409.
+    deps.store.insertRunner = async () => { throw Object.assign(new Error('duplicate key'), { cause: { code: '23505' } }); };
+    const raced = await call('post', '/runners', { body: { label: 'fresh' } });
+    expect([raced.statusCode, raced.body.code]).toEqual([409, 'RUNNER_LABEL_TAKEN']);
+    deps.store.updateRunner = async () => { throw Object.assign(new Error('duplicate key'), { code: '23505' }); };
+    const racedRename = await call('patch', '/runners/:id', { params: { id: other.id }, body: { label: 'fresh' } });
+    expect([racedRename.statusCode, racedRename.body.code]).toEqual([409, 'RUNNER_LABEL_TAKEN']);
+  });
+
   it('PATCH → 200 { runner }; audits which fields changed, never the URL; unknown → 404', async () => {
     await (await import('../../src/runners/keys.js')).generateOrgKey(deps, ORG, { userId: 'u' });
     const r0 = runnerRow(); deps.store.runners.set(r0.id, r0);

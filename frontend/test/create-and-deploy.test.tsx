@@ -1,0 +1,166 @@
+// Copyright 2026 Pipeline Builder Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * Create and deploy (CreatePipelineModal, every entry point that opens it):
+ *  - the review resolves "Deploy with" for the draft's name: one deployable
+ *    runner → shown read-only; several → a dropdown defaulting to the
+ *    person's last-used runner; none → "No runner can deploy yet" with Enable
+ *    deploys in AWS (and no Create and deploy);
+ *  - "Create and deploy" creates the row, then the deploy panel opens its ONE
+ *    step-up for that runner and region (autoStart); "Create only" is the
+ *    plain create, the deploy left as the next step.
+ * The panel's own behaviour (step-up, progress, Retry / Change runner, skip
+ * when registered or running) is pinned in deploy-pipeline-panel.test.tsx.
+ */
+
+import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import type { AnyFn } from './helpers/mock-fn';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { DEPLOY_SETUP_COMMAND } from '@pipeline-builder/api-core/pipeline-runners';
+
+jest.mock('@/hooks/useFeatureGate', () => ({
+  __esModule: true,
+  useFeatureGate: () => ({ entitled: true, isLoaded: true, label: 'AI', description: '', unlocks: '', upsellHref: '/', reason: '' }),
+}));
+jest.mock('@/components/pipeline/GitUrlTab', () => {
+  const { forwardRef } = jest.requireActual<typeof import('react')>('react');
+  return { __esModule: true, default: forwardRef(() => <div>git-url-tab</div>) };
+});
+jest.mock('@/components/pipeline/PromptGenerateTab', () => {
+  const { forwardRef } = jest.requireActual<typeof import('react')>('react');
+  return { __esModule: true, default: forwardRef(() => <div>prompt-tab</div>) };
+});
+const panelProps: Array<Record<string, unknown>> = [];
+jest.mock('@/components/pipeline/DeployPipelinePanel', () => ({
+  __esModule: true,
+  DeployPipelinePanel: (p: Record<string, unknown>) => { panelProps.push(p); return <div data-testid="deploy-panel">deploy-panel:{String(p.pipelineId)}</div>; },
+}));
+
+const api = {
+  getPipelineIdentity: jest.fn<AnyFn>(),
+  getNewPipelineDeployTargets: jest.fn<AnyFn>(),
+};
+jest.mock('@/lib/api', () => ({
+  __esModule: true,
+  default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (api as Record<string, AnyFn>)[k]?.(...a) }),
+}));
+
+import CreatePipelineModal from '@/components/pipeline/CreatePipelineModal';
+
+const PROPS = { project: 'web', synth: { source: { type: 'github', options: { repo: 'acme/web' } }, plugin: { name: 'cdk-synth' } } };
+const runner = (over: Record<string, unknown> = {}) => ({
+  id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, ...over,
+});
+const targets = (runners: unknown[], over: Record<string, unknown> = {}) => ({
+  success: true,
+  data: { available: true, unavailableReason: null, runners, autoRunnerId: null, lastUsedRunnerId: null, setupCommand: DEPLOY_SETUP_COMMAND, pipelineName: 'acme-web-pipeline', ...over },
+});
+
+function Harness({ onSubmit, created }: { onSubmit: AnyFn; created?: string | null }) {
+  return (
+    <CreatePipelineModal
+      isOpen onClose={() => undefined} onSubmit={onSubmit}
+      createLoading={false} createError={null} createSuccess={created ? 'Pipeline created successfully!' : null} canPublish={false}
+      createdPipelineId={created ?? null}
+    />
+  );
+}
+
+async function uploadDraft() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Upload' }));
+  fireEvent.change(screen.getByLabelText('Pipeline Props (JSON)'), { target: { value: JSON.stringify(PROPS) } });
+}
+const deployWith = () => screen.getByTestId('deploy-with');
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  panelProps.length = 0;
+  api.getPipelineIdentity.mockResolvedValue({ success: true, data: { organization: 'acme' } });
+});
+
+describe('"Deploy with" on the review', () => {
+  it('waits for a usable draft, then reads the targets for its name', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Upload' }));
+    expect(deployWith()).toHaveTextContent(/Once the configuration has a project/);
+    expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeDisabled();
+    await uploadDraft();
+    await waitFor(() => expect(api.getNewPipelineDeployTargets).toHaveBeenCalledWith({ project: 'web' }, expect.anything()));
+  });
+
+  it('one deployable runner: shown read-only, and Create and deploy is enabled', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'old', deployable: false, reason: 'update_required' })], { autoRunnerId: 'r1' }));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    expect(await screen.findByTestId('deploy-with-runner')).toHaveTextContent('prod (us-east-1)');
+    expect(within(deployWith()).queryByRole('combobox')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeEnabled());
+  });
+
+  it('several: a dropdown defaulting to the person\'s last-used runner', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'dr' })], { lastUsedRunnerId: 'r2' }));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    expect(await within(deployWith()).findByRole('combobox', { name: 'Pipeline runner' })).toHaveValue('r2');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeEnabled());
+  });
+
+  it('several and no last-used runner: nothing is picked for the person until they choose', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'dr' })]));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    const select = await within(deployWith()).findByRole('combobox', { name: 'Pipeline runner' });
+    expect(select).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeDisabled();
+    fireEvent.change(select, { target: { value: 'r1' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeEnabled());
+  });
+
+  it('none: "No runner can deploy yet" with Enable deploys in AWS, and only Create only', async () => {
+    const enableDeploy = {
+      consoleUrl: 'https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/update/template?stackId=x',
+      stackName: 'x', region: 'us-east-1', parameters: { EnableDeploy: 'true' }, registrySecretName: 's', bootstrapRegions: ['us-east-1'],
+    };
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner({ deployable: false, reason: 'deploy_not_enabled', enableDeploy })]));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    expect(await within(deployWith()).findByText('No runner can deploy yet.')).toBeInTheDocument();
+    expect(within(deployWith()).getByRole('link', { name: /Enable deploys in AWS for prod/ })).toHaveAttribute('href', enableDeploy.consoleUrl);
+    expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create only' })).toBeEnabled();
+  });
+});
+
+describe('Create and deploy / Create only', () => {
+  it('Create and deploy creates the pipeline, then the deploy panel starts the deploy on the chosen runner and region', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner({ regions: ['us-east-1', 'eu-west-1'] })], { autoRunnerId: 'r1' }));
+    const onSubmit = jest.fn<AnyFn>().mockResolvedValue(undefined);
+    const { rerender } = render(<Harness onSubmit={onSubmit} />);
+    await uploadDraft();
+    fireEvent.change(await within(deployWith()).findByRole('combobox', { name: 'Region' }), { target: { value: 'eu-west-1' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create and deploy' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ project: 'web', organization: 'acme' });
+    rerender(<Harness onSubmit={onSubmit} created="p-new" />);
+    await screen.findByTestId('deploy-panel');
+    expect(panelProps.at(-1)).toMatchObject({ pipelineId: 'p-new', autoStart: { runnerId: 'r1', region: 'eu-west-1' } });
+    expect(screen.getByRole('region', { name: 'Deploying it' })).toBeInTheDocument();
+  });
+
+  it('Create only creates it and leaves the deploy as the next step (no autoStart)', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    const onSubmit = jest.fn<AnyFn>().mockResolvedValue(undefined);
+    const { rerender } = render(<Harness onSubmit={onSubmit} />);
+    await uploadDraft();
+    await screen.findByTestId('deploy-with-runner');
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    rerender(<Harness onSubmit={onSubmit} created="p-new" />);
+    await screen.findByTestId('deploy-panel');
+    expect(panelProps.at(-1)!.autoStart).toBeUndefined();
+    expect(screen.getByRole('region', { name: 'Next step: deploy' })).toBeInTheDocument();
+  });
+});

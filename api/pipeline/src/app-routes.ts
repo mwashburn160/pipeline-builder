@@ -110,7 +110,8 @@ export function mountRoutes(app: Express, { quotaService }: PipelineRouteDeps): 
   //      pipelines:write + MFA-grade + step-up) and `/runners/:id/pipelines`
   //      (org_settings:write), each self-guarded; claimed before the read `/:id`.
   app.use('/pipelines', createRunnerLinkRoutes());
-  //    - deploys through a runner: `/:pipelineId/deploy-targets` and `/deploys…`
+  //    - deploys through a runner: `/deploy-targets` (a pipeline not created yet),
+  //      `/:pipelineId/deploy-targets` and `/deploys…`
   //      (deploy: pipelines:write + MFA-grade + step-up; reads: pipelines:read),
   //      each self-guarded; claimed before the read `/:id`.
   app.use('/pipelines', createDeployRoutes());

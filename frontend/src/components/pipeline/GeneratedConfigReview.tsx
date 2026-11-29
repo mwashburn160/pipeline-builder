@@ -81,6 +81,14 @@ export function useGeneratedProps({
   return { onPluginChange, withOverrides, projectError };
 }
 
+/** A generated draft's name for "Deploy with": its project (when usable) and explicit pipeline name, else null. */
+export function draftNameOf(props: BuilderProps | null, projectError: string | null): { project: string; pipelineName?: string } | null {
+  const project = props?.project?.trim() ?? '';
+  if (!props || !project || projectError) return null;
+  const pipelineName = typeof props.pipelineName === 'string' ? props.pipelineName.trim() : '';
+  return { project, ...(pipelineName ? { pipelineName } : {}) };
+}
+
 /** Displays AI-selected plugins with combobox dropdowns for swapping. */
 function PluginReviewSection({ props, onPluginChange, disabled }: {
   props: BuilderProps;

@@ -1,6 +1,6 @@
 // GENERATED FROM docs/onboarding.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: bd169fee8ca1913789848016cff4ecde97c9f61f813eda031011ea4b46f8930f
+// SOURCE-SHA256: 09b7b6055a54e6f83bcd11fc1af69ae621f3578f8275bc46656936df5b1f4c7c
 // SPDX-License-Identifier: Apache-2.0
 import { Rocket } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -439,7 +439,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Let the dashboard deploy new pipelines (optional). Add --enable-deploy to setup-runner (after infra store-token --scope registry:push --region <stack-region> and infra bootstrap in each allowlisted region, or pass --bootstrap) and the runner can also deploy a never-deployed pipeline into its account: the create flow's Next step: deploy it and a new pipeline's page then offer Deploy to runner (region) behind a step-up, with no AWS credentials on your machine. What a deploy may create is limited by the account's CDK bootstrap execution policy. Full detail: Deploying a pipeline through a runner."
+          "content": "Let the dashboard deploy new pipelines (optional). Add --enable-deploy to setup-runner (after infra store-token --scope registry:push --region <stack-region> and infra bootstrap in each allowlisted region, or pass --bootstrap) and the runner can also deploy a never-deployed pipeline into its account: the create form's Create and deploy (its Deploy with shows the runner) and a new pipeline's page then offer Deploy to runner (region) behind a step-up, with no AWS credentials on your machine. No CLI at hand? A runner without deploys shows Enable deploys in AWS, which opens its stack's Update page in the CloudFormation console with EnableDeploy=true and the checklist to finish first. What a deploy may create is limited by the account's CDK bootstrap execution policy. Full detail: Deploying a pipeline through a runner."
         },
         {
           "type": "text",

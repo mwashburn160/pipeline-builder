@@ -4,7 +4,7 @@
 /** Register (URL check + signed ping), update, test, revoke and list. */
 
 import { describe, expect, it } from '@jest/globals';
-import { listRunners, registerRunner, revokeRunner, runnerDto, testRunner, updateRunner } from '../../src/runners/admin.js';
+import { listRunners, registerRunner, revokeRunner, runnerDto, runnerEnableDeploy, testRunner, updateRunner } from '../../src/runners/admin.js';
 import { claimsOf, ORG, PARENT, PIPE, reply, runnerRow, testDeps, URL_A } from '../helpers/runner-fakes.js';
 
 async function refusal(p: Promise<unknown>) {
@@ -151,7 +151,24 @@ describe('listRunners / runnerDto', () => {
     const { own: o, inherited } = await listRunners(deps, ORG);
     expect(o).toEqual([expect.objectContaining({ id: own.id, functionUrl: URL_A })]);
     expect(inherited).toEqual([expect.objectContaining({ id: inh.id, functionUrl: null, fromOrgId: PARENT, fromOrgName: expect.any(String) })]);
-    expect(Object.keys(runnerDto(own, ORG)).sort()).toEqual(['capabilities', 'createdAt', 'functionUrl', 'health', 'id', 'jwksUrl', 'label', 'lastDeliveryAt', 'orgId', 'pipelineCount', 'pipelinePrefixes', 'regions', 'shareDeploysWithTeams', 'shareWithTeams', 'status', 'updateRequired', 'version'].sort());
+    expect(Object.keys(runnerDto(own, ORG)).sort()).toEqual(['capabilities', 'createdAt', 'enableDeploy', 'functionUrl', 'health', 'id', 'jwksUrl', 'label', 'lastDeliveryAt', 'orgId', 'pipelineCount', 'pipelinePrefixes', 'regions', 'shareDeploysWithTeams', 'shareWithTeams', 'status', 'updateRequired', 'version'].sort());
+  });
+
+  it('enableDeploy: only the owning org, only an active runner without deploy:1, with the stack region read from its endpoint', () => {
+    const env = { PLATFORM_BASE_URL: 'https://pb.example.com:8443/' } as NodeJS.ProcessEnv;
+    const own = runnerRow({ functionUrl: 'https://abc.execute-api.ap-south-1.amazonaws.com/prod/', regions: ['ap-south-1'] });
+    expect(runnerEnableDeploy(own, ORG, env)).toMatchObject({
+      region: 'ap-south-1',
+      stackName: `pipeline-builder-runner-${own.id}`,
+      parameters: { EnableDeploy: 'true', RegistryPullHost: 'pb.example.com:8443', RegistryCredentialSecretName: `pipeline-builder/${ORG}/registry-push` },
+    });
+    expect(runnerEnableDeploy(own, PARENT, env)).toBeNull();
+    expect(runnerEnableDeploy({ ...own, capabilities: ['deploy:1'] }, ORG, env)).toBeNull();
+    expect(runnerEnableDeploy({ ...own, status: 'pending' }, ORG, env)).toBeNull();
+    expect(runnerEnableDeploy(own, ORG, {} as NodeJS.ProcessEnv)).toBeNull();
+    // An endpoint that does not name its region: the runner's only region, else unknown.
+    expect(runnerEnableDeploy({ ...own, functionUrl: 'https://runner.example.com/' }, ORG, env)!.region).toBe('ap-south-1');
+    expect(runnerEnableDeploy({ ...own, functionUrl: 'https://runner.example.com/', regions: ['ap-south-1', 'eu-west-1'] }, ORG, env)).toBeNull();
   });
 
   it('each runner carries its pipelineCount (the pipelines linked to it) and its own JWKS URL', async () => {

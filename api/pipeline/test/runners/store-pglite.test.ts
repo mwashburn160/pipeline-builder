@@ -68,6 +68,17 @@ describe('Drizzle runner store (real SQL)', () => {
     expect((await tdb.asOwner((q) => q.query('SELECT 1 FROM pipeline_runner_deploys WHERE request_id = $1', [reqId]))).rows).toHaveLength(0);
   });
 
+  it('a label is unique per org among non-revoked runners (23505); a revoked runner\'s label and another org\'s are free', async () => {
+    const code = (p: Promise<unknown>) => p.then(() => 'inserted', (err: { code?: string; cause?: { code?: string } }) => err.code ?? err.cause?.code);
+    const a = await store.insertRunner({ orgId: ORG, label: 'prod', functionUrl: URL_A, status: 'active' });
+    expect(await code(store.insertRunner({ orgId: ORG, label: 'prod' }))).toBe('23505');
+    expect(await code(store.insertRunner({ orgId: OTHER, label: 'prod' }))).toBe('inserted');
+    const b = await store.insertRunner({ orgId: ORG, label: 'dr' });
+    expect(await code(store.updateRunner(b.id, { label: 'prod' }))).toBe('23505');
+    await store.updateRunner(a.id, { status: 'revoked' });
+    expect(await code(store.insertRunner({ orgId: ORG, label: 'prod' }))).toBe('inserted');
+  });
+
   it('markRunnerUnreachable: only the call that finds it healthy takes the transition', async () => {
     const a = await store.insertRunner({ orgId: ORG, label: 'a', functionUrl: URL_A, status: 'active' });
     expect((await store.markRunnerUnreachable(a.id))!.health).toBe('unreachable');

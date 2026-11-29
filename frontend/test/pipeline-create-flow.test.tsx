@@ -39,7 +39,13 @@ jest.mock('@/components/ui/FeatureLock', () => ({ __esModule: true, FeatureLock:
 // The deploy panel has its own suite (deploy-pipeline-panel): here it only has to be mounted for the new pipeline.
 jest.mock('@/components/pipeline/DeployPipelinePanel', () => ({
   __esModule: true,
-  DeployPipelinePanel: ({ pipelineId }: { pipelineId: string }) => <div data-testid="deploy-panel">deploy-panel:{pipelineId}</div>,
+  DeployPipelinePanel: ({ pipelineId, onDeployability }: { pipelineId: string; onDeployability?: (v: boolean) => void }) => (
+    <div data-testid="deploy-panel">
+      deploy-panel:{pipelineId}
+      <button type="button" onClick={() => onDeployability?.(false)}>no runner can deploy</button>
+      <button type="button" onClick={() => onDeployability?.(true)}>a runner can deploy</button>
+    </div>
+  ),
 }));
 
 const dryRunPipelineCompliance = jest.fn<AnyFn>();
@@ -84,7 +90,7 @@ describe('CreatePipelineModal — Upload path', () => {
     const { onSubmit } = renderModal();
     openUpload();
     paste(PROPS);
-    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(PROPS, 'org', undefined, undefined));
   });
 
@@ -92,7 +98,7 @@ describe('CreatePipelineModal — Upload path', () => {
     const { onSubmit } = renderModal();
     openUpload();
     paste({ project: 'ignored', props: PROPS, description: 'Web app', keywords: ['web', 'prod'], pipelineName: 'x' });
-    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(PROPS, 'org', 'Web app', ['web', 'prod']));
   });
 
@@ -100,10 +106,10 @@ describe('CreatePipelineModal — Upload path', () => {
     const { onSubmit } = renderModal();
     openUpload();
     fireEvent.change(screen.getByLabelText('Pipeline Props (JSON)'), { target: { value: '{nope' } });
-    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     expect(await screen.findByText(/Invalid JSON format/)).toBeInTheDocument();
     paste({ organization: 'acme', synth: {} });
-    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     expect(await screen.findByText(/must include "project"/)).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -115,7 +121,7 @@ describe('CreatePipelineModal — Upload path', () => {
     paste(withoutOrg);
     // The identity is read before Create: wait for the hint that shows it.
     expect(await screen.findByText(/named after "acme"/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(PROPS, 'org', undefined, undefined));
   });
 
@@ -124,10 +130,10 @@ describe('CreatePipelineModal — Upload path', () => {
     openUpload();
     expect(await screen.findByText(/named after "acme"/)).toBeInTheDocument();
     paste({ ...PROPS, organization: 'neubig' });
-    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     expect(await screen.findByText(/"organization" is "neubig", but pipelines here are named after "acme"/)).toBeInTheDocument();
     paste({ ...PROPS, project: 'my app' });
-    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     expect(await screen.findByText(/Project must start with a letter or digit/)).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -167,14 +173,18 @@ describe('CreatePipelineModal — compliance preview', () => {
 });
 
 describe('CreatePipelineModal — next step: deploy it', () => {
-  it('a created pipeline offers the deploy through a runner, with the CLI command as the alternative', async () => {
+  it('a created pipeline offers the deploy through a runner; the CLI command only while no runner can deploy it', async () => {
     renderModal({ createdPipelineId: 'p-new', createSuccess: 'Pipeline created' });
     const next = screen.getByRole('region', { name: 'Next step: deploy' });
     // The deploy panel loads on demand (`next/dynamic`).
     expect(next).toContainElement(await screen.findByTestId('deploy-panel'));
     expect(screen.getByTestId('deploy-panel')).toHaveTextContent('deploy-panel:p-new');
+    expect(next).not.toHaveTextContent('pipeline-manager pipeline deploy');
+    fireEvent.click(screen.getByRole('button', { name: 'no runner can deploy' }));
     expect(next).toHaveTextContent('pipeline-manager pipeline deploy --id p-new');
     expect(next).toHaveTextContent(/Or deploy it from a machine with AWS credentials/);
+    fireEvent.click(screen.getByRole('button', { name: 'a runner can deploy' }));
+    expect(next).not.toHaveTextContent('pipeline-manager pipeline deploy');
   });
 });
 
@@ -183,9 +193,9 @@ describe('CreatePipelineModal — AI entitlement', () => {
     aiEntitled = false;
     renderModal();
     expect(screen.getByText('ai-locked')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Create/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create only' })).toBeDisabled();
     openUpload();
-    expect(screen.getByRole('button', { name: /Create/ })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create only' })).not.toBeDisabled();
   });
 
   it('opens on the wizard with Next instead of Create', () => {

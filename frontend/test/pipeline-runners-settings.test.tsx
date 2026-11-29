@@ -20,10 +20,12 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { key } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { ENABLE_DEPLOY_RECHECK_MS } from '../src/components/pipeline/EnableDeploysInAws';
 import { PipelineRunnersSettings } from '../src/components/settings/PipelineRunnersSettings';
 import { ApiError, MfaRequiredError, StepUpRequiredError } from '../src/lib/api/errors';
 import { ONE_RUNNER_PER_ACCOUNT_COPY, PIPELINE_RUNNERS_ANCHOR, PIPELINE_RUNNERS_HREF, RUNNER_ERROR_COPY, setupRunnerCommand } from '../src/lib/pipeline-runners';
+import { RUNNER_LABEL_MESSAGE, cdkBootstrapCommand, registryPullCredentialCommand, type EnableDeployLinkDto } from '@pipeline-builder/api-core/pipeline-runners';
 import type { PipelineRunner, PipelineRunnersDto } from '../src/lib/api/domains/pipelines';
 import { pageToast } from './helpers/pageMocks';
 
@@ -65,13 +67,21 @@ const runner = (over: Partial<PipelineRunner> = {}): PipelineRunner => ({
   version: '1.2.0', regions: ['us-east-1', 'eu-west-2'], health: 'healthy', status: 'active',
   lastDeliveryAt: '2026-11-17T00:00:00Z', createdAt: '2026-11-01T00:00:00Z', updateRequired: false,
   jwksUrl: jwksOf(over.id ?? 'r1'), pipelineCount: 0,
-  capabilities: [], shareDeploysWithTeams: false, pipelinePrefixes: [],
+  capabilities: [], shareDeploysWithTeams: false, pipelinePrefixes: [], enableDeploy: null,
   ...over,
 });
 const dto = (over: Partial<PipelineRunnersDto> = {}): PipelineRunnersDto => ({
   available: true, unavailableReason: null, platformEgressIps: null, own: [runner()], inherited: [], signingKey: null, ...over,
 });
 const ok = (data: unknown) => ({ success: true, data });
+const ENABLE: EnableDeployLinkDto = {
+  consoleUrl: 'https://eu-west-1.console.aws.amazon.com/cloudformation/home?region=eu-west-1#/stacks/update/template?stackId=pipeline-builder-runner-r1&param_EnableDeploy=true',
+  stackName: 'pipeline-builder-runner-r1',
+  region: 'eu-west-1',
+  parameters: { EnableDeploy: 'true', RegistryPullHost: 'pb.example.com', RegistryCredentialSecretName: 'pipeline-builder/org-1/registry-push' },
+  registrySecretName: 'pipeline-builder/org-1/registry-push',
+  bootstrapRegions: ['eu-west-1', 'us-east-1'],
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -227,8 +237,8 @@ describe('PipelineRunnersSettings — what it shows', () => {
     // No shared, deployment-wide JWKS URL any more.
     expect(install).not.toHaveTextContent('/api/pipelines/runner/jwks.json');
     fireEvent.change(within(install).getByLabelText('AWS region'), { target: { value: 'eu-west-2' } });
-    fireEvent.change(within(install).getByLabelText('Runner label (optional)'), { target: { value: 'Prod' } });
-    expect(install).toHaveTextContent('pipeline-manager infra setup-runner --region eu-west-2 --label \'Prod\'');
+    fireEvent.change(within(install).getByLabelText('Runner label (optional)'), { target: { value: 'prod' } });
+    expect(install).toHaveTextContent('pipeline-manager infra setup-runner --region eu-west-2 --label \'prod\'');
     expect(setupRunnerCommand({ region: '' })).toBe('pipeline-manager infra setup-runner --region <region>');
   });
 
@@ -279,14 +289,62 @@ describe('PipelineRunnersSettings — writes (step-up gated)', () => {
     render(<PipelineRunnersSettings orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Rename' }));
     const form = screen.getByRole('form', { name: 'Rename Production' });
-    fireEvent.change(within(form).getByLabelText('Label'), { target: { value: 'Prod (us)' } });
+    fireEvent.change(within(form).getByLabelText('Label'), { target: { value: 'prod-us' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     expect(api.updatePipelineRunner).not.toHaveBeenCalled(); // not before the step-up
     expect(dialog()).not.toHaveTextContent(/widens/);
     confirmStepUp();
-    await waitFor(() => expect(api.updatePipelineRunner).toHaveBeenCalledWith('r1', { label: 'Prod (us)' }, 'tok'));
+    await waitFor(() => expect(api.updatePipelineRunner).toHaveBeenCalledWith('r1', { label: 'prod-us' }, 'tok'));
     await waitFor(() => expect(api.getPipelineRunners).toHaveBeenCalledTimes(2));
-    expect(pageToast.success).toHaveBeenCalledWith('Runner renamed to Prod (us)');
+    expect(pageToast.success).toHaveBeenCalledWith('Runner renamed to prod-us');
+  });
+
+  it('rename is validated as it is typed: the CLI\'s label rule (its message), and unique among the org\'s live runners', async () => {
+    api.getPipelineRunners.mockResolvedValue(ok(dto({ own: [
+      runner({ label: 'prod' }), runner({ id: 'r2', label: 'staging' }), runner({ id: 'r3', label: 'old', status: 'revoked' }),
+    ] })));
+    render(<PipelineRunnersSettings orgId="org-1" />);
+    fireEvent.click(within(await screen.findByTestId('runner-r1')).getByRole('button', { name: 'Rename' }));
+    const form = screen.getByRole('form', { name: 'Rename prod' });
+    const input = within(form).getByLabelText('Label');
+    const save = within(form).getByRole('button', { name: 'Save' });
+    fireEvent.change(input, { target: { value: 'Test' } });
+    expect(within(form).getByText(`Label ${RUNNER_LABEL_MESSAGE}.`)).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(save).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'staging' } });
+    expect(within(form).getByText('Another runner is already labelled "staging".')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    // A revoked runner's label is free again.
+    fireEvent.change(input, { target: { value: 'old' } });
+    expect(within(form).queryByText(/Label must|already labelled/)).not.toBeInTheDocument();
+    expect(save).toBeEnabled();
+    fireEvent.submit(form);
+    expect(dialog()).toBeInTheDocument();
+  });
+
+  it('a refused rename (409 RUNNER_LABEL_TAKEN from a concurrent rename) shows its copy', async () => {
+    api.updatePipelineRunner.mockRejectedValue(new ApiError('taken', 409, 'RUNNER_LABEL_TAKEN'));
+    render(<PipelineRunnersSettings orgId="org-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename' }));
+    const form = screen.getByRole('form', { name: 'Rename Production' });
+    fireEvent.change(within(form).getByLabelText('Label'), { target: { value: 'prod-us' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    confirmStepUp();
+    expect(await screen.findByText(new RegExp(RUNNER_ERROR_COPY.RUNNER_LABEL_TAKEN!.title))).toBeInTheDocument();
+  });
+
+  it('the install form validates its label the same way and leaves an invalid one out of the command', async () => {
+    api.getPipelineRunners.mockResolvedValue(ok(dto({ own: [] })));
+    render(<PipelineRunnersSettings orgId="org-1" />);
+    const install = await screen.findByTestId('runner-install');
+    const input = within(install).getByLabelText('Runner label (optional)');
+    fireEvent.change(input, { target: { value: 'My Runner' } });
+    expect(within(install).getByText(`Label ${RUNNER_LABEL_MESSAGE}.`)).toBeInTheDocument();
+    expect(install).not.toHaveTextContent('--label');
+    fireEvent.change(input, { target: { value: 'eu-prod' } });
+    expect(within(install).queryByText(`Label ${RUNNER_LABEL_MESSAGE}.`)).not.toBeInTheDocument();
+    expect(install).toHaveTextContent(setupRunnerCommand({ region: 'us-east-1', label: 'eu-prod' }));
   });
 
   it('turning sharing ON widens: the dialog\'s checkbox must be ticked before the step-up', async () => {
@@ -520,6 +578,46 @@ describe('PipelineRunnersSettings — deploys through a runner', () => {
     fireEvent.click(await screen.findByRole('switch', { name: /Teams may deploy through it/ }));
     confirmStepUp();
     await waitFor(() => expect(api.updatePipelineRunner).toHaveBeenCalledWith('r1', { shareDeploysWithTeams: false }, 'tok'));
+  });
+
+  it('a runner without deploys: "Enable deploys in AWS" opens its stack\'s Update page, with the prerequisites checklist and the parameters', async () => {
+    api.getPipelineRunners.mockResolvedValue(ok(dto({ own: [runner({ enableDeploy: ENABLE })] })));
+    render(<PipelineRunnersSettings orgId="org-1" />);
+    const card = await screen.findByTestId('runner-r1');
+    const link = within(card).getByRole('link', { name: /Enable deploys in AWS/ });
+    expect(link).toHaveAttribute('href', ENABLE.consoleUrl);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    const checklist = within(card).getByTestId('enable-deploy-checklist');
+    expect(checklist).toHaveTextContent(ENABLE.registrySecretName);
+    expect(checklist).toHaveTextContent(registryPullCredentialCommand('eu-west-1'));
+    expect(checklist).toHaveTextContent(cdkBootstrapCommand('eu-west-1'));
+    expect(checklist).toHaveTextContent(cdkBootstrapCommand('us-east-1'));
+    for (const [k, v] of Object.entries(ENABLE.parameters)) expect(checklist).toHaveTextContent(`${k}=${v}`);
+    // A runner with deploys on, or none to offer (an inherited one, or an unknown stack region), shows no button.
+    expect(screen.queryAllByRole('link', { name: /Enable deploys in AWS/ })).toHaveLength(1);
+  });
+
+  it('after opening the console it re-reads the runners until the runner reports deploys enabled (its next pong)', async () => {
+    jest.useFakeTimers();
+    try {
+      api.getPipelineRunners.mockResolvedValue(ok(dto({ own: [runner({ enableDeploy: ENABLE })] })));
+      render(<PipelineRunnersSettings orgId="org-1" />);
+      fireEvent.click(await screen.findByRole('link', { name: /Enable deploys in AWS/ }));
+      expect(screen.getByTestId('enable-deploy-waiting')).toHaveTextContent(/next health check/);
+      expect(api.getPipelineRunners).toHaveBeenCalledTimes(1);
+      await act(async () => { jest.advanceTimersByTime(ENABLE_DEPLOY_RECHECK_MS); });
+      expect(api.getPipelineRunners).toHaveBeenCalledTimes(2);
+      api.getPipelineRunners.mockResolvedValue(ok(dto({ own: [runner({ capabilities: ['deploy:1'] })] })));
+      await act(async () => { jest.advanceTimersByTime(ENABLE_DEPLOY_RECHECK_MS); });
+      expect(await screen.findByText('Deploys enabled')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Enable deploys in AWS/ })).not.toBeInTheDocument();
+      const calls = api.getPipelineRunners.mock.calls.length;
+      await act(async () => { jest.advanceTimersByTime(ENABLE_DEPLOY_RECHECK_MS * 3); });
+      expect(api.getPipelineRunners).toHaveBeenCalledTimes(calls); // stopped once it can deploy
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('the team-deploys toggle needs deploys enabled and the runner shared with teams', async () => {

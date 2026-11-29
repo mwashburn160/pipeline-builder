@@ -1,6 +1,6 @@
 // GENERATED FROM docs/aws-deployment.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: f9c5ed8abcd57ffe0f08b5e4e3dde318cd3d4a45a7d3ceacbc5141e4127d7ca5
+// SOURCE-SHA256: 4f00d1567378dfeb3db15c3264bc64f0f9a12ff2b6be31fda6d9c4db64ae05dd
 // SPDX-License-Identifier: Apache-2.0
 import { Server } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -2413,7 +2413,7 @@ export const deploymentTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "pipeline-builder-runner-<runnerId>, with its label (--label, default default) kept as the stack tag pb.runner-label. An account holds at most one runner per org; other orgs' runners may sit beside it:"
+          "content": "pipeline-builder-runner-<runnerId>, with its label (--label, default default) kept as the stack tag pb.runner-label. A label is 1-32 lowercase letters, digits or - (starting with a letter or digit) — the same rule for --label, the API and the dashboard's Rename — and unique among an organization's non-revoked runners (409 RUNNER_LABEL_TAKEN), so setup-runner --label always finds exactly one runner by it. An account holds at most one runner per org; other orgs' runners may sit beside it:"
         },
         {
           "type": "table",
@@ -2763,6 +2763,14 @@ export const deploymentTopic: HelpTopic = {
             "Update the runner (same --label): pipeline-manager infra setup-runner --region <region> --enable-deploy [--require-bootstrap|--bootstrap] [--cdk-qualifier q] [--deploy-timeout 60] [--deploy-concurrency 2] [--deploy-permissions-boundary arn] [--registry-pull-host host[:port]]. Its next pong reports deploy:1, and Settings → Organization → Pipelines → Pipeline runners badges it Deploys enabled. Re-running setup-runner without --enable-deploy turns deploys off.",
             "Optional: let teams it is shared with deploy through it (Teams may deploy through it, step-up)."
           ]
+        },
+        {
+          "type": "text",
+          "content": "Without the CLI. A runner of your organization that does not report deploy:1 shows Enable deploys in AWS (on its card under Settings → Organization → Pipelines → Pipeline runners, in a pipeline's Deploy panel, and in the create form's Deploy with). It opens the CloudFormation console's Update stack page for pipeline-builder-runner-<runnerId> in the stack's region (read from the runner's endpoint) with EnableDeploy=true, RegistryPullHost (the platform URL's host) and RegistryCredentialSecretName passed as console parameters, and lists the same checks setup-runner --enable-deploy runs first: the registry pull credential in the stack region (step 1) and a CDK bootstrap of version 21+ in every allowlisted region (step 2), with their commands, and the parameter values to confirm. The update runs in your own AWS account with your console credentials (the platform holds no AWS access); the page re-reads the runner every 30 seconds, and the runner reports deploy:1 on its next health ping (every minute). A runner a parent org shares with a team is turned on by the parent's admins."
+        },
+        {
+          "type": "text",
+          "content": "Create and deploy. The create form (dashboard Generate, Create pipeline on the Pipelines page, onboarding) resolves Deploy with for the draft before anything is created (GET /pipelines/deploy-targets?project=…, judged against the CodePipeline name the draft will get): one deploy-capable runner is shown read-only; several give a dropdown that defaults to the runner you last deployed through; none says No runner can deploy yet with Enable deploys in AWS. Create and deploy creates the pipeline, asks once to confirm it's you (the deploy's step-up), starts the deploy, follows it in place, and the pipeline is registered when it finishes. A pipeline already registered, or with a deploy already running, is not deployed again (the running deploy is followed). A failed deploy keeps the saved pipeline, with Retry and Change runner. Create only saves it without deploying."
         },
         {
           "type": "text",

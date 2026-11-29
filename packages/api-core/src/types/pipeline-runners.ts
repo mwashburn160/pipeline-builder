@@ -165,6 +165,151 @@ export function pipelineNameMatchesPrefixes(pipelineName: string, prefixes: read
 /** An AWS region name (`us-east-1`, `us-gov-west-1`). */
 export const AWS_REGION_PATTERN = /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/;
 
+// -----------------------------------------------------------------------------
+// Runner labels and stacks
+// -----------------------------------------------------------------------------
+
+/**
+ * A runner's label: ONE rule for `setup-runner --label`, the register / rename
+ * API and the dashboard's rename. 1-32 lowercase letters, digits or '-',
+ * starting with a letter or digit — what the CLI can type back to find the
+ * runner (its by-label lookup), so a rename can never strand a runner from it.
+ * Unique per org among non-revoked runners (409 RUNNER_LABEL_TAKEN; a partial
+ * unique index in the database).
+ */
+export const RUNNER_LABEL_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** {@link RUNNER_LABEL_PATTERN}'s length limit. */
+export const RUNNER_LABEL_MAX_LENGTH = 32;
+/** What a label breaking {@link RUNNER_LABEL_PATTERN} is told (after `label "<value>" `). */
+export const RUNNER_LABEL_MESSAGE = "must be 1-32 lowercase letters, digits or '-' (starting with a letter or digit)";
+
+/** Why `label` is not a valid runner label (`label "<label>" must be …`), or null when it is. */
+export function runnerLabelError(label: string): string | null {
+  return RUNNER_LABEL_PATTERN.test(label) ? null : `label "${label}" ${RUNNER_LABEL_MESSAGE}`;
+}
+
+/** Every runner stack's name starts with this (setup-runner lists the account's stacks by it). */
+export const RUNNER_STACK_PREFIX = 'pipeline-builder-runner-';
+
+/**
+ * CloudFormation stack name for a runner: `pipeline-builder-runner-<runnerId>`.
+ * Named by the runner id, not its label, so two organizations' runners in one
+ * AWS account never collide.
+ */
+export function runnerStackName(runnerId: string): string {
+  return `${RUNNER_STACK_PREFIX}${runnerId}`;
+}
+
+/**
+ * The region a runner's stack lives in, read from its endpoint (a Lambda
+ * Function URL `https://<id>.lambda-url.<region>.on.aws/` or an API Gateway
+ * stage `https://<id>.execute-api.<region>.amazonaws.com/…`). Null for any
+ * other URL (and for none).
+ */
+export function runnerStackRegion(endpointUrl: string | null | undefined): string | null {
+  const m = /^https:\/\/[^/.]+\.(?:lambda-url|execute-api)\.([a-z0-9-]+)\.(?:on\.aws|amazonaws\.com(?:\.cn)?)(?:[/:]|$)/.exec(endpointUrl ?? '');
+  return m && AWS_REGION_PATTERN.test(m[1]!) ? m[1]! : null;
+}
+
+/** The secret (in the stack region) holding an org's registry pull credential, as `infra store-token --scope registry:push` names it. */
+export function registryPullSecretName(orgId: string): string {
+  return `pipeline-builder/${orgId}/registry-push`;
+}
+
+/** The command that stores an org's registry pull credential in a region (what `setup-runner --enable-deploy` checks first). */
+export function registryPullCredentialCommand(region: string): string {
+  return `pipeline-manager infra store-token --scope registry:push --region ${region}`;
+}
+
+/**
+ * The oldest CDK bootstrap a deploy through a runner works with: version 21
+ * gave the deploy role the CLI permissions (DescribeStackEvents, DeleteStack,
+ * GetTemplate) the job's stack-state check, its cleanup of a failed first
+ * deploy and an undeploy use through that role.
+ */
+export const MIN_CDK_BOOTSTRAP_VERSION = 21;
+
+/** The command an operator runs to bootstrap a region for deploys (the CLI's own). */
+export function cdkBootstrapCommand(region: string, qualifier?: string): string {
+  return `pipeline-manager infra bootstrap --region ${region}${qualifier && qualifier !== 'hnb659fds' ? ` --qualifier ${qualifier}` : ''}`;
+}
+
+/**
+ * How to turn deploys on for one of the caller's own runners without the CLI
+ * (`enableDeploy` on a runner without `deploy:1`): the CloudFormation console
+ * page that updates its stack, the parameters it sets, and what
+ * `setup-runner --enable-deploy` would check first — the registry pull
+ * credential in the stack region and a current CDK bootstrap in every region
+ * the runner deploys to. Null for another org's runner (its owner's admins
+ * update it) and when the stack's region can't be told.
+ */
+export interface EnableDeployLinkDto {
+  consoleUrl: string;
+  stackName: string;
+  region: string;
+  parameters: Record<string, string>;
+  /** The Secrets Manager secret the deploy build pulls with (in {@link region}). */
+  registrySecretName: string;
+  /** Each needs a CDK bootstrap of {@link MIN_CDK_BOOTSTRAP_VERSION}+. */
+  bootstrapRegions: string[];
+}
+
+/** The registry pull host (`host` or `host:port`) for a platform base URL, as setup-runner derives it; null for no / a malformed URL. */
+export function registryPullHostOf(platformBaseUrl: string | null | undefined): string | null {
+  try {
+    const u = new URL((platformBaseUrl ?? '').trim());
+    return u.host || null;
+  } catch {
+    return null;
+  }
+}
+
+/** {@link EnableDeployLinkDto} for a runner, or null when its stack's region can't be told (or there is no platform URL). */
+export function enableDeployLink(a: {
+  runnerId: string; orgId: string; functionUrl: string | null; regions: readonly string[]; platformBaseUrl: string | null | undefined;
+}): EnableDeployLinkDto | null {
+  const region = runnerStackRegion(a.functionUrl) ?? (a.regions.length === 1 ? a.regions[0]! : null);
+  const registryPullHost = registryPullHostOf(a.platformBaseUrl);
+  if (!region || !registryPullHost) return null;
+  return {
+    consoleUrl: enableDeployConsoleUrl({ runnerId: a.runnerId, region, orgId: a.orgId, registryPullHost }),
+    stackName: runnerStackName(a.runnerId),
+    region,
+    parameters: enableDeployStackParameters({ orgId: a.orgId, registryPullHost }),
+    registrySecretName: registryPullSecretName(a.orgId),
+    bootstrapRegions: a.regions.length > 0 ? [...a.regions] : [region],
+  };
+}
+
+/** The stack parameters `setup-runner --enable-deploy` sets to turn deploys on (the rest keep their defaults). */
+export function enableDeployStackParameters(a: { orgId: string; registryPullHost: string }): Record<string, string> {
+  return {
+    EnableDeploy: 'true',
+    RegistryPullHost: a.registryPullHost,
+    RegistryCredentialSecretName: registryPullSecretName(a.orgId),
+  };
+}
+
+/** The AWS console origin for a region's partition. */
+function consoleOrigin(region: string): string {
+  if (region.startsWith('us-gov-')) return 'https://console.amazonaws-us-gov.com';
+  if (region.startsWith('cn-')) return 'https://console.amazonaws.cn';
+  return `https://${region}.console.aws.amazon.com`;
+}
+
+/**
+ * The CloudFormation console's Update stack page for a runner's stack, with
+ * {@link enableDeployStackParameters} as `param_<Key>` values (the console
+ * prefills them; the page states them too, for a console that does not).
+ * The platform holds no AWS access: the operator applies the update in their
+ * own account, and the runner reports `deploy:1` on its next pong.
+ */
+export function enableDeployConsoleUrl(a: { runnerId: string; region: string; orgId: string; registryPullHost: string }): string {
+  const q = new URLSearchParams({ stackId: runnerStackName(a.runnerId) });
+  for (const [k, v] of Object.entries(enableDeployStackParameters(a))) q.set(`param_${k}`, v);
+  return `${consoleOrigin(a.region)}/cloudformation/home?region=${encodeURIComponent(a.region)}#/stacks/update/template?${q.toString()}`;
+}
+
 /**
  * The details of a `pong` (beside `outcome`), as a runner sends them — raw:
  * parse `capabilities` / `pipelinePrefixes` with {@link parseRunnerCapabilities}
@@ -213,6 +358,8 @@ export const RUNNER_ERRORS = {
   RUNNER_PING_FAILED: { httpStatus: 422, retryable: false, category: 'platform' },
   RUNNER_REVOKED: { httpStatus: 409, retryable: false, category: 'platform' },
   RUNNER_LIMIT: { httpStatus: 409, retryable: false, category: 'platform' },
+  /** Another non-revoked runner of the org already has this label (labels are how the CLI finds a runner). */
+  RUNNER_LABEL_TAKEN: { httpStatus: 409, retryable: false, category: 'platform' },
   RUN_REQUEST_RATE_LIMITED: { httpStatus: 429, retryable: false, category: 'platform' },
   TOO_MANY_PENDING: { httpStatus: 429, retryable: false, category: 'platform' },
   RUNNER_UPDATE_REQUIRED: { httpStatus: 409, retryable: false, category: 'platform' },
@@ -1121,6 +1268,8 @@ export interface PipelineRunnerDto {
   shareDeploysWithTeams: boolean;
   /** The pipeline-name prefixes its stack allows (`*` = all), as its last pong reported them. */
   pipelinePrefixes: string[];
+  /** For the owning org's admins, on an active runner without `deploy:1`: turn deploys on in the AWS console. */
+  enableDeploy: EnableDeployLinkDto | null;
 }
 
 /** A parent org's runner shared with this team (signed with the parent's effective key). */
@@ -1290,23 +1439,45 @@ export interface DeployTargetRunnerDto {
   deployable: boolean;
   /** Null when deployable. */
   reason: DeployTargetReason | null;
+  /** The caller's own runner with deploys off (`deploy_not_enabled`): turn them on in the AWS console. */
+  enableDeploy: EnableDeployLinkDto | null;
 }
 
-/** `GET /pipelines/:pipelineId/deploy-targets`. */
-export interface DeployTargetsDto {
-  pipelineId: string;
+/** What both deploy-target listings answer: the eligible runners for a pipeline name. */
+export interface DeployTargetsBaseDto {
   available: boolean;
   unavailableReason: RunnersUnavailableReason | null;
-  /** The pipeline already has a registry row (no deploy through a runner). */
-  alreadyDeployed: boolean;
-  /** The pipeline's active deploy, if any (resume it instead of starting one). */
-  activeRequestId: string | null;
   /** Every eligible runner, deployable or not. */
   runners: DeployTargetRunnerDto[];
   /** The runner used when the body names none: set when exactly one is deployable. */
   autoRunnerId: string | null;
+  /**
+   * The runner the CALLER last deployed through (their most recent deploy
+   * request in this org), while it is deployable here: the default of a
+   * several-runner choice. Null otherwise.
+   */
+  lastUsedRunnerId: string | null;
   /** {@link DEPLOY_SETUP_COMMAND}, for the "no deployable runner" copy. */
   setupCommand: string;
+}
+
+/** `GET /pipelines/:pipelineId/deploy-targets`. */
+export interface DeployTargetsDto extends DeployTargetsBaseDto {
+  pipelineId: string;
+  /** The pipeline already has a registry row (no deploy through a runner). */
+  alreadyDeployed: boolean;
+  /** The pipeline's active deploy, if any (resume it instead of starting one). */
+  activeRequestId: string | null;
+}
+
+/**
+ * `GET /pipelines/deploy-targets?project=…[&pipelineName=…]`: the targets of a
+ * pipeline NOT CREATED YET (the create form's "Deploy with"), for the
+ * CodePipeline name it will get under the caller's organization identity.
+ */
+export interface NewPipelineDeployTargetsDto extends DeployTargetsBaseDto {
+  /** The CodePipeline name the runners' prefix allowlists were checked against. */
+  pipelineName: string;
 }
 
 /** `POST /pipelines/:pipelineId/deploys` body. */

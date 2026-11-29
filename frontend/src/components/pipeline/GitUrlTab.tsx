@@ -14,7 +14,8 @@ import { AIServedBy } from '@/components/ui/AIServedBy';
 import { AIQuotaHint } from '@/components/ui/AIQuotaHint';
 import { useAIQuota } from '@/hooks/useAIQuota';
 import { aiKeySource, aiQuotaBlocked } from '@/lib/ai-quota';
-import { GeneratedConfigReview, GenerationProgress, stageProgress, useGeneratedProps } from '@/components/pipeline/GeneratedConfigReview';
+import { draftNameOf, GeneratedConfigReview, GenerationProgress, stageProgress, useGeneratedProps } from '@/components/pipeline/GeneratedConfigReview';
+import { useReportDraftName, type PipelineDraftName } from '@/components/pipeline/DeployWithField';
 import { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
 import { routesViaAskAgent } from '@/lib/ai-constants';
 import { PipelineNamesModal, repoNameFromGitUrl } from '@/components/pipeline/PipelineNamesModal';
@@ -47,10 +48,12 @@ interface GitUrlTabProps {
   initialUrl?: string;
   /** If true, auto-starts generation when initialUrl is provided. */
   autoGenerate?: boolean;
+  /** The generated draft's name (project, pipeline name) as it settles — null while there is none usable. */
+  onDraftChange?: (draft: PipelineDraftName | null) => void;
 }
 
 const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
-  ({ disabled, initialUrl, autoGenerate }, ref) => {
+  ({ disabled, initialUrl, autoGenerate, onDraftChange }, ref) => {
     const uid = useId();
     const { can } = useAuthGuard();
     const { organization } = usePipelineIdentity();
@@ -89,6 +92,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
     const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
     });
+    useReportDraftName(onDraftChange, draftNameOf(generating ? null : withOverrides(), projectError));
 
     // What became of each generated draft (the AI usage report's acceptance
     // rate). A draft is OFFERED when a generation settles with one — edits made

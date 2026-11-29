@@ -3,8 +3,8 @@
 
 /**
  * Visual regression: the app shell and the key pages, in light and dark, plus
- * a phone viewport (390×844) for the shell, the Inbox and a deploy in
- * progress. Runs in the `screenshots` project (playwright.config.ts).
+ * a phone viewport (390×844) for the shell, the Inbox, a never-deployed
+ * pipeline's page and a deploy in progress. Runs in the `screenshots` project (playwright.config.ts).
  *
  * Deterministic by construction:
  *  - the browser clock is frozen at {@link NOW} (`page.clock.setFixedTime`:
@@ -23,7 +23,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { OWNER, SYSADMIN, fakeJwt, ok, signedInPage, stubBackend, type Backend, type StubUser } from './support/backend';
-import { PIPELINE, deploy, stubDeployablePipeline } from './support/fixtures/deploys';
+import { PIPELINE, TARGETS, deploy, stubDeployablePipeline } from './support/fixtures/deploys';
 import { listOf, pluginRow } from './support/fixtures/plugins';
 import { INBOX_NOW, stubInbox } from './support/fixtures/inbox';
 import { OWNER_WITH_TEAM, stubMembers } from './support/fixtures/members';
@@ -74,6 +74,8 @@ const PAGES: Shot[] = [
   { name: 'shell-home', open: async (page) => { await frozen(page); await page.goto('/dashboard'); await settle(page); } },
   { name: 'pipelines', open: async (page) => { const api = await frozen(page); api.on('GET /api/pipelines', PIPELINES); await page.goto('/dashboard/pipelines'); await settle(page); await expect(page.getByRole('link', { name: 'acme-api-pipeline' })).toBeVisible(); } },
   { name: 'pipeline-deploy-status', open: async (page) => { const api = await frozen(page); deployInProgress(api); await page.goto(`/dashboard/pipelines/${PIPELINE.id}`); await settle(page); await expect(page.getByText('Deploy through a pipeline runner').first()).toBeVisible(); const step = page.getByText('Synthesizing').first(); await step.evaluate((el) => el.scrollIntoView({ block: 'center' })); await expect(step).toBeInViewport(); } },
+  // The top of a never-deployed pipeline (no runner can deploy it: the long banner with its CLI alternative, the header actions).
+  { name: 'pipeline-detail', open: async (page) => { const api = await frozen(page); stubDeployablePipeline(api); api.on(`GET /api/pipelines/${PIPELINE.id}/deploy-targets`, ok({ ...TARGETS, runners: [], lastUsedRunnerId: null })); await page.goto(`/dashboard/pipelines/${PIPELINE.id}`); await settle(page); await expect(page.getByText('No pipeline runner can deploy this pipeline.')).toBeVisible(); await page.evaluate(() => window.scrollTo(0, 0)); } },
   { name: 'plugins', open: async (page) => { const api = await frozen(page); api.on('GET /api/plugins', listOf([pluginRow(), pluginRow({ id: '44444444-4444-4444-8444-444444444445', name: 'node-build', version: '2.3.1', category: 'language', description: 'Build Node apps' })])); await page.goto('/dashboard/plugins'); await settle(page); await expect(page.getByRole('button', { name: 'node-build' })).toBeVisible(); } },
   { name: 'templates', open: async (page) => { await frozen(page); await page.goto('/dashboard/templates'); await settle(page); } },
   { name: 'inbox-notifications', open: async (page) => { const api = await frozen(page); stubInbox(api); await page.goto('/dashboard/inbox?tab=notifications'); await settle(page); } },
@@ -90,7 +92,7 @@ const PAGES: Shot[] = [
 ];
 
 /** Pages also shot at phone size. */
-const MOBILE = new Set(['shell-home', 'inbox-notifications', 'pipeline-deploy-status']);
+const MOBILE = new Set(['shell-home', 'inbox-notifications', 'pipeline-deploy-status', 'pipeline-detail']);
 
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`${scheme}`, () => {

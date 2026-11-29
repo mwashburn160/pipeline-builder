@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type {
-  DeletedPipelineDeploymentDto, DeployRequestDto, DeployStartBody, DeployTargetsDto, QueuedDeployDto,
+  DeletedPipelineDeploymentDto, DeployRequestDto, DeployStartBody, DeployTargetsDto, NewPipelineDeployTargetsDto, QueuedDeployDto,
   InheritedPipelineRunnerDto, PipelineRunnerDto, PipelineRunnersListDto, QueuedRunRequestDto, RegisterRunnersDto, RunnerDeliveriesDto,
   RunnerLinkStatus,
   RunnerHealth, RunnerKeyMode, RunnerKeyRotationState, RunnerKeyStatusRow, RunnerLinkDto, RunnerSigningKeyDto,
@@ -128,7 +128,7 @@ export type { RunnerSigningKeyDto, RunnerSigningKeySummary, RunnerLinkDto, Runne
 export type PipelineRunnerUpdate = { label?: string; shareWithTeams?: boolean; shareDeploysWithTeams?: boolean; functionUrl?: string };
 
 // -- Deploying a never-deployed pipeline through a pipeline runner --
-export type { DeletedPipelineDeploymentDto, DeployRequestDto, DeployStartBody, DeployTargetsDto, QueuedDeployDto };
+export type { DeletedPipelineDeploymentDto, DeployRequestDto, DeployStartBody, DeployTargetsDto, NewPipelineDeployTargetsDto, QueuedDeployDto };
 export type { RegisterRunnersDto, RunnerLinkStatus };
 
 /** A Recently deleted pipeline row: `deployment` says what a purge does to its stack (null = never registered). */
@@ -545,6 +545,13 @@ export function pipelinesApi(core: ApiCore) {
     // ============================================
 
     /** Every eligible runner, each deployable or not (with its reason), and the pipeline's active deploy (`pipelines:write`). */
+    /** `GET /pipelines/deploy-targets` — the runners that could deploy a pipeline NOT CREATED YET (by the name it will get). */
+    getNewPipelineDeployTargets: async (q: { project: string; pipelineName?: string }, opts?: { signal?: AbortSignal }) => {
+      const params = new URLSearchParams({ project: q.project });
+      if (q.pipelineName) params.set('pipelineName', q.pipelineName);
+      return core.request<ApiResponse<NewPipelineDeployTargetsDto>>(`/api/pipelines/deploy-targets?${params.toString()}`, { signal: opts?.signal });
+    },
+
     getDeployTargets: async (pipelineId: string, opts?: { signal?: AbortSignal }) => {
       return core.request<ApiResponse<DeployTargetsDto>>(
         `/api/pipelines/${encodeURIComponent(pipelineId)}/deploy-targets`,

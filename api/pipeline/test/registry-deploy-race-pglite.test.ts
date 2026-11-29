@@ -45,7 +45,9 @@ async function pipeline(orgId = ORG): Promise<string> {
 
 async function runner(orgId = ORG): Promise<string> {
   const r = await owner((q) => q.query<{ id: string }>(
-    "INSERT INTO pipeline_runners (org_id, label, function_url, status) VALUES ($1, 'acct', 'https://abc.lambda-url.us-east-1.on.aws/', 'active') RETURNING id", [orgId]));
+    // A fresh label each: labels are unique per org among non-revoked runners.
+    "INSERT INTO pipeline_runners (org_id, label, function_url, status) VALUES ($1, $2, 'https://abc.lambda-url.us-east-1.on.aws/', 'active') RETURNING id",
+    [orgId, `acct-${randomUUID().slice(0, 8)}`]));
   return r.rows[0]!.id;
 }
 

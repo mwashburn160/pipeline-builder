@@ -101,7 +101,7 @@ describe('GitUrlTab inside the create modal', () => {
     await waitFor(() => expect(apiFn('createMissingPlugins')).toHaveBeenCalledWith(['jest-runner']));
     await waitFor(() => expect(screen.queryByTestId('missing-plugins-proposal')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     const [props, visibility, desc, keywords] = at(onSubmit.mock.calls, 0);
     expect(props).toMatchObject({ project: 'web', organization: 'acme', stages: GENERATED.stages });
@@ -135,7 +135,7 @@ describe('GitUrlTab inside the create modal', () => {
     apiFn('streamPipelineFromUrl').mockImplementation(() => stream([{ type: 'error', data: { message: 'Repository not found' } }]));
     const { onSubmit } = renderModal();
     await screen.findByLabelText('Git repository URL');
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     expect(await screen.findByText('Generate a configuration first using the button below.')).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
 
@@ -235,7 +235,7 @@ describe('GitUrlTab: the organization is the org identity; a generated config wi
     const { onSubmit } = await generateWith({ ...GENERATED, organization: 'neubig' });
     const org = await screen.findByDisplayValue('acme-frontend');
     expect(org).toHaveAttribute('readonly');
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(at(onSubmit.mock.calls, 0)[0]).toMatchObject({ project: 'web', organization: 'acme-frontend' });
     expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument();
@@ -244,7 +244,7 @@ describe('GitUrlTab: the organization is the org identity; a generated config wi
   it('no project: asks on Create with the repository name filled in and the organization read-only, and creates with it', async () => {
     const { onSubmit } = await generateWith({ ...GENERATED, project: '', organization: '' });
 
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await screen.findByRole('dialog', { name: 'Name the pipeline' });
     expect(dialog()).toHaveTextContent('The generated configuration has no project name.');
     expect(screen.getByLabelText('Project name')).toHaveValue('axum_rust');
@@ -264,14 +264,14 @@ describe('GitUrlTab: the organization is the org identity; a generated config wi
 
   it('only the organization blank: creates without asking, with the identity', async () => {
     const { onSubmit } = await generateWith({ ...GENERATED, project: 'web', organization: '  ' });
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(at(onSubmit.mock.calls, 0)?.[0]).toMatchObject({ project: 'web', organization: 'acme-frontend' }));
     expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument();
   });
 
   it('the prompt checks the project as it is typed and refuses an empty or invalid one; Cancel creates nothing', async () => {
     const { onSubmit } = await generateWith({ ...GENERATED, project: '', organization: '' });
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await screen.findByRole('dialog', { name: 'Name the pipeline' });
     fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'my app' } });
     expect(within(dialog()).getByRole('alert')).toHaveTextContent(/letters, digits, hyphens/);
@@ -291,7 +291,7 @@ describe('GitUrlTab: the organization is the org identity; a generated config wi
   it('an invalid project in the review blocks Create', async () => {
     const { onSubmit } = await generateWith(GENERATED);
     fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'web/app' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     expect(await screen.findAllByText(/Project must start with a letter or digit/)).not.toHaveLength(0);
     expect(onSubmit).not.toHaveBeenCalled();
   });

@@ -11,7 +11,9 @@
  * reaches a log or an audit row.
  */
 
-import { IN_PROGRESS_RUN_REQUEST_STATUSES, runnerJwksPath, type RunnerCapability } from '@pipeline-builder/api-core/pipeline-runners';
+import {
+  DEPLOY_CAPABILITY, enableDeployLink, IN_PROGRESS_RUN_REQUEST_STATUSES, runnerJwksPath, type EnableDeployLinkDto, type RunnerCapability,
+} from '@pipeline-builder/api-core/pipeline-runners';
 import { deliverPush, verdictCode } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
 import { finishRequest, notifyUpdateRequired, recordRunnerFailure, recordRunnerSuccess, versionPatch } from './lifecycle.js';
@@ -45,6 +47,8 @@ export interface RunnerDto {
   shareDeploysWithTeams: boolean;
   /** The pipeline-name prefixes its stack allows, as its last pong reported them. */
   pipelinePrefixes: string[];
+  /** Own active runner without `deploy:1`: the AWS console page that turns deploys on ({@link runnerEnableDeploy}). */
+  enableDeploy: EnableDeployLinkDto | null;
 }
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
@@ -53,6 +57,18 @@ const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() 
 export function runnerJwksUrl(runnerId: string, env: NodeJS.ProcessEnv = process.env): string {
   const base = (env.PLATFORM_BASE_URL ?? '').trim().replace(/\/+$/, '');
   return `${base}${runnerJwksPath(runnerId)}`;
+}
+
+/**
+ * How the OWNING org turns deploys on for `row` in its own AWS account (the
+ * CloudFormation console's Update stack page, prefilled): only for an active
+ * runner whose last pong did not list `deploy:1`. Null for every other org (an
+ * inherited runner's stack is its owner's to change), and when the stack's
+ * region can't be told from its endpoint.
+ */
+export function runnerEnableDeploy(row: RunnerRow, viewerOrgId: string, env: NodeJS.ProcessEnv = process.env): EnableDeployLinkDto | null {
+  if (row.orgId !== viewerOrgId || row.status !== 'active' || (row.capabilities ?? []).includes(DEPLOY_CAPABILITY)) return null;
+  return enableDeployLink({ runnerId: row.id, orgId: row.orgId, functionUrl: row.functionUrl, regions: row.regions ?? [], platformBaseUrl: env.PLATFORM_BASE_URL });
 }
 
 export function runnerDto(row: RunnerRow, viewerOrgId: string, pipelineCount = 0): RunnerDto {
@@ -75,6 +91,7 @@ export function runnerDto(row: RunnerRow, viewerOrgId: string, pipelineCount = 0
     capabilities: row.capabilities ?? [],
     shareDeploysWithTeams: row.shareDeploysWithTeams,
     pipelinePrefixes: row.pipelinePrefixes ?? [],
+    enableDeploy: runnerEnableDeploy(row, viewerOrgId),
   };
 }
 
@@ -91,6 +108,32 @@ export async function listRunners(deps: RunnerDeps, orgId: string, parentOrgId?:
       fromOrgName: names[e.runner.orgId.toLowerCase()] ?? e.runner.orgId,
     })),
   };
+}
+
+/** A Postgres unique violation (drizzle wraps the driver error as `cause`). */
+function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
+  return e?.code === '23505' || e?.cause?.code === '23505';
+}
+
+const labelTaken = (label: string) => new RunnerRouteError('RUNNER_LABEL_TAKEN',
+  `Another pipeline runner of your organization is already labelled "${label}": labels name one runner (setup-runner --label finds it by its label). Pick another label, or revoke that runner first.`,
+  { runnerLabel: label });
+
+/** Refuse 409 RUNNER_LABEL_TAKEN when another non-revoked runner of the org has `label`. */
+async function requireFreeLabel(deps: RunnerDeps, orgId: string, label: string, exceptId?: string): Promise<void> {
+  const clash = (await deps.store.listRunners([orgId])).some((r) => r.id !== exceptId && r.status !== 'revoked' && r.label === label);
+  if (clash) throw labelTaken(label);
+}
+
+/** A runner write, with the database's one-label-per-org index (a concurrent writer that won) answered as RUNNER_LABEL_TAKEN. */
+async function labelSafe<T>(label: string, write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (err) {
+    if (isUniqueViolation(err)) throw labelTaken(label);
+    throw err;
+  }
 }
 
 /** Ping a (possibly not yet stored) runner; refuses unless it answers `pong`. */
@@ -116,6 +159,7 @@ export async function registerRunner(deps: RunnerDeps, orgId: string, userId: st
   if ((await deps.store.countRunners(orgId)) >= MAX_RUNNERS_PER_ORG) {
     throw new RunnerRouteError('RUNNER_LIMIT', `An organization can register at most ${MAX_RUNNERS_PER_ORG} pipeline runners.`);
   }
+  await requireFreeLabel(deps, orgId, input.label);
   const now = new Date(deps.now());
   const draft: RunnerRow = {
     id: deps.newId(),
@@ -137,11 +181,11 @@ export async function registerRunner(deps: RunnerDeps, orgId: string, userId: st
     pipelinePrefixes: [],
     shareDeploysWithTeams: false,
   };
-  if (!url) return deps.store.insertRunner(draft);
+  if (!url) return labelSafe(input.label, () => deps.store.insertRunner(draft));
   const pong = await requirePong(deps, draft, userId);
   // The same MIN_RUNNER_VERSION bookkeeping a dispatcher ping applies.
   const version = versionPatch(draft, pong.runnerVersion, new Date(deps.now()));
-  const stored = await deps.store.insertRunner({
+  const stored = await labelSafe(input.label, () => deps.store.insertRunner({
     ...draft,
     version: pong.runnerVersion ?? null,
     regions: input.regions ?? pong.regions ?? [],
@@ -149,7 +193,7 @@ export async function registerRunner(deps: RunnerDeps, orgId: string, userId: st
     pipelinePrefixes: pong.pipelinePrefixes ?? [],
     lastDeliveryAt: new Date(deps.now()),
     ...version.patch,
-  });
+  }));
   if (version.flagged) await notifyUpdateRequired(deps, stored, pong.runnerVersion!);
   return stored;
 }
@@ -175,7 +219,11 @@ export async function updateRunner(deps: RunnerDeps, orgId: string, userId: stri
   const patch: Partial<RunnerRow> = {};
   const changed: string[] = [];
   let flaggedVersion: string | undefined;
-  if (input.label !== undefined && input.label !== runner.label) { patch.label = input.label; changed.push('label'); }
+  if (input.label !== undefined && input.label !== runner.label) {
+    await requireFreeLabel(deps, orgId, input.label, runner.id);
+    patch.label = input.label;
+    changed.push('label');
+  }
   if (input.shareWithTeams !== undefined && input.shareWithTeams !== runner.shareWithTeams) { patch.shareWithTeams = input.shareWithTeams; changed.push('shareWithTeams'); }
   // Deploys by teams ride on the runner being shared with them at all: deploys
   // through an ancestor's runner need BOTH (eligibility already requires
@@ -209,7 +257,7 @@ export async function updateRunner(deps: RunnerDeps, orgId: string, userId: stri
   if (changed.length === 0) return { runner, changed };
   // Un-sharing needs no link cleanup: a team's pipeline linked to this runner
   // no longer finds it eligible, so its next run goes through discovery.
-  const updated = (await deps.store.updateRunner(runner.id, patch)) ?? runner;
+  const updated = (await labelSafe(patch.label ?? runner.label, () => deps.store.updateRunner(runner.id, patch))) ?? runner;
   if (flaggedVersion) await notifyUpdateRequired(deps, updated, flaggedVersion);
   return { runner: updated, changed };
 }

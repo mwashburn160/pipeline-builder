@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Rocket } from 'lucide-react';
@@ -10,6 +11,8 @@ import { WarningAlert } from '@/components/ui/WarningAlert';
 import { identityMismatchText } from '@/lib/pipeline-identity-mismatch';
 import type { RegistryIdentityMismatch } from '@/lib/api/domains/pipelines';
 import { PanelLoading } from '@/components/ui/Loading';
+import { DEPLOY_PANEL_ANCHOR } from '@/lib/pipeline-deploys';
+import type { DeployStartChoice } from './DeployPipelinePanel';
 
 // Loaded on first render, as its own chunk.
 const DeployPipelinePanel = dynamic(() => import('./DeployPipelinePanel').then((mod) => mod.DeployPipelinePanel), { loading: PanelLoading });
@@ -50,10 +53,16 @@ export function registerDeploymentHref(pipelineId: string): string {
  * state right after create (never deployed); true means it has reported before,
  * so it was deployed and its registration has since gone.
  */
-export function PipelineRegistrationBanner({ pipelineId, registered, hasEvents, onRegister, className }: {
+export function PipelineRegistrationBanner({ pipelineId, registered, hasEvents, runnerCanDeploy = false, onRegister, className }: {
   pipelineId: string;
   registered: boolean;
   hasEvents?: boolean;
+  /**
+   * The page's deploy panel has a runner that can deploy this pipeline: the
+   * banner is then just "Not deployed yet — Deploy" (to the panel). Otherwise
+   * it explains the CLI alternative too.
+   */
+  runnerCanDeploy?: boolean;
   /** Open the Register deployment dialog on this page; without it, the action links to the Deployments page. */
   onRegister?: () => void;
   className?: string;
@@ -77,6 +86,16 @@ export function PipelineRegistrationBanner({ pipelineId, registered, hasEvents, 
       />
     );
   }
+  if (runnerCanDeploy) {
+    return (
+      <InfoAlert
+        className={className}
+        message={(
+          <span data-testid="not-deployed-banner"><strong>Not deployed yet</strong> — <a href={`#${DEPLOY_PANEL_ANCHOR}`} className="action-link">Deploy</a></span>
+        )}
+      />
+    );
+  }
   return (
     <InfoAlert
       className={className}
@@ -93,24 +112,37 @@ export function PipelineRegistrationBanner({ pipelineId, registered, hasEvents, 
   );
 }
 
-/** The create flows' success state: the pipeline exists, and deploying it is the next step —
- *  through a pipeline runner here, or with the CLI as the alternative. */
-export function DeployNextStep({ pipelineId, className = '' }: { pipelineId: string; className?: string }) {
+/**
+ * The create flows' success state: the pipeline exists, and deploying it is the
+ * next step — through a pipeline runner here, or (only while no runner can
+ * deploy it) with the CLI. `autoStart` is Create and deploy: the panel opens
+ * its one step-up for that runner at once, follows the deploy, and the
+ * pipeline registers when it finishes (a failure keeps the saved pipeline,
+ * with Retry / Change runner).
+ */
+export function DeployNextStep({ pipelineId, autoStart, className = '' }: { pipelineId: string; autoStart?: DeployStartChoice; className?: string }) {
+  // Unknown until the panel has read the targets: the CLI alternative shows only when none can deploy.
+  const [runnerCanDeploy, setRunnerCanDeploy] = useState<boolean | null>(null);
   return (
-    <section aria-label="Next step: deploy" className={['rounded-xl border border-default p-4 space-y-3', className].filter(Boolean).join(' ')}>
+    <section aria-label={autoStart ? 'Deploying it' : 'Next step: deploy'} className={['rounded-xl border border-default p-4 space-y-3 min-w-0', className].filter(Boolean).join(' ')}>
       <div className="flex items-center gap-2">
         <Rocket className="w-4 h-4 text-fg-muted" aria-hidden="true" />
-        <h3 className="text-sm font-semibold text-fg">Next step: deploy it</h3>
+        <h3 className="text-sm font-semibold text-fg">{autoStart ? 'Deploying it' : 'Next step: deploy it'}</h3>
       </div>
       <p className="text-sm text-fg-muted">
-        The pipeline is saved but not deployed: nothing runs, and its runs, reports and DORA metrics stay empty
-        until it is.
+        {autoStart
+          ? 'The pipeline is saved. Confirm it\'s you to start the deploy; it registers for reporting once it finishes. If the deploy fails, the pipeline stays saved — retry it or pick another runner here, or later from its page.'
+          : 'The pipeline is saved but not deployed: nothing runs, and its runs, reports and DORA metrics stay empty until it is.'}
       </p>
-      <DeployPipelinePanel pipelineId={pipelineId} />
-      <p className="text-sm text-fg-muted">Or deploy it from a machine with AWS credentials for the target account:</p>
-      <CodeBlock code={deployCommand(pipelineId)} language="bash" />
+      <DeployPipelinePanel pipelineId={pipelineId} autoStart={autoStart} onDeployability={setRunnerCanDeploy} />
+      {runnerCanDeploy === false && (
+        <>
+          <p className="text-sm text-fg-muted">Or deploy it from a machine with AWS credentials for the target account:</p>
+          <CodeBlock code={deployCommand(pipelineId)} language="bash" />
+        </>
+      )}
       <p className="text-xs text-fg-subtle">
-        Either way the deploy registers the pipeline for reporting. Run pipeline starts an already-deployed pipeline; it
+        The deploy registers the pipeline for reporting. Run pipeline starts an already-deployed pipeline; it
         does not deploy one. A pipeline deployed another way registers itself on its first pipeline event.
       </p>
       <Link href={`/dashboard/pipelines/${encodeURIComponent(pipelineId)}`} className="action-link text-sm">Open pipeline →</Link>

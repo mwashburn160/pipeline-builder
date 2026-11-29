@@ -546,7 +546,7 @@ Every route of the Pipeline, Plugin and Ask Agent services, generated from the r
 
 ### Pipeline Service — every route
 
-79 routes, from `frontend/src/generated/route-table/pipeline.json`.
+80 routes, from `frontend/src/generated/route-table/pipeline.json`.
 
 | Method | Endpoint | Requires | Meters | Audit action |
 |--------|----------|----------|--------|--------------|
@@ -595,6 +595,7 @@ Every route of the Pipeline, Plugin and Ask Agent services, generated from the r
 | `POST` | `/pipelines/bulk/delete` | `pipelines:write`; feature `bulk_operations` | `apiCalls` | `pipeline.delete` |
 | `PUT` | `/pipelines/bulk/update` | `pipelines:write`; feature `bulk_operations` | `apiCalls` | `pipeline.update`, `pipeline.remediation-upgrades.update` |
 | `GET` | `/pipelines/deleted` | `pipelines:read` | `apiCalls` | — |
+| `GET` | `/pipelines/deploy-targets` | `pipelines:write` | `apiCalls` | — |
 | `GET` | `/pipelines/find` | `pipelines:read` | `apiCalls` | — |
 | `POST` | `/pipelines/generate` | `pipelines:write`; feature `ai_generation` | `apiCalls` | `pipeline.ai.generate` |
 | `POST` | `/pipelines/generate/from-url` | `pipelines:write`; feature `ai_generation` | `apiCalls` | `pipeline.ai.generate` |

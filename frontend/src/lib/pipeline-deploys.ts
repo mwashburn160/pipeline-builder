@@ -375,3 +375,6 @@ export function keptPastPurgeCopy(
     ? 'Kept: still deployed. Purge it to remove the stack.'
     : 'Kept: still deployed. Remove its stack and deregister it, then purge it.';
 }
+
+/** The deploy panel's anchor on the pipeline page: the "Not deployed yet — Deploy" banner links here. */
+export const DEPLOY_PANEL_ANCHOR = 'deploy-pipeline';

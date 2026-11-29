@@ -246,6 +246,10 @@ export function fakeStore(): FakeStore {
     async findActiveDeploy(orgId, pipelineId) {
       return [...requests.values()].find((r) => r.orgId === orgId && r.pipelineId === pipelineId && r.action === 'deploy' && ACTIVE.includes(r.status)) ?? null;
     },
+    async lastDeployRunnerOf(orgId, userId) {
+      return [...requests.values()].filter((r) => r.orgId === orgId && r.requestedBy === userId && r.action === 'deploy' && r.runnerId)
+        .sort((a, b) => b.requestedAt!.getTime() - a.requestedAt!.getTime())[0]?.runnerId ?? null;
+    },
     async latestDeploy(orgId, pipelineId) {
       return [...requests.values()].filter((r) => r.orgId === orgId && r.pipelineId === pipelineId && r.action === 'deploy')
         .sort((a, b) => b.requestedAt!.getTime() - a.requestedAt!.getTime())[0] ?? null;

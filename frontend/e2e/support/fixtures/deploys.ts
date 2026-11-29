@@ -26,11 +26,12 @@ export const PIPELINE = {
 export const TARGETS = {
   pipelineId: PIPELINE_ID, available: true, unavailableReason: null, alreadyDeployed: false, activeRequestId: null,
   runners: [
-    { id: RUNNER_DEFAULT, label: 'default', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null },
-    { id: RUNNER_PROD, label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null },
-    { id: RUNNER_OLD, label: 'legacy', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: false, reason: 'update_required' },
+    { id: RUNNER_DEFAULT, label: 'default', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null },
+    { id: RUNNER_PROD, label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null },
+    { id: RUNNER_OLD, label: 'legacy', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: false, reason: 'update_required', enableDeploy: null },
   ],
   autoRunnerId: null,
+  lastUsedRunnerId: null,
   setupCommand: 'pipeline-manager infra setup-runner --enable-deploy',
 };
 

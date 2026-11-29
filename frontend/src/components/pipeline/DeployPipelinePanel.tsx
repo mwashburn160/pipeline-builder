@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Circle, CircleDot, Rocket, XCircle } from 'lucide-react';
 import { StepUpModal } from '@/components/admin/StepUpModal';
+import { EnableDeploysInAws, useRecheckWhileEnabling } from '@/components/pipeline/EnableDeploysInAws';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { CodeBlock } from '@/components/ui/CodeBlock';
@@ -21,7 +22,7 @@ import type { DeployRequestDto, DeployTargetsDto, QueuedDeployDto } from '@/lib/
 import { ApiError, MfaRequiredError, stepUpReplayFailed } from '@/lib/api/errors';
 import { formatError } from '@/lib/constants';
 import {
-  DEPLOY_SETUP_COMMAND, DEPLOY_STATUS_LABEL, DEPLOY_TARGET_REASON_COPY, deployFailureCopy, deployStageSteps,
+  DEPLOY_PANEL_ANCHOR, DEPLOY_SETUP_COMMAND, DEPLOY_STATUS_LABEL, DEPLOY_TARGET_REASON_COPY, deployFailureCopy, deployStageSteps,
   deployTargetLabel, isActiveDeployStatus, logHintGuidance,
 } from '@/lib/pipeline-deploys';
 import { isRunnerError, PIPELINE_RUNNERS_HREF, RUNNERS_UNAVAILABLE_COPY, runnerErrorCopy } from '@/lib/pipeline-runners';
@@ -31,6 +32,9 @@ type TargetRunner = DeployTargetsDto['runners'][number];
 
 /** What the step-up dialog will send. */
 interface DeployChoice { runnerId: string; region: string; label: string }
+
+/** A runner and region picked before the panel mounted (the create form's "Deploy with"). */
+export interface DeployStartChoice { runnerId: string; region: string }
 
 /**
  * The sentence a refused deploy write shows: a runner / deploy catalog code
@@ -72,14 +76,26 @@ function StageSteps({ deploy }: { deploy: DeployRequestDto }) {
   );
 }
 
-/** Why no eligible runner can deploy, the setup command, and where runners are managed. */
-function NoDeployableRunner({ targets }: { targets: DeployTargetsDto }) {
+/**
+ * Why no eligible runner can deploy, how to turn deploys on (the AWS console
+ * for the caller's own runners, else the setup command), and where runners are
+ * managed. Exported for the create form's "Deploy with", which shows the same
+ * state for a pipeline not created yet.
+ */
+export function NoDeployableRunner({ targets, enabling, onEnableOpened }: {
+  targets: Pick<DeployTargetsDto, 'runners' | 'setupCommand'>;
+  /** "Enable deploys in AWS" was opened (the caller re-reads the targets). */
+  enabling: boolean;
+  onEnableOpened: () => void;
+}) {
   // The setup command only helps a runner that has deploys off or is outdated
   // (or when there is none). For e.g. a prefix mismatch, deploys are already on:
   // offering `--enable-deploy` again sent operators to re-run a setup that
   // changes nothing — each runner's reason line says what to do instead.
   const setupHelps = targets.runners.length === 0
     || targets.runners.some((r) => !r.reason || r.reason === 'deploy_not_enabled' || r.reason === 'update_required');
+  // The caller's own runners with deploys off: turned on in the AWS console, no CLI needed.
+  const enableable = targets.runners.filter((r) => r.enableDeploy);
   return (
     <Callout variant="warning" title="No pipeline runner can deploy this pipeline.">
       {targets.runners.length === 0 ? (
@@ -93,9 +109,12 @@ function NoDeployableRunner({ targets }: { targets: DeployTargetsDto }) {
           ))}
         </ul>
       )}
+      {enableable.map((r) => (
+        <EnableDeploysInAws key={r.id} className="mt-2" runnerLabel={r.label} link={r.enableDeploy!} waiting={enabling} onOpened={onEnableOpened} />
+      ))}
       {setupHelps && (
         <>
-          <p className="mt-2">Turn deploys on for a runner by re-running its setup in the runner&apos;s AWS account:</p>
+          <p className="mt-2">{enableable.length > 0 ? 'Or turn deploys on' : 'Turn deploys on for a runner'} by re-running its setup in the runner&apos;s AWS account:</p>
           <CodeBlock code={targets.setupCommand || DEPLOY_SETUP_COMMAND} language="bash" />
         </>
       )}
@@ -117,10 +136,18 @@ function NoDeployableRunner({ targets }: { targets: DeployTargetsDto }) {
  * code's copy, next steps and where the build log is, with Retry / Change
  * runner when it is retryable. The latest deploy is resumed on mount.
  */
-export function DeployPipelinePanel({ pipelineId, onDeployed, className = '' }: {
+export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, autoStart, className = '' }: {
   pipelineId: string;
   /** Called once when a deploy followed here finishes deployed. */
   onDeployed?: () => void;
+  /** Whether a runner can deploy this pipeline now (reported on every targets read). */
+  onDeployability?: (canDeploy: boolean) => void;
+  /**
+   * Create and deploy: open the step-up for this runner and region at once —
+   * unless the pipeline is already registered or has a deploy running (followed
+   * instead), or the runner can no longer deploy it (the normal choice). Once.
+   */
+  autoStart?: DeployStartChoice;
   className?: string;
 }) {
   const targets = useFetch(
@@ -153,9 +180,32 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, className = '' }: 
   }, [activeId, tracker.resumed, deploy?.requestId, follow]);
 
   const deployable = useMemo(() => (t?.runners ?? []).filter((r) => r.deployable), [t]);
-  const runnerId = picked ?? soleEntry(deployable)?.id ?? null;
+  // Several: the caller's last-used runner (the server's answer) is the default.
+  const runnerId = picked ?? soleEntry(deployable)?.id ?? (deployable.some((r) => r.id === t?.lastUsedRunnerId) ? t!.lastUsedRunnerId : null);
   const selected: TargetRunner | null = deployable.find((r) => r.id === runnerId) ?? null;
   const region = selected ? (pickedRegion && selected.regions.includes(pickedRegion) ? pickedRegion : selected.regions[0] ?? null) : null;
+
+  // "Enable deploys in AWS" opened: re-read until a runner can deploy (its next health ping reports deploy:1).
+  const [enabling, setEnabling] = useState(false);
+  useRecheckWhileEnabling(enabling && !!t && deployable.length === 0, targets.refetch);
+
+  const canDeploy = !!t && t.available && !t.alreadyDeployed && deployable.length > 0;
+  const onDeployabilityRef = useRef(onDeployability);
+  useEffect(() => { onDeployabilityRef.current = onDeployability; });
+  useEffect(() => { if (t) onDeployabilityRef.current?.(canDeploy); }, [t, canDeploy]);
+
+  // Create and deploy: the one step-up, once the targets (and the latest deploy) are read.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || !t || !tracker.resumed || tracker.following) return;
+    autoStarted.current = true;
+    if (deploy || !t.available || t.alreadyDeployed || t.activeRequestId) return;
+    const r = deployable.find((x) => x.id === autoStart.runnerId);
+    if (!r || !r.regions.includes(autoStart.region)) return;
+    setPicked(r.id);
+    setPickedRegion(autoStart.region);
+    setConfirm({ runnerId: r.id, region: autoStart.region, label: deployTargetLabel(r, autoStart.region) });
+  }, [autoStart, t, tracker.resumed, tracker.following, deploy, deployable]);
 
   // A refusal of the start that names the deploy already running: follow it instead. True when handled.
   const followRunning = (e: unknown): boolean => {
@@ -272,9 +322,14 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, className = '' }: 
     const c = RUNNERS_UNAVAILABLE_COPY[t.unavailableReason ?? 'paused'];
     body = <Callout variant="warning" title={c.title}>{c.body}</Callout>;
   } else if (t.alreadyDeployed) {
-    body = <Callout variant="info">This pipeline is already deployed.</Callout>;
+    body = (
+      <Callout variant="info">
+        This pipeline is already deployed.{' '}
+        <Link href={`/dashboard/pipelines/${encodeURIComponent(pipelineId)}`} className="action-link">Open pipeline</Link>
+      </Callout>
+    );
   } else if (deployable.length === 0) {
-    body = <NoDeployableRunner targets={t} />;
+    body = <NoDeployableRunner targets={t} enabling={enabling} onEnableOpened={() => setEnabling(true)} />;
   } else {
     // The button names the runner and region; the dialog also names a sharing org.
     const label = selected && region ? `${selected.label} (${region})` : null;
@@ -320,7 +375,7 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, className = '' }: 
   }
 
   return (
-    <div className={['space-y-2', className].filter(Boolean).join(' ')} data-testid="deploy-pipeline-panel">
+    <div id={DEPLOY_PANEL_ANCHOR} tabIndex={-1} className={['space-y-2 scroll-mt-6 outline-none', className].filter(Boolean).join(' ')} data-testid="deploy-pipeline-panel">
       <h2 className="text-sm font-semibold text-fg">Deploy through a pipeline runner</h2>
       {/* A followed deploy that could not be read even once: there is nothing else to show it on. */}
       {!deploy && tracker.lost != null && <Callout variant="warning">{lostMessage(tracker.lost)}</Callout>}

@@ -64,7 +64,7 @@ test('create a pipeline through the form builder', async ({ page }) => {
   await dialog.getByRole('button', { name: '+ Add Stage' }).click();
   await dialog.getByLabel('Stage name *').fill('Deploy');
   await dialog.getByLabel('Step plugin Name *').fill('cdk-deploy');
-  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create only', exact: true }).click();
 
   await expect.poll(() => api.calls('POST /api/pipelines').length).toBe(1);
   const body = api.call('POST /api/pipelines').json as Record<string, any>;
@@ -86,7 +86,7 @@ test('an uploaded config without an organization is created with the org identit
   await expect(dialog.getByText(/pipelines here are named after "acme"/)).toBeVisible();
   const { organization: _omitted, ...withoutOrg } = PROPS;
   await dialog.getByLabel('Pipeline Props (JSON)').fill(JSON.stringify(withoutOrg));
-  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create only', exact: true }).click();
   await expect.poll(() => api.calls('POST /api/pipelines').length).toBe(1);
   expect(api.call('POST /api/pipelines').json).toMatchObject({ project: 'web', organization: 'acme', props: { organization: 'acme' } });
   expect(api.pageErrors).toEqual([]);
@@ -104,7 +104,7 @@ test('a step-up refusal prompts for the password and replays the write', async (
   const dialog = page.getByRole('dialog', { name: 'Create pipeline' });
   await dialog.getByRole('tab', { name: 'Upload' }).click();
   await dialog.getByLabel('Pipeline Props (JSON)').fill(JSON.stringify(PROPS));
-  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create only', exact: true }).click();
 
   const stepUp = page.getByRole('dialog', { name: "Confirm it's you" });
   await expect(stepUp).toBeVisible();

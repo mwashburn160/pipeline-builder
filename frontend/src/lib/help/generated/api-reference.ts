@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: b095b5973ecabfbbee6557eba561f005c55e26f8a7613c66e014f8ab349af373
+// SOURCE-SHA256: 2ac1619bc34b8aadb11e7b718dbc94355ea989e4c56cbcb1415a19e4cdef1807
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -2097,7 +2097,7 @@ export const apiReferenceTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "79 routes, from frontend/src/generated/route-table/pipeline.json."
+          "content": "80 routes, from frontend/src/generated/route-table/pipeline.json."
         },
         {
           "type": "table",
@@ -2421,6 +2421,13 @@ export const apiReferenceTopic: HelpTopic = {
               "GET",
               "/pipelines/deleted",
               "pipelines:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/pipelines/deploy-targets",
+              "pipelines:write",
               "apiCalls",
               "—"
             ],

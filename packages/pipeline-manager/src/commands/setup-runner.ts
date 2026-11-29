@@ -72,17 +72,16 @@ import { LambdaClient, UpdateFunctionCodeCommand, waitUntilFunctionUpdatedV2 } f
 import { DescribeSecretCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import {
-  RUNNER_ERRORS, runnerJwksPath, type RunnerErrorCode, type RunnerHealth, type RunnerOutcome, type RunnerSigningKeyDto,
-  type RunnersUnavailableReason, type RunnerStatus,
+  cdkBootstrapCommand, DEPLOY_BUILD_TIMEOUT_MINUTES, MIN_CDK_BOOTSTRAP_VERSION, registryPullCredentialCommand, RUNNER_ERRORS, RUNNER_LABEL_MESSAGE, RUNNER_LABEL_PATTERN, RUNNER_STACK_PREFIX, runnerJwksPath, runnerStackName,
+  type RunnerErrorCode, type RunnerHealth, type RunnerOutcome, type RunnerSigningKeyDto, type RunnersUnavailableReason, type RunnerStatus,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import { DEPLOY_BUILD_TIMEOUT_MINUTES } from '@pipeline-builder/api-core/pipeline-runners';
 import { Command } from 'commander';
 import { buildBootstrapCommand } from './bootstrap.js';
 import { buildStepUpProvider, chooseStepUp } from './store-token.js';
 import { APP_VERSION, EVENTS_STACK_NAME } from '../config/cli.constants.js';
 import { auditLog } from '../utils/audit-log.js';
 import { applyAwsProfile, resolveDeployRegion } from '../utils/aws-env.js';
-import { bootstrapCommandHint, MIN_CDK_BOOTSTRAP_VERSION, readBootstrapVersion } from '../utils/cdk-bootstrap.js';
+import { readBootstrapVersion } from '../utils/cdk-bootstrap.js';
 import { executeCdkShellCommand } from '../utils/cdk-utils.js';
 import { createAuthenticatedClientAsync, printCommandHeader, printSslWarning, withProfileOption, withSslOptions } from '../utils/command-utils.js';
 import { getApiConfig } from '../utils/config-loader.js';
@@ -93,7 +92,7 @@ import { registryOverrideFromBaseUrl } from '../utils/registry.js';
 import { apiRefusal, extractListPage, unwrapData } from '../utils/response-utils.js';
 import {
   buildRunnerTemplate, CDK_BOOTSTRAP_ROLE_KINDS, DEFAULT_CDK_QUALIFIER, DEFAULT_DEPLOY_CONCURRENCY, DEFAULT_WAF_RATE_LIMIT, pipelineActionResources,
-  RUNNER_LABEL_TAG, RUNNER_PIPELINE_ACTIONS, RUNNER_STACK_PREFIX, runnerFunctionName, runnerStackName, runnerStackParameters,
+  RUNNER_LABEL_TAG, RUNNER_PIPELINE_ACTIONS, runnerFunctionName, runnerStackParameters,
   WAF_RATE_LIMIT_MAX, WAF_RATE_LIMIT_MIN, DEPLOY_TIMEOUT_MAX_MINUTES,
 } from '../utils/runner-template.js';
 import { resolveOrganizationId, STEP_UP_HEADER, type StepUpProvider } from '../utils/service-account.js';
@@ -183,7 +182,6 @@ export interface RunnerPlan {
   deploy?: RunnerDeployPlan;
 }
 
-const LABEL_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const REGION_RE = /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/;
 const PREFIX_RE = /^[A-Za-z0-9._@-]{1,80}$/;
 const IPV4_CIDR_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}\/(3[0-2]|[12]?\d)$/;
@@ -194,7 +192,7 @@ const csv = (v: string | undefined): string[] => (v ?? '').split(',').map((s) =>
 /** Validate the flags into a plan. Throws ValidationError naming the flag. */
 export function planRunner(input: RunnerPlanInput): RunnerPlan {
   const label = (input.label ?? 'default').trim().toLowerCase();
-  if (!LABEL_RE.test(label)) throw new ValidationError(`--label "${input.label}" must be 1-32 lowercase letters, digits or '-'`, 'label');
+  if (!RUNNER_LABEL_PATTERN.test(label)) throw new ValidationError(`--label "${input.label}" ${RUNNER_LABEL_MESSAGE}`, 'label');
   if (!REGION_RE.test(input.region)) throw new ValidationError(`--region "${input.region}" is not an AWS region`, 'region');
   const regions = input.regions ? csv(input.regions) : [input.region];
   if (regions.length === 0) throw new ValidationError('--regions needs at least one region', 'regions');
@@ -858,7 +856,7 @@ async function checkDeploySetup(plan: RunnerPlan, d: RunnerDeployPlan, deps: Set
   if (!(await deps.secretExists(secretName, plan.region))) {
     throw new ValidationError(
       `--enable-deploy needs your organization's registry pull credential ${secretName} in ${plan.region}: the deploy build pulls the pipeline's cdk-synth image with it. `
-      + `Store it first: pipeline-manager infra store-token --scope registry:push --region ${plan.region}`, 'enable-deploy');
+      + `Store it first: ${registryPullCredentialCommand(plan.region)}`, 'enable-deploy');
   }
   const state = async (region: string): Promise<RegionBootstrap> => {
     const v = await deps.bootstrapVersion(region, d.qualifier);
@@ -875,7 +873,7 @@ async function checkDeploySetup(plan: RunnerPlan, d: RunnerDeployPlan, deps: Set
   }
   const bad = Object.entries(bootstrap).filter(([, s]) => s === 'missing' || s === 'outdated');
   if (bad.length > 0) {
-    const what = bad.map(([r, s]) => `${r} (${s === 'missing' ? `no CDK bootstrap with qualifier ${d.qualifier}` : `bootstrap older than version ${MIN_CDK_BOOTSTRAP_VERSION}`}): ${bootstrapCommandHint(r, d.qualifier)}`).join('; ');
+    const what = bad.map(([r, s]) => `${r} (${s === 'missing' ? `no CDK bootstrap with qualifier ${d.qualifier}` : `bootstrap older than version ${MIN_CDK_BOOTSTRAP_VERSION}`}): ${cdkBootstrapCommand(r, d.qualifier)}`).join('; ');
     const msg = `Deploys through this runner need a current CDK bootstrap in every region it deploys to. Not ready: ${what}. (Or re-run with --bootstrap.)`;
     if (d.requireBootstrap) throw new ValidationError(msg, 'require-bootstrap');
     deps.warn(`${msg} Deploys into those regions fail with CDK_NOT_BOOTSTRAPPED / CDK_BOOTSTRAP_OUTDATED until then.`);

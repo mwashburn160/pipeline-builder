@@ -118,7 +118,7 @@ describe('dashboard home — member', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Upload' }));
     fireEvent.change(screen.getByLabelText('Pipeline Props (JSON)'), { target: { value: JSON.stringify(PROPS) } });
     const readsBefore = apiFn('getExecutionCount').mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(apiFn('createPipeline')).toHaveBeenCalledTimes(1));
     expect(at(apiFn('createPipeline').mock.calls, 0)[0]).toMatchObject({ project: 'web', organization: 'acme', props: PROPS, visibility: 'org' });
     await waitFor(() => expect(screen.queryByLabelText('Pipeline Props (JSON)')).not.toBeInTheDocument());
@@ -128,14 +128,19 @@ describe('dashboard home — member', () => {
   // A created pipeline is only a config: nothing runs or reports until it is
   // deployed. The success state says so, with the exact command, instead of
   // closing on a list that just grew by one.
-  it('a successful create shows the next step: the deploy command for the new pipeline', async () => {
+  it('a successful create shows the next step: with no runner that can deploy it, the deploy command for the new pipeline', async () => {
+    apiFn('getDeployTargets').mockResolvedValue({ success: true, data: {
+      pipelineId: 'new', available: true, unavailableReason: null, alreadyDeployed: false, activeRequestId: null, runners: [],
+      autoRunnerId: null, lastUsedRunnerId: null, setupCommand: 'pipeline-manager infra setup-runner --enable-deploy',
+    } });
+    apiFn('getLatestPipelineDeploy').mockResolvedValue({ success: true, data: null });
     render(<DashboardPage />);
     fireEvent.click(await screen.findByRole('button', { name: /Upload config/ }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Upload' }));
     fireEvent.change(screen.getByLabelText('Pipeline Props (JSON)'), { target: { value: JSON.stringify(PROPS) } });
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     expect(await screen.findByText('Next step: deploy it')).toBeInTheDocument();
-    expect(screen.getByText('pipeline-manager pipeline deploy --id new')).toBeInTheDocument();
+    expect(await screen.findByText('pipeline-manager pipeline deploy --id new')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Open pipeline/ })).toHaveAttribute('href', '/dashboard/pipelines/new');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByText('Next step: deploy it')).not.toBeInTheDocument());
@@ -147,7 +152,7 @@ describe('dashboard home — member', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Create manually/ }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Upload' }));
     fireEvent.change(screen.getByLabelText('Pipeline Props (JSON)'), { target: { value: JSON.stringify(PROPS) } });
-    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     expect(await screen.findByText(/Quota exceeded/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   });

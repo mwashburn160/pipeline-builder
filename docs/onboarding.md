@@ -349,9 +349,12 @@ remove one with `pipeline-manager infra setup-runner --delete`.
 **Let the dashboard deploy new pipelines (optional).** Add `--enable-deploy` to
 `setup-runner` (after `infra store-token --scope registry:push --region <stack-region>`
 and `infra bootstrap` in each allowlisted region, or pass `--bootstrap`) and the runner can also deploy a
-never-deployed pipeline into its account: the create flow's **Next step: deploy
-it** and a new pipeline's page then offer **Deploy to *runner* (*region*)**
-behind a step-up, with no AWS credentials on your machine. What a deploy may
+never-deployed pipeline into its account: the create form's **Create and deploy**
+(its **Deploy with** shows the runner) and a new pipeline's page then offer
+**Deploy to *runner* (*region*)** behind a step-up, with no AWS credentials on
+your machine. No CLI at hand? A runner without deploys shows **Enable deploys in
+AWS**, which opens its stack's Update page in the CloudFormation console with
+`EnableDeploy=true` and the checklist to finish first. What a deploy may
 create is limited by the account's CDK bootstrap execution policy. Full detail:
 [Deploying a pipeline through a runner](aws-deployment.md#deploying-a-pipeline-through-a-runner).
 

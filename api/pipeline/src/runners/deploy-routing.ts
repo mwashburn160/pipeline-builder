@@ -26,8 +26,10 @@
 import { createLogger, errorMessage } from '@pipeline-builder/api-core';
 import {
   DEPLOY_JOB_PROTOCOL_VERSION, DEPLOY_SETUP_COMMAND, pipelineNameMatchesPrefixes, runnerSupportsAction,
-  type DeployStartBody, type DeployTargetReason, type DeployTargetRunnerDto, type DeployTargetsDto, type QueuedDeployDto,
+  type DeployStartBody, type DeployTargetReason, type DeployTargetRunnerDto, type DeployTargetsBaseDto, type DeployTargetsDto,
+  type NewPipelineDeployTargetsDto, type QueuedDeployDto,
 } from '@pipeline-builder/api-core/pipeline-runners';
+import { runnerEnableDeploy } from './admin.js';
 import { newDeployRow } from './deploys.js';
 import type { RunnerDeps } from './deps.js';
 import { updateGraceExpired } from './lifecycle.js';
@@ -63,16 +65,18 @@ function deployBlocker(deps: RunnerDeps, entry: EligibleRunner, pipelineName: st
   return null;
 }
 
-/** The deploy-targets listing for the pipeline (names of other orgs from the hierarchy client). */
-export async function deployTargets(deps: RunnerDeps, facts: Omit<DeployPipelineFacts, 'toolchain'>): Promise<DeployTargetsDto> {
-  const base = { pipelineId: facts.pipelineId, alreadyDeployed: facts.registered, setupCommand: DEPLOY_SETUP_COMMAND };
+/** The eligible runners for `pipelineName`, each judged, with the caller's last-used one (names of other orgs from the hierarchy client). */
+async function judgeTargets(
+  deps: RunnerDeps, facts: { orgId: string; parentOrgId?: string; pipelineName: string }, userId: string,
+): Promise<DeployTargetsBaseDto> {
+  const base = { setupCommand: DEPLOY_SETUP_COMMAND };
   const avail = await deps.runnersAvailable();
   if (!avail.available) {
-    return { ...base, available: false, unavailableReason: avail.reason ?? null, activeRequestId: null, runners: [], autoRunnerId: null };
+    return { ...base, available: false, unavailableReason: avail.reason ?? null, runners: [], autoRunnerId: null, lastUsedRunnerId: null };
   }
-  const [eligible, active] = await Promise.all([
+  const [eligible, lastUsed] = await Promise.all([
     eligibleRunners(deps, facts.orgId, facts.parentOrgId),
-    deps.store.findActiveDeploy(facts.orgId, facts.pipelineId),
+    deps.store.lastDeployRunnerOf(facts.orgId, userId),
   ]);
   const foreign = [...new Set(eligible.filter((e) => e.depth > 0).map((e) => e.runner.orgId))];
   const names = foreign.length > 0 ? await deps.hierarchy.names(foreign) : {};
@@ -86,6 +90,7 @@ export async function deployTargets(deps: RunnerDeps, facts: Omit<DeployPipeline
       regions: e.runner.regions ?? [],
       deployable: reason === null,
       reason,
+      enableDeploy: reason === 'deploy_not_enabled' && e.depth === 0 ? runnerEnableDeploy(e.runner, facts.orgId) : null,
     };
   });
   const deployable = runners.filter((r) => r.deployable);
@@ -93,10 +98,31 @@ export async function deployTargets(deps: RunnerDeps, facts: Omit<DeployPipeline
     ...base,
     available: true,
     unavailableReason: null,
-    activeRequestId: active?.id ?? null,
     runners,
     autoRunnerId: deployable.length === 1 ? deployable[0]!.id : null,
+    lastUsedRunnerId: deployable.find((r) => r.id === lastUsed)?.id ?? null,
   };
+}
+
+/** The deploy-targets listing for the pipeline. */
+export async function deployTargets(deps: RunnerDeps, facts: Omit<DeployPipelineFacts, 'toolchain'>, userId: string): Promise<DeployTargetsDto> {
+  const [judged, active] = await Promise.all([
+    judgeTargets(deps, facts, userId),
+    deps.store.findActiveDeploy(facts.orgId, facts.pipelineId),
+  ]);
+  return {
+    ...judged,
+    pipelineId: facts.pipelineId,
+    alreadyDeployed: facts.registered,
+    activeRequestId: judged.available ? (active?.id ?? null) : null,
+  };
+}
+
+/** The deploy-targets listing for a pipeline not created yet, named `pipelineName`. */
+export async function newPipelineDeployTargets(
+  deps: RunnerDeps, facts: { orgId: string; parentOrgId?: string; pipelineName: string }, userId: string,
+): Promise<NewPipelineDeployTargetsDto> {
+  return { ...(await judgeTargets(deps, facts, userId)), pipelineName: facts.pipelineName };
 }
 
 /** The reused answer for the pipeline's active deploy. */

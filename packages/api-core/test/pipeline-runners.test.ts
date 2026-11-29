@@ -270,3 +270,55 @@ describe('deploy-job protocol metadata (a toolchain release records it from its 
       expect(catalog.deployJobProtocolFromMetadata(metadata)).toBeNull();
     });
 });
+
+describe('runner labels and the enable-deploys console link', () => {
+  it('one label rule: 1-32 lowercase letters, digits or \'-\', starting with a letter or digit', () => {
+    for (const ok of ['default', 'prod-1', 'a', 'a'.repeat(32), '1st']) expect(catalog.runnerLabelError(ok)).toBeNull();
+    for (const bad of ['', 'Test', 'has space', 'a'.repeat(33), '-lead', 'prod_1']) {
+      expect(catalog.runnerLabelError(bad)).toBe(`label "${bad}" ${catalog.RUNNER_LABEL_MESSAGE}`);
+    }
+    expect(catalog.RUNNER_LABEL_MAX_LENGTH).toBe(32);
+  });
+
+  it('the stack region comes from the runner endpoint (Function URL or API Gateway); anything else is unknown', () => {
+    expect(catalog.runnerStackRegion('https://abc123.lambda-url.us-east-1.on.aws/')).toBe('us-east-1');
+    expect(catalog.runnerStackRegion('https://abc.execute-api.us-gov-west-1.amazonaws.com/prod/run')).toBe('us-gov-west-1');
+    expect(catalog.runnerStackRegion('https://abc.execute-api.cn-north-1.amazonaws.com.cn/prod')).toBe('cn-north-1');
+    for (const u of [null, undefined, '', 'http://abc123.lambda-url.us-east-1.on.aws/', 'https://runner.example.com/', 'https://a.lambda-url.us-east-1.on.aws.evil.com/']) {
+      expect(catalog.runnerStackRegion(u)).toBeNull();
+    }
+  });
+
+  it('the console URL opens Update stack for the runner stack in its region with the enable-deploy parameters', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const url = catalog.enableDeployConsoleUrl({ runnerId: id, region: 'eu-west-1', orgId: 'org1', registryPullHost: 'pb.example.com' });
+    const [origin, hash] = url.split('#');
+    expect(origin).toBe('https://eu-west-1.console.aws.amazon.com/cloudformation/home?region=eu-west-1');
+    const q = new URLSearchParams(hash!.split('?')[1]);
+    expect(hash!.startsWith('/stacks/update/template?')).toBe(true);
+    expect(Object.fromEntries(q)).toEqual({
+      stackId: `pipeline-builder-runner-${id}`,
+      param_EnableDeploy: 'true',
+      param_RegistryPullHost: 'pb.example.com',
+      param_RegistryCredentialSecretName: 'pipeline-builder/org1/registry-push',
+    });
+    expect(catalog.enableDeployConsoleUrl({ runnerId: id, region: 'us-gov-east-1', orgId: 'o', registryPullHost: 'h' }))
+      .toMatch(/^https:\/\/console\.amazonaws-us-gov\.com\/cloudformation\/home\?region=us-gov-east-1#/);
+  });
+
+  it('enableDeployLink needs a stack region and a platform URL; the registry pull host keeps a non-default port', () => {
+    const base = { runnerId: 'r', orgId: 'o', functionUrl: 'https://x.lambda-url.us-east-1.on.aws/', regions: ['us-east-1', 'us-west-2'] };
+    expect(catalog.enableDeployLink({ ...base, platformBaseUrl: 'https://pb.example.com:8443' })).toMatchObject({
+      region: 'us-east-1',
+      parameters: { RegistryPullHost: 'pb.example.com:8443' },
+      bootstrapRegions: ['us-east-1', 'us-west-2'],
+      registrySecretName: 'pipeline-builder/o/registry-push',
+    });
+    expect(catalog.enableDeployLink({ ...base, platformBaseUrl: 'https://pb.example.com/' })!.parameters.RegistryPullHost).toBe('pb.example.com');
+    expect(catalog.enableDeployLink({ ...base, platformBaseUrl: undefined })).toBeNull();
+    expect(catalog.enableDeployLink({ ...base, functionUrl: null, platformBaseUrl: 'https://pb' })).toBeNull();
+    expect(catalog.enableDeployLink({ ...base, functionUrl: null, regions: ['eu-west-1'], platformBaseUrl: 'https://pb' })!.region).toBe('eu-west-1');
+    expect(catalog.cdkBootstrapCommand('eu-west-1')).toBe('pipeline-manager infra bootstrap --region eu-west-1');
+    expect(catalog.registryPullCredentialCommand('eu-west-1')).toBe('pipeline-manager infra store-token --scope registry:push --region eu-west-1');
+  });
+});

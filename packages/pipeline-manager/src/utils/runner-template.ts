@@ -121,20 +121,8 @@ export interface RunnerDeployParams {
   permissionsBoundaryArn?: string;
 }
 
-/** Every runner stack's name starts with this (setup-runner lists the account's stacks by it). */
-export const RUNNER_STACK_PREFIX = 'pipeline-builder-runner-';
-
-/** The stack tag that carries the runner's label (display only: the stack is named by the runner id). */
+/** The stack tag that carries the runner's label (display only: the stack is named by the runner id, api-core `runnerStackName`). */
 export const RUNNER_LABEL_TAG = 'pb.runner-label';
-
-/**
- * CloudFormation stack name for a runner: `pipeline-builder-runner-<runnerId>`.
- * Named by the runner id, not its label, so two organizations' runners in one
- * AWS account never collide; the label rides along as {@link RUNNER_LABEL_TAG}.
- */
-export function runnerStackName(runnerId: string): string {
-  return `${RUNNER_STACK_PREFIX}${runnerId}`;
-}
 
 /** Name suffix on the role/function/API/log group (`pipeline-builder-runner-<runnerId>`). */
 export function runnerNameSuffix(runnerId: string): string {

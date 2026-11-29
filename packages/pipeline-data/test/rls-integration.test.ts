@@ -667,7 +667,7 @@ describe('pipeline runner tables — own org only (no system-org read carve-out)
     await expect(req(ORG_A, 'undeploying', 'undeploy')).resolves.toBeTruthy();
     await expect(req(ORG_A, 'undeployed', 'undeploy')).resolves.toBeTruthy();
     // Runner columns default to nothing.
-    await expect(db.query("INSERT INTO pipeline_runners (org_id, label) VALUES ('o', 'x') RETURNING capabilities, pipeline_prefixes, share_deploys_with_teams"))
+    await expect(db.query("INSERT INTO pipeline_runners (org_id, label) VALUES ('o', 'defaults') RETURNING capabilities, pipeline_prefixes, share_deploys_with_teams"))
       .resolves.toMatchObject({ rows: [{ capabilities: [], pipeline_prefixes: [], share_deploys_with_teams: false }] });
 
     const deploy = (org: string, requestId: string) => db.query(

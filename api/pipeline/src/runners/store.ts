@@ -132,6 +132,8 @@ export interface RunnerStore {
   findActiveDeploy(orgId: string, pipelineId: string): Promise<RunRequestRow | null>;
   /** The pipeline's most recent deploy request (any status). */
   latestDeploy(orgId: string, pipelineId: string): Promise<RunRequestRow | null>;
+  /** The runner of `userId`'s most recent deploy request in the org (any pipeline, any status), or null. */
+  lastDeployRunnerOf(orgId: string, userId: string): Promise<string | null>;
   /** Active deploys on a runner (MAX_ACTIVE_DEPLOYS_PER_RUNNER). */
   countActiveDeploys(runnerId: string): Promise<number>;
   /** In-progress (deploying|undeploying) requests whose poll or deadline is due. */
@@ -268,6 +270,9 @@ export function createDrizzleRunnerStore(): RunnerStore {
     latestDeploy: (orgId, pipelineId) => elevated(async (tx) => (await tx.select().from(Q)
       .where(and(eq(Q.orgId, orgId), eq(Q.pipelineId, pipelineId), eq(Q.action, 'deploy')))
       .orderBy(desc(Q.requestedAt), desc(Q.id)).limit(1))[0] ?? null),
+    lastDeployRunnerOf: (orgId, userId) => elevated(async (tx) => (await tx.select({ runnerId: Q.runnerId }).from(Q)
+      .where(and(eq(Q.orgId, orgId), eq(Q.requestedBy, userId), eq(Q.action, 'deploy'), isNotNull(Q.runnerId)))
+      .orderBy(desc(Q.requestedAt), desc(Q.id)).limit(1))[0]?.runnerId ?? null),
     countActiveDeploys: (runnerId) => elevated(async (tx) => (await tx.select({ n: sql<number>`count(*)::int` }).from(Q)
       .where(and(eq(Q.runnerId, runnerId), eq(Q.action, 'deploy'), inArray(Q.status, [...ACTIVE_DEPLOY_STATUSES]))))[0]?.n ?? 0),
     listDeploysDue: (now, limit) => elevated(async (tx) => (tx.select({ request: Q, deploy: D }).from(Q)

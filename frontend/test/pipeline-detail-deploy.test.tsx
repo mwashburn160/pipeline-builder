@@ -32,10 +32,12 @@ jest.mock('@/components/pipeline/PipelineContextCard', () => ({ __esModule: true
 // The panel has its own suite (deploy-pipeline-panel): here it is mounted, and finishes on a click.
 jest.mock('@/components/pipeline/DeployPipelinePanel', () => ({
   __esModule: true,
-  DeployPipelinePanel: ({ pipelineId, onDeployed }: { pipelineId: string; onDeployed?: () => void }) => (
+  DeployPipelinePanel: ({ pipelineId, onDeployed, onDeployability }: { pipelineId: string; onDeployed?: () => void; onDeployability?: (v: boolean) => void }) => (
     <div data-testid="deploy-panel">
       deploy-panel:{pipelineId}
       <button type="button" onClick={() => onDeployed?.()}>finish deploy</button>
+      <button type="button" onClick={() => onDeployability?.(true)}>a runner can deploy</button>
+      <button type="button" onClick={() => onDeployability?.(false)}>no runner can deploy</button>
     </div>
   ),
 }));
@@ -92,10 +94,21 @@ beforeEach(() => {
 });
 
 describe('deploying a never-deployed pipeline from its page', () => {
-  it('shows the deploy panel under the banner, which keeps the CLI command', async () => {
+  it('shows the deploy panel under the banner; the banner offers the CLI command while no runner is known to deploy it', async () => {
     render(<PipelineDetailPage />);
     expect(await screen.findByTestId('deploy-panel')).toHaveTextContent('deploy-panel:p1');
     expect(screen.getByText(/Not deployed yet/).closest('div')).toHaveTextContent('pipeline-manager pipeline deploy --id p1');
+    fireEvent.click(screen.getByRole('button', { name: 'no runner can deploy' }));
+    expect(screen.getByText(/Not deployed yet/).closest('div')).toHaveTextContent('pipeline-manager pipeline deploy --id p1');
+  });
+
+  it('a deploy-capable runner: the banner is just "Not deployed yet — Deploy" (no CLI command), Deploy going to the panel', async () => {
+    render(<PipelineDetailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'a runner can deploy' }));
+    const banner = screen.getByTestId('not-deployed-banner');
+    expect(banner).toHaveTextContent(/^Not deployed yet — Deploy$/);
+    expect(banner).not.toHaveTextContent('pipeline-manager');
+    expect(within(banner).getByRole('link', { name: 'Deploy' })).toHaveAttribute('href', '#deploy-pipeline');
   });
 
   it('a finished deploy reloads the pipeline', async () => {

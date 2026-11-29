@@ -35,7 +35,8 @@ export {
 export const pipelineRunner = pgTable('pipeline_runners', {
   id: uuid('id').primaryKey().defaultRandom(),
   orgId: varchar('org_id', { length: 255 }).notNull(),
-  label: varchar('label', { length: 100 }).notNull(),
+  /** api-core `RUNNER_LABEL_PATTERN` (the CLI's --label); unique per org among non-revoked runners. */
+  label: varchar('label', { length: 32 }).notNull(),
   /** Null while `pending` (registered, stack not deployed yet). */
   functionUrl: text('function_url'),
   shareWithTeams: boolean('share_with_teams').notNull().default(true),
@@ -62,6 +63,7 @@ export const pipelineRunner = pgTable('pipeline_runners', {
   shareDeploysWithTeams: boolean('share_deploys_with_teams').notNull().default(false),
 }, (table) => ({
   orgIdx: index('pipeline_runners_org_idx').on(table.orgId, table.status),
+  orgLabelUq: uniqueIndex('pipeline_runners_org_label_uq').on(table.orgId, table.label).where(sql`status <> 'revoked'`),
 }));
 
 /**
