@@ -5,7 +5,7 @@ import { useCallback, useState, useId } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { ModalFooter } from '@/components/ui/ModalFooter';
 import { Input } from '@/components/ui/Input';
-import { api, ApiError } from '@/lib/api';
+import api, { ApiError } from '@/lib/api';
 import type { RegistryStorageUsage } from '@/lib/api/domains/registry';
 import { fmtNum, formatBytes, formatDateTime } from '@/lib/format';
 

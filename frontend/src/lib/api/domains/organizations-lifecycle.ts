@@ -136,7 +136,7 @@ export function organizationLifecycleApi(core: ApiCore) {
 }
 
 /** One member of the roster embedded in `GET /organization/:id`. */
-export interface OrganizationRosterMember {
+interface OrganizationRosterMember {
   _id: string;
   username?: string;
   email?: string;

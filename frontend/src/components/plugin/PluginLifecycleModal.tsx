@@ -16,14 +16,14 @@ import { TOOLCHAIN_CONSOLE_HREF } from '@/lib/toolchain-console';
 import { isManagedToolchainVersion, type PluginLifecycleAction } from './plugin-lifecycle';
 
 /** Max length of a deprecation message / yank reason (server: 500). */
-export const LIFECYCLE_TEXT_MAX = 500;
+const LIFECYCLE_TEXT_MAX = 500;
 
 /**
  * Why a managed toolchain version (`pipeline-bootstrap`, `cdk-synth`) offers no
  * default / deprecate / yank / delete controls: its releases are managed as a
  * pair in the Toolchain console, and the plugin routes refuse them.
  */
-export const TOOLCHAIN_MANAGED_NOTE = 'This is a managed toolchain plugin. Its releases (default, deprecate, yank and delete) are managed in the Toolchain console.';
+const TOOLCHAIN_MANAGED_NOTE = 'This is a managed toolchain plugin. Its releases (default, deprecate, yank and delete) are managed in the Toolchain console.';
 
 /**
  * {@link TOOLCHAIN_MANAGED_NOTE}, with "Toolchain console" a link for those who

@@ -12,7 +12,7 @@ import { RetryError } from '@/components/ui/RetryError';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { useFetch } from '@/hooks/useFetch';
 import { AccessDenied } from '@/components/ui/AccessDenied';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { downloadCsv, datedFilename } from '@/lib/csv-export';
 import { CheckCircle2, Download } from 'lucide-react';
 import { formatError } from '@/lib/constants';

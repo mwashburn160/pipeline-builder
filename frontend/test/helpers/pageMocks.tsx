@@ -26,7 +26,6 @@
 import { jest } from '@jest/globals';
 import type { AnyFn } from './mock-fn';
 import type { ReactNode } from 'react';
-import { createElement, Fragment } from 'react';
 
 // `jest` comes from `@jest/globals` — a real, self-typed module — so this helper
 // type-checks anywhere, including under `next build` (which checks non-test

@@ -17,7 +17,7 @@ import type { HelpTopic, HelpSection, ContentBlock } from './types';
 /** Where a match was found, best-first. Drives both ranking and the UI label. */
 export type MatchField = 'title' | 'description' | 'section' | 'body';
 
-export interface SectionMatch {
+interface SectionMatch {
   section: HelpSection;
   /** A short excerpt of the section text centred on the first hit. */
   snippet: string;
@@ -72,12 +72,12 @@ export function sectionText(section: HelpSection): string {
  * characters. Folding both sides removes the punctuation disagreement; the term
  * matching below removes the word-order one.
  */
-export function normalizeText(s: string): string {
+function normalizeText(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 /** The query as distinct terms, in order. An empty query yields no terms. */
-export function queryTerms(query: string): string[] {
+function queryTerms(query: string): string[] {
   const n = normalizeText(query);
   return n ? n.split(' ') : [];
 }

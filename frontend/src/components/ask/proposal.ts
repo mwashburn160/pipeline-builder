@@ -51,7 +51,7 @@ export type ProposalKind =
   | 'compliance-exemption-request';
 
 /** Where a change proposal commits, as the tool declares it (mirrors `CommitTarget`). */
-export interface CommitTarget {
+interface CommitTarget {
   service?: string;
   method?: string;
   /** Route template; this is what selects the typed client the browser calls. */
@@ -318,7 +318,7 @@ export function orgSettingsReview(p: Proposal): OrgSettingsReview {
 }
 
 /** The allowlist's changes, as rows the shared diff view renders. */
-export function orgSettingsRows(changes: readonly OrgSettingChange[]): DiffRow[] {
+function orgSettingsRows(changes: readonly OrgSettingChange[]): DiffRow[] {
   return changes.map((c) => {
     // Defence in depth: the allowlist admits no secret, so this can only fire if
     // one is ever added by mistake — and then it is shown as presence and

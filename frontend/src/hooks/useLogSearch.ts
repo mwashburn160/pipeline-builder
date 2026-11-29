@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { LogQueryParams, LogSearchResponse, LogVolumeResponse } from '@/types/logs';
 import { useObservabilityResource } from './useObservabilityResource';
 

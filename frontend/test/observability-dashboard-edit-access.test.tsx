@@ -35,7 +35,7 @@ let mockDashboard: unknown = {};
 const updateDashboard = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: {
+  default: {
     getDashboard: () => Promise.resolve({ data: { dashboard: mockDashboard } }),
     observabilityCatalog: () => Promise.resolve({ data: { entries: [] } }),
     observabilityQueryBatch: () => Promise.resolve({ data: { results: {} } }),

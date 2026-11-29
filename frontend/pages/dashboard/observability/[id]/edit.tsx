@@ -23,7 +23,7 @@ import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import { RetryError } from '@/components/ui/RetryError';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { DashboardWithPanels, CatalogEntry, DashboardWrite } from '@/types/observability';
 import type { LayoutPanelInput } from '@/components/observability/DashboardLayoutGrid';
 import { canEditDashboard } from '@/components/observability/dashboard-access';

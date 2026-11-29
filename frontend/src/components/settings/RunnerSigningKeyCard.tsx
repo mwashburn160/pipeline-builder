@@ -38,7 +38,7 @@ export function isKeyWrite(p: { kind: string }): p is KeyWrite {
 }
 
 /** A local clock time, e.g. "9:42 AM" (the full date in the tooltip). */
-export function localTime(iso: string | null | undefined): string {
+function localTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
@@ -79,7 +79,7 @@ interface KeyWriteSpec<K extends KeyWriteKind> {
   toast: (p: Extract<KeyWrite, { kind: K }>, parentOrgName?: string) => string;
 }
 
-export const KEY_WRITES: { [K in KeyWriteKind]: KeyWriteSpec<K> } = {
+const KEY_WRITES: { [K in KeyWriteKind]: KeyWriteSpec<K> } = {
   'key-generate': {
     send: (_p, t) => api.generateRunnerSigningKey(t),
     title: () => 'Generate a signing key?',
@@ -196,7 +196,7 @@ function KeyLine({ label, k, testId, children }: { label: string; k: RunnerSigni
 }
 
 /** Whether the card is in a state the server will move on its own (it then refetches). */
-export function signingKeyInProgress(k: RunnerSigningKeyDto | null | undefined): boolean {
+function signingKeyInProgress(k: RunnerSigningKeyDto | null | undefined): boolean {
   if (!k) return false;
   return k.rotation !== 'none' || !!k.transition || (k.inheritedFrom?.rotation ?? 'none') !== 'none';
 }

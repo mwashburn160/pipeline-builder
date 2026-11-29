@@ -90,7 +90,7 @@ const COMPARATOR = /^(>=|<=|>|<|=)?\s*v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0
 const SPEC = /^[\^~]?v?\d+(?:\.(?:\d+|x|\*))?(?:\.(?:\d+|x|\*))?(?:-[0-9A-Za-z.-]+)?$/;
 const VULN_ID = /^[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9._:-]{1,60}$/;
 /** The server's cap on ids per advisory. */
-export const ADVISORY_MAX_IDS = 50;
+const ADVISORY_MAX_IDS = 50;
 
 /** Whether `v` is a full semver version. */
 export function isSemverVersion(v: string): boolean {

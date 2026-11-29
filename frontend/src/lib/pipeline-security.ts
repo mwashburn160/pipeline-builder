@@ -8,7 +8,7 @@
  */
 
 import { localDay } from './local-day';
-import type { ExposureTriageBody, PipelineBuildImage, PipelineExposureView, PipelineSecurity } from './api/pipeline-security-types';
+import type { ExposureTriageBody, PipelineExposureView, PipelineSecurity } from './api/pipeline-security-types';
 import { SEVERITY_LABELS, asVulnSeverity, sortBySeverity } from './plugin-vulns';
 
 /**

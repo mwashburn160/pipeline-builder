@@ -20,7 +20,6 @@ const configResponse: { data?: { enabled?: boolean; provider?: string } } = {
 jest.mock('@/lib/api/session-client', () => jest.requireMock('@/lib/api'));
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: { getBillingConfig: () => Promise.resolve(configResponse) },
   default: { getBillingConfig: () => Promise.resolve(configResponse) },
 }));
 

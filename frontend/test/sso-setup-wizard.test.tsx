@@ -42,10 +42,10 @@ jest.mock('@/lib/api', () => {
     completeSsoTest: jest.fn<AnyFn>(),
     importIdpMetadata: jest.fn<AnyFn>(),
   };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 type SsoApiMethod = 'getOwnOrgIdpSpInfo' | 'listOrgDomains' | 'putOwnOrgIdpConfig' | 'patchOwnOrgIdpConfig' | 'startSsoTest' | 'completeSsoTest' | 'importIdpMetadata';
-const api = jest.requireMock<Record<string, unknown>>('@/lib/api').api as Record<SsoApiMethod, jest.Mock<AnyFn>>;
+const api = jest.requireMock<Record<string, unknown>>('@/lib/api').default as Record<SsoApiMethod, jest.Mock<AnyFn>>;
 jest.mock('@/components/admin/StepUpModal', () => ({
   __esModule: true,
   StepUpModal: ({ onConfirmed, onClose }: { onConfirmed: (t: string) => void; onClose: () => void }) => (

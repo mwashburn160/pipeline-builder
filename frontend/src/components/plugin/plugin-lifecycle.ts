@@ -13,12 +13,12 @@ import type { PluginSummary } from '@/lib/api/domains/plugins';
 export type PluginLifecycleAction = 'deprecate' | 'undeprecate' | 'yank' | 'unyank';
 
 /** Whether a version is yanked (the timestamp is authoritative). */
-export function isYanked(p: Pick<PluginSummary, 'yankedAt'>): boolean {
+function isYanked(p: Pick<PluginSummary, 'yankedAt'>): boolean {
   return Boolean(p.yankedAt);
 }
 
 /** Whether a version is deprecated (the timestamp is authoritative). */
-export function isDeprecated(p: Pick<PluginSummary, 'deprecatedAt'>): boolean {
+function isDeprecated(p: Pick<PluginSummary, 'deprecatedAt'>): boolean {
   return Boolean(p.deprecatedAt);
 }
 

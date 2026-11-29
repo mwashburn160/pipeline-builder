@@ -17,7 +17,7 @@ import { ObservabilityHealthProvider, useObservabilityHealth } from '../src/hook
 const observabilityQueryBatch = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: { observabilityQueryBatch: (...a: unknown[]) => observabilityQueryBatch(...a) },
+  default: { observabilityQueryBatch: (...a: unknown[]) => observabilityQueryBatch(...a) },
 }));
 
 let visibility: DocumentVisibilityState = 'visible';

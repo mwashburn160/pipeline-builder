@@ -31,7 +31,7 @@ import { RemediationOffNotice } from './RemediationOffNotice';
 const RETRYABLE = new Set(['failed', 'needs_owner', 'needs_review']);
 
 /** A published fix whose rollout start the sweep gave up on: Retry starts that rollout again (the same route). */
-export const rolloutStartGivenUp = (r: Pick<PluginRemediationDto, 'stage' | 'error'>): boolean =>
+const rolloutStartGivenUp = (r: Pick<PluginRemediationDto, 'stage' | 'error'>): boolean =>
   r.stage === 'published' && r.error === REMEDIATION_ROLLOUT_START_FAILED;
 
 /** The stage as a badge, in the shared status colours. */
@@ -45,7 +45,7 @@ export function RemediationStageBadge({ stage }: { stage: PluginRemediationDto['
  * remediation stored. Text only: the patch never carries source beyond the
  * named packages' lines or the one overlay layer.
  */
-export function PatchDiffView({ patch }: { patch: string }) {
+function PatchDiffView({ patch }: { patch: string }) {
   const lines = patch.replace(/\n$/, '').split('\n');
   return (
     <pre className="mt-1 max-h-72 overflow-auto rounded-md border border-default bg-surface-muted p-2 text-xs leading-5" data-testid="remediation-patch">
@@ -63,13 +63,13 @@ export function PatchDiffView({ patch }: { patch: string }) {
 type PendingAction = 'approve' | 'reject' | 'retry' | null;
 
 /** The reject route's `reason` cap (api-core `PluginRemediationDecisionSchema`). */
-export const REJECT_REASON_MAX = 1000;
+const REJECT_REASON_MAX = 1000;
 
 /** The decision and retry routes answer 503 while the operator has remediation turned off (PLUGIN_REMEDIATION_ENABLED=false). */
 export const isRemediationOperatorOff = (err: unknown): boolean => err instanceof ApiError && err.statusCode === 503;
 
 /** Approve and retry answer 409 PLUGIN_REMEDIATION_MODE_OFF while the organization's own remediation mode is off. */
-export const isRemediationModeOff = (err: unknown): boolean => err instanceof ApiError && err.code === 'PLUGIN_REMEDIATION_MODE_OFF';
+const isRemediationModeOff = (err: unknown): boolean => err instanceof ApiError && err.code === 'PLUGIN_REMEDIATION_MODE_OFF';
 
 /**
  * One remediation: its stage, the fix version once published, the findings it

@@ -20,12 +20,12 @@ export type ReportCadence = 'weekly' | 'monthly' | 'quarterly';
 /** The manager-facing templates. */
 export type ReportTemplate = 'weekly_delivery' | 'monthly_health' | 'quarterly_review';
 /** A run's lifecycle. Nothing reaches a manager before `published`. */
-export type ReportRunStatus = 'drafting' | 'ready_for_review' | 'published' | 'failed';
+type ReportRunStatus = 'drafting' | 'ready_for_review' | 'published' | 'failed';
 /** Why a definition stopped running — the lead sees this, so it names the fix. */
-export type ReportPauseReason = 'entitlement' | 'owner_inactive' | 'permission_lost';
+type ReportPauseReason = 'entitlement' | 'owner_inactive' | 'permission_lost';
 
 /** What a definition reports on. */
-export interface ReportScope {
+interface ReportScope {
   kind: 'org' | 'projects' | 'rollup';
   projects?: string[];
 }
@@ -117,7 +117,7 @@ export interface ComposedSection {
 }
 
 /** A data-quality caveat attached to the whole snapshot. */
-export interface DataQualityNote {
+interface DataQualityNote {
   code: 'missing_deploy_tag' | 'missing_commit_data' | 'low_sample' | 'insufficient_sample' | 'section_failed' | 'section_locked' | 'rule_unavailable';
   message: string;
   sectionId?: string;

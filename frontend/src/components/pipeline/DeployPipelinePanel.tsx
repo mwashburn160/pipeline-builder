@@ -79,10 +79,9 @@ function StageSteps({ deploy }: { deploy: DeployRequestDto }) {
 /**
  * Why no eligible runner can deploy, how to turn deploys on (the AWS console
  * for the caller's own runners, else the setup command), and where runners are
- * managed. Exported for the create form's "Deploy with", which shows the same
- * state for a pipeline not created yet.
+ * managed.
  */
-export function NoDeployableRunner({ targets, enabling, onEnableOpened }: {
+function NoDeployableRunner({ targets, enabling, onEnableOpened }: {
   targets: Pick<DeployTargetsDto, 'runners' | 'setupCommand'>;
   /** "Enable deploys in AWS" was opened (the caller re-reads the targets). */
   enabling: boolean;

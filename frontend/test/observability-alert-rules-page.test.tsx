@@ -21,7 +21,7 @@ const listAlertRules = jest.fn<AnyFn>();
 const getMaterializedAlertRules = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: {
+  default: {
     listAlertRules: (...a: unknown[]) => listAlertRules(...a),
     getMaterializedAlertRules: (...a: unknown[]) => getMaterializedAlertRules(...a),
   },

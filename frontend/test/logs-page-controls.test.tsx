@@ -47,7 +47,7 @@ jest.mock('@/lib/api', () => {
     logExport: (...a: unknown[]) => logExport(...a),
     listOrganizations: async () => ({ data: { organizations: [{ id: 'a'.repeat(24), name: 'Acme' }] } }),
   };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 const triggerBlobDownload = jest.fn<AnyFn>();
 jest.mock('@/lib/download', () => ({ __esModule: true, triggerBlobDownload: (...a: unknown[]) => triggerBlobDownload(...a) }));

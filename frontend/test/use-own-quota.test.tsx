@@ -11,7 +11,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 const mockApi = { getOwnQuotas: jest.fn<AnyFn>() };
-jest.mock('@/lib/api', () => ({ __esModule: true, default: mockApi, api: mockApi }));
+jest.mock('@/lib/api', () => ({ __esModule: true, default: mockApi }));
 
 import { useOwnQuota } from '../src/hooks/useOwnQuota';
 

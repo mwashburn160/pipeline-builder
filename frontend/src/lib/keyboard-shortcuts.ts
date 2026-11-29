@@ -13,7 +13,7 @@
 
 import { useSyncExternalStore } from 'react';
 
-export interface Shortcut {
+interface Shortcut {
   /** Alternatives, each one key combination ("⌘K", "Ctrl+K"). */
   keys: string[];
   description: string;
@@ -36,7 +36,7 @@ export const GLOBAL_SHORTCUTS: ShortcutGroup = {
 };
 
 /** The registry console's own keys (pages/dashboard/registry.tsx binds them). */
-export const REGISTRY_SHORTCUTS: ShortcutGroup = {
+const REGISTRY_SHORTCUTS: ShortcutGroup = {
   title: 'Registry',
   shortcuts: [
     { keys: ['j'], description: 'Move repository selection down' },

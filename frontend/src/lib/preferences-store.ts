@@ -36,7 +36,7 @@ export const DEFAULT_ECOSYSTEM_NOTIFICATION_PREFS: NotificationPrefs['ecosystem'
   moderationDigestEmail: true,
 };
 
-export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
+const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   muteQuotaWarnings: false,
   ecosystem: DEFAULT_ECOSYSTEM_NOTIFICATION_PREFS,
 };

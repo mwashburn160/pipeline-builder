@@ -35,7 +35,7 @@ const COLUMNS: Column<OrgRow>[] = [
 ];
 
 /** The CSV columns, in order. */
-export const ADOPTION_CSV_HEADERS = ['releaseVersion', 'orgId', 'orgName', 'pipelines', 'pinned', 'orgDefault'] as const;
+const ADOPTION_CSV_HEADERS = ['releaseVersion', 'orgId', 'orgName', 'pipelines', 'pinned', 'orgDefault'] as const;
 
 /**
  * Adoption: pipelines on a release across all orgs, from deployed

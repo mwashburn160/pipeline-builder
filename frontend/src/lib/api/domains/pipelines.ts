@@ -3,10 +3,10 @@
 
 import type {
   DeletedPipelineDeploymentDto, DeployRequestDto, DeployStartBody, DeployTargetsDto, NewPipelineDeployTargetsDto, QueuedDeployDto,
-  InheritedPipelineRunnerDto, PipelineRunnerDto, PipelineRunnersListDto, QueuedRunRequestDto, RegisterRunnersDto, RunnerDeliveriesDto,
+  PipelineRunnerDto, PipelineRunnersListDto, QueuedRunRequestDto, RegisterRunnersDto, RunnerDeliveriesDto,
   RunnerLinkStatus,
-  RunnerHealth, RunnerKeyMode, RunnerKeyRotationState, RunnerKeyStatusRow, RunnerLinkDto, RunnerSigningKeyDto,
-  RunnerSigningKeySummary, RunnerStatus, RunRequestAction, RunRequestStatus,
+  RunnerKeyMode, RunnerKeyRotationState, RunnerKeyStatusRow, RunnerLinkDto, RunnerSigningKeyDto,
+  RunRequestAction, RunRequestStatus,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import type { PipelineRemediationElection } from '@pipeline-builder/api-core/plugin-scan';
 import type { ApiCore } from '../core';
@@ -65,7 +65,7 @@ export interface BulkCreateResult {
  * pipeline registers itself on its first pipeline event.
  */
 /** The CodePipeline and stack names a deployment carries. */
-export interface DeployedNames { pipelineName: string; stackName: string }
+interface DeployedNames { pipelineName: string; stackName: string }
 
 /**
  * A deployment recorded under names other than the ones the pipeline derives
@@ -102,33 +102,23 @@ export interface PipelineDeployment {
 
 // -- Pipeline runners (the only way a pipeline is started or stopped) ----------
 
-/** Delivery health: `unreachable` after failed health pings or deliveries in a
- *  row (a ping every minute; a success resumes delivery). */
-export type PipelineRunnerHealth = RunnerHealth;
-/** `pending`: registered but setup not finished (the ping has not answered yet). */
-export type PipelineRunnerStatus = RunnerStatus;
-
 /** A runner Lambda in a customer AWS account, pushed to by the platform at its
  *  Function URL (or API Gateway URL). Never carries an account number. Carries
  *  its own JWKS URL (the keys it verifies requests with) and how many
  *  pipelines are linked to it. */
 export type PipelineRunner = PipelineRunnerDto;
 
-/** A parent org's runner shared with this team — read-only here, and signed
- *  with the parent's key. */
-export type InheritedPipelineRunner = InheritedPipelineRunnerDto;
-
 /** `GET /pipelines/runners`. `available: false` = runners are unavailable on
  *  this deployment right now (paused, or secret encryption not set up). */
 export type PipelineRunnersDto = PipelineRunnersListDto;
 
-export type { RunnerSigningKeyDto, RunnerSigningKeySummary, RunnerLinkDto, RunnerKeyStatusRow, RunnerDeliveriesDto };
+export type { RunnerSigningKeyDto, RunnerLinkDto, RunnerKeyStatusRow, RunnerDeliveriesDto };
 
 /** `shareDeploysWithTeams`: teams the runner is shared with may also DEPLOY through it (needs `shareWithTeams`). */
 export type PipelineRunnerUpdate = { label?: string; shareWithTeams?: boolean; shareDeploysWithTeams?: boolean; functionUrl?: string };
 
 // -- Deploying a never-deployed pipeline through a pipeline runner --
-export type { DeletedPipelineDeploymentDto, DeployRequestDto, DeployStartBody, DeployTargetsDto, NewPipelineDeployTargetsDto, QueuedDeployDto };
+export type { DeployRequestDto, DeployStartBody, DeployTargetsDto, NewPipelineDeployTargetsDto, QueuedDeployDto };
 export type { RegisterRunnersDto, RunnerLinkStatus };
 
 /** A Recently deleted pipeline row: `deployment` says what a purge does to its stack (null = never registered). */

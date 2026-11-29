@@ -8,8 +8,8 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { Badge } from '@/components/ui/Badge';
 import { useFeatureGate } from '@/hooks/useFeatureGate';
 
-export const SSO_SETTINGS_HREF = '/dashboard/settings/sso';
-export const INCIDENT_REPORTING_HREF = '/dashboard/settings/incident-reporting';
+const SSO_SETTINGS_HREF = '/dashboard/settings/sso';
+const INCIDENT_REPORTING_HREF = '/dashboard/settings/incident-reporting';
 
 interface Row {
   href: string;

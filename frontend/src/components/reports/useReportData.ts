@@ -108,9 +108,9 @@ function browserTimeZone(): string {
 
 /**
  * Resolve the bucketing from the org's stakeholder-report policy: its default
- * timezone/week start when set, else the browser's zone. Pure, for the tests.
+ * timezone/week start when set, else the browser's zone.
  */
-export function resolveBucketing(
+function resolveBucketing(
   policy: { defaultTimezone?: string | null; defaultWeekStart?: string | null } | null | undefined,
   browserTz: string = browserTimeZone(),
 ): ReportBucketing {

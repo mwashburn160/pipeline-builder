@@ -26,7 +26,7 @@ import { CodeBlock } from '@/components/ui/CodeBlock';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { DeleteConfirmModal } from '@/components/ui/DeleteConfirmModal';
 import { RecentlyDeletedPanel } from '@/components/RecentlyDeletedPanel';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { AlertRule, AlertRuleWrite } from '@/types/observability';
 import { formatError } from '@/lib/constants';
 import { ALERT_SEVERITY_IDS, ALERT_SEVERITY_META, BUILT_IN_ALERT_RULES, alertSeverityMeta } from '@/lib/alerting';

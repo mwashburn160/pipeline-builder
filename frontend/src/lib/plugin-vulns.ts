@@ -194,7 +194,7 @@ export function describeFinding(f: Pick<VulnFinding, 'id' | 'package' | 'package
 // ---------------------------------------------------------------------------
 
 /** The scan-gate failure codes a plugin build can end with. */
-export type ScanGateCode = 'IMAGE_SCAN_UNAVAILABLE' | 'PLUGIN_VULN_GATE';
+type ScanGateCode = 'IMAGE_SCAN_UNAVAILABLE' | 'PLUGIN_VULN_GATE';
 
 const SCAN_GATE_CODES: readonly ScanGateCode[] = ['IMAGE_SCAN_UNAVAILABLE', 'PLUGIN_VULN_GATE'];
 
@@ -214,7 +214,7 @@ const SCAN_GATE_CODES: readonly ScanGateCode[] = ['IMAGE_SCAN_UNAVAILABLE', 'PLU
  * is best-effort after the fact — so a branch for it here would be dead code
  * pretending to be a disposition.
  */
-export type BuildCapacityCode = 'BUILD_SLOT_TIMEOUT';
+type BuildCapacityCode = 'BUILD_SLOT_TIMEOUT';
 
 /** A build failure explained for a person. */
 export interface BuildFailureInfo {
@@ -318,7 +318,7 @@ export function asVulnSeverity(v: unknown): VulnSeverity {
 }
 
 /** Rank of a grade, `ok` lowest. */
-export function gradeRank(g: VulnGrade): number {
+function gradeRank(g: VulnGrade): number {
   return g === 'ok' ? -1 : VULN_SEVERITIES.indexOf(g);
 }
 
@@ -342,17 +342,17 @@ export interface LookupWarning {
 }
 
 /** The lookup warning for a version a rescan flagged (gated Criticals over the platform floor). */
-export const VULN_FLAGGED = 'VULN_FLAGGED';
+const VULN_FLAGGED = 'VULN_FLAGGED';
 /** A finding on the CISA Known Exploited Vulnerabilities list. */
-export const VULN_KEV = 'VULN_KEV';
+const VULN_KEV = 'VULN_KEV';
 /** Critical findings that already have a fix. */
-export const VULN_CRITICAL_FIXABLE = 'VULN_CRITICAL_FIXABLE';
+const VULN_CRITICAL_FIXABLE = 'VULN_CRITICAL_FIXABLE';
 /** Fixable High findings (a `warning` over the org's `warnFixableHigh`, else `info`). */
-export const VULN_HIGH_FIXABLE = 'VULN_HIGH_FIXABLE';
+const VULN_HIGH_FIXABLE = 'VULN_HIGH_FIXABLE';
 /** The pipeline accepted these findings until a date (downgraded to info). */
-export const VULN_ACCEPTED = 'VULN_ACCEPTED';
+const VULN_ACCEPTED = 'VULN_ACCEPTED';
 /** The pin keeps the pipeline on a flagged version; `suggestedVersion` is the way out. */
-export const VULN_UPGRADE_AVAILABLE = 'VULN_UPGRADE_AVAILABLE';
+const VULN_UPGRADE_AVAILABLE = 'VULN_UPGRADE_AVAILABLE';
 
 // ---------------------------------------------------------------------------
 // Scan freshness and the new lookup outcomes
@@ -374,13 +374,13 @@ export function scanAgeHours(scannedAt: string | null | undefined, now: number =
 }
 
 /** The lookup warning for a version that was stored without any scan. */
-export const UNSCANNED = 'UNSCANNED';
+const UNSCANNED = 'UNSCANNED';
 /** The lookup warning for a version whose last scan is older than the stale window. */
-export const SCAN_STALE = 'SCAN_STALE';
+const SCAN_STALE = 'SCAN_STALE';
 /** The lookup warning for a version an org compliance vulnerability rule objects to. */
-export const COMPLIANCE_VULN_RULE = 'COMPLIANCE_VULN_RULE';
+const COMPLIANCE_VULN_RULE = 'COMPLIANCE_VULN_RULE';
 /** The lookup warning when the compliance check could not be reached. */
-export const COMPLIANCE_UNAVAILABLE = 'COMPLIANCE_UNAVAILABLE';
+const COMPLIANCE_UNAVAILABLE = 'COMPLIANCE_UNAVAILABLE';
 
 /** Every vulnerability warning code the editor previews (tie-break order within a severity). */
 export const VULN_LOOKUP_WARNING_CODES: readonly string[] = [

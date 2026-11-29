@@ -21,7 +21,7 @@ import { RetryError } from '@/components/ui/RetryError';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { useFetch } from '@/hooks/useFetch';
 import { AccessDenied } from '@/components/ui/AccessDenied';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { formatError } from '@/lib/constants';
 
 /** Name of the seeded dashboard we redirect to. Matches the seeder in

@@ -1,4 +1,4 @@
-export interface SegmentedFilterOption<V extends string> {
+interface SegmentedFilterOption<V extends string> {
   value: V;
   label: string;
   /** Optional count suffix, rendered as " (N)". */

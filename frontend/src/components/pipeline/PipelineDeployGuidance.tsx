@@ -38,12 +38,12 @@ const DeployPipelinePanel = dynamic(() => import('./DeployPipelinePanel').then((
  */
 
 /** The CLI command that deploys (and registers) a pipeline. */
-export function deployCommand(pipelineId: string): string {
+function deployCommand(pipelineId: string): string {
   return `pipeline-manager pipeline deploy --id ${pipelineId}`;
 }
 
 /** Where the Deployments page opens its Register deployment form for one pipeline. */
-export function registerDeploymentHref(pipelineId: string): string {
+function registerDeploymentHref(pipelineId: string): string {
   return `/dashboard/deployments?register=${encodeURIComponent(pipelineId)}`;
 }
 

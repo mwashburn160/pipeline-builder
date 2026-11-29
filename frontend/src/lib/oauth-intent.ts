@@ -15,7 +15,7 @@
  * invite flow while leaving login working.
  */
 
-import { api } from './api';
+import api from './api';
 import { DEFAULT_POST_SIGN_IN_PATH, sanitizeReturnPath } from './return-to';
 
 /** sessionStorage key holding the pending {@link OAuthIntent}. */

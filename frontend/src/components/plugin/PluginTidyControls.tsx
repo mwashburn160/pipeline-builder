@@ -14,12 +14,12 @@ const DAY = (iso?: string | null) => (iso ? iso.slice(0, 10) : '—');
 const STALE_STATES = new Set(['warn', 'warn_queued', 'warned', 'deactivate', 'deactivated', 'retire']);
 
 /** The versions of `name` tidying is acting on (stale, deactivated or due for deletion). */
-export function staleVersionsOf(name: string, view: TidyPreviewView | null): TidyVersionEntry[] {
+function staleVersionsOf(name: string, view: TidyPreviewView | null): TidyVersionEntry[] {
   return (view?.report?.versions ?? []).filter((v) => v.name === name && STALE_STATES.has(v.state));
 }
 
 /** "Stale" with the date tidying deactivates (or deactivated) it. */
-export function StaleBadge({ entry }: { entry: TidyVersionEntry }) {
+function StaleBadge({ entry }: { entry: TidyVersionEntry }) {
   const deactivated = entry.state === 'deactivated' || entry.state === 'retire';
   const label = deactivated
     ? `Stale — deactivated, deleted on ${DAY(entry.retireAt)}`

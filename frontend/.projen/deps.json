@@ -91,11 +91,6 @@
       "type": "build"
     },
     {
-      "name": "autoprefixer",
-      "version": "10.6.2",
-      "type": "build"
-    },
-    {
       "name": "eslint-import-resolver-typescript",
       "type": "build"
     },
@@ -136,6 +131,11 @@
     {
       "name": "jest",
       "version": "30.5.2",
+      "type": "build"
+    },
+    {
+      "name": "knip",
+      "version": "6.44.2",
       "type": "build"
     },
     {

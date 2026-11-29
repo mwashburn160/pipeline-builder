@@ -165,7 +165,7 @@ export function SupplyChainPanel({ listing }: { listing: ListingDetail }) {
   );
 }
 
-export function AdvisoryList({ listing }: { listing: ListingDetail }) {
+function AdvisoryList({ listing }: { listing: ListingDetail }) {
   return (
     <ul className="space-y-2">
       {listing.advisories.map((a) => (

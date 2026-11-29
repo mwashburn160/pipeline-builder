@@ -56,7 +56,7 @@ jest.mock('@/lib/api', () => {
   const api = new Proxy({}, {
     get: (_t, name: string) => mockApi[name] ?? (() => Promise.resolve({ success: true, data: {} })),
   });
-  return { __esModule: true, default: api, api, ApiError: class extends Error {} };
+  return { __esModule: true, default: api, ApiError: class extends Error {} };
 });
 
 const root = (over: Partial<UserOrgMembership> = {}): UserOrgMembership => ({

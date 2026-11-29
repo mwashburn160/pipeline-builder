@@ -19,7 +19,7 @@ import { triggerBlobDownload } from '@/lib/download';
 import { formatDateTime } from '@/lib/format';
 
 /** The plugins page's advisory search, pre-filled with one advisory id. */
-export function advisorySearchHref(advisoryId: string): string {
+function advisorySearchHref(advisoryId: string): string {
   return `/dashboard/plugins?tab=security&section=vulnerabilities&advisory=${encodeURIComponent(advisoryId)}`;
 }
 

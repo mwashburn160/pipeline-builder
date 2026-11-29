@@ -27,7 +27,7 @@ const SetupGuideDialog = dynamic(() => import('./SetupGuideDialog').then((mod) =
  * - Not a read-only impersonation (it can't write the dismissal), and not an
  *   enrolment-limited session (it may only finish enrolling a factor).
  */
-export function mayOfferSetupGuide(user: Pick<User, 'organizationId' | 'permissions'> | null | undefined): boolean {
+function mayOfferSetupGuide(user: Pick<User, 'organizationId' | 'permissions'> | null | undefined): boolean {
   if (!user?.organizationId) return false;
   if (isSystemOrgActive(user)) return false;
   if (!user.permissions?.includes('org_settings:write')) return false;

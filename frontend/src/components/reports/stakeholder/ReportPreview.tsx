@@ -20,7 +20,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Eye, FileText } from 'lucide-react';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { ReportSnapshot } from '@/lib/api/domains/stakeholder-reports';
 import { useFormState } from '@/hooks/useFormState';
 import { Button } from '@/components/ui/Button';

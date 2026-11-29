@@ -138,6 +138,16 @@
         }
       ]
     },
+    "knip": {
+      "name": "knip",
+      "description": "Fail on unused files, exports, types and dependencies (config: knip.json)",
+      "steps": [
+        {
+          "exec": "knip --no-progress",
+          "receiveArgs": true
+        }
+      ]
+    },
     "lint:fix": {
       "name": "lint:fix",
       "description": "Run eslint with --fix (local only — CI runs `eslint` without it)",
@@ -245,6 +255,9 @@
         },
         {
           "spawn": "eslint"
+        },
+        {
+          "spawn": "knip"
         }
       ]
     },

@@ -41,7 +41,7 @@ import type { IngestHealthResponse } from '@/lib/api/domains/reporting';
  */
 export const INGEST_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
-export type IngestState = 'never' | 'flowing' | 'stale' | 'dropping';
+type IngestState = 'never' | 'flowing' | 'stale' | 'dropping';
 
 export interface IngestStatus {
   state: IngestState;

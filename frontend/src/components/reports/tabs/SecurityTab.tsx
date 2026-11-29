@@ -36,7 +36,7 @@ const periodLabel = (p: string) => p.replace(/ 00:00:00$/, '');
  * The locked state, matching the DORA upsell: same lock, same CTA, same billing
  * highlight. Nothing behind it is real data.
  */
-export function SecurityUpsell() {
+function SecurityUpsell() {
   const meta = FEATURE_METADATA.advanced_reporting;
   return (
     <div>

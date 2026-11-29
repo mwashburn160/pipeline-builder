@@ -37,7 +37,7 @@ const periodLabel = (p: string) => p.replace(/ 00:00:00$/, '');
 const NEW_DATA_NOTE = 'This is collected for runs after this release; earlier runs are not included.';
 
 /** The locked state, matching the DORA upsell: same lock, same CTA, same billing highlight. */
-export function FlowUpsell({ title, labels, children }: { title: string; labels: string[]; children: React.ReactNode }) {
+function FlowUpsell({ title, labels, children }: { title: string; labels: string[]; children: React.ReactNode }) {
   const meta = FEATURE_METADATA.advanced_reporting;
   return (
     <div>

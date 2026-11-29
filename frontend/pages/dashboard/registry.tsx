@@ -26,7 +26,7 @@ import { useImageTags, invalidateImageTags } from '@/hooks/useImageTags';
 import { useImageDetail } from '@/hooks/useImageDetail';
 import { usePolling } from '@/hooks/usePolling';
 import { useTagsWithMetadata } from '@/hooks/useTagsWithMetadata';
-import { api, ApiError } from '@/lib/api';
+import api, { ApiError } from '@/lib/api';
 import { useUnmountedRef } from '@/hooks/useUnmountedRef';
 
 type HealthState = 'checking' | 'ok' | 'error';

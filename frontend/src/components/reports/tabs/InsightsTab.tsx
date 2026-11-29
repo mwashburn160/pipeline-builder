@@ -258,7 +258,7 @@ function SectionBody({ section }: { section: InsightSection }) {
 // ─── Upsell (non-entitled) ─────────────────────────────
 
 /** The locked teaser, in the same shape as the DORA upsell. No fetch fires behind it. */
-export function InsightsUpsell() {
+function InsightsUpsell() {
   const meta = FEATURE_METADATA.advanced_reporting;
   return (
     <div>

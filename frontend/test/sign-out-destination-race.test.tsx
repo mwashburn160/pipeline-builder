@@ -52,7 +52,7 @@ class ApiError extends Error {
 }
 // The shell's hooks read the session client — the same object as `api`.
 jest.mock('@/lib/api/session-client', () => jest.requireMock('@/lib/api'));
-jest.mock('@/lib/api', () => ({ __esModule: true, default: mockApi, api: mockApi, ApiError }));
+jest.mock('@/lib/api', () => ({ __esModule: true, default: mockApi, ApiError }));
 
 jest.mock('@/components/landing/LandingPage', () => ({ __esModule: true, default: () => null }));
 jest.mock('next/head', () => require('./helpers/pageMocks').headModule());

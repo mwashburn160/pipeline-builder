@@ -17,13 +17,10 @@ import type {
 } from '@pipeline-builder/api-core/plugin-scan';
 
 export type {
-  GrypePackageType, LibraryUpgradeLevel, LibraryUpgradeRequirement, PipelineRemediationElection,
-  PipelineRemediationUpgradeState, PluginBatchActionResult, PluginDeleteAllResult, PluginDeletePreview,
-  PluginDeleteSkip, PluginDeleteSkipReason, PluginRemediationDto, PluginRemediationMode, PluginRemediationOutcome,
-  PluginRemediationRollout, PluginRemediationSettings, PluginRemediationStage, RemediationClearedFinding,
-  RemediationFixMethod, RemediationProposeReason, RemediationRemainingFinding, RemediationRemainingReason,
-  RemediationRolloutSummary, RemediationRolloutWave, RemediationSeverity, ResolvedRemediationRollout,
-  TeamRemediationRollout,
+  LibraryUpgradeLevel, PipelineRemediationElection,
+  PluginBatchActionResult, PluginDeletePreview,
+  PluginDeleteSkip, PluginDeleteSkipReason, PluginRemediationDto,
+  PluginRemediationSettings, PluginRemediationStage,
 } from '@pipeline-builder/api-core/plugin-scan';
 
 /** `GET /plugins/remediations` (one page, newest first). */

@@ -20,7 +20,7 @@ import api from '@/lib/api';
 import type { AiCallerType, AiReportFeature, AiUsageInterval, AiUsageReport, AiUsageReportParams } from '@/types/ai-usage';
 
 /** Feature labels — keyed by the server's catalog, so a new key fails to compile here. */
-export const AI_FEATURE_LABEL: Record<AiReportFeature, string> = {
+const AI_FEATURE_LABEL: Record<AiReportFeature, string> = {
   ask: 'Ask (how-to answers)',
   agent: 'Ask agent',
   'agent-tool': 'Ask agent tools',

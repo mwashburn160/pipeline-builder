@@ -8,7 +8,7 @@ import { CopyButton } from '@/components/ui/CopyButton';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
-import { api, ApiError, ConflictError } from '@/lib/api';
+import api, { ApiError, ConflictError } from '@/lib/api';
 import { useMutation } from '@/hooks/useMutation';
 import { invalidateImageTags } from '@/hooks/useImageTags';
 import { useCopyToClipboard, type CopyState } from '@/hooks/useCopyToClipboard';

@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Callout } from '@/components/ui/Callout';
 import type { ApproverStanding, VerifiedCheckId, VerifiedEligibility } from '@/types/ecosystem';
 
-export const VERIFIED_CHECK_LABELS: Record<VerifiedCheckId, string> = {
+const VERIFIED_CHECK_LABELS: Record<VerifiedCheckId, string> = {
   plan: 'Plan',
   domain: 'Verified domain',
   owner_mfa: 'Owner MFA',

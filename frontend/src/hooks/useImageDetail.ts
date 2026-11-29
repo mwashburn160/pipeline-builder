@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { IMAGE_MEDIA_TYPES, INDEX_MEDIA_TYPES } from '@/lib/registry-scan';
 import type {
   RegistryManifestKind,

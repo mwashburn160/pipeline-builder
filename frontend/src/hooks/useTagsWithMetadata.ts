@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from 'react';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { INDEX_MEDIA_TYPES, mapInWaves, PARALLEL_MANIFEST_READS } from '@/lib/registry-scan';
 
 /** Per-tag metadata used to enrich the TagTable rows. */

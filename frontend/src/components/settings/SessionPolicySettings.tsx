@@ -20,17 +20,17 @@ import { formatError } from '@/lib/constants';
 import type { OrgSessionPolicy } from '@/types';
 
 /** The most an org may store for either bound (platform `SESSION_POLICY_MAX_DAYS`). */
-export const SESSION_POLICY_MAX_DAYS = 365;
+const SESSION_POLICY_MAX_DAYS = 365;
 
 /** The shortest idle timeout anything may set (platform `SESSION_IDLE_TIMEOUT_MIN_MINUTES`). */
-export const SESSION_IDLE_TIMEOUT_MIN_MINUTES = 5;
+const SESSION_IDLE_TIMEOUT_MIN_MINUTES = 5;
 
 /**
  * Idle-timeout presets (minutes): 5, 10 and 15 minutes fit the default
  * 15-minute ceiling; the longer ones appear only when an operator raised the
  * ceiling (`SESSION_IDLE_TIMEOUT_MINUTES`) far enough — an org can only shorten it.
  */
-export const IDLE_TIMEOUT_PRESETS = [5, 10, 15, 30, 60, 480, 1440] as const;
+const IDLE_TIMEOUT_PRESETS = [5, 10, 15, 30, 60, 480, 1440] as const;
 
 /** The idle select's value for "type my own". */
 const CUSTOM = 'custom';
@@ -52,7 +52,7 @@ export function parseIdleMinutes(raw: string, ceiling: number): { value: number 
 }
 
 /** "5 minutes", "1 hour", "8 hours", "1 day". */
-export function formatMinutes(n: number): string {
+function formatMinutes(n: number): string {
   if (n % 1440 === 0) return `${n / 1440} day${n === 1440 ? '' : 's'}`;
   if (n % 60 === 0) return `${n / 60} hour${n === 60 ? '' : 's'}`;
   return `${n} minute${n === 1 ? '' : 's'}`;

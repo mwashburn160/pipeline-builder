@@ -57,7 +57,7 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: QueueStatusFilter; label: string }>
 const PLUGIN_REMEDIATION_SUBMITTER = 'plugin-remediation';
 
 /** A request a nightly CVE remediation opened: the server's marker, or its submitter. */
-export function isRemediationRequest(item: Pick<QueueItem, 'payload'>): boolean {
+function isRemediationRequest(item: Pick<QueueItem, 'payload'>): boolean {
   return !!item.payload.remediation?.remediationId
     || (item.payload.submitter?.principalType === 'service_account' && item.payload.submitter.name === PLUGIN_REMEDIATION_SUBMITTER);
 }

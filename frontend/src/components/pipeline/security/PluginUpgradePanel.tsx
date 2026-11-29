@@ -20,7 +20,7 @@ import type {
 } from '@/lib/api/pipeline-security-types';
 
 /** The version apply would write for a step (null = nothing it may write). */
-export function upgradeTarget(u: StepUpgrade, widen: boolean): string | null {
+function upgradeTarget(u: StepUpgrade, widen: boolean): string | null {
   return widen ? u.apply.widenVersion : u.apply.version;
 }
 

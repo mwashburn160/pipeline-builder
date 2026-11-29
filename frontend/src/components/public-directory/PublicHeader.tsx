@@ -22,7 +22,7 @@ import { useDarkMode } from '@/hooks/useDarkMode';
 import { DOCS_SITE_URL, loginHref } from '@/lib/public-directory/links';
 
 /** True once mounted in the browser (so auth-dependent UI never reaches the SSR HTML). */
-export function useMounted(): boolean {
+function useMounted(): boolean {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   return mounted;

@@ -17,10 +17,10 @@ import type { ToolchainReleaseStatus, ToolchainResolvedVia } from '@pipeline-bui
 export type { ToolchainReleaseStatus, ToolchainResolvedVia };
 
 /** Nightly toolchain fixes (propose-only release candidates): api-core's wire shapes, re-exported. */
-export type { ToolchainFixDto, ToolchainFixList, RemediationToolchainMode } from '@pipeline-builder/api-core/plugin-scan';
+export type { ToolchainFixDto, ToolchainFixList } from '@pipeline-builder/api-core/plugin-scan';
 
 /** Where a release sits relative to the caller's effective default. */
-export type ToolchainReleaseRelation = 'newer' | 'older' | 'current';
+type ToolchainReleaseRelation = 'newer' | 'older' | 'current';
 
 /** One org default as stored (and as each history row records it). */
 export interface ToolchainOrgDefault {
@@ -51,7 +51,7 @@ export interface ToolchainOrgDefaultHistoryEntry {
 }
 
 /** The component versions a release ships. */
-export interface ToolchainVersions {
+interface ToolchainVersions {
   pipelineManager: string;
   awsCdk: string;
   cdkAssets: string;
@@ -59,7 +59,7 @@ export interface ToolchainVersions {
 }
 
 /** A release's scan summary (fixable findings only, plus known-exploited). */
-export interface ToolchainScanSummary {
+interface ToolchainScanSummary {
   scannedAt: string | null;
   criticalFixable: number;
   highFixable: number;

@@ -8,7 +8,7 @@ import { ModalFooter } from '@/components/ui/ModalFooter';
 import { DeleteConfirmModal } from '@/components/ui/DeleteConfirmModal';
 import { Input } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Checkbox';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { formatError } from '@/lib/constants';
 
 interface RegistryGcModalProps {

@@ -15,7 +15,7 @@ import { DashboardLayout } from '@/components/ui/DashboardLayout';
 import { RecentlyDeletedPanel } from '@/components/RecentlyDeletedPanel';
 import { RetryError } from '@/components/ui/RetryError';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { Dashboard } from '@/types/observability';
 
 /**

@@ -40,9 +40,9 @@ jest.mock('@/lib/api', () => {
     startSsoByEmail: jest.fn<AnyFn>(),
     getSsoUrl: jest.fn<AnyFn>(),
   };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
-const mockApi = jest.requireMock<Record<string, unknown>>('@/lib/api').api as Record<
+const mockApi = jest.requireMock<Record<string, unknown>>('@/lib/api').default as Record<
   'listOAuthProviders' | 'discoverSso' | 'startSsoByEmail' | 'getSsoUrl', jest.Mock<AnyFn>
 >;
 jest.mock('@/lib/passkeys', () => ({

@@ -24,7 +24,6 @@ import {
   type OrgSettingPatch,
   type OrgSettingRequest,
   type OrgSettingSurface,
-  type OrgSettingValue,
 } from '@pipeline-builder/api-core/ask-proposals';
 import api from '@/lib/api';
 import type { ProposedByOptions } from '@/lib/api/util';

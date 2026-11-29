@@ -60,7 +60,7 @@ jest.mock('@/lib/api', () => {
     getOwnQuotas: (...a: unknown[]) => getOwnQuotas(...a),
     getAllOrgQuotas: (...a: unknown[]) => getAllOrgQuotas(...a),
   };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 
 /** Two dimensions outside the four original quota kinds, which must still be labelled. */

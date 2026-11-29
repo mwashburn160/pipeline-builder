@@ -143,7 +143,7 @@ export interface DoraTrendPoint {
 }
 
 /** Per-stage build-health metrics for one pipeline. */
-export interface BuildHealthStage {
+interface BuildHealthStage {
   stage: string;
   runs: number;
   successes: number;
@@ -169,7 +169,7 @@ export interface BuildHealth {
  * What the AWS events forwarder last reported for this org. Written by
  * the ingest Lambda's heartbeat; read by the Reports freshness indicator.
  */
-export interface IngestHealth {
+interface IngestHealth {
   /** When the forwarder last posted a heartbeat (ISO 8601). */
   updatedAt: string;
   /** Timestamp of the newest event it had forwarded, or null if it has seen none. */

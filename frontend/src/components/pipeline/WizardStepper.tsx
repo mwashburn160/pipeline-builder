@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react';
 
 /** Describes a single step in the wizard. */
-export interface WizardStep {
+interface WizardStep {
   /** Full label displayed on larger screens. */
   label: string;
   /** Abbreviated label displayed on small screens (falls back to label). */

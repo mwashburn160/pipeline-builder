@@ -17,13 +17,13 @@ import type { ReportBucketParams } from './reporting';
 import type { ApiResponse } from '@/types';
 
 /** A wait distribution in whole seconds; null figures when nothing was measured. */
-export interface WaitStats {
+interface WaitStats {
   n: number;
   medianSeconds: number | null;
   p90Seconds: number | null;
 }
 
-export interface ApprovalTrendPoint {
+interface ApprovalTrendPoint {
   /** Local wall-clock bucket start. */
   period: string;
   approvals: number;
@@ -36,7 +36,7 @@ export interface ApprovalTrendPoint {
   p90Seconds: number | null;
 }
 
-export interface ApprovalStage {
+interface ApprovalStage {
   pipelineId: string;
   pipelineName: string | null;
   stageName: string;
@@ -54,7 +54,7 @@ export interface ApprovalWaitReport {
   slowestStages: ApprovalStage[];
 }
 
-export interface QueueByComputeType {
+interface QueueByComputeType {
   computeType: string;
   builds: number;
   queueMedianSeconds: number | null;
@@ -63,7 +63,7 @@ export interface QueueByComputeType {
   provisioningP90Seconds: number | null;
 }
 
-export interface QueueAction {
+interface QueueAction {
   pipelineId: string;
   pipelineName: string | null;
   stageName: string | null;

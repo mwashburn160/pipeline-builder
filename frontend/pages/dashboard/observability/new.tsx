@@ -12,7 +12,7 @@ import { LinkButton } from '@/components/ui/LinkButton';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { useMutation } from '@/hooks/useMutation';
 
 /**

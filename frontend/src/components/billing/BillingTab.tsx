@@ -7,7 +7,7 @@ import { useOrgHierarchy } from '@/hooks/useOrgHierarchy';
 import { useBillingEnabledState, useBillingProvider } from '@/hooks/useBillingEnabled';
 import { useQuery } from '@/hooks/useQuery';
 import { useFetch } from '@/hooks/useFetch';
-import { ALL_TIER_KEYS, getTierMeta, TIER_KEYS, type TierKey } from '@/lib/tiers';
+import { ALL_TIER_KEYS, getTierMeta, TIER_KEYS } from '@/lib/tiers';
 import { tierAvailabilityText } from '@/lib/addon-tiers';
 import { TabbedLayout as DashboardLayout } from '@/components/ui/TabbedPage';
 import { Card } from '@/components/ui/Card';

@@ -30,7 +30,7 @@ import { useDelete } from '@/hooks/useDelete';
 import { useMutation } from '@/hooks/useMutation';
 import { RecentlyDeletedPanel } from '@/components/RecentlyDeletedPanel';
 import { AlertDeliveryStatus } from '@/components/observability/AlertDeliveryStatus';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { AlertDestination, AlertDestinationWrite } from '@/types/observability';
 import { ALERT_CHANNEL_IDS, ALERT_CHANNEL_META, ALERT_SEVERITY_IDS, ALERT_SEVERITY_META, alertChannelMeta, alertSeverityMeta } from '@/lib/alerting';
 import { formatError } from '@/lib/constants';

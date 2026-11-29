@@ -109,7 +109,7 @@ export function isActionable(v: Pick<RetentionVersionEntry, 'state'>): boolean {
 }
 
 /** Whether the report's byte figures can be trusted. */
-export function bytesMeasured(storage: RetentionReport['storage']): boolean {
+function bytesMeasured(storage: RetentionReport['storage']): boolean {
   return storage.measured && !storage.incomplete;
 }
 

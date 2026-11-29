@@ -52,6 +52,7 @@ The through-line is that a test which *looks* like it covers something must actu
 4. **Gates are exercised, not stubbed.** Suites express authority in the request fixture. `withController`, `handleControllerError` and each route's `errorMap` are production logic that ~15 suites assert on directly.
 5. **Parity checks close the gap between a tag and a behaviour.** Four suites prove gates refuse unqualified callers, that the hand-written permission contract matches the generated route tables, that audited actions are referenced, and that every mapped UI control really disappears without its permission.
 6. **`test` spawns `typecheck:tests` first**, so a test type error fails the build before a single test runs.
+7. **The frontend's `test` ends with `knip`** (config: `frontend/knip.jsonc`), so an unused file, export, type or dependency fails the build. Delete the dead code; when knip cannot see a real use (a string-referenced module, a binary run only from a projen task), add the entry point or ignore to the config with the reason beside it.
 
 ## Running the tests
 

@@ -5,7 +5,7 @@ import { useState, useCallback } from 'react';
 import { continueAfterStepUp } from '@/lib/api/errors';
 import { formatError } from '@/lib/constants';
 
-export interface RunOptions<T> {
+interface RunOptions<T> {
   /** Shown in `success` once the action lands (including after a step-up replay). */
   successMessage?: string;
   /**

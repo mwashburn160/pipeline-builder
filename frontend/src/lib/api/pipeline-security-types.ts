@@ -19,7 +19,7 @@ import type { VulnGrade, VulnSeverity } from '@/lib/plugin-vulns';
 import type { PluginFinding } from './plugin-vulnerability-types';
 
 /** One severity-graded warning (`code`, `severity`, `message`). */
-export interface GradedPluginWarning {
+interface GradedPluginWarning {
   code: string;
   severity: VulnSeverity;
   message: string;
@@ -27,7 +27,7 @@ export interface GradedPluginWarning {
 }
 
 /** Triage state of an exposure. */
-export type ExposureTriage = 'open' | 'accepted' | 'false_positive' | string;
+type ExposureTriage = 'open' | 'accepted' | 'false_positive' | string;
 
 /** One exposure of a pipeline to a vulnerable plugin version (`shapeExposure`). */
 export interface PipelineExposureView {
@@ -149,7 +149,7 @@ export interface ExposureTriageBody {
 // ── Plugin upgrades (api/pipeline helpers/plugin-upgrades.ts) ──────────────
 
 /** Why a step needs an upgrade (what its resolved version's scan says). */
-export interface UpgradeReason {
+interface UpgradeReason {
   flagged: boolean;
   kev: number;
   criticalFixable: number;
@@ -172,7 +172,7 @@ export interface StepUpgrade {
 }
 
 /** One rewritten step, as recorded on the audit event and the response. */
-export interface AppliedUpgrade {
+interface AppliedUpgrade {
   stepKey: string;
   plugin: string;
   publisher: string | null;
@@ -209,7 +209,7 @@ export interface PipelinePluginWarning {
 }
 
 /** Per-pipeline outcome of an upgrade apply. */
-export type PluginUpgradeOutcome =
+type PluginUpgradeOutcome =
   | { pipelineId: string; status: 'upgraded'; applied: AppliedUpgrade[]; pluginWarnings?: PipelinePluginWarning[]; redeploy?: QueuedRunRequestDto | { error: string } }
   | { pipelineId: string; status: 'unchanged' }
   | { pipelineId: string; status: 'failed'; error: string };

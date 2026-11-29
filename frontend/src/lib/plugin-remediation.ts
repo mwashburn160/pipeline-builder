@@ -32,7 +32,7 @@ import {
 } from '@pipeline-builder/api-core/plugin-scan';
 import type { BadgeColor } from '@/components/ui/Badge';
 
-export { PLUGIN_REMEDIATION_STAGE_LABELS, REMEDIATION_REMAINING_REASON_LABELS, LIBRARY_UPGRADE_LEVELS };
+export { PLUGIN_REMEDIATION_STAGE_LABELS, LIBRARY_UPGRADE_LEVELS };
 
 
 /** Badge colour per stage: waiting on someone is yellow, failed red, done green. */

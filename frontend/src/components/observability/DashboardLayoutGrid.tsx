@@ -73,7 +73,7 @@ function defaultCoords(panel: LayoutPanelInput, prior: PanelCoords[]): PanelCoor
  * Hydrate the editor's view of layoutJson into a complete `Layout[]` the grid
  * library can consume, filling in defaults for any panel without a saved entry.
  */
-export function buildLayout(
+function buildLayout(
   panels: LayoutPanelInput[],
   layoutJson: Record<string, PanelCoords>,
 ): Layout {

@@ -15,13 +15,13 @@ import type { ReportBucketParams } from './reporting';
 import type { ApiResponse } from '@/types';
 
 /** One bucket of the new-vs-fixed series. `period` is a local wall-clock bucket start. */
-export interface VulnTrendPoint {
+interface VulnTrendPoint {
   period: string;
   new: number;
   fixed: number;
 }
 
-export interface ExpiringAcceptance {
+interface ExpiringAcceptance {
   pipelineId: string;
   pipelineName: string | null;
   plugin: string;
@@ -44,7 +44,7 @@ export interface VulnerabilityExposureReport {
   expiringAcceptances: { count: number; items: ExpiringAcceptance[] };
 }
 
-export interface ComplianceTrendPoint {
+interface ComplianceTrendPoint {
   period: string;
   scans: number;
   pass: number;
@@ -54,7 +54,7 @@ export interface ComplianceTrendPoint {
   exemptionsActive: number;
 }
 
-export interface TopViolatedRule {
+interface TopViolatedRule {
   ruleId: string;
   ruleName: string;
   severity: string | null;

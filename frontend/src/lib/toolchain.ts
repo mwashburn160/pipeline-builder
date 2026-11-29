@@ -13,7 +13,7 @@ import type {
 } from '@/types/toolchain';
 
 /** An org default this many releases (or more) behind the platform default is flagged (K=3). */
-export const TOOLCHAIN_BEHIND_WARN_AFTER = 3;
+const TOOLCHAIN_BEHIND_WARN_AFTER = 3;
 
 export const RELEASE_STATUS_LABEL: Record<ToolchainReleaseStatus, string> = {
   default: 'Platform default',
@@ -61,7 +61,7 @@ export function compareReleaseVersions(a: string, b: string): number {
  * `target` (the platform default). The list is the eligible one, so the count
  * is of releases the org could actually move to.
  */
-export function releasesBehind(version: string, target: string | null, releases: ToolchainRelease[]): number {
+function releasesBehind(version: string, target: string | null, releases: ToolchainRelease[]): number {
   if (!target || compareReleaseVersions(version, target) >= 0) return 0;
   return releases.filter((r) =>
     compareReleaseVersions(r.releaseVersion, version) > 0 && compareReleaseVersions(r.releaseVersion, target) <= 0,
@@ -69,7 +69,7 @@ export function releasesBehind(version: string, target: string | null, releases:
 }
 
 /** Whether a scan summary carries something worth warning about (fixable Critical or KEV). */
-export function isScanVulnerable(scan: ToolchainRelease['scan']): boolean {
+function isScanVulnerable(scan: ToolchainRelease['scan']): boolean {
   return !!scan && (scan.criticalFixable > 0 || scan.kev > 0);
 }
 

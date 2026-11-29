@@ -48,7 +48,7 @@ jest.mock('@/lib/api', () => {
     createUser: (...a: unknown[]) => createUser(...a),
   };
   const api = new Proxy({}, { get: (_t, k: string) => overrides[k] ?? (() => Promise.resolve({ success: true, data: {} })) });
-  return { __esModule: true, default: api, api, ApiError: class extends Error {} };
+  return { __esModule: true, default: api, ApiError: class extends Error {} };
 });
 
 import UsersPage from '../pages/dashboard/users';

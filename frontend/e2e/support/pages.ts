@@ -87,7 +87,7 @@ export async function openDeletePlugin(page: Page): Promise<OpenedModal> {
   return { api, dialog };
 }
 
-export const ADMIN_SUBSCRIPTION = {
+const ADMIN_SUBSCRIPTION = {
   id: 'sub-acme', orgId: 'org-acme', planId: 'plan-team', planName: 'Team', tier: 'pro', status: 'active', interval: 'annual',
   currency: 'usd', supportFloorOverride: null,
   currentPeriodStart: '2026-11-01T00:00:00Z', currentPeriodEnd: '2027-11-01T00:00:00Z', cancelAtPeriodEnd: false,

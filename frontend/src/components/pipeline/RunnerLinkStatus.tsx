@@ -17,7 +17,7 @@ import { ApiError } from '@/lib/api/errors';
 import { PIPELINE_RUNNERS_HREF, runnerErrorCopy } from '@/lib/pipeline-runners';
 
 /** How often the page re-reads the link while a Find runner again probe runs. */
-export const RUNNER_LINK_CHECK_POLL_MS = 3_000;
+const RUNNER_LINK_CHECK_POLL_MS = 3_000;
 
 /** How long the page watches one `checking` before it calls the check stalled:
  *  it stops polling and offers Find runner again. A probe whose replica died

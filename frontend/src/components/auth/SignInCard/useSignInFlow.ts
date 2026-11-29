@@ -30,7 +30,7 @@ const SSO_DISCOVERY_DEBOUNCE_MS = 500;
 /** The lowercased domain of an email-shaped identifier, else null (a username
  *  has no domain to discover, so it never costs a request). Mirrors the
  *  platform's `emailDomain` — deliberately permissive: the backend decides. */
-export function emailDomain(identifier: string): string | null {
+function emailDomain(identifier: string): string | null {
   const value = identifier.trim().toLowerCase();
   const at = value.lastIndexOf('@');
   if (at <= 0 || at === value.length - 1) return null;

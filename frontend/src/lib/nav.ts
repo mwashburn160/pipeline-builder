@@ -61,7 +61,7 @@ import { SUPPORT_FEATURE_FLAGS } from './feature-flags';
 // ---------------------------------------------------------------------------
 
 /** One alternative of {@link NavItem.requiredAnyOf}: all of its fields must hold. */
-export interface NavGate {
+interface NavGate {
   permission: Permission;
   requiresBillingEnabled?: boolean;
 }
@@ -173,7 +173,7 @@ export interface NavItem {
  * is the top-bar avatar menu and `help` the top-bar "?" menu. Every placement is
  * in ⌘K and declares page gates for `page-access.ts` the same way.
  */
-export type NavPlacement = 'sidebar' | 'account' | 'help';
+type NavPlacement = 'sidebar' | 'account' | 'help';
 
 export interface NavSection {
   label: string;

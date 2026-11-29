@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { ObservabilityBatchQuery, ObservabilityBatchSlot, RangeKey } from '@/types/observability';
 import { useReportPanelHealth } from './useObservabilityHealth';
 import { usePolling } from './usePolling';

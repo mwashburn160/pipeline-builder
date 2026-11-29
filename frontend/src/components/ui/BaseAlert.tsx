@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 /** Alert variant → its CSS class, ARIA role, and dismiss-link class. The four
  *  public alert components (Error/Success/Info/Warning) are thin wrappers over
  *  this so the banner markup lives in one place. */
-export type AlertVariant = 'error' | 'success' | 'info' | 'warning';
+type AlertVariant = 'error' | 'success' | 'info' | 'warning';
 
 const VARIANTS: Record<AlertVariant, { cls: string; role: 'alert' | 'status'; dismiss: string }> = {
   error: { cls: 'alert-error', role: 'alert', dismiss: 'action-link-danger' },

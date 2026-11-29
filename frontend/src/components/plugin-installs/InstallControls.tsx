@@ -374,7 +374,7 @@ function StatusLine({ icon: Icon, tone, children }: { icon: typeof Clock; tone: 
 }
 
 /** The changelog and vulnerability delta of an upgrade (N13 notice content). */
-export function UpgradeDetails({ upgrade }: { upgrade: InstallUpgrade }) {
+function UpgradeDetails({ upgrade }: { upgrade: InstallUpgrade }) {
   const { newCritical, newHigh } = upgrade.vulnDelta;
   return (
     <div className="space-y-2 text-sm">

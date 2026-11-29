@@ -56,7 +56,7 @@ jest.mock('@/lib/api', () => {
     updateUserById: (...a: unknown[]) => mockUpdateUserById(...a),
   };
   const api = new Proxy({}, { get: (_t, k: string) => overrides[k] ?? (() => Promise.resolve({ success: true, data: {} })) });
-  return { __esModule: true, default: api, api, ApiError: class extends Error {} };
+  return { __esModule: true, default: api, ApiError: class extends Error {} };
 });
 
 /** Let a mocked read/write resolve and the page apply its result (microtasks

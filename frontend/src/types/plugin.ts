@@ -10,7 +10,7 @@ import type { MetadataSource, PluginCatalogField } from '@pipeline-builder/api-c
 /**
  * BullMQ build queue job counts (admin-only)
  */
-export interface QueueCounts {
+interface QueueCounts {
   waiting: number;
   active: number;
   completed: number;

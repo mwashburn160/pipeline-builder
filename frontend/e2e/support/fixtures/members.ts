@@ -11,8 +11,8 @@
 
 import { OWNER, ok, type Backend, type StubUser } from '../backend';
 
-export const ORG = 'org-1';
-export const TEAM_ID = 'org-team-1';
+const ORG = 'org-1';
+const TEAM_ID = 'org-team-1';
 
 /** OWNER, with the org parenting one team (so the Teams tab has rows). */
 export const OWNER_WITH_TEAM: StubUser = {
@@ -25,19 +25,19 @@ const member = (id: string, username: string, role: string, roles: Array<{ id: s
   joinedAt: '2026-02-01T00:00:00Z', createdAt: '2026-02-01T00:00:00Z', roles, ...extra,
 });
 
-export const ROLES = [
+const ROLES = [
   { id: 'role-admin', name: 'Administrators', description: 'Full administration', grantsRole: 'admin', permissions: ['members:manage'], system: true, members: [{ id: 'u-1', username: 'dana', email: 'dana@example.test' }] },
   { id: 'role-dev', name: 'Developers', description: 'Build pipelines', grantsRole: 'member', permissions: ['pipelines:write'], system: true, members: [{ id: 'u-2', username: 'eli', email: 'eli@example.test' }] },
   { id: 'role-release', name: 'Release managers', description: 'Ship to production', grantsRole: 'member', permissions: ['pipelines:read', 'pipelines:write'], system: false, members: [] },
 ];
 
-export const MEMBERS = [
+const MEMBERS = [
   member('u-1', 'dana', 'owner', [{ id: 'role-admin', name: 'Administrators' }]),
   member('u-2', 'eli', 'member', [{ id: 'role-dev', name: 'Developers' }]),
   member('u-3', 'fran', 'admin', [], { isActive: false }),
 ];
 
-export const TEAMS = [{ orgId: TEAM_ID, orgName: 'Payments team', parentOrgId: ORG }];
+const TEAMS = [{ orgId: TEAM_ID, orgName: 'Payments team', parentOrgId: ORG }];
 
 const invitation = (id: string, email: string, status: string) => ({
   id, email, role: 'member', status, invitedBy: 'u-1', inviterName: 'dana', organizationId: ORG,

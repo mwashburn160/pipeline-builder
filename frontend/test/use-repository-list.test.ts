@@ -15,7 +15,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 const listImages = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: { listImages: (...a: unknown[]) => listImages(...a) },
+  default: { listImages: (...a: unknown[]) => listImages(...a) },
 }));
 
 import { useRepositoryList } from '../src/hooks/useRepositoryList';

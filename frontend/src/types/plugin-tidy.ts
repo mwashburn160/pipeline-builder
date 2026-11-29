@@ -9,13 +9,13 @@
 
 export type AutoTidyMode = 'off' | 'notify' | 'on';
 
-export type TidyState = 'fresh' | 'warn' | 'warn_queued' | 'warned' | 'deactivate' | 'deactivated' | 'retire' | 'skipped' | 'reactivate' | 'clear';
+type TidyState = 'fresh' | 'warn' | 'warn_queued' | 'warned' | 'deactivate' | 'deactivated' | 'retire' | 'skipped' | 'reactivate' | 'clear';
 
 export type TidySkipReason =
   | 'managed' | 'never_tidy' | 'only_version' | 'inactive_by_owner' | 'default' | 'latest' | 'frozen'
   | 'remediation_pending' | 'install_pin' | 'listed_in_use' | 'kev_accepted' | 'in_use';
 
-export type TidyAction = 'warned' | 'deactivated' | 'retired' | 'reactivated' | 'cleared' | 'refused' | 'failed';
+type TidyAction = 'warned' | 'deactivated' | 'retired' | 'reactivated' | 'cleared' | 'refused' | 'failed';
 
 /** One version in a tidy report (`fresh` versions are left out). */
 export interface TidyVersionEntry {
@@ -40,7 +40,7 @@ export interface TidyVersionEntry {
   error?: string;
 }
 
-export interface TidyTotals {
+interface TidyTotals {
   warn: number;
   warnQueued: number;
   warned: number;
@@ -54,7 +54,7 @@ export interface TidyTotals {
 }
 
 /** One org's tidy report (the preview, or one org of a run). */
-export interface TidyOrgReport {
+interface TidyOrgReport {
   orgId: string;
   generatedAt: string;
   dryRun: boolean;

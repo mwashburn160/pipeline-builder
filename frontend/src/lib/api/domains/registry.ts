@@ -4,7 +4,7 @@
 import type { ApiCore } from '../core';
 import { buildQuery } from '../util';
 import { toRegistryError } from '../errors';
-import type { ApiResponse, RegistryRepository, RegistryTagList, RegistryManifest, RegistryCopyResult } from '@/types';
+import type { ApiResponse, RegistryRepository, RegistryManifest, RegistryCopyResult } from '@/types';
 
 /**
  * Per-namespace storage rollup returned by `GET /api/admin/storage/:prefix`.

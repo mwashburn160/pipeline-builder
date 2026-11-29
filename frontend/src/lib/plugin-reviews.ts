@@ -37,7 +37,7 @@ export const HOLD_REASON_LABELS: Record<ReviewHoldReason, string> = {
 };
 
 /** Every review status: its words and badge colour, in one place. */
-export const REVIEW_STATUS = {
+const REVIEW_STATUS = {
   published: { label: 'Published', color: 'green' },
   held: { label: 'Awaiting moderation', color: 'yellow' },
   removed: { label: 'Removed', color: 'red' },

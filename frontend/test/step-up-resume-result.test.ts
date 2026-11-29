@@ -143,7 +143,7 @@ describe('calls whose result is a one-time secret or a ceremony are never replay
     ['getPasskeyRegistrationOptions', (api: NonReplayableApi) => api.getPasskeyRegistrationOptions('t')],
   ])('%s is marked non-replayable', async (_name, call) => {
     mockFetch(1);
-    const { api } = await import('../src/lib/api');
+    const { default: api } = await import('../src/lib/api');
     const { seen, stop } = claimRefusals();
     await expect(call(api as unknown as NonReplayableApi)).rejects.toBeInstanceOf(StepUpRequiredError);
     stop();

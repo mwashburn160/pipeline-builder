@@ -17,7 +17,7 @@ import { buildQuery } from '../util';
 import type { ReportBucketParams } from './reporting';
 import type { ApiResponse } from '@/types';
 
-export interface RunOutcomeCounts {
+interface RunOutcomeCounts {
   requests: number;
   started: number;
   failed: number;
@@ -27,18 +27,18 @@ export interface RunOutcomeCounts {
 }
 
 /** One bucket of the run-request series. `period` is a local wall-clock bucket start. */
-export interface RunRequestTrendPoint extends RunOutcomeCounts {
+interface RunRequestTrendPoint extends RunOutcomeCounts {
   period: string;
 }
 
-export interface RunnerFailureCode {
+interface RunnerFailureCode {
   /** A RUNNER_ERRORS code, or `OTHER`. */
   code: string;
   category: RunnerErrorCategory | 'other';
   count: number;
 }
 
-export interface RunnerReliabilityRow extends RunOutcomeCounts {
+interface RunnerReliabilityRow extends RunOutcomeCounts {
   runnerId: string;
   /** Null for a parent's runner that is no longer shared. */
   label: string | null;
@@ -70,7 +70,7 @@ export interface CalendarDay {
 
 export type ProductionDeployOutcome = 'succeeded' | 'failed' | 'post_deploy_failure';
 
-export interface ProductionDeploy {
+interface ProductionDeploy {
   executionId: string;
   pipelineId: string | null;
   pipelineName: string | null;

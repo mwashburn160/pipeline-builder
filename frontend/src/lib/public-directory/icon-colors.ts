@@ -11,11 +11,11 @@ import { cyclic } from '@/lib/arrays';
  */
 
 /** Card backgrounds per theme — `--pb-surface` in globals.css. */
-export const SURFACE_LIGHT = '#ffffff';
-export const SURFACE_DARK = '#111827';
+const SURFACE_LIGHT = '#ffffff';
+const SURFACE_DARK = '#111827';
 
 /** Minimum contrast (WCAG non-text) for a brand-coloured mark against its card. */
-export const MIN_ICON_CONTRAST = 3;
+const MIN_ICON_CONTRAST = 3;
 
 function channel(c: number): number {
   const s = c / 255;
@@ -23,7 +23,7 @@ function channel(c: number): number {
 }
 
 /** `#rrggbb` → relative luminance, or null when it isn't a 6-digit hex colour. */
-export function luminance(hex: string): number | null {
+function luminance(hex: string): number | null {
   const digits = /^#?([0-9a-f]{6})$/i.exec(hex.trim())?.[1];
   if (digits === undefined) return null;
   const n = parseInt(digits, 16);
@@ -64,7 +64,7 @@ export const MONOGRAM_PALETTE = [
 ] as const;
 
 /** FNV-1a 32-bit — tiny, stable across runtimes, no dependency. */
-export function hashString(s: string): number {
+function hashString(s: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);

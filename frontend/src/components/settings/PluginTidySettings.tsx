@@ -26,7 +26,7 @@ const MODES: AutoTidyMode[] = ['off', 'notify', 'on'];
 const DAY = (iso?: string | null) => (iso ? iso.slice(0, 10) : '—');
 
 /** What the next pass does with one version, in words. */
-export function tidyStateLabel(v: TidyVersionEntry): string {
+function tidyStateLabel(v: TidyVersionEntry): string {
   switch (v.state) {
     case 'warn': return 'Warned in the next digest';
     case 'warn_queued': return `Warned in the digest of ${DAY(v.nextDigestAt)}`;

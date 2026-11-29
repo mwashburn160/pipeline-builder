@@ -24,7 +24,7 @@ import { ok, type Backend, type StubUser, OWNER } from '../backend';
 export const INBOX_NOW = new Date('2026-11-27T09:00:00Z');
 const ago = (minutes: number) => new Date(INBOX_NOW.getTime() - minutes * 60_000).toISOString();
 
-export const FAILING_PIPELINE = { id: 'pl-web', project: 'web', organization: 'acme', pipeline_name: 'acme-web-pipeline', total: 12, succeeded: 9, failed: 3, canceled: 0, first_execution: ago(60 * 24 * 26), last_execution: ago(60) };
+const FAILING_PIPELINE = { id: 'pl-web', project: 'web', organization: 'acme', pipeline_name: 'acme-web-pipeline', total: 12, succeeded: 9, failed: 3, canceled: 0, first_execution: ago(60 * 24 * 26), last_execution: ago(60) };
 
 /** A `Message` row as the messages service serves it (only the fields specs read are typed). */
 export type StubMessage = Record<string, unknown> & { id: string; subject: string; content: string };
@@ -46,7 +46,7 @@ export const REPLY = message({
   subject: 'Re: Shared runner for the Q4 release', content: 'Yes — it is free after 18:00 UTC.',
   createdBy: 'u-1', createdAt: ago(30), updatedAt: ago(30), readBy: { 'org-1': ago(30) },
 });
-export const ANNOUNCEMENT = message({
+const ANNOUNCEMENT = message({
   id: 'msg-3', orgId: '000000000000000000000001', orgName: 'Pipeline Builder', recipientOrgId: '*', recipientOrgName: undefined,
   messageType: 'announcement', subject: 'Scheduled maintenance on Sunday',
   content: 'The build queue pauses for 30 minutes from 02:00 UTC on Sunday.', readBy: { 'org-1': ago(60 * 20) },

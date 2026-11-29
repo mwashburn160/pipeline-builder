@@ -4,7 +4,7 @@
 import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 
 /** One failing entity from a rule-impact preview. */
-export interface RuleImpactSample {
+interface RuleImpactSample {
   entityId: string;
   entityName: string | null;
   messages: string[];

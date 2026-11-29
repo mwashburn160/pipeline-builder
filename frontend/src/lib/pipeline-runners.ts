@@ -420,7 +420,7 @@ export function isRunnerError(err: unknown): err is ApiError {
  * service's `last_delivery_error` vocabulary); keying the record by that type
  * makes a new class without copy a compile error.
  */
-export const DELIVERY_FAILURE_COPY: Readonly<Record<RunnerDeliveryFailureClass, { title: string; body: string }>> = {
+const DELIVERY_FAILURE_COPY: Readonly<Record<RunnerDeliveryFailureClass, { title: string; body: string }>> = {
   timeout: {
     title: 'The runner did not answer in time.',
     body: 'Its Lambda may be throttled, cold-starting slowly or stuck. Check the runner stack in your AWS account, then test again.',

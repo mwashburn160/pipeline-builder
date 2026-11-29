@@ -79,7 +79,7 @@ export interface SupportFloorAgreement {
 }
 
 /** api/billing `SubscriptionDunning`. */
-export interface SubscriptionDunning {
+interface SubscriptionDunning {
   /** First failed payment of this lapse (ISO). */
   firstFailedAt: string;
   /** When the grace period ends and the org drops to Developer (ISO). */
@@ -192,7 +192,7 @@ export interface ComboDiscount {
 }
 
 /** A combo discount gained or lost by a proposed add-on change. */
-export interface ComboChange {
+interface ComboChange {
   comboId: string;
   name: string;
   creditCents: number;
@@ -270,7 +270,7 @@ export interface PlanChangePreview {
 }
 
 /** The three shapes an expansion offer can take (`OFFER_TYPES` in billing). */
-export type OfferType = 'upgrade' | 'pack' | 'compose';
+type OfferType = 'upgrade' | 'pack' | 'compose';
 
 /**
  * `OFFER_STATUSES` in billing.
@@ -280,7 +280,7 @@ export type OfferType = 'upgrade' | 'pack' | 'compose';
  * the same value, which made "recall what the agent just did" indistinguishable
  * from "the accounts it declined to offer".
  */
-export type OfferStatus = 'sent' | 'redeemed' | 'declined' | 'expired' | 'suppressed' | 'withdrawn';
+type OfferStatus = 'sent' | 'redeemed' | 'declined' | 'expired' | 'suppressed' | 'withdrawn';
 
 /**
  * ONE expansion offer, as the account's own surface renders it
@@ -406,7 +406,7 @@ export interface OfferLiftArm {
  * which the offer record does not hold, and deriving it from today's catalogue
  * would mis-state the one number the exercise is for.
  */
-export interface OfferLiftReport {
+interface OfferLiftReport {
   offered: OfferLiftArm;
   holdout: OfferLiftArm;
   lift: number;
@@ -463,7 +463,7 @@ export interface BillingEvent {
  * `percentOfLimit` are null when the quota is unlimited (limit === -1) so
  * the UI knows to render an em-dash instead of a misleading progress bar.
  */
-export interface UsageEntry {
+interface UsageEntry {
   used: number;
   limit: number;
   remaining: number | null;
@@ -476,7 +476,7 @@ export interface UsageEntry {
  * Sourced from platform (seats aren't a quota type), so it's `null` on the
  * rollup when that read fails — the rest of the usage view still renders.
  */
-export interface SeatUsage {
+interface SeatUsage {
   used: number;
   limit: number;
 }

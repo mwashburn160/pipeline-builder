@@ -7,7 +7,7 @@ import { CopyButton } from '@/components/ui/CopyButton';
 import { Button } from '@/components/ui/Button';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { useMutation } from '@/hooks/useMutation';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { scanTagsForDigest } from '@/lib/registry-scan';
 
 interface DeleteTagConfirmProps {

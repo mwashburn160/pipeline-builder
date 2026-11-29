@@ -20,9 +20,9 @@
 export type SignInReason = 'session-expired' | 'idle' | 'org-reauth';
 
 /** `switch-org`'s 403 code: entering this org needs a fresh sign-in. */
-export const SESSION_POLICY_REAUTH_REQUIRED = 'SESSION_POLICY_REAUTH_REQUIRED';
+const SESSION_POLICY_REAUTH_REQUIRED = 'SESSION_POLICY_REAUTH_REQUIRED';
 
-export const SIGN_IN_REASON_MESSAGES: Record<SignInReason, string> = {
+const SIGN_IN_REASON_MESSAGES: Record<SignInReason, string> = {
   'session-expired': 'Your session expired. Sign in again.',
   idle: 'Signed out after a period of inactivity.',
   'org-reauth': 'That organization requires a recent sign-in. Sign in again, then switch to it.',

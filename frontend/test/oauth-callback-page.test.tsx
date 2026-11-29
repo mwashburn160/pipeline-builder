@@ -28,9 +28,9 @@ jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() 
 // Mocked by resolved path, so oauth-intent's relative `./api` import sees it too.
 jest.mock('@/lib/api', () => {
   const api = { completeOAuthCallback: jest.fn<AnyFn>(), acceptInvitationOAuth: jest.fn<AnyFn>(), getOAuthUrl: jest.fn<AnyFn>() };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
-const mockApi = jest.requireMock<Record<string, unknown>>('@/lib/api').api as Record<'completeOAuthCallback' | 'acceptInvitationOAuth' | 'getOAuthUrl', jest.Mock<AnyFn>>;
+const mockApi = jest.requireMock<Record<string, unknown>>('@/lib/api').default as Record<'completeOAuthCallback' | 'acceptInvitationOAuth' | 'getOAuthUrl', jest.Mock<AnyFn>>;
 
 // Step-up re-auth: keep the real state-prefix predicate, spy on the hand-off.
 const publishReauthResult = jest.fn<AnyFn>();

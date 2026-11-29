@@ -23,7 +23,7 @@ jest.mock('@/hooks/useFeatures', () => ({ __esModule: true, useFeatures: () => (
 jest.mock('@/hooks/usePlans', () => ({ __esModule: true, usePlans: () => ({ plans: [] }) }));
 jest.mock('@/lib/api', () => {
   const api = { listOAuthProviders: () => Promise.resolve({ data: { providers: [] } }) };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 
 beforeEach(() => {

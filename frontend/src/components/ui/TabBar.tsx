@@ -41,7 +41,7 @@ interface TabBarProps {
 }
 
 /** DOM id of a state tab, for a given {@link TabBarProps.idPrefix}. */
-export function tabId(idPrefix: string, id: string): string {
+function tabId(idPrefix: string, id: string): string {
   return `${idPrefix}-tab-${id}`;
 }
 

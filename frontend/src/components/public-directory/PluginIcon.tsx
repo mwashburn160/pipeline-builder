@@ -85,7 +85,7 @@ function CuratedMark({ iconKey, className }: { iconKey: string; className: strin
 }
 
 /** Letters on a colour hashed from the name, with the category glyph in the corner. */
-export function Monogram({ name, category, size = 'md' }: { name: string; category: string; size?: IconSize }) {
+function Monogram({ name, category, size = 'md' }: { name: string; category: string; size?: IconSize }) {
   const Glyph = categoryGlyph(category);
   return (
     <span
@@ -113,7 +113,7 @@ export function CategoryTile({ category, size = 'md' }: { category: string; size
 }
 
 /** The plugin's icon alone (see {@link PluginIdentity} for icon + tier). */
-export function PluginIcon({ listing, size = 'md' }: { listing: IconFields; size?: IconSize }) {
+function PluginIcon({ listing, size = 'md' }: { listing: IconFields; size?: IconSize }) {
   const tile = `relative inline-grid shrink-0 place-items-center border border-default bg-surface ${TILE[size]}`;
 
   if (listing.iconKind === 'vendor' && listing.iconKey && PLUGIN_ICONS[listing.iconKey]) {

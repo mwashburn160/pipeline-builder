@@ -16,7 +16,7 @@ export type PluginSecurityRecipientMode = 'writers' | 'users';
 export type PluginSecurityDigestMode = 'immediate' | 'daily' | 'weekly';
 
 /** The external address as the server shows it: masked, and whether it is confirmed yet. */
-export interface PluginSecurityExternalEmail {
+interface PluginSecurityExternalEmail {
   masked: string;
   /** False until the confirmation link sent to the address is used; unverified addresses get nothing. */
   verified: boolean;

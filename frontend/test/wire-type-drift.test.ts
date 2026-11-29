@@ -192,10 +192,10 @@ function sources(): string[] {
 /** The declaration text of `name` in `rel`, or null. Braces are matched, not regexed. */
 function declarationOf(rel: string, name: string): string | null {
   const t = readFileSync(join(ROOT, rel), 'utf-8');
-  const m = new RegExp(`export (?:interface|type) ${name}\\b`).exec(t);
+  const m = new RegExp(`^(?:export )?(?:interface|type) ${name}\\b`, 'm').exec(t);
   if (!m) return null;
   const seg = t.slice(m.index);
-  if (seg.startsWith('export interface')) {
+  if (/^(?:export )?interface/.test(seg)) {
     const i = seg.indexOf('{');
     let depth = 0;
     for (let j = i; j < seg.length; j++) {
@@ -210,7 +210,7 @@ function declarationOf(rel: string, name: string): string | null {
 
 /** Structure only: comments and whitespace are noise, field names and types are not. */
 const shape = (s: string) =>
-  s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/[\s;,]+/g, ' ').trim();
+  s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/[\s;,]+/g, ' ').trim().replace(/^export /, '');
 
 const isClient = (rel: string) => rel.startsWith('frontend/');
 
@@ -219,7 +219,10 @@ describe('wire types declared on both sides of the client boundary', () => {
   const declared = new Map<string, string[]>();
   for (const f of files) {
     const t = readFileSync(join(ROOT, f), 'utf-8');
-    for (const m of t.matchAll(/^export\s+(?:interface|type)\s+([A-Za-z_]\w*)/gm)) {
+    // Client copies need not be exported (knip un-exports a wire shape only its own
+    // module uses); server copies are found by their export.
+    const decl = isClient(f) ? /^(?:export\s+)?(?:interface|type)\s+([A-Za-z_]\w*)/gm : /^export\s+(?:interface|type)\s+([A-Za-z_]\w*)/gm;
+    for (const m of t.matchAll(decl)) {
       const k = m[1]!;
       if (!declared.has(k)) declared.set(k, []);
       declared.get(k)!.push(f);

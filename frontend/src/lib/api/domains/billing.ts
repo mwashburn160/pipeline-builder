@@ -34,7 +34,7 @@ export interface DiscountMintInput {
 }
 
 /** A promotion campaign (rule-driven usage-credit auto-grant). */
-export interface PromotionTrigger {
+interface PromotionTrigger {
   event: 'subscription_created' | 'plan_change' | 'manual' | 'referral';
   conditions?: { tiers?: string[]; intervals?: Array<'monthly' | 'annual'>; firstSubscriptionOnly?: boolean };
 }
@@ -732,7 +732,7 @@ export interface AdminSubscriptionUpdate {
 
 /** Cross-account finance aggregate (GET /billing/admin/summary). */
 /** One currency's ledger totals (lower-case ISO 4217 code). Currencies are never summed together. */
-export interface CurrencyTotals {
+interface CurrencyTotals {
   currency: string;
   grossBilledCents: number; discountsCents: number; creditsCents: number; taxCents: number; netBilledCents: number; amountPaidCents: number;
   invoiceCount: number;

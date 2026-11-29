@@ -6,7 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useMutation } from '@/hooks/useMutation';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { ApiError } from '@/lib/api/errors';
 import { mapInWaves, PARALLEL_MANIFEST_DELETES, PARALLEL_MANIFEST_READS } from '@/lib/registry-scan';
 

@@ -229,7 +229,7 @@ export function policyWarnings(draft: ConsumptionPolicy): string[] {
 // ---------------------------------------------------------------------------
 
 /** A catalog entry's picker query match (name, publisher, summary, category). */
-export function filterCatalogEntries(entries: readonly CatalogEntry[], query: string): CatalogEntry[] {
+function filterCatalogEntries(entries: readonly CatalogEntry[], query: string): CatalogEntry[] {
   const q = query.trim().toLowerCase();
   if (!q) return [...entries];
   return entries.filter((e) => [e.listing.name, e.listing.publisherHandle, e.listing.publisherDisplayName, e.listing.summary ?? '', e.listing.category]

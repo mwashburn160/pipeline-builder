@@ -10,7 +10,7 @@ import { FilterInput } from '@/components/ui/FilterInput';
  *
  * `action` is missing on purpose: it's the FilterBar's primary search input.
  */
-export const AUDIT_FILTER_KEYS = [
+const AUDIT_FILTER_KEYS = [
   'actorId', 'requestId', 'outcome', 'impersonatorId', 'targetId',
   'roleId', 'targetType', 'from', 'to', 'orgId', 'affectedOrgId',
 ] as const;

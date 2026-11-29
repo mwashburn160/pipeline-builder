@@ -16,7 +16,7 @@ import { ApiError } from '@/lib/api/errors';
 const listImageTags = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => {
   const api = { listImageTags: (...a: unknown[]) => listImageTags(...a), deleteRepository: jest.fn<AnyFn>() };
-  return { __esModule: true, api, default: api };
+  return { __esModule: true, default: api };
 });
 
 import { DeleteRepoConfirm } from '@/components/registry/DeleteRepoConfirm';

@@ -19,7 +19,7 @@ jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastMod
 const observabilityDeleteSilence = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: {
+  default: {
     observabilityAlerts: jest.fn<AnyFn>().mockResolvedValue({ data: { alerts: [] } }),
     observabilitySilences: jest.fn<AnyFn>().mockResolvedValue({
       data: {

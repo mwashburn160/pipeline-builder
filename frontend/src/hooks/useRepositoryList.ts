@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { RegistryRepository, RegistryRepoGroup } from '@/types';
 
 interface State {

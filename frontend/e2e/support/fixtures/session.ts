@@ -23,7 +23,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { OWNER, fakeJwt, ok, signedInPage, type Backend, type StubUser } from '../backend';
 
 /** An owner with every factor: password, one passkey, an authenticator app. */
-export const STRONG_USER: StubUser = {
+const STRONG_USER: StubUser = {
   ...OWNER,
   authFactors: { hasPassword: true, passkeyCount: 1, hasTotp: true, providers: [] },
 };
@@ -32,7 +32,7 @@ export const STRONG_USER: StubUser = {
 export const STEP_UP_TOKEN = 'su-e2e';
 
 /** A pipeline the Upload tab accepts as-is. */
-export const GATED_PIPELINE_PROPS = {
+const GATED_PIPELINE_PROPS = {
   project: 'web', organization: 'acme',
   synth: { source: { type: 'github', options: { repo: 'acme/web' } }, plugin: { name: 'cdk-synth' } },
 };
@@ -41,14 +41,14 @@ export const GATED_PIPELINE_PROPS = {
  * `POST /api/pipelines` refuses with STEP_UP_REQUIRED unless the request
  * carries {@link STEP_UP_TOKEN}; then it is created.
  */
-export function stubGatedWrite(api: Backend): void {
+function stubGatedWrite(api: Backend): void {
   api.on('POST /api/pipelines', (call) => (call.headers['x-step-up-token'] === STEP_UP_TOKEN
     ? { status: 201, json: { success: true, data: { inserted: true, pipeline: { id: 'pl-new' } } } }
     : { status: 401, json: { success: false, code: 'STEP_UP_REQUIRED', message: 'Confirm it is you to create a pipeline.' } }));
 }
 
 /** Open Create pipeline → Upload, paste valid props and submit: the write the gate refuses. */
-export async function submitGatedWrite(page: Page): Promise<void> {
+async function submitGatedWrite(page: Page): Promise<void> {
   await page.goto('/dashboard/pipelines');
   await page.getByRole('button', { name: 'Create pipeline' }).first().click();
   const create = page.getByRole('dialog', { name: 'Create pipeline' });
@@ -110,7 +110,7 @@ export const TOTP_REFUSAL = 'That code isn\'t right. Check your authenticator ap
  * `POST /api/auth/step-up/totp`: `123456` passes; anything else gets the
  * platform's own refusal — a 401 `TOTP_INVALID_CODE` with its message.
  */
-export function stubTotpStepUp(api: Backend): void {
+function stubTotpStepUp(api: Backend): void {
   api.on('POST /api/auth/step-up/totp', (call) => ((call.json as { code?: string })?.code === '123456'
     ? ok({ ok: true, stepUpToken: STEP_UP_TOKEN, expiresAt: Date.now() + 60_000, method: 'totp', via: 'totp', recoveryCodesRemaining: 10 })
     : { status: 401, json: { success: false, statusCode: 401, code: 'TOTP_INVALID_CODE', message: TOTP_REFUSAL } }));
@@ -141,7 +141,7 @@ export async function openStepUp(page: Page): Promise<{ api: Backend; dialog: Lo
 export const IDLE_TIMEOUT_MINUTES = 15;
 
 /** A fixed, deterministic moment to start the faked browser clock at. */
-export const IDLE_CLOCK_START = new Date('2026-11-27T09:00:00Z');
+const IDLE_CLOCK_START = new Date('2026-11-27T09:00:00Z');
 
 export interface IdleSession {
   /** The `activity` each refresh reported, in order. */
@@ -158,7 +158,7 @@ export interface IdleSession {
  * (or the first one, the sign-in) moves the last-active moment; `passive`
  * refreshes leave it. After `POST /api/auth/logout` the refresh refuses.
  */
-export function stubIdleSession(page: Page, api: Backend, timeoutMinutes = IDLE_TIMEOUT_MINUTES): IdleSession {
+function stubIdleSession(page: Page, api: Backend, timeoutMinutes = IDLE_TIMEOUT_MINUTES): IdleSession {
   const activity: Array<string | undefined> = [];
   let lastActiveAt: number | null = null;
   let signedOut = false;

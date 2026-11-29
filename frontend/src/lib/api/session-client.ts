@@ -17,8 +17,6 @@ const core = new ApiCore();
  * It is the same object as `@/lib/api`'s `api`: that module adds every other
  * domain to this instance, so the session, listeners and token are one.
  */
-export const sessionApi = Object.assign(core, authApi(core), shellApi(core));
-
-export type SessionApi = typeof sessionApi;
+const sessionApi = Object.assign(core, authApi(core), shellApi(core));
 
 export default sessionApi;

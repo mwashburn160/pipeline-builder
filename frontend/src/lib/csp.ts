@@ -45,7 +45,7 @@ export function generateNonce(): string {
 }
 
 /** The `report-to` group name, declared by {@link REPORTING_ENDPOINTS}. */
-export const CSP_REPORT_GROUP = 'csp';
+const CSP_REPORT_GROUP = 'csp';
 
 /** `Reporting-Endpoints` header value naming the CSP report group's URL. */
 export const REPORTING_ENDPOINTS = `${CSP_REPORT_GROUP}="${CLIENT_ERROR_PATH}"`;

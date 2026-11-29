@@ -1118,7 +1118,9 @@ const frontend = new FrontEndProject({
   ],
   devDeps: [
     typesNode, '@types/react@19.3.0', '@types/react-dom@19.3.0',
-    '@tailwindcss/postcss@4.3.5', 'autoprefixer@10.6.2',
+    // No autoprefixer: Tailwind 4's @tailwindcss/postcss does the vendor
+    // prefixing itself (postcss.config.mjs loads nothing else).
+    '@tailwindcss/postcss@4.3.5',
     'postcss@8.5.32', TS_JEST_DEP, `typescript@${typescriptVersion}`, TS_NATIVE_DEP,
     // No @types/react-grid-layout: v2 ships its own types (Layout = readonly LayoutItem[]).
     // RTL stack for component / page render tests.
@@ -1332,6 +1334,18 @@ frontendEslint.eslintTask.env('NODE_OPTIONS', ESLINT_NODE_OPTIONS);
   const args = (frontendEslint.eslintTask.steps[0] as { execArgs?: string[] }).execArgs!;
   fixTask.execArgs([args[0], '--fix', ...args.slice(1)], { receiveArgs: true });
 }
+// Dead-code gate (knip, config in frontend/knip.json): unused files, exports,
+// types and dependencies fail `test` — and so `build`, which every CI build of
+// the frontend runs — instead of piling up. Entry points are declared in the
+// config (Next pages, proxy, Storybook, e2e, jest, Lighthouse, scripts).
+// Run after eslint so a lint failure still reports first.
+frontend.addDevDeps('knip@6.44.2');
+const knipTask = frontend.addTask('knip', {
+  description: 'Fail on unused files, exports, types and dependencies (config: knip.json)',
+  exec: 'knip --no-progress',
+  receiveArgs: true,
+});
+frontend.testTask.spawn(knipTask);
 if (frontend.jest) {
   frontend.jest.config.transform = { '^.+\\.tsx?$': ['ts-jest', { tsconfig: 'tsconfig.test.json', diagnostics: { ignoreCodes: [151002] } }] };
   frontend.jest.config.moduleNameMapper = {
@@ -1397,6 +1411,9 @@ frontend.addScripts({ 'start': 'next start' });
 // every prior tarball in dist/js — the frontend snowballed 360M → 1.1G → 2.1G
 // until `pnpm pack` hit Node's 2 GiB readFileSync limit. (Mirrors `manager`.)
 frontend.addPackageIgnore('/dist/js/');
+// No `main`: projen's NodeProject defaults it to lib/index.js, which a Next app
+// never builds and nothing resolves (the image runs the standalone server.js).
+frontend.package.file.addDeletionOverride('main');
 
 // =============================================================================
 // API Services (data-driven)

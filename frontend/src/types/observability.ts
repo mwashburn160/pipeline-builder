@@ -9,7 +9,7 @@ import type { AlertChannel, AlertRuleSeverity } from '@pipeline-builder/api-core
 export type RangeKey = '1h' | '6h' | '24h';
 
 /** Time-value point in a Prometheus or audit-trail series. */
-export interface DataPoint {
+interface DataPoint {
   /** Unix seconds. */
   time: number;
   /** Value as string (Prometheus wire format — JS-parse downstream). */
@@ -24,7 +24,7 @@ export interface DataSeries {
 }
 
 /** Single sample from an instant query. */
-export interface InstantSample {
+interface InstantSample {
   time: number;
   value: string;
   labels: Record<string, string>;

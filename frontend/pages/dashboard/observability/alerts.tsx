@@ -19,7 +19,7 @@ import { RetryError } from '@/components/ui/RetryError';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { WarningAlert } from '@/components/ui/WarningAlert';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { Alert, Silence } from '@/types/observability';
 import { formatRelativeTime } from '@/lib/relative-time';
 import { formatError } from '@/lib/constants';

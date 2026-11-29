@@ -31,7 +31,7 @@ export const FILTER_NOUN: Record<MessageFilter, string> = {
 export type RemoveScope = { kind: 'ids'; ids: string[] } | { kind: 'matching'; count: number };
 
 /** Most ids one bulk call takes (mirrors api-core's `MESSAGE_BULK_MAX_IDS`); larger selections are chunked. */
-export const MESSAGE_BULK_MAX_IDS = 200;
+const MESSAGE_BULK_MAX_IDS = 200;
 
 /** Split `ids` into bulk-route-sized chunks. */
 export function chunks(ids: string[]): string[][] {

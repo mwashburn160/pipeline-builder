@@ -23,7 +23,7 @@
  * this window sends it to the platform over the normal authenticated client.
  */
 
-import { api } from './api';
+import api from './api';
 import type { ReauthProvider } from '@/types';
 
 /** Prefix the backend puts on every re-auth `state`. */

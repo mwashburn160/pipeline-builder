@@ -29,7 +29,7 @@
 import { SUPPORT_RESPONSE_TARGETS } from '@pipeline-builder/api-core/feature-flags';
 import type { FeatureFlag } from './feature-flags';
 
-export type FeatureEnforcement = 'route' | 'handler' | 'entitlement-only';
+type FeatureEnforcement = 'route' | 'handler' | 'entitlement-only';
 
 /**
  * How an org ACQUIRES the entitlement — which decides where a lock's CTA points.
@@ -50,7 +50,7 @@ export type FeatureEnforcement = 'route' | 'handler' | 'entitlement-only';
  *               locked, so no lock should render — but if one ever did, it says
  *               to ask the operator and links nowhere near billing.
  */
-export type FeatureAcquisition = 'bundle' | 'tier' | 'operator';
+type FeatureAcquisition = 'bundle' | 'tier' | 'operator';
 
 export interface FeatureGateSpec {
   enforcement: FeatureEnforcement;
@@ -238,13 +238,13 @@ export function featureUpsellTrailer(flag: FeatureFlag): string {
  * them there anyway swaps the upsell for a full-screen AccessDenied — a worse
  * dead end than the lock they just clicked.
  */
-export const FEATURE_UPSELL_ADVICE = 'Ask an organization owner or admin to add it to your plan.';
+const FEATURE_UPSELL_ADVICE = 'Ask an organization owner or admin to add it to your plan.';
 
 /** The same advice for a TIER feature, where there is nothing to "add". */
-export const FEATURE_UPGRADE_ADVICE = 'Ask an organization owner or admin about upgrading the plan.';
+const FEATURE_UPGRADE_ADVICE = 'Ask an organization owner or admin about upgrading the plan.';
 
 /** The advice line for an operator-granted flag (nobody in the org can add it). */
-export const FEATURE_OPERATOR_ADVICE = 'Ask your platform operator to enable it for your organization.';
+const FEATURE_OPERATOR_ADVICE = 'Ask your platform operator to enable it for your organization.';
 
 /** Whichever of the advice lines fits how this flag is acquired. */
 export function featureUpsellAdvice(flag: FeatureFlag): string {

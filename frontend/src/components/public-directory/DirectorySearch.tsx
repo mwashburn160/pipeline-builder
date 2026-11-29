@@ -16,7 +16,7 @@ import { Search } from 'lucide-react';
 import { DIRECTORY_QUERY_KEYS, directoryHref, withParam, type DirectoryQuery } from '@/lib/public-directory/query';
 
 export const SEARCH_DEBOUNCE_MS = 300;
-export const SEARCH_INPUT_ID = 'plugin-search';
+const SEARCH_INPUT_ID = 'plugin-search';
 
 /** True when a keypress target is somewhere the user is typing. */
 function isTypingTarget(el: EventTarget | null): boolean {

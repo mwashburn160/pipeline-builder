@@ -26,7 +26,7 @@ jest.mock('@/lib/api', () => {
     getQueueTriage: (...a: unknown[]) => getQueueTriage(...a),
     replayDlqJob: (...a: unknown[]) => replayDlqJob(...a),
   };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 
 import TriagePage from '../pages/dashboard/triage';

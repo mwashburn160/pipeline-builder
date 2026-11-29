@@ -13,7 +13,7 @@ import { useTicketedSSE } from './useTicketedSSE';
 import api from '@/lib/api';
 
 /** Discriminator for message notification actions. */
-export type MessageNotificationAction = 'NEW_MESSAGE' | 'MESSAGE_EDITED' | 'MESSAGE_DELETED' | 'UNREAD_COUNT';
+type MessageNotificationAction = 'NEW_MESSAGE' | 'MESSAGE_EDITED' | 'MESSAGE_DELETED' | 'UNREAD_COUNT';
 
 /** A message notification event received via SSE. */
 export interface MessageNotification {

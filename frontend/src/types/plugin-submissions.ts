@@ -38,7 +38,7 @@ export interface SubmissionGate {
   message: string;
 }
 
-export type HeuristicSeverity = 'high' | 'medium' | 'low';
+type HeuristicSeverity = 'high' | 'medium' | 'low';
 
 /** One heuristics finding (api-core `scanPluginSourceHeuristics`). */
 export interface HeuristicFinding {

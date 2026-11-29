@@ -26,7 +26,7 @@ export type AiCallerType = 'user' | 'service_account' | 'system';
 export type AiUsageInterval = 'day' | 'week';
 
 /** One time bucket: usage plus the draft outcomes recorded in it. */
-export interface AiUsageBucketRow {
+interface AiUsageBucketRow {
   /** `YYYY-MM-DD` — the day, or the first day of the week, in the report's tz. */
   bucket: string;
   calls: number;
@@ -42,7 +42,7 @@ export interface AiUsageBucketRow {
 }
 
 /** Usage by caller type. */
-export interface AiCallerTypeRow {
+interface AiCallerTypeRow {
   callerType: AiCallerType;
   calls: number;
   units: number;
@@ -51,7 +51,7 @@ export interface AiCallerTypeRow {
 }
 
 /** Usage by team (rollup only). `name` null when the org row is unreadable. */
-export interface AiTeamRow {
+interface AiTeamRow {
   orgId: string;
   name: string | null;
   calls: number;
@@ -61,7 +61,7 @@ export interface AiTeamRow {
 }
 
 /** Usage and acceptance by feature. */
-export interface AiFeatureRow {
+interface AiFeatureRow {
   feature: AiReportFeature;
   calls: number;
   units: number;
@@ -75,7 +75,7 @@ export interface AiFeatureRow {
 }
 
 /** The whole-range totals. */
-export interface AiUsageTotals {
+interface AiUsageTotals {
   calls: number;
   units: number;
   tokensIn: number;

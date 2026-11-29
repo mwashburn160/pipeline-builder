@@ -17,7 +17,7 @@ import type { DoraLevel, DoraMetrics, ReportBucketParams } from './reporting';
 import type { ApiResponse } from '@/types';
 
 /** A DORA measure as a benchmark cell: the value, its band and the sample it rests on. */
-export interface BenchmarkCell<V> {
+interface BenchmarkCell<V> {
   value: V;
   /** `insufficient` when `n` is under MIN_DORA_SAMPLE; null when there is no sample. */
   level: DoraLevel;
@@ -25,7 +25,7 @@ export interface BenchmarkCell<V> {
 }
 
 /** Success rate over the window, from the success-rate report's buckets. */
-export interface BenchmarkSuccess {
+interface BenchmarkSuccess {
   /** Succeeded ÷ (succeeded + failed + canceled) × 100, one decimal; null with no runs. */
   pct: number | null;
   runs: number;

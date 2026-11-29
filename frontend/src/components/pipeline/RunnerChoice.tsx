@@ -23,7 +23,7 @@ import { soleEntry } from '@/lib/arrays';
 export type RegisterRunner = RegisterRunnersDto['runners'][number];
 
 /** A runner's name as the dialogs show it (a parent org's shared runner names that org). */
-export function runnerName(r: Pick<RegisterRunner, 'label' | 'isOwn' | 'ownerOrgName'>): string {
+function runnerName(r: Pick<RegisterRunner, 'label' | 'isOwn' | 'ownerOrgName'>): string {
   return !r.isOwn && r.ownerOrgName ? `${r.label} (shared by ${r.ownerOrgName})` : r.label;
 }
 

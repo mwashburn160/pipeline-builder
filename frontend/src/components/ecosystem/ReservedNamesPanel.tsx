@@ -29,7 +29,7 @@ interface Props {
 }
 
 /** The server's shape rule for a reserved name (a lowercase handle or plugin name). */
-export const RESERVED_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,254}$/;
+const RESERVED_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,254}$/;
 
 /**
  * Ecosystem console → Reserved names: the

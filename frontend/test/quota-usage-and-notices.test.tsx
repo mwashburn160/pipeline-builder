@@ -33,7 +33,7 @@ jest.mock('@/lib/api', () => {
     getQuotaNoticeSettings: (...a: unknown[]) => getQuotaNoticeSettings(...a),
     updateQuotaNoticeSettings: (...a: unknown[]) => updateQuotaNoticeSettings(...a),
   };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 const triggerBlobDownload = jest.fn<AnyFn>();
 jest.mock('@/lib/download', () => ({ __esModule: true, triggerBlobDownload: (...a: unknown[]) => triggerBlobDownload(...a) }));

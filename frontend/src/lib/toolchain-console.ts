@@ -16,7 +16,7 @@ import type {
 export const TOOLCHAIN_CONSOLE_HREF = '/dashboard/toolchain';
 
 /** Canary-gate defaults (N runs, M orgs, T points), used until the server reports its own. */
-export const DEFAULT_GATE_THRESHOLDS: ToolchainGateThresholds = { n: 20, m: 2, t: 5 };
+const DEFAULT_GATE_THRESHOLDS: ToolchainGateThresholds = { n: 20, m: 2, t: 5 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -34,7 +34,7 @@ export function platformBlastRadiusText(b: ToolchainDefaultPreview['blastRadius'
 }
 
 /** A guard code without its `TOOLCHAIN_GUARD_` prefix, upper snake case. */
-export function guardKey(code: string): string {
+function guardKey(code: string): string {
   return code.replace(/^TOOLCHAIN_GUARD_/i, '').replace(/[-\s]/g, '_').toUpperCase();
 }
 
@@ -55,7 +55,7 @@ export function guardLabel(code: string): string {
 }
 
 /** The canary gate is the one guard an operator may override (with a reason). */
-export function isCanaryGuard(code: string): boolean {
+function isCanaryGuard(code: string): boolean {
   return guardKey(code).startsWith('CANARY');
 }
 
@@ -70,7 +70,7 @@ export function canaryGuardFails(guards: ToolchainGuard[]): boolean {
 }
 
 /** A percent, or a dash when there is none yet. */
-export function percentText(v: number | null | undefined): string {
+function percentText(v: number | null | undefined): string {
   return v === null || v === undefined ? '—' : `${v}%`;
 }
 

@@ -16,7 +16,7 @@ import api from '@/lib/api';
 import { invalidate } from '@/lib/api-cache';
 
 /** Discriminator for SSE build event payloads. */
-export type BuildEventType = 'INFO' | 'ERROR' | 'COMPLETED' | 'ROLLBACK';
+type BuildEventType = 'INFO' | 'ERROR' | 'COMPLETED' | 'ROLLBACK';
 
 /** A single build event received via SSE. */
 export interface BuildEvent {
@@ -38,7 +38,7 @@ export type BuildStatus = 'idle' | 'building' | 'completed' | 'failed';
  * below the budget is retried. Events without those fields (an ERROR logged on
  * the request path, before any job was enqueued) are terminal.
  */
-export function isFinalErrorAttempt(event: BuildEvent): boolean {
+function isFinalErrorAttempt(event: BuildEvent): boolean {
   const final = event.data?.final;
   if (typeof final === 'boolean') return final;
   const attemptsMade = event.data?.attemptsMade;

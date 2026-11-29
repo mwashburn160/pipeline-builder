@@ -31,7 +31,7 @@ import { OrgMultiPicker } from '@/components/ui/OrgPicker';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { AccessDenied } from '@/components/ui/AccessDenied';
 import { useLogSearch, useLogVolume } from '@/hooks/useLogSearch';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { triggerBlobDownload } from '@/lib/download';
 import { formatError } from '@/lib/constants';
 import { withoutAnchor } from '@/lib/log-context';

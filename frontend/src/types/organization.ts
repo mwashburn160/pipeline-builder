@@ -21,7 +21,7 @@ export interface UserPreferences {
 }
 
 /** Per-user ecosystem email preferences (`ecosystem.*.email`), all default on. */
-export interface EcosystemNotificationPrefs {
+interface EcosystemNotificationPrefs {
   /** `ecosystem.reviews.email` — new reviews on your listings, replies to your review. */
   reviewsEmail: boolean;
   /** `ecosystem.upgrades.email` — new versions & auto-updates (weekly digest), deprecations. */
@@ -213,7 +213,7 @@ export interface OrgQuotaResponse {
 export type QuotaUsageGroupBy = 'principal' | 'route' | 'pipeline' | 'day' | 'feature' | 'model';
 
 /** Whose key served an AI call. Only `platform` is charged against `aiCalls`. */
-export type QuotaUsageKeySource = 'platform' | 'org' | 'request';
+type QuotaUsageKeySource = 'platform' | 'org' | 'request';
 
 /** Query for `GET /quotas/:orgId/usage`. `from`/`to` are ISO timestamps. */
 export interface QuotaUsageParams {

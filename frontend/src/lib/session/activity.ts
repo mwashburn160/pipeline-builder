@@ -21,7 +21,7 @@
  */
 
 /** DOM input that proves a person is present. */
-export const ACTIVITY_EVENTS = ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'wheel'] as const;
+const ACTIVITY_EVENTS = ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'wheel'] as const;
 
 /** At most one recorded activity per window: pointer moves fire dozens of times a second. */
 export const ACTIVITY_THROTTLE_MS = 5_000;

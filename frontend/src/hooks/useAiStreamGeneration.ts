@@ -7,7 +7,7 @@ import { formatAIError, streamEventError } from '@/lib/ai-errors';
 import { formatJSON } from '@/lib/constants';
 
 /** Per-invocation configuration for a single AI streaming generation run. */
-export interface AiStreamRun<TDone> {
+interface AiStreamRun<TDone> {
   /** The SSE generator to consume (e.g. `api.streamPluginGeneration(...)`). */
   stream: AsyncGenerator<StreamEvent>;
   /** Called on the terminal `done` event with the typed payload. */

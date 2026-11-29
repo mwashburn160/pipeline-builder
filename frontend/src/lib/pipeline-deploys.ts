@@ -22,10 +22,10 @@ import { runnerErrorCopy, type RunnerErrorLink } from '@/lib/pipeline-runners';
 export { DEPLOY_SETUP_COMMAND };
 
 /** The command that bootstraps CDK in a region (the deploy job never bootstraps). */
-export const BOOTSTRAP_COMMAND = 'pipeline-manager infra bootstrap --region <region>';
+const BOOTSTRAP_COMMAND = 'pipeline-manager infra bootstrap --region <region>';
 
 /** The command that stores the registry pull credential the runner's deploy project reads. */
-export const REGISTRY_TOKEN_COMMAND = 'pipeline-manager infra store-token --scope registry:push --region <stack-region>';
+const REGISTRY_TOKEN_COMMAND = 'pipeline-manager infra store-token --scope registry:push --region <stack-region>';
 
 export interface DeployFailureCopy {
   /** The headline (bold). */

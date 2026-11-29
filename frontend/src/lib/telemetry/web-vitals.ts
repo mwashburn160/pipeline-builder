@@ -38,7 +38,7 @@ export const MAX_BATCH = 20;
 export type ErrorBoundaryName = 'app' | 'page' | 'ask-panel' | 'chart';
 type VitalName = 'LCP' | 'INP' | 'CLS' | 'FCP' | 'TTFB';
 
-export type TelemetrySample =
+type TelemetrySample =
   | { kind: 'vital'; metric: VitalName; value: number; rating: Metric['rating']; route: string }
   | { kind: 'error'; boundary: ErrorBoundaryName; route: string };
 

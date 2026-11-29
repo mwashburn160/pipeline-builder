@@ -10,7 +10,7 @@
  */
 
 /** Why a version cannot be pruned; `null` means it can. */
-export type ReclaimIneligibleReason = 'in_use' | 'published' | 'unknown_version';
+type ReclaimIneligibleReason = 'in_use' | 'published' | 'unknown_version';
 
 export interface ReclaimCandidate {
   repo: string;

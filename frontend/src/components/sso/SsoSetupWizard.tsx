@@ -24,7 +24,7 @@ import { SsoTestConnection } from './SsoTestConnection';
 import { DOMAIN_SETTINGS_HREF, useVerifiedDomains, VerifiedDomainPicker } from './VerifiedDomainPicker';
 
 /** The six steps, in order. */
-export const WIZARD_STEPS = [
+const WIZARD_STEPS = [
   'Protocol & provider',
   'Service-provider values',
   'Identity-provider details',

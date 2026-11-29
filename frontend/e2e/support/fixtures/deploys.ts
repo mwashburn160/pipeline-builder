@@ -12,7 +12,7 @@ import type { Backend, StubReply } from '../backend';
 export const PIPELINE_ID = '55555555-5555-4555-8555-555555555555';
 export const RUNNER_DEFAULT = '66666666-6666-4666-8666-666666666666';
 export const RUNNER_PROD = '77777777-7777-4777-8777-777777777777';
-export const RUNNER_OLD = '88888888-8888-4888-8888-888888888888';
+const RUNNER_OLD = '88888888-8888-4888-8888-888888888888';
 
 const P = `/api/pipelines/${PIPELINE_ID}`;
 const ok = (data: unknown): StubReply => ({ json: { success: true, data } });

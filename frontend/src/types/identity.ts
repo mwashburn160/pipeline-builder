@@ -270,7 +270,7 @@ export interface OrgPasswordPolicy {
 }
 
 /** The two interactive-session lifetime bounds. */
-export interface SessionLifetimeLimits {
+interface SessionLifetimeLimits {
   /** Maximum age (whole days), counted from the sign-in that opened the session. */
   maxAgeDays: number;
   /** Idle timeout (whole minutes, at least 5), counted from the session's last
@@ -294,7 +294,7 @@ export interface OrgSessionPolicy extends SessionLifetimeLimits {
 }
 
 /** One authenticator model on an allowlist, with its FIDO MDS name if known. */
-export interface AuthenticatorModelRef {
+interface AuthenticatorModelRef {
   aaguid: string;
   model: string | null;
 }

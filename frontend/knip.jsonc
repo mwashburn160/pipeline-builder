@@ -1,0 +1,54 @@
+// Dead-code gate for the frontend: `pnpm exec projen knip`, spawned by `test`
+// (and so by every `build`). knip's own plugins find most entry points from the
+// config files they read: Next.js (pages/, proxy.ts, next.config.js), Storybook
+// (.storybook/main.ts -> stories/**/*.stories.tsx), Playwright
+// (playwright.config.ts -> e2e/**/*.spec.ts), Jest (package.json `jest` ->
+// test/**/*.test.ts(x) + setupFiles), PostCSS / Tailwind, ESLint. What no
+// plugin can see is listed under `entry`.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    // Lighthouse CI: lhci reads lighthouserc.cjs (projen task test:lighthouse),
+    // which names sign-in.cjs (puppeteerScript) and boots stub-server.ts through
+    // the ts-resolve.mjs loader hook (startServerCommand) — all by string.
+    "lighthouse/lighthouserc.cjs",
+    "lighthouse/sign-in.cjs",
+    "lighthouse/stub-server.ts",
+    "lighthouse/ts-resolve.mjs",
+    // Playwright `expect.toHaveScreenshot.stylePath` (a string in playwright.config.ts).
+    "e2e/support/screenshot.css",
+    // Run by path: e2e/scripts/screenshots-docker.sh, and the projen
+    // pre/post-compile + generate:* tasks.
+    "e2e/scripts/*.mjs",
+    "scripts/*.mjs",
+    // Generated (scripts/generate-*.mjs): rewritten wholesale on every run, so
+    // an export one of them emits is never hand-pruned here.
+    "src/generated/**/*.ts",
+    "src/lib/help/generated/*.ts"
+  ],
+  "project": [
+    "{pages,src,stories,.storybook,e2e,test,lighthouse,scripts}/**/*.{ts,tsx,js,mjs,cjs,css}",
+    "*.{ts,js,mjs,cjs}"
+  ],
+  "ignoreBinaries": [
+    // Used by the projen-generated docker:* scripts: jq is a system tool on the
+    // build host, nx the workspace root's.
+    "jq",
+    "nx"
+  ],
+  "ignoreDependencies": [
+    // Binaries run only from projen tasks (.projen/tasks.json), which knip does
+    // not read: `lhci` (test:lighthouse) and `tsc` (typecheck:tests,
+    // typecheck:catalog — the TS7 native compiler).
+    "@lhci/cli",
+    "@typescript/native"
+  ],
+  "ignoreIssues": {
+    // The jest.mock factory helpers are consumed as
+    // `jest.mock('x', () => require('./helpers/pageMocks').routerModule(...))`:
+    // a factory is hoisted above the imports, so it cannot use a static import,
+    // and knip does not follow a member access on require().
+    "test/helpers/pageMocks.tsx": ["exports"],
+    "test/helpers/apiMock.ts": ["exports"]
+  }
+}

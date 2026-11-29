@@ -17,7 +17,7 @@ const SEARCH_PAGE = 20;
 /** The org-list endpoint resolves at most this many ids per request. */
 const IDS_PER_REQUEST = 100;
 
-export interface OrgRef {
+interface OrgRef {
   id: string;
   name: string;
 }
@@ -167,7 +167,7 @@ export function OrgPicker({
 }
 
 /** The platform's own unattributed lines — the sysadmin default tenant. */
-export const INFRA_TENANT = '_infra';
+const INFRA_TENANT = '_infra';
 
 interface OrgMultiPickerProps {
   /** Selected org ids (and/or {@link INFRA_TENANT}); `['all']` for every org. */

@@ -12,7 +12,7 @@
  * than being re-derived (with drifting caps) at each call site.
  */
 
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 
 /** Media types that denote a multi-arch INDEX rather than a single image manifest. */
 export const INDEX_MEDIA_TYPES = new Set([
@@ -34,7 +34,7 @@ export const PARALLEL_MANIFEST_DELETES = 4;
 
 /** How many tags a digest scan will read before it stops and reports the rest
  *  as unscanned. Bounds the wait on a repo with hundreds of tags. */
-export const MAX_TAGS_TO_SCAN = 50;
+const MAX_TAGS_TO_SCAN = 50;
 
 /**
  * Run `worker` over `items` in waves of `concurrency`, awaiting each wave.

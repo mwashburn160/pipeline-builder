@@ -53,7 +53,7 @@ const BUMP_OPTIONS = [
 ] as const;
 
 /** One line per condition, for the rule list and the confirmation. */
-export function describeConditions(c: AutoRuleConditions): string[] {
+function describeConditions(c: AutoRuleConditions): string[] {
   const out = [
     `Kinds: ${c.requestKinds.map((k) => (k === 'new_version' ? 'new versions' : 'listing updates')).join(', ') || 'none'}`,
     `Publisher tiers: ${c.publisherTiers.join(', ') || 'none'}`,
@@ -84,7 +84,7 @@ const MAX_PER_LISTING_PER_DAY = 1000;
 const MAX_PER_DAY = 100_000;
 
 /** Why a rule would be refused, or null. */
-export function ruleProblem(value: { name: string; conditions: AutoRuleConditions }): string | null {
+function ruleProblem(value: { name: string; conditions: AutoRuleConditions }): string | null {
   const { name, conditions: c } = value;
   if (!name.trim()) return 'Give the rule a name.';
   if (name.trim().length > NAME_MAX) return `The name is at most ${NAME_MAX} characters.`;

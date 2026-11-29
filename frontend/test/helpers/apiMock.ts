@@ -92,7 +92,6 @@ export function apiMockModule() {
   return {
     __esModule: true,
     default: apiProxy,
-    api: apiProxy,
     ApiError: errors.ApiError,
     ConflictError: errors.ConflictError,
   };

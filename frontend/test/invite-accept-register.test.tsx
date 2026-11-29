@@ -28,9 +28,9 @@ jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() 
 
 jest.mock('@/lib/api', () => {
   const api = { getInvitationByToken: jest.fn<AnyFn>(), acceptInvitation: jest.fn<AnyFn>(), getOAuthUrl: jest.fn<AnyFn>() };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
-const mockApi = jest.requireMock<Record<string, unknown>>('@/lib/api').api as Record<'getInvitationByToken' | 'acceptInvitation' | 'getOAuthUrl', jest.Mock<AnyFn>>;
+const mockApi = jest.requireMock<Record<string, unknown>>('@/lib/api').default as Record<'getInvitationByToken' | 'acceptInvitation' | 'getOAuthUrl', jest.Mock<AnyFn>>;
 
 beforeEach(() => {
   jest.clearAllMocks();

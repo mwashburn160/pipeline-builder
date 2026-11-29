@@ -73,7 +73,7 @@ export interface AdminConsole {
 }
 
 /** The deploy targets that serve any console. */
-export type DeployTarget = 'aws-ec2' | 'aws-eks' | 'minikube' | 'docker';
+type DeployTarget = 'aws-ec2' | 'aws-eks' | 'minikube' | 'docker';
 
 /**
  * ALL FIVE operator consoles, on every target that serves them.
@@ -86,7 +86,7 @@ export type DeployTarget = 'aws-ec2' | 'aws-eks' | 'minikube' | 'docker';
  */
 const ALL_TARGETS: readonly DeployTarget[] = ['aws-ec2', 'aws-eks', 'minikube', 'docker'];
 
-export const ADMIN_CONSOLES: readonly AdminConsole[] = [
+const ADMIN_CONSOLES: readonly AdminConsole[] = [
   { id: 'grafana', label: 'Grafana', at: { sameOriginPath: '/grafana/' }, description: 'Dashboards over every tenant’s metrics and logs.', requires: 'observability', servedOn: ALL_TARGETS },
   // No Istio in the compose stack, so no mesh console to point at.
   { id: 'kiali', label: 'Kiali', at: { sameOriginPath: '/kiali/' }, description: 'The service mesh: traffic, mTLS and routing.', requires: 'observability', servedOn: ['aws-ec2', 'aws-eks', 'minikube'] },
@@ -216,7 +216,7 @@ export function adminConsolesAvailable(deployTarget: string): boolean {
 }
 
 /** Seconds until the token expires (0 when it is expired or unreadable). */
-export function tokenSecondsLeft(token: string, nowMs = Date.now()): number {
+function tokenSecondsLeft(token: string, nowMs = Date.now()): number {
   const exp = decodeJwt(token)?.payload?.exp;
   if (typeof exp !== 'number') return 0;
   return Math.max(0, Math.floor(exp - nowMs / 1000));

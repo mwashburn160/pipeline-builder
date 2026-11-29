@@ -13,7 +13,6 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { WHATS_NEW } from '../src/lib/help/whats-new';
-import type { ReactNode } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import HelpPage from '../pages/dashboard/help';
 import { at } from './helpers/at';

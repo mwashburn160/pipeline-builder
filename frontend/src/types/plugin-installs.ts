@@ -14,21 +14,21 @@ import type {
   AdvisorySeverity, BlockOnAdvisory, InstallStatus, InstallVersionPolicy, ListingState, OfficialInstalls, PublisherTier, ShadowingMode,
 } from '@pipeline-builder/api-core';
 
-export type { BlockOnAdvisory, InstallStatus, InstallVersionPolicy, OfficialInstalls, ShadowingMode };
+export type { InstallStatus, InstallVersionPolicy };
 
 export interface BlockedInfo {
   reason: 'tier' | 'blocked_listing' | 'advisory' | 'suspended';
   message: string;
 }
 
-export type InstallWarningCode = 'PLUGIN_ADVISORY' | 'PLUGIN_DEPRECATED' | 'LISTING_UNMAINTAINED' | 'PLUGIN_SECRETS_WITHHELD' | 'VULN_FLAGGED';
+type InstallWarningCode = 'PLUGIN_ADVISORY' | 'PLUGIN_DEPRECATED' | 'LISTING_UNMAINTAINED' | 'PLUGIN_SECRETS_WITHHELD' | 'VULN_FLAGGED';
 
-export interface InstallWarning {
+interface InstallWarning {
   code: InstallWarningCode;
   message: string;
 }
 
-export interface InstallAdvisory {
+interface InstallAdvisory {
   id: string;
   severity: AdvisorySeverity;
   summary: string;
@@ -102,7 +102,7 @@ export interface ConsumptionPolicy {
   warnFixableHigh: number | null;
 }
 
-export interface ListingSummary {
+interface ListingSummary {
   id: string;
   publisherHandle: string;
   publisherDisplayName: string;
@@ -118,7 +118,7 @@ export interface ListingSummary {
 }
 
 /** The version an unversioned reference resolves to for this org. */
-export interface ResolvedVersionInfo {
+interface ResolvedVersionInfo {
   version: string;
   pluginType: string | null;
   computeType: string | null;
@@ -225,7 +225,7 @@ export interface UpdateInstallBody {
 }
 
 /** An install change waiting for an approver (`plugin_installs:manage`). */
-export interface InstallPendingChange {
+interface InstallPendingChange {
   version: string;
   versionPolicy: InstallVersionPolicy;
   requestedBy: string;

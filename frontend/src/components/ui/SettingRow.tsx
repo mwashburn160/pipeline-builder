@@ -19,7 +19,7 @@ interface SettingRowProps {
  * (stacked on mobile, two-column on `md+`) — the settings and notification
  * pages' label/control layout.
  */
-export function SettingRow({ label, description, control, children, className = '' }: SettingRowProps) {
+function SettingRow({ label, description, control, children, className = '' }: SettingRowProps) {
   return (
     <div className={['flex flex-col gap-2 py-4 md:flex-row md:items-center md:justify-between', className].filter(Boolean).join(' ')}>
       <div className="min-w-0 md:pr-6">

@@ -46,7 +46,7 @@ jest.mock('@/lib/api', () => {
     listImages: () => Promise.resolve({ success: true, data: {} }),
     getQueueTriage: (...a: unknown[]) => getQueueTriage(...a),
   };
-  return { __esModule: true, default: api, api, ApiError };
+  return { __esModule: true, default: api, ApiError };
 });
 
 describe('OrgListItem health dot', () => {

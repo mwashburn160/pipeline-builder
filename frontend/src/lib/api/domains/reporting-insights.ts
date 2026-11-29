@@ -23,7 +23,7 @@ export type InsightSectionId =
   | 'outdated_plugins'
   | 'adoption';
 
-export interface AttentionItem {
+interface AttentionItem {
   pipelineId: string;
   pipelineName: string | null;
   severity: 'high' | 'medium';

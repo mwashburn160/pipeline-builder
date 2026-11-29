@@ -53,7 +53,7 @@ jest.mock('@/lib/api', () => {
     deployGeneratedPlugin: (...a: unknown[]) => deployGeneratedPlugin(...a),
     isAuthenticated: () => false,
   };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 const triggerBlobDownload = jest.fn<AnyFn>();
 jest.mock('@/lib/download', () => ({ __esModule: true, triggerBlobDownload: (...a: unknown[]) => triggerBlobDownload(...a) }));

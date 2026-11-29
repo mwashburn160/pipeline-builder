@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import Link from 'next/link';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { useFetch } from '@/hooks/useFetch';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import type { OrganizationRole } from '@/types';
 
 interface InviteRolePickerProps {

@@ -25,7 +25,7 @@ const ICON: Record<VulnGrade, LucideIcon> = {
 };
 
 /** Text colour per grade for inline warning lines. */
-export const SEVERITY_TEXT: Record<VulnGrade, string> = {
+const SEVERITY_TEXT: Record<VulnGrade, string> = {
   ok: 'text-success-strong',
   info: 'text-fg-muted',
   warning: 'text-warning-strong',
@@ -45,7 +45,7 @@ export function VulnSeverityBadge({ grade, className = '' }: { grade: VulnGrade;
 }
 
 /** The icon for a grade. */
-export function VulnSeverityIcon({ grade, className = 'mt-0.5 h-3.5 w-3.5 shrink-0' }: { grade: VulnGrade; className?: string }) {
+function VulnSeverityIcon({ grade, className = 'mt-0.5 h-3.5 w-3.5 shrink-0' }: { grade: VulnGrade; className?: string }) {
   const Icon = ICON[grade];
   return <Icon className={className} aria-label={SEVERITY_LABELS[grade]} />;
 }

@@ -44,7 +44,7 @@ jest.mock('@/components/registry/CopyTagModal', () => ({
 }));
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: { listImages: async () => ({ success: true, data: {} }) },
+  default: { listImages: async () => ({ success: true, data: {} }) },
   ApiError: jest.requireActual<typeof import('@/lib/api/errors')>('@/lib/api/errors').ApiError,
 }));
 

@@ -19,7 +19,7 @@ import type { SubmissionInspectResult } from '@/types/plugin-submissions';
 /** The server's cap (`SUBMISSION_MAX_ZIP_BYTES`, default 50 MB); checked here only to fail fast. */
 export const SUBMISSION_MAX_ZIP_BYTES = 50 * 1024 * 1024;
 
-export type SubmitStep = 'select' | 'inspecting' | 'review' | 'submitting' | 'sent' | 'disabled';
+type SubmitStep = 'select' | 'inspecting' | 'review' | 'submitting' | 'sent' | 'disabled';
 
 /** What a proof-of-work-guarded call is doing right now. */
 export type PowPhase = 'challenge' | 'solving' | 'uploading';

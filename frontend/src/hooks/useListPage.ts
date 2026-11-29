@@ -25,7 +25,7 @@ export interface FilterField {
 }
 
 /** What a fetcher receives: the active filters and sort, and always the page window. */
-export type ListFetchParams = Record<string, string> & { limit: string; offset: string };
+type ListFetchParams = Record<string, string> & { limit: string; offset: string };
 
 export interface UseListPageOptions<T> {
   /** Filter field definitions */

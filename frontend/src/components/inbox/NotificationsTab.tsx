@@ -44,13 +44,13 @@ const OWNED_FIELDS = ['id'] as const;
 
 /** Pending exemptions listed individually; the rest collapse into one
  *  "N more" item that links to the full, paged Exemptions view. */
-export const EXEMPTION_PREVIEW = 20;
+const EXEMPTION_PREVIEW = 20;
 
 const COMPLIANCE_EXEMPTIONS_HREF = '/dashboard/compliance?view=exemptions';
 
 /** The remediation stages that ask something of a person (N36 / N37 / N39), plus rolling out (N38 rollbacks). */
 const REMEDIATION_ACTION_STAGES = 'awaiting_approval,needs_owner,needs_review,rolling_out';
-export const REMEDIATION_PREVIEW = 50;
+const REMEDIATION_PREVIEW = 50;
 /** The full Remediations list, for what the preview did not read. */
 const REMEDIATIONS_HREF = '/dashboard/plugins?tab=security&section=remediations';
 
@@ -59,7 +59,7 @@ const REMEDIATIONS_HREF = '/dashboard/plugins?tab=security&section=remediations'
  * sends: N36 a fix awaiting approval, N39 a request to the owner, N37 a paused
  * rollout, N38 pipelines rolled back. Each links to the remediation card.
  */
-export function remediationInboxItems(r: PluginRemediationDto): InboxItem[] {
+function remediationInboxItems(r: PluginRemediationDto): InboxItem[] {
   const href = remediationHref(r.id);
   const fix = r.toVersion ? `${r.pluginName} ${r.toVersion}` : r.pluginName;
   const items: InboxItem[] = [];

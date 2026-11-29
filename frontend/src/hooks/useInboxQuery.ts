@@ -46,7 +46,7 @@ export interface InboxQuery {
   q: string;
 }
 
-export const DEFAULT_INBOX_QUERY: InboxQuery = {
+const DEFAULT_INBOX_QUERY: InboxQuery = {
   tab: 'all', read: '', priority: '', channel: '', from: '', org: '', removed: false, q: '',
 };
 

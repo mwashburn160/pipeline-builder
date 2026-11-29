@@ -18,7 +18,7 @@ import { ApiError, QuotaExceededError } from '@/lib/api/errors';
 import { formatError } from '@/lib/constants';
 
 /** The code every AI entry point answers when an org's administrators switched AI off. */
-export const AI_DISABLED_CODE = 'AI_DISABLED';
+const AI_DISABLED_CODE = 'AI_DISABLED';
 
 /** Shown in place of an AI control while the org's AI switch is off. */
 export const AI_DISABLED_MESSAGE = 'AI features are turned off for this organization. An organization administrator can turn them back on in Settings → Organization → AI providers.';
@@ -30,10 +30,10 @@ export const AI_DISABLED_MESSAGE = 'AI features are turned off for this organiza
  * reached · upgrade" notice would be wrong — and not a busy provider, so
  * "try again in a moment" would be wrong too.
  */
-export const AI_MEMBER_SHARE_CODE = 'AI_MEMBER_SHARE_EXCEEDED';
+const AI_MEMBER_SHARE_CODE = 'AI_MEMBER_SHARE_EXCEEDED';
 
 /** The code a 429 carries when the org's optional per-period AI TOKEN budget is spent. */
-export const AI_TOKEN_BUDGET_CODE = 'AI_TOKEN_BUDGET_EXCEEDED';
+const AI_TOKEN_BUDGET_CODE = 'AI_TOKEN_BUDGET_EXCEEDED';
 
 /** True for a refusal because this member used up their share of the org's AI calls. */
 export function isAIMemberShareError(err: unknown): boolean {

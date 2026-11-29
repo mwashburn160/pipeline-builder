@@ -46,7 +46,7 @@ const observabilityQueryBatch = jest.fn<AnyFn>();
 const cloneDashboard = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: {
+  default: {
     cloneDashboard: (...a: unknown[]) => cloneDashboard(...a),
     getDashboard: jest.fn<AnyFn>().mockResolvedValue({
       data: {

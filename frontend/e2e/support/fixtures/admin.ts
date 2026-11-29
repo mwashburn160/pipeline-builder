@@ -19,7 +19,7 @@ import { SYSADMIN, ok, signedInPage, type Backend } from '../backend';
 
 export const ACME_ID = '000000000000000000000a01';
 
-export const ACME_ORG = {
+const ACME_ORG = {
   id: ACME_ID, name: 'Acme', slug: 'acme', ownerId: 'u-1', memberCount: 3, tier: 'pro',
   kmsConfigured: true, idpConfigured: false, parentOrgId: null,
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z',

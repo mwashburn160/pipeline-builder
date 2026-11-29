@@ -33,7 +33,7 @@ import { canEditDashboard } from '@/components/observability/dashboard-access';
 import { PANEL_SPAN_CLASS } from '@/components/observability/Panel';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import type { RangeKey , DashboardWithPanels, DashboardPanel } from '@/types/observability';
-import { api } from '@/lib/api';
+import api from '@/lib/api';
 import { formatError } from '@/lib/constants';
 import { useElementWidth } from '@/hooks/useElementWidth';
 

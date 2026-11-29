@@ -12,7 +12,7 @@ import { CLIENT_TYPE, CLIENT_TYPE_HEADER, type ApiRequestOptions } from './share
 type ResponseReader<R> = (response: Response) => Promise<R>;
 
 /** `filename="…"` from a Content-Disposition header (the server sanitizes it). */
-export function dispositionFilename(response: Response): string | undefined {
+function dispositionFilename(response: Response): string | undefined {
   return /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1];
 }
 

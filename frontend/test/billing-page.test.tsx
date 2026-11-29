@@ -98,7 +98,7 @@ jest.mock('@/lib/api', () => {
     getBundles: (...a: unknown[]) => getBundles(...a),
   };
   const api = new Proxy({}, { get: (_t, k: string) => overrides[k] ?? (() => Promise.resolve({ success: true, data: null })) });
-  return { __esModule: true, default: api, api, ApiError: class extends Error {} };
+  return { __esModule: true, default: api, ApiError: class extends Error {} };
 });
 
 const subscription = { success: true, data: { subscription: { id: 'sub-1', planId: 'developer', planName: 'Developer', interval: 'monthly', status: 'active' } } };

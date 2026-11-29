@@ -129,7 +129,7 @@ export interface PublisherInsights {
 }
 
 /** `payload` of a publish request — only the keys the UI reads are typed. */
-export interface PublishRequestPayload {
+interface PublishRequestPayload {
   name?: string;
   version?: string;
   metadata?: {
@@ -208,7 +208,7 @@ export interface ListingsQuota {
   limit: number;
 }
 
-export interface PublisherTerms {
+interface PublisherTerms {
   currentVersion: string;
   accepted: boolean;
 }
@@ -223,7 +223,7 @@ export interface PublisherContext {
   publishingEnabled: boolean;
 }
 
-export type PublishGateId = 'publisher' | 'terms' | 'visibility' | 'license' | 'readme' | 'signed' | 'scanned'
+type PublishGateId = 'publisher' | 'terms' | 'visibility' | 'license' | 'readme' | 'signed' | 'scanned'
   | 'vuln' | 'quota' | 'listing_state' | 'already_listed' | 'name';
 
 export interface PublishGate {
@@ -232,7 +232,7 @@ export interface PublishGate {
   message: string;
 }
 
-export interface DraftMetadataField {
+interface DraftMetadataField {
   field: PluginCatalogField;
   value: unknown;
   source: MetadataSource | null;
@@ -346,7 +346,7 @@ export interface AdvisoryView {
 // Ecosystem console (system org)
 // ---------------------------------------------------------------------------
 
-export type EcosystemDecisionPermission = 'plugins:moderate' | 'publishers:verify';
+type EcosystemDecisionPermission = 'plugins:moderate' | 'publishers:verify';
 
 export interface QueueItem extends PublishRequestView {
   ageHours: number;
@@ -410,7 +410,7 @@ export interface ReviewDiff {
   };
 }
 
-export interface ResignJob {
+interface ResignJob {
   scope: 'publisher' | 'listing';
   id: string;
   reason: string;
@@ -420,7 +420,7 @@ export interface ResignJob {
 
 /** One automatic Verified-eligibility check. `ok: null` = platform couldn't answer. */
 export type VerifiedCheckId = 'plan' | 'domain' | 'owner_mfa';
-export interface VerifiedCheck {
+interface VerifiedCheck {
   id: VerifiedCheckId;
   ok: boolean | null;
   detail: string;
@@ -435,7 +435,7 @@ export interface VerifiedEligibility {
 }
 
 /** How many people could decide (counts only). */
-export interface ApproverCount {
+interface ApproverCount {
   /** System-org holders of the permission (Ecosystem Managers). */
   holders: number;
   /** Holders left after conflicts of interest. */

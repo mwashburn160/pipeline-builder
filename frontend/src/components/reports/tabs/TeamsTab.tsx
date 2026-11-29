@@ -34,7 +34,7 @@ export type TeamSortKey = 'name' | 'deployFrequency' | 'changeFailureRate' | 'le
 const nameOf = (r: TeamBenchmarkRow) => r.name ?? r.orgId;
 
 /** A row's value for a column; null = no value (sorts last either way). */
-export function sortValue(r: TeamBenchmarkRow, key: TeamSortKey): number | string | null {
+function sortValue(r: TeamBenchmarkRow, key: TeamSortKey): number | string | null {
   switch (key) {
     case 'name': return nameOf(r).toLowerCase();
     case 'deployFrequency': return r.deploymentFrequency?.value.perDay ?? null;
@@ -95,7 +95,7 @@ export function teamCsvRows(rows: readonly TeamBenchmarkRow[]): Array<Record<str
 }
 
 /** The locked state, matching the DORA / Security upsell: same lock, same CTA. Nothing behind it is real data. */
-export function TeamsUpsell() {
+function TeamsUpsell() {
   const meta = FEATURE_METADATA.advanced_reporting;
   return (
     <div>

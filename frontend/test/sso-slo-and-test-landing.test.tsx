@@ -25,9 +25,9 @@ const mockRefreshUser = jest.fn<AnyFn>();
 jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() => ({ refreshUser: mockRefreshUser })));
 jest.mock('@/lib/api', () => {
   const api = { completeSamlLogin: jest.fn<AnyFn>() };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
-const mockApi = jest.requireMock<Record<string, unknown>>('@/lib/api').api as Record<'completeSamlLogin', jest.Mock<AnyFn>>;
+const mockApi = jest.requireMock<Record<string, unknown>>('@/lib/api').default as Record<'completeSamlLogin', jest.Mock<AnyFn>>;
 
 function fakeCore(responses: Record<string, unknown>) {
   const calls: string[] = [];

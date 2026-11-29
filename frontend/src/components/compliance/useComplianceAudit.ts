@@ -9,7 +9,7 @@ import type { PaginationState } from '@/components/ui/Pagination';
 import { usePagination } from '@/hooks/usePagination';
 import type { ComplianceAuditEntry } from '@/types/compliance';
 
-export interface ComplianceAuditFilters {
+interface ComplianceAuditFilters {
   target: string;
   result: string;
   /** What produced the check (upload/create validation, a scan, an entity event). */

@@ -86,7 +86,7 @@ export class StaleDraftError extends Error {
 }
 
 /** The server's 412 for an edit whose base read is no longer current. */
-export const CHANGED_SINCE_DRAFTED_MESSAGE =
+const CHANGED_SINCE_DRAFTED_MESSAGE =
   'This changed since the proposal was drafted, so nothing was applied. Ask again to regenerate the proposal against the current state.';
 
 /**

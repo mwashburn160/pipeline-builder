@@ -19,7 +19,7 @@ const listImageTags = jest.fn<AnyFn>();
 jest.mock('../src/lib/api/session-client', () => jest.requireMock('../src/lib/api'));
 jest.mock('../src/lib/api', () => {
   const api = { listImageTags: (...a: unknown[]) => listImageTags(...a) };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 
 import { useImageTags, clearImageTagsCache, invalidateImageTags } from '../src/hooks/useImageTags';

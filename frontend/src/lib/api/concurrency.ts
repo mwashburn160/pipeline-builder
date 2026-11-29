@@ -17,7 +17,7 @@ import { ApiError } from './errors';
 /** The server's error code for an optimistic-concurrency refusal. A plain
  *  string, not api-core's `ErrorCode` enum (that would pull the server barrel
  *  into the client bundle). */
-export const PRECONDITION_FAILED = 'PRECONDITION_FAILED';
+const PRECONDITION_FAILED = 'PRECONDITION_FAILED';
 
 /** What an edit form shows when its save was refused as a concurrent edit. */
 export const CONCURRENCY_CONFLICT_MESSAGE = 'This was changed by someone else since you opened it. Reload to see the latest.';

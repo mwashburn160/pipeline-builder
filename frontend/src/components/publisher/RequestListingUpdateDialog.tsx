@@ -15,7 +15,7 @@ import { ListingCardPreview } from './ListingCardPreview';
 import { describePublishError } from './publish-errors';
 
 /** The listing's current descriptive values, as editor rows (no detected source). */
-export function listingCatalogFields(listing: ListingView): CatalogEditorField[] {
+function listingCatalogFields(listing: ListingView): CatalogEditorField[] {
   return [
     { field: 'summary', value: listing.summary, source: null },
     { field: 'description', value: listing.description, source: null },

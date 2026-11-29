@@ -68,7 +68,7 @@ export interface RetentionCollection {
   error?: string;
 }
 
-export interface RetentionTotals {
+interface RetentionTotals {
   /** Versions retirable now: deprecate + notice + yank. */
   retirable: number;
   deprecate: number;

@@ -14,7 +14,7 @@
  * splits into its own chunk, fetched when somebody actually opens Help.
  */
 
-export type { ContentBlock, HelpSection, HelpTopic } from './types';
+export type { HelpTopic } from './types';
 
 import type { HelpTopic } from './types';
 

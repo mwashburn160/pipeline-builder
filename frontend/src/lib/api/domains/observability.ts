@@ -4,7 +4,8 @@
 import type { ApiCore } from '../core';
 import { buildQuery } from '../util';
 import type { ApiResponse } from '@/types';
-import type { LogQueryParams } from '@/types/logs';
+import type { LogContextResponse, LogSearchResponse, LogVolumeResponse, LogQueryParams } from '@/types/logs';
+import type { AlertDestinationResponse, AlertDestinationWrite, AlertDestinationsResponse, AlertRuleResponse, AlertRuleWrite, AlertRulesPageResponse, AlertRulesResponse, AlertsResponse, CatalogResponse, DashboardResponse, DashboardWrite, DashboardsResponse, ObservabilityBatchQuery, ObservabilityBatchResponse, OnCallStatus, OnCallTestResult, RangeKey, SilencesResponse } from '@/types/observability';
 
 /**
  * Flatten a {@link LogQueryParams} into query-string values.
@@ -50,11 +51,11 @@ export function observabilityApi(core: ApiCore) {
      * anything outside the allow-list is silently dropped.
      */
     observabilityQueryBatch: async (
-      range: import('@/types/observability').RangeKey,
-      queries: import('@/types/observability').ObservabilityBatchQuery[],
+      range: RangeKey,
+      queries: ObservabilityBatchQuery[],
       opts?: { signal?: AbortSignal },
     ) => {
-      return core.request<ApiResponse<import('@/types/observability').ObservabilityBatchResponse>>(
+      return core.request<ApiResponse<ObservabilityBatchResponse>>(
         '/api/observability/query/batch',
         { method: 'POST', body: JSON.stringify({ range, queries }), signal: opts?.signal },
       );
@@ -75,10 +76,10 @@ export function observabilityApi(core: ApiCore) {
 
     /** Search log entries. `window` is a preset range or an absolute from/to (unix ms). */
     logSearch: async (
-      params: import('@/types/logs').LogQueryParams,
+      params: LogQueryParams,
       opts?: { signal?: AbortSignal },
     ) => {
-      return core.request<ApiResponse<import('@/types/logs').LogSearchResponse>>(
+      return core.request<ApiResponse<LogSearchResponse>>(
         `/api/observability/logs${buildQuery(logQueryToParams(params))}`,
         { signal: opts?.signal },
       );
@@ -86,10 +87,10 @@ export function observabilityApi(core: ApiCore) {
 
     /** Per-level counts across the window, for the volume histogram. */
     logVolume: async (
-      params: import('@/types/logs').LogQueryParams,
+      params: LogQueryParams,
       opts?: { signal?: AbortSignal },
     ) => {
-      return core.request<ApiResponse<import('@/types/logs').LogVolumeResponse>>(
+      return core.request<ApiResponse<LogVolumeResponse>>(
         `/api/observability/logs/volume${buildQuery(logQueryToParams(params))}`,
         { signal: opts?.signal },
       );
@@ -97,18 +98,18 @@ export function observabilityApi(core: ApiCore) {
 
     /** Lines either side of one entry, for the "show context" drill-down. */
     logContext: async (
-      params: import('@/types/logs').LogQueryParams & { at: number; spanMs?: number },
+      params: LogQueryParams & { at: number; spanMs?: number },
       opts?: { signal?: AbortSignal },
     ) => {
       const qs = { ...logQueryToParams(params), at: params.at, spanMs: params.spanMs };
-      return core.request<ApiResponse<import('@/types/logs').LogContextResponse>>(
+      return core.request<ApiResponse<LogContextResponse>>(
         `/api/observability/logs/context${buildQuery(qs)}`,
         { signal: opts?.signal },
       );
     },
 
     /** The current selection as plain text (the endpoint serves text/plain, not the envelope). */
-    logRaw: async (params: import('@/types/logs').LogQueryParams): Promise<string> => {
+    logRaw: async (params: LogQueryParams): Promise<string> => {
       return core.requestText(`/api/observability/logs/raw${buildQuery(logQueryToParams(params))}`, {
         errorMessage: 'Failed to load raw logs',
       });
@@ -124,7 +125,7 @@ export function observabilityApi(core: ApiCore) {
      * any other request. No timeout: the export streams.
      */
     logExport: async (
-      params: import('@/types/logs').LogQueryParams & { format?: 'log' | 'jsonl'; name?: string },
+      params: LogQueryParams & { format?: 'log' | 'jsonl'; name?: string },
     ): Promise<{ blob: Blob; filename: string }> => {
       const qs = { ...logQueryToParams(params), format: params.format ?? 'log', name: params.name };
       return core.requestBlob(`/api/observability/logs/export${buildQuery(qs)}`, `logs.${params.format ?? 'log'}`, {
@@ -135,7 +136,7 @@ export function observabilityApi(core: ApiCore) {
 
     /** List firing + suppressed alerts visible to the caller (Alertmanager v2 shape). */
     observabilityAlerts: async (opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').AlertsResponse>>(
+      return core.request<ApiResponse<AlertsResponse>>(
         '/api/observability/alerts',
         { signal: opts?.signal },
       );
@@ -143,7 +144,7 @@ export function observabilityApi(core: ApiCore) {
 
     /** List active + recent silences. */
     observabilitySilences: async (opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').SilencesResponse>>(
+      return core.request<ApiResponse<SilencesResponse>>(
         '/api/observability/silences',
         { signal: opts?.signal },
       );
@@ -179,7 +180,7 @@ export function observabilityApi(core: ApiCore) {
 
     /** List dashboards visible to the caller (org-scoped + public). */
     listDashboards: async (opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').DashboardsResponse>>(
+      return core.request<ApiResponse<DashboardsResponse>>(
         '/api/dashboards',
         { signal: opts?.signal },
       );
@@ -187,23 +188,23 @@ export function observabilityApi(core: ApiCore) {
 
     /** Fetch one dashboard + its panels in render order. */
     getDashboard: async (id: string, opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').DashboardResponse>>(
+      return core.request<ApiResponse<DashboardResponse>>(
         `/api/dashboards/${encodeURIComponent(id)}`,
         { signal: opts?.signal },
       );
     },
 
     /** Create a dashboard (org-admin or sysadmin required server-side). */
-    createDashboard: async (body: import('@/types/observability').DashboardWrite) => {
-      return core.request<ApiResponse<import('@/types/observability').DashboardResponse>>(
+    createDashboard: async (body: DashboardWrite) => {
+      return core.request<ApiResponse<DashboardResponse>>(
         '/api/dashboards',
         { method: 'POST', body: JSON.stringify(body) },
       );
     },
 
     /** Update a dashboard (ownership / org-admin / sysadmin gated server-side). */
-    updateDashboard: async (id: string, body: import('@/types/observability').DashboardWrite) => {
-      return core.request<ApiResponse<import('@/types/observability').DashboardResponse>>(
+    updateDashboard: async (id: string, body: DashboardWrite) => {
+      return core.request<ApiResponse<DashboardResponse>>(
         `/api/dashboards/${encodeURIComponent(id)}`,
         { method: 'PUT', body: JSON.stringify(body) },
       );
@@ -222,7 +223,7 @@ export function observabilityApi(core: ApiCore) {
      *  already narrowed to rows the caller may restore. Powers the
      *  RecentlyDeletedPanel. */
     listDeletedDashboards: async (opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').DashboardsResponse>>(
+      return core.request<ApiResponse<DashboardsResponse>>(
         '/api/dashboards/deleted',
         { signal: opts?.signal },
       );
@@ -249,7 +250,7 @@ export function observabilityApi(core: ApiCore) {
 
     /** Fork a dashboard into the caller's org as a private copy. */
     cloneDashboard: async (id: string) => {
-      return core.request<ApiResponse<import('@/types/observability').DashboardResponse>>(
+      return core.request<ApiResponse<DashboardResponse>>(
         `/api/dashboards/${encodeURIComponent(id)}/clone`,
         { method: 'POST' },
       );
@@ -257,7 +258,7 @@ export function observabilityApi(core: ApiCore) {
 
     /** List catalog query keys — drives the editor's panel-add picker. */
     observabilityCatalog: async (opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').CatalogResponse>>(
+      return core.request<ApiResponse<CatalogResponse>>(
         '/api/observability/catalog',
         { signal: opts?.signal },
       );
@@ -276,23 +277,23 @@ export function observabilityApi(core: ApiCore) {
       const path = all
         ? '/api/observability/alert-destinations/all'
         : '/api/observability/alert-destinations';
-      return core.request<ApiResponse<import('@/types/observability').AlertDestinationsResponse>>(
+      return core.request<ApiResponse<AlertDestinationsResponse>>(
         path,
         { signal },
       );
     },
 
     /** Create a destination (org-admin / sysadmin server-side gate). */
-    createAlertDestination: async (body: import('@/types/observability').AlertDestinationWrite) => {
-      return core.request<ApiResponse<import('@/types/observability').AlertDestinationResponse>>(
+    createAlertDestination: async (body: AlertDestinationWrite) => {
+      return core.request<ApiResponse<AlertDestinationResponse>>(
         '/api/observability/alert-destinations',
         { method: 'POST', body: JSON.stringify(body) },
       );
     },
 
     /** Update a destination. Send `target: ""` to leave the secret URL alone. */
-    updateAlertDestination: async (id: string, body: import('@/types/observability').AlertDestinationWrite) => {
-      return core.request<ApiResponse<import('@/types/observability').AlertDestinationResponse>>(
+    updateAlertDestination: async (id: string, body: AlertDestinationWrite) => {
+      return core.request<ApiResponse<AlertDestinationResponse>>(
         `/api/observability/alert-destinations/${encodeURIComponent(id)}`,
         { method: 'PUT', body: JSON.stringify(body) },
       );
@@ -309,7 +310,7 @@ export function observabilityApi(core: ApiCore) {
     /** List this org's soft-deleted destinations (tombstones), newest first.
      *  Targets stay masked exactly as on the live list. */
     listDeletedAlertDestinations: async (opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').AlertDestinationsResponse>>(
+      return core.request<ApiResponse<AlertDestinationsResponse>>(
         '/api/observability/alert-destinations/deleted',
         { signal: opts?.signal },
       );
@@ -335,7 +336,7 @@ export function observabilityApi(core: ApiCore) {
      *  anyone. Booleans only — the routing key and webhook secret are bearer
      *  credentials and are never returned. `oncall:manage`, system-org only. */
     oncallStatus: async (opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').OnCallStatus>>(
+      return core.request<ApiResponse<OnCallStatus>>(
         '/api/observability/oncall-status',
         { signal: opts?.signal },
       );
@@ -348,7 +349,7 @@ export function observabilityApi(core: ApiCore) {
      *  must not report a page that never left), or `sent: false` with the
      *  provider's `error` (and `status` when it answered). */
     oncallTest: async () => {
-      return core.request<ApiResponse<import('@/types/observability').OnCallTestResult>>(
+      return core.request<ApiResponse<OnCallTestResult>>(
         '/api/observability/oncall-test',
         { method: 'POST' },
       );
@@ -376,7 +377,7 @@ export function observabilityApi(core: ApiCore) {
     /** One page of this org's alert rules (sorted by name server-side), with
      *  the `{ total, offset, limit, hasMore }` pagination envelope. */
     listAlertRules: async (page: { offset: number; limit: number }, opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').AlertRulesPageResponse>>(
+      return core.request<ApiResponse<AlertRulesPageResponse>>(
         `/api/observability/alert-rules${buildQuery(page)}`,
         { signal: opts?.signal },
       );
@@ -397,16 +398,16 @@ export function observabilityApi(core: ApiCore) {
 
     /** Create an alert rule. `name`, `expr`, and `summary` are required
      *  (observability:write server-side gate). */
-    createAlertRule: async (body: import('@/types/observability').AlertRuleWrite) => {
-      return core.request<ApiResponse<import('@/types/observability').AlertRuleResponse>>(
+    createAlertRule: async (body: AlertRuleWrite) => {
+      return core.request<ApiResponse<AlertRuleResponse>>(
         '/api/observability/alert-rules',
         { method: 'POST', body: JSON.stringify(body) },
       );
     },
 
     /** Update an alert rule (partial patch of the create fields). */
-    updateAlertRule: async (id: string, body: import('@/types/observability').AlertRuleWrite) => {
-      return core.request<ApiResponse<import('@/types/observability').AlertRuleResponse>>(
+    updateAlertRule: async (id: string, body: AlertRuleWrite) => {
+      return core.request<ApiResponse<AlertRuleResponse>>(
         `/api/observability/alert-rules/${encodeURIComponent(id)}`,
         { method: 'PUT', body: JSON.stringify(body) },
       );
@@ -422,7 +423,7 @@ export function observabilityApi(core: ApiCore) {
 
     /** List this org's soft-deleted alert rules (tombstones), newest first. */
     listDeletedAlertRules: async (opts?: { signal?: AbortSignal }) => {
-      return core.request<ApiResponse<import('@/types/observability').AlertRulesResponse>>(
+      return core.request<ApiResponse<AlertRulesResponse>>(
         '/api/observability/alert-rules/deleted',
         { signal: opts?.signal },
       );

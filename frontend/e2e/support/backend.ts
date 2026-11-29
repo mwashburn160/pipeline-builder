@@ -27,7 +27,7 @@ export interface StubReply {
   headers?: Record<string, string>;
 }
 
-export interface RecordedCall {
+interface RecordedCall {
   method: string;
   path: string;
   query: URLSearchParams;
@@ -63,7 +63,7 @@ export const OWNER = {
 export type StubUser = typeof OWNER & { isSuperAdmin?: boolean };
 
 /** The platform's own org: the Platform section's `systemOrgOnly` pages need it active. */
-export const SYSTEM_ORG_ID = '000000000000000000000001';
+const SYSTEM_ORG_ID = '000000000000000000000001';
 
 /**
  * A platform operator: superadmin, active in the system org, holding every
@@ -85,7 +85,7 @@ export const SYSADMIN: StubUser = {
 };
 
 /** `GET /config` — the deployment's public config, every field the real one sends. */
-export const CONFIG = {
+const CONFIG = {
   serviceFeatures: {}, deployTarget: 'local', adminConsolesEnabled: false,
   supportAlias: 'support@example.test', supportAliases: ['support@example.test', 'billing@example.test'],
   askUiMode: 'ask-agent', cli: { npmPackage: '@pipeline-builder/cli', npmUrl: 'https://www.npmjs.com/package/@pipeline-builder/cli' },
@@ -97,7 +97,7 @@ const QUOTA_TYPES = ['plugins', 'pipelines', 'apiCalls', 'automationCalls', 'aiC
   'dashboards', 'alertRules', 'alertDestinations', 'idpConfigs', 'listings'] as const;
 
 /** `GET /quota` — the org's own quota: modest usage of generous limits, no banner. */
-export function quotaFor(user: StubUser) {
+function quotaFor(user: StubUser) {
   const quotas = Object.fromEntries(QUOTA_TYPES.map((t, i) => {
     const limit = t === 'storageBytes' ? 10 * 1024 ** 3 : 1000;
     const used = t === 'storageBytes' ? 1024 ** 3 : (i + 1) * 7;
@@ -106,7 +106,7 @@ export function quotaFor(user: StubUser) {
   return { orgId: user.organizationId, name: user.organizationName, slug: user.organizationName.toLowerCase(), tier: user.tier, quotas, periodDays: 3 };
 }
 
-export const PREFERENCES = {
+const PREFERENCES = {
   favorites: [] as string[],
   recents: [] as string[],
   notifications: { muteQuotaWarnings: false, ecosystem: { reviewsEmail: true, upgradesEmail: true, installsEmail: true, moderationDigestEmail: true } },

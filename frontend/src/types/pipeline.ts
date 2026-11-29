@@ -191,7 +191,7 @@ export interface ScorecardRollup {
 }
 
 /** Paging block of {@link ScorecardRollup}. `total` is absent when the count read was skipped. */
-export interface ScorecardRollupPagination {
+interface ScorecardRollupPagination {
   offset: number;
   limit: number;
   total?: number;
@@ -220,7 +220,7 @@ export interface ScorecardHistoryQuery {
 }
 
 /** One grade-history window (`[from, to)`), as the server computed it. */
-export interface ScorecardHistoryWindow {
+interface ScorecardHistoryWindow {
   /** `2026-W47` or `2026-11`. */
   label: string;
   from: string;
@@ -322,7 +322,7 @@ export interface GeneratedPluginRef {
 }
 
 /** Typed view of an AI-generated stage step. */
-export interface GeneratedStageStep {
+interface GeneratedStageStep {
   plugin: GeneratedPluginRef;
   [key: string]: unknown;
 }

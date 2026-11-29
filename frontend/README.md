@@ -66,7 +66,7 @@ Next.js commands are:
 | `pnpm build` | full build: compile + test + package | `compile` runs `next build` (standalone output) |
 | `pnpm compile` | `next build` | Production build only |
 | `pnpm server` | `next start` | Serve the production build |
-| `pnpm test` | `jest` | Jest + Testing Library (jsdom) |
+| `pnpm test` | `jest` | Jest + Testing Library (jsdom), then eslint and `knip` (dead files, exports and dependencies; config in `knip.jsonc`) |
 | `npx next analyze` | `next analyze` | Interactive bundle-size report (Turbopack's analyzer; builds no app) |
 | `pnpm catalog` | `storybook dev` | Component catalogue on http://localhost:6006 — see [CATALOG.md](CATALOG.md) |
 | `pnpm catalog:build` | `tsc` + `storybook build` | Static catalogue in `storybook-static/` (CI builds it) |

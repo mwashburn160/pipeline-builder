@@ -17,7 +17,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { InviteRolePicker } from '../src/components/invitations/InviteRolePicker';
 
 const getOrganizationRoles = jest.fn<AnyFn>();
-jest.mock('@/lib/api', () => ({ api: { getOrganizationRoles: (...a: unknown[]) => getOrganizationRoles(...a) } }));
+jest.mock('@/lib/api', () => ({ __esModule: true, default: { getOrganizationRoles: (...a: unknown[]) => getOrganizationRoles(...a) } }));
 
 const role = (over: Record<string, unknown>) => ({
   id: 'r1', name: 'Developer', grantsRole: 'member', permissions: [], system: false, members: [], ...over,

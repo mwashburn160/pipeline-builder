@@ -14,7 +14,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const listOrganizations = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => {
   const api = { listOrganizations: (...a: unknown[]) => listOrganizations(...a) };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 
 import { OrgPicker } from '../src/components/ui/OrgPicker';

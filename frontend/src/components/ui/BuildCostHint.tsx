@@ -20,7 +20,7 @@ const BILLING_HREF = '/dashboard/usage?tab=billing';
  * into a visible assumption, which is the honest version of an estimate.
  * `test/build-shape.test.ts` fails if the plugin service's default moves.
  */
-export const ASSUMED_BUILD_VCPU = 1.5;
+const ASSUMED_BUILD_VCPU = 1.5;
 
 /** The wall-clock a typical plugin image build takes, for the estimate. */
 const TYPICAL_BUILD_MINUTES = 10;

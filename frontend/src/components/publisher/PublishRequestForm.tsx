@@ -16,7 +16,6 @@ import { CatalogFieldEditor } from '@/components/plugin/CatalogFieldEditor';
 import { useFetch } from '@/hooks/useFetch';
 import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
-import { formatError } from '@/lib/constants';
 import { applyCatalogEdits, formatListingsQuota } from '@/lib/ecosystem';
 import type { PluginCatalogEdits, PluginCatalogField, MetadataSource } from '@/types';
 import type { PublishDraft, PublishGate } from '@/types/ecosystem';
@@ -29,7 +28,7 @@ import { describePublishError } from './publish-errors';
  * source for that field). Edited fields are left out — the server records them
  * as `user`, which is what the review diff highlights.
  */
-export function acceptedOfferSources(
+function acceptedOfferSources(
   draft: Pick<PublishDraft, 'metadata' | 'listingUpdateOffer'>,
   offerEdits: PluginCatalogEdits,
 ): Partial<Record<PluginCatalogField, MetadataSource>> {

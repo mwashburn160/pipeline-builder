@@ -9,9 +9,9 @@
 
 import type { HealthBreakdown } from './types';
 
-export const HEALTH_COMPONENT_ORDER = ['runtime', 'vulns', 'freshness', 'signed', 'smokeTest', 'docs', 'rating'] as const;
+const HEALTH_COMPONENT_ORDER = ['runtime', 'vulns', 'freshness', 'signed', 'smokeTest', 'docs', 'rating'] as const;
 
-export const HEALTH_COMPONENT_LABELS: Record<string, string> = {
+const HEALTH_COMPONENT_LABELS: Record<string, string> = {
   runtime: 'Runtime success (30 days)',
   vulns: 'Known vulnerabilities',
   freshness: 'Freshness',

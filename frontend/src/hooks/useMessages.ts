@@ -38,7 +38,7 @@ export type MessageFilters = Omit<MessageListFilters, 'search'>;
  * it. The recipient/targeting fields are then ignored (they are the composer's
  * view of a send the server decides), exactly as the route ignores them.
  */
-export interface SendMessageInput {
+interface SendMessageInput {
   recipientOrgId: string;
   recipientUserId?: string;
   messageType: MessageType;

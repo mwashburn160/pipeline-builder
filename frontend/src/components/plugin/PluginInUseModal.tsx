@@ -100,7 +100,7 @@ export function PluginInUseModal({ refusal, onClose }: { refusal: PluginInUseRef
 }
 
 /** Why "Delete plugin" leaves a version in place, in words. */
-export const PLUGIN_DELETE_SKIP_LABELS: Record<PluginDeleteSkipReason, string> = {
+const PLUGIN_DELETE_SKIP_LABELS: Record<PluginDeleteSkipReason, string> = {
   in_use: 'Used by pipelines',
   frozen: 'Frozen by a publish request',
   listed: 'Listed in the ecosystem',

@@ -8,11 +8,11 @@
 
 import type { HealthComponentScore, ListingState as WireListingState, PublisherTier } from '@pipeline-builder/api-core';
 
-export type IconKind = 'vendor' | 'uploaded' | 'monogram' | 'category';
+type IconKind = 'vendor' | 'uploaded' | 'monogram' | 'category';
 /** The listing states the PUBLIC directory serves (a transferred listing is not shown). */
-export type ListingState = Extract<WireListingState, 'listed' | 'unmaintained' | 'suspended'>;
+type ListingState = Extract<WireListingState, 'listed' | 'unmaintained' | 'suspended'>;
 
-export interface ListingPublisher {
+interface ListingPublisher {
   handle: string;
   displayName: string;
   tier: PublisherTier;
@@ -67,7 +67,7 @@ export interface CategorySummary {
   top: ListingCard[];
 }
 
-export interface ListingVersion {
+interface ListingVersion {
   version: string;
   publishedAt: string;
   breaking: boolean;
@@ -88,7 +88,7 @@ export interface ListingVersion {
   advisoryIds: string[];
 }
 
-export interface ListingConfiguration {
+interface ListingConfiguration {
   secrets: { name: string; required: boolean; description: string }[];
   requiredMetadata: string[];
   requiredVars: string[];
@@ -98,7 +98,7 @@ export interface ListingConfiguration {
   pluginType: string;
 }
 
-export interface ListingSupplyChain {
+interface ListingSupplyChain {
   signed: boolean;
   digest: string | null;
   imageSource: string | null;
@@ -148,7 +148,7 @@ export interface ListingDetail extends ListingCard {
 
 // Re-exported from api-core so the server and the client cannot drift: this
 // was a second, identical declaration of a shape that crosses the wire.
-export type { HealthComponentScore };
+;
 export type HealthBreakdown = Partial<Record<string, HealthComponentScore>>;
 
 /** A publisher's public response to a review. `bodyHtml` is server-sanitized. */

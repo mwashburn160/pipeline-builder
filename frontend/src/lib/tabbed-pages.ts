@@ -83,10 +83,8 @@ function withQuery(path: string, query: Record<string, string | undefined>): str
   return qs ? `${path}?${qs}` : path;
 }
 
-export const NOTIFICATIONS_HREF = `${INBOX_PATH}?tab=notifications`;
 export const MESSAGES_HREF = `${INBOX_PATH}?tab=messages`;
 export const ACCESS_REQUESTS_HREF = `${INBOX_PATH}?tab=access-requests`;
-export const MEMBERS_HREF = `${MEMBERS_PATH}?tab=members`;
 export const TEAMS_HREF = `${MEMBERS_PATH}?tab=teams`;
 export const ROLES_HREF = `${MEMBERS_PATH}?tab=roles`;
 export const INVITATIONS_HREF = `${MEMBERS_PATH}?tab=invitations`;
@@ -94,7 +92,7 @@ export const QUOTAS_HREF = `${USAGE_PATH}?tab=quotas`;
 export const BILLING_HREF = `${USAGE_PATH}?tab=billing`;
 
 /** Billing's own sections, read from `?section=` (the page owns `?tab=`). */
-export const BILLING_SECTIONS = ['overview', 'plans', 'addons', 'history'] as const;
+const BILLING_SECTIONS = ['overview', 'plans', 'addons', 'history'] as const;
 export type BillingSection = (typeof BILLING_SECTIONS)[number];
 /** The query key the billing tab reads its section from. */
 export const BILLING_SECTION_KEY = 'section';

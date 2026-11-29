@@ -9,7 +9,7 @@
 
 import type { Page } from '@playwright/test';
 
-export const PLUGIN_ID = '44444444-4444-4444-8444-444444444444';
+const PLUGIN_ID = '44444444-4444-4444-8444-444444444444';
 
 /** One `GET /plugins` row (the fields the list and its columns read). */
 export function pluginRow(over: Record<string, unknown> = {}) {

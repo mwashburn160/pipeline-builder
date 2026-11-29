@@ -10,6 +10,7 @@
     "dev": "pnpm dlx projen dev",
     "eslint": "pnpm dlx projen eslint",
     "export": "pnpm dlx projen export",
+    "knip": "pnpm dlx projen knip",
     "lint:fix": "pnpm dlx projen lint:fix",
     "package": "pnpm dlx projen package",
     "post-compile": "pnpm dlx projen post-compile",
@@ -55,7 +56,6 @@
     "@typescript-eslint/eslint-plugin": "^8",
     "@typescript-eslint/parser": "^8",
     "@typescript/native": "npm:typescript@7.1.0-beta",
-    "autoprefixer": "10.6.2",
     "eslint": "^9",
     "eslint-import-resolver-typescript": "^4.4.5",
     "eslint-plugin-import": "^2.32.0",
@@ -65,6 +65,7 @@
     "jest": "30.5.2",
     "jest-environment-jsdom": "30.5.2",
     "jest-junit": "^17",
+    "knip": "6.44.2",
     "postcss": "8.5.32",
     "puppeteer-core": "25.17.0",
     "storybook": "10.6.7",
@@ -96,7 +97,6 @@
       "onFail": "ignore"
     }
   },
-  "main": "lib/index.js",
   "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"

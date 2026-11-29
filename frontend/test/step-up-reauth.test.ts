@@ -21,7 +21,7 @@ jest.mock('../src/lib/api', () => {
     startStepUpReauth: (...a: unknown[]) => startStepUpReauth(...a),
     completeStepUpReauth: (...a: unknown[]) => completeStepUpReauth(...a),
   };
-  return { __esModule: true, default: api, api };
+  return { __esModule: true, default: api };
 });
 
 const ORIGIN = window.location.origin;

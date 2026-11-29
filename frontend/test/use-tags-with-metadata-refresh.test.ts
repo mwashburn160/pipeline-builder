@@ -17,7 +17,7 @@ import { key } from './helpers/at';
 const getImageManifest = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: { getImageManifest: (...a: unknown[]) => getImageManifest(...a) },
+  default: { getImageManifest: (...a: unknown[]) => getImageManifest(...a) },
 }));
 
 const manifest = (digest: string) => ({

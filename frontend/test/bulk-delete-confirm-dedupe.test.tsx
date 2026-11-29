@@ -19,7 +19,7 @@ const getImageManifest = jest.fn<AnyFn>();
 const deleteImageManifest = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  api: {
+  default: {
     getImageManifest: (...a: unknown[]) => getImageManifest(...a),
     deleteImageManifest: (...a: unknown[]) => deleteImageManifest(...a),
   },

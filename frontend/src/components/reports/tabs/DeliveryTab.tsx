@@ -51,7 +51,7 @@ export function calendarDays(days: CalendarDay[]): string[] {
 }
 
 /** The locked calendar: same lock, same CTA, same billing highlight as the DORA upsell. */
-export function CalendarUpsell() {
+function CalendarUpsell() {
   const meta = FEATURE_METADATA.advanced_reporting;
   return (
     <div>

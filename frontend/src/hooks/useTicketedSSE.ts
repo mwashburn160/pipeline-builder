@@ -27,7 +27,7 @@ import { SESSION_REFRESH_UNAVAILABLE } from '@/lib/api/client/shared';
 import { ApiError } from '@/lib/api/errors';
 
 /** A ticket-mint failure no retry can fix: signed out, or not allowed. */
-export function isNonRetryableTicketError(err: unknown): boolean {
+function isNonRetryableTicketError(err: unknown): boolean {
   if (!(err instanceof ApiError)) return false;
   if (err.statusCode === 403) return true;
   return err.statusCode === 401 && err.code !== SESSION_REFRESH_UNAVAILABLE;
@@ -40,7 +40,7 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
  * accepts and immediately drops reconnect at the base delay forever (and a
  * bounded stream never exhaust `maxRetries`).
  */
-export const SSE_STABLE_CONNECTION_MS = 10_000;
+const SSE_STABLE_CONNECTION_MS = 10_000;
 
 export interface TicketedSSEOptions {
   /** Re-mint/reconnect key (e.g. orgId, requestId). `null` ⇒ stay disconnected. */

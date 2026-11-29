@@ -80,7 +80,7 @@ export const CATALOG_SOURCE_LABELS: Record<MetadataSource, string> = {
   user: 'Edited',
 };
 
-export { PLUGIN_CATEGORIES };
+;
 
 /** A stored/detected catalog value as the text its editor shows. */
 export function catalogValueToText(field: PluginCatalogField, value: unknown): string {

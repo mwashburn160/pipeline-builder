@@ -26,15 +26,15 @@ export type PublicResult<T> =
   | { ok: false; notFound: true }
   | { ok: false; notFound: false; status: number };
 
-/** Headers for every public request. Exported so tests can pin "no credentials". */
-export const PUBLIC_REQUEST_HEADERS: Readonly<Record<string, string>> = Object.freeze({ Accept: 'application/json' });
+/** Headers for every public request. */
+const PUBLIC_REQUEST_HEADERS: Readonly<Record<string, string>> = Object.freeze({ Accept: 'application/json' });
 
 /**
  * GET a public directory endpoint. Never throws: network errors come back as
  * `status: 0`. `fresh` skips every cache on the way (the browser's and, via
  * `?fresh=1`, the CDN's) — for re-reading right after the viewer's own write.
  */
-export async function publicGet<T>(path: string, opts: { fresh?: boolean } = {}): Promise<PublicResult<T>> {
+async function publicGet<T>(path: string, opts: { fresh?: boolean } = {}): Promise<PublicResult<T>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PUBLIC_API_TIMEOUT_MS);
   try {

@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { sessionApi } from './api/session-client';
+import sessionApi from './api/session-client';
 import { organizationsApi } from './api/domains/organizations';
 import { adminApi } from './api/domains/admin';
 import { billingApi } from './api/domains/billing';
@@ -32,7 +32,7 @@ import { pluginRetentionApi } from './api/domains/plugin-retention';
  */
 const core = sessionApi;
 
-export const api = Object.assign(
+const api = Object.assign(
   core,
   organizationsApi(core),
   adminApi(core),

@@ -43,7 +43,7 @@ export interface LogEntry {
 }
 
 /** The window the server actually served, which may be narrower than requested. */
-export interface ServedWindow {
+interface ServedWindow {
   from: number;
   to: number;
   /** True when the request exceeded the retention window and was clamped. */
@@ -64,7 +64,7 @@ export interface LogSearchResponse {
 
 /** One histogram series — same shape as a Prometheus range result, so the
  *  existing chart panels can render it unchanged. */
-export interface LogVolumeSeries {
+interface LogVolumeSeries {
   labels: Record<string, string>;
   /** `time` is unix SECONDS here, matching the metrics wire format. */
   values: Array<{ time: number; value: string }>;
