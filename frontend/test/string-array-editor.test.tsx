@@ -15,6 +15,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import StringArrayEditor from '../src/components/pipeline/editors/StringArrayEditor';
+import { at } from './helpers/at';
 
 /** Controlled harness so the editor behaves as it does in a real form. */
 function Harness({ initial, onChangeSpy }: { initial: string[]; onChangeSpy?: (v: string[]) => void }) {
@@ -40,12 +41,12 @@ describe('StringArrayEditor', () => {
 
     // Capture the node that renders the LAST item — the one an index key would
     // reassign/unmount when a middle row is removed.
-    const cNodeBefore = (screen.getAllByRole('textbox') as HTMLInputElement[])[2];
+    const cNodeBefore = at(screen.getAllByRole('textbox') as HTMLInputElement[], 2);
     expect(cNodeBefore.value).toBe('c');
 
     // Remove the middle row ('b').
     const removeButtons = screen.getAllByRole('button', { name: /remove/i });
-    fireEvent.click(removeButtons[1]);
+    fireEvent.click(at(removeButtons, 1));
 
     const inputsAfter = screen.getAllByRole('textbox') as HTMLInputElement[];
     expect(inputsAfter.map((i) => i.value)).toEqual(['a', 'c']);
@@ -63,11 +64,11 @@ describe('StringArrayEditor', () => {
     expect(onChangeSpy).toHaveBeenLastCalledWith(['x', 'y', '']);
 
     const inputs = screen.getAllByRole('textbox') as HTMLInputElement[];
-    fireEvent.change(inputs[0], { target: { value: 'x2' } });
+    fireEvent.change(at(inputs, 0), { target: { value: 'x2' } });
     expect(onChangeSpy).toHaveBeenLastCalledWith(['x2', 'y', '']);
 
     const removeButtons = screen.getAllByRole('button', { name: /remove/i });
-    fireEvent.click(removeButtons[0]);
+    fireEvent.click(at(removeButtons, 0));
     // Serialized output is a bare string array — every emitted payload is.
     for (const call of onChangeSpy.mock.calls) {
       const arg = call[0];

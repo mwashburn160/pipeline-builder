@@ -21,6 +21,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
 import InvitationsPage from '../src/components/invitations/InvitationsTab';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
@@ -191,7 +192,7 @@ describe('invitations composer — clean-send auto-close', () => {
 
       // Close by hand before the ~1.2s auto-close, then start the next batch.
       fireEvent.click(within(dialog).getByRole('button', { name: /cancel/i }));
-      fireEvent.click(screen.getAllByRole('button', { name: /send invitation/i })[0]);
+      fireEvent.click(at(screen.getAllByRole('button', { name: /send invitation/i }), 0));
       const next = await screen.findByRole('dialog');
       const box = within(next).getByRole('textbox', { name: /email/i }) as HTMLTextAreaElement;
       // The clean exit already ran: the last batch's addresses are gone.

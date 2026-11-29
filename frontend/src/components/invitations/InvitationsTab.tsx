@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, useEffect, useEffectEvent, useId } from 'react';
 import { useRouter } from 'next/router';
 import { formatError, settledFailureMessage } from '@/lib/constants';
+import { settleEach } from '@/lib/settle-each';
 import { Mail } from 'lucide-react';
 import Link from 'next/link';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
@@ -174,28 +175,24 @@ export default function InvitationsTab() {
     if (ids.length === 0) return;
     setBulkRevokeLoading(true);
     setBulkResult(null);
-    const results = await Promise.allSettled(ids.map((id) => api.revokeInvitation(id)));
-
+    const results = await settleEach(ids, (id) => api.revokeInvitation(id));
+    const failedIds: string[] = [];
     const errors: string[] = [];
     let revoked = 0;
-    results.forEach((r, i) => {
+    for (const { item: id, result: r } of results) {
       if (r.status === 'fulfilled' && r.value.success) {
         revoked++;
       } else {
-        const msg = settledFailureMessage(r, 'revoke failed');
-        errors.push(`${ids[i]}: ${msg}`);
+        failedIds.push(id);
+        errors.push(`${id}: ${settledFailureMessage(r, 'revoke failed')}`);
       }
-    });
+    }
 
     setBulkRevokeLoading(false);
     setPendingBulkRevoke(false);
     setBulkResult({ revoked, failed: errors.length, errors: errors.slice(0, 10) });
     // Keep only the ones that failed selected, so a retry hits just those.
-    replaceSelection(
-      results.map((r, i) => ({ r, id: ids[i] }))
-        .filter(({ r }) => !(r.status === 'fulfilled' && r.value.success))
-        .map(({ id }) => id),
-    );
+    replaceSelection(failedIds);
     if (revoked > 0) list.refresh();
   };
 
@@ -379,7 +376,7 @@ export default function InvitationsTab() {
           <SearchInput
             containerClassName="flex-1 min-w-0"
             placeholder="Search by email..."
-            value={list.filters.search}
+            value={list.filters.search ?? ''}
             onChange={(v) => list.updateFilter('search', v)}
             className="w-full"
             aria-label="Search invitations by email"

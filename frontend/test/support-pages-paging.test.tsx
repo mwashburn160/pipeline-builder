@@ -13,6 +13,7 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
@@ -191,7 +192,7 @@ describe('staff support queue — paging', () => {
     await screen.findByText('#7');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByText('#8');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Take case' })[0]);
+    fireEvent.click(at(screen.getAllByRole('button', { name: 'Take case' }), 0));
     await waitFor(() => expect(api.assignSupportCase).toHaveBeenCalledWith('q7', 'me'));
     await waitFor(() => expect(screen.queryByText('#8')).not.toBeInTheDocument());
     expect(screen.getByText('#7')).toBeInTheDocument();

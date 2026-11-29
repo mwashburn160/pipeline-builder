@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -65,7 +66,7 @@ describe('EditDiscountModal redeem-by', () => {
     fireEvent.click(screen.getByLabelText(/Active/));
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(updateDiscount.mock.calls[0][1]).not.toHaveProperty('redeemBy');
+    expect(at(updateDiscount.mock.calls, 0)[1]).not.toHaveProperty('redeemBy');
   });
 
   it('sends a changed day as its last local instant', async () => {

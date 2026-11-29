@@ -130,8 +130,8 @@ export function computeAvailableArtifacts(
   }
 
   // Stage step artifacts (only from preceding steps)
-  for (let si = 0; si <= currentStageIndex && si < stages.length; si++) {
-    const stage = stages[si];
+  for (const [si, stage] of stages.entries()) {
+    if (si > currentStageIndex) break;
     const stageName = stage.stageName || `stage-${si + 1}`;
     const stageAlias = stage.alias || `${stageName}-alias`;
     const maxStep = si < currentStageIndex ? stage.steps.length : currentStepIndex;

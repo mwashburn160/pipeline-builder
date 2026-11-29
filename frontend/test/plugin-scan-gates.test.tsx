@@ -38,6 +38,7 @@ import { FailedJobsTable } from '../src/components/build-queue/FailedJobsTable';
 import { ApiError } from '../src/lib/api/errors';
 import { clearQueryCache } from '../src/lib/query-cache';
 import { buildFailureInfo, describeFinding, normalizeScanFlag, normalizeVulnFindings } from '../src/lib/plugin-vulns';
+import { at } from './helpers/at';
 
 /** The system org — the only owner a waiver covers. */
 const SYS = '000000000000000000000001';
@@ -83,7 +84,7 @@ describe('plugin-vulns helpers', () => {
       locations: [{ path: '/var/lib/dpkg/status', layerID: 'sha256:base' }],
     });
     // An uncatalogued grype type is `other` (always the owner's), never dropped.
-    expect(normalizeVulnFindings([{ id: 'CVE-10', packageType: 'conan' }])[0].packageType).toBe('other');
+    expect(at(normalizeVulnFindings([{ id: 'CVE-10', packageType: 'conan' }]), 0).packageType).toBe('other');
   });
 
   it('recognizes the scan-gate codes from the event data or, failing that, the message', () => {

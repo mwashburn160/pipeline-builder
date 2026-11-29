@@ -13,6 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadHelpGroups, loadHelpTopics, type HelpTopic, type HelpTopicGroup } from '../src/lib/help';
 import { HELP_TOPIC_BY_DOC } from '../src/lib/help/generated/doc-map';
+import { at } from './helpers/at';
 
 describe('help corpus', () => {
   // The corpus is a dynamic import (it is ~1 MB of generated source and must
@@ -151,14 +152,15 @@ describe('help corpus', () => {
     // `<a id="ec2-cost"></a>` beside a table rather than making it a heading, so
     // a headings-only check reported six valid links as broken.
     const anchorsOf = (text: string) => new Set([
-      ...[...text.matchAll(/^#{1,6}\s+(.+?)\s*$/gm)].map((m) => slug(m[1])),
-      ...[...text.matchAll(/<a\s+(?:id|name)=["']([^"']+)["']/g)].map((m) => m[1].toLowerCase()),
+      ...[...text.matchAll(/^#{1,6}\s+(.+?)\s*$/gm)].map((m) => slug(at(m, 1))),
+      ...[...text.matchAll(/<a\s+(?:id|name)=["']([^"']+)["']/g)].map((m) => at(m, 1).toLowerCase()),
     ]);
 
     const broken: string[] = [];
     for (const [file, text] of docs) {
       for (const m of text.matchAll(/\]\(([^)\s]*?)#([^)\s]+)\)/g)) {
-        const [, target, frag] = m;
+        const target = at(m, 1, 'link target');
+        const frag = at(m, 2, 'link fragment');
         // Only in-repo markdown targets: an external URL's fragment is not ours
         // to verify, and `#!`-style router links are not headings.
         if (/^https?:/.test(target) || (target !== '' && !target.endsWith('.md'))) continue;

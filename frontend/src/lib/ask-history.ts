@@ -18,8 +18,8 @@ const HISTORY_MAX_TOTAL_CHARS = 32_000;
 export function boundAskHistory(history: readonly AskTurn[]): AskTurn[] {
   const kept: AskTurn[] = [];
   let total = 0;
-  for (let i = history.length - 1; i >= 0 && kept.length < HISTORY_MAX_TURNS; i--) {
-    const turn = history[i];
+  for (const turn of [...history].reverse()) {
+    if (kept.length >= HISTORY_MAX_TURNS) break;
     const content = turn.content.length > HISTORY_MAX_TURN_CHARS ? turn.content.slice(0, HISTORY_MAX_TURN_CHARS) : turn.content;
     if (total + content.length > HISTORY_MAX_TOTAL_CHARS) break;
     total += content.length;

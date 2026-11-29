@@ -27,6 +27,7 @@ import { RUN_REQUEST_POLL } from '../src/hooks/useRunRequestTracker';
 import { runnerErrorBanner, runnerErrorMessage } from '../src/components/pipeline/RunnerError';
 import { RUNNER_LINK_CHECK_STALE_MS } from '../src/components/pipeline/RunnerLinkStatus';
 import PipelineDetailPage from '../pages/dashboard/pipelines/[id]';
+import { at, key } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
@@ -133,7 +134,7 @@ async function rerun() {
 async function stop() {
   mockRouter.query = { id: 'p1', tab: 'runs' };
   const utils = render(<PipelineDetailPage />);
-  fireEvent.click((await screen.findAllByRole('button', { name: /^Cancel$/ }))[0]);
+  fireEvent.click(at(await screen.findAllByRole('button', { name: /^Cancel$/ }), 0));
   const dialog = await screen.findByRole('dialog');
   fireEvent.click(within(dialog).getByRole('button', { name: /Cancel execution/ }));
   await waitFor(() => expect(api.stopPipelineExecution).toHaveBeenCalledWith('p1', 'e-run', expect.anything()));
@@ -175,8 +176,8 @@ describe('Re-run through a pipeline runner', () => {
       rr({ status: 'started', executionId: 'e-9', executionStatus: 'running' }),
       rr({ status: 'started', executionId: 'e-9', executionStatus: 'succeeded' }),
     ];
-    const at: number[] = [];
-    api.getRunRequest.mockImplementation(async () => { at.push(Date.now()); return seq[Math.min(at.length - 1, seq.length - 1)]; });
+    const readAt: number[] = [];
+    api.getRunRequest.mockImplementation(async () => { readAt.push(Date.now()); return seq[Math.min(readAt.length - 1, seq.length - 1)]; });
     await rerun();
     await screen.findByTestId('run-request-status');
     await advance(RUN_REQUEST_POLL.initialMs);
@@ -189,8 +190,8 @@ describe('Re-run through a pipeline runner', () => {
     await waitFor(() => expect(pageToast.success).toHaveBeenCalledWith('Execution e-9 succeeded'));
     expect(screen.queryByTestId('run-request-status')).not.toBeInTheDocument();
     // Slower cadence once started: 10 s between execution reads.
-    expect(at[1] - at[0]).toBe(RUN_REQUEST_POLL.executionMs);
-    expect(at[2] - at[1]).toBe(RUN_REQUEST_POLL.executionMs);
+    expect(at(readAt, 1) - at(readAt, 0)).toBe(RUN_REQUEST_POLL.executionMs);
+    expect(at(readAt, 2) - at(readAt, 1)).toBe(RUN_REQUEST_POLL.executionMs);
     await advance(60_000);
     expect(api.getRunRequest).toHaveBeenCalledTimes(3);
   });
@@ -227,31 +228,31 @@ describe('Re-run through a pipeline runner', () => {
   });
 
   it('backs off between reads (1 s, then ×1.5, capped)', async () => {
-    const at: number[] = [];
-    api.getRunRequest.mockImplementation(async () => { at.push(Date.now()); return rr(); });
+    const readAt: number[] = [];
+    api.getRunRequest.mockImplementation(async () => { readAt.push(Date.now()); return rr(); });
     const t0 = Date.now();
     await rerun();
     await screen.findByTestId('run-request-status');
     await advance(40_000);
-    const gaps = at.map((t, i) => t - (i === 0 ? t0 : at[i - 1]));
+    const gaps = readAt.map((t, i) => t - (i === 0 ? t0 : at(readAt, i - 1)));
     // The first read waits at least the initial delay; each gap then grows ×1.5 up to the cap.
     expect(gaps[0]).toBeGreaterThanOrEqual(RUN_REQUEST_POLL.initialMs);
     expect(gaps.slice(1, 5)).toEqual([1500, 2250, 3375, RUN_REQUEST_POLL.maxMs]);
     expect(gaps.slice(5).every((g) => g === RUN_REQUEST_POLL.maxMs)).toBe(true);
   });
 
-  it.each(Object.keys(RUNNER_ERROR_COPY))('queued → failed %s: the banner with that code\'s copy', async (code) => {
+  it.each(Object.entries(RUNNER_ERROR_COPY))('queued → failed %s: the banner with that code\'s copy', async (code, copy) => {
     api.getRunRequest.mockResolvedValue(rr({ status: 'failed', errorCode: code }));
     await rerun();
     await screen.findByTestId('run-request-status');
     await advance(RUN_REQUEST_POLL.initialMs);
     const banner = await screen.findByTestId('runner-error');
     expect(banner).toHaveAttribute('data-code', code);
-    expect(banner).toHaveTextContent(RUNNER_ERROR_COPY[code].title);
-    expect(banner).toHaveTextContent(RUNNER_ERROR_COPY[code].body);
+    expect(banner).toHaveTextContent(copy.title);
+    expect(banner).toHaveTextContent(copy.body);
     expect(banner).toHaveTextContent('Runner: Production');
     const link = within(banner).queryByRole('link');
-    if (RUNNER_ERROR_COPY[code].link) expect(link).toHaveAttribute('href', PIPELINE_RUNNERS_HREF);
+    if (copy.link) expect(link).toHaveAttribute('href', PIPELINE_RUNNERS_HREF);
     else expect(link).toBeNull();
     expect(screen.queryByTestId('run-request-status')).not.toBeInTheDocument();
     expect(pageToast.success).not.toHaveBeenCalled();
@@ -296,7 +297,7 @@ describe('Re-run through a pipeline runner', () => {
     await advance(RUN_REQUEST_POLL.initialMs);
     const banner = await screen.findByTestId('runner-error');
     expect(banner).toHaveAttribute('data-code', 'RUN_REQUEST_EXPIRED');
-    expect(banner).toHaveTextContent(RUNNER_ERROR_COPY.RUN_REQUEST_EXPIRED.title);
+    expect(banner).toHaveTextContent(key(RUNNER_ERROR_COPY, 'RUN_REQUEST_EXPIRED').title);
     expect(banner).toHaveTextContent(/not delivered to the pipeline runner within 10 minutes/);
   });
 
@@ -411,7 +412,7 @@ describe('Stop through a pipeline runner', () => {
     await screen.findByTestId('run-request-status');
     await advance(RUN_REQUEST_POLL.initialMs);
     const banner = await screen.findByTestId('runner-error');
-    expect(banner).toHaveTextContent(RUNNER_ERROR_COPY.RUNNER_REFUSED.title);
+    expect(banner).toHaveTextContent(key(RUNNER_ERROR_COPY, 'RUNNER_REFUSED').title);
     expect(pageToast.success).not.toHaveBeenCalled();
   });
 
@@ -638,7 +639,7 @@ describe('review fixes', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Re-run/ }));
     await advance(RUN_REQUEST_POLL.initialMs);
     await waitFor(() => expect(pageToast.success).toHaveBeenCalledWith('Started execution e-run'));
-    fireEvent.click((await screen.findAllByRole('button', { name: /^Cancel$/ }))[0]);
+    fireEvent.click(at(await screen.findAllByRole('button', { name: /^Cancel$/ }), 0));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Cancel execution/ }));
     await advance(RUN_REQUEST_POLL.initialMs);
     await waitFor(() => expect(pageToast.success).toHaveBeenCalledWith('Execution canceled'));

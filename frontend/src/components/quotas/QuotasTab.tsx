@@ -144,7 +144,8 @@ export default function QuotasTab() {
 
   // Seed the default selection once the first page lands.
   useEffect(() => {
-    if (platformOrgs.length > 0) setSelectedOrgId((cur) => cur || platformOrgs[0].id);
+    const [firstOrg] = platformOrgs;
+    if (firstOrg) setSelectedOrgId((cur) => cur || firstOrg.id);
   }, [platformOrgs]);
 
   // The selected org's quotas (sysadmin: any org; everyone else: their own).

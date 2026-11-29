@@ -13,6 +13,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
 import UsersPage from '../pages/dashboard/users';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
@@ -73,7 +74,7 @@ describe('UsersPage — the editor shows the user as they are now', () => {
       data: { user: { id: 'a', username: 'alice', email: 'alice@new.example', role: 'admin', isEmailVerified: true } },
     });
     render(<UsersPage />);
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    fireEvent.click(at(await screen.findAllByRole('button', { name: 'Edit' }), 0));
 
     expect(mockGetUser).toHaveBeenCalledWith('a', expect.objectContaining({ signal: expect.anything() }));
     expect(await screen.findByText('Editing alice@new.example')).toBeInTheDocument();
@@ -86,7 +87,7 @@ describe('UsersPage — the editor shows the user as they are now', () => {
       data: { user: { id: 'a', username: 'alice', email: 'alice@new.example', role: 'member', isEmailVerified: true } },
     });
     render(<UsersPage />);
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    fireEvent.click(at(await screen.findAllByRole('button', { name: 'Edit' }), 0));
     await screen.findByText('Editing alice@new.example');
 
     // Nothing was changed relative to the CURRENT record → nothing to save.
@@ -98,7 +99,7 @@ describe('UsersPage — the editor shows the user as they are now', () => {
   it('falls back to the row, and says so, when the read fails', async () => {
     mockGetUser.mockRejectedValue(new Error('network down'));
     render(<UsersPage />);
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    fireEvent.click(at(await screen.findAllByRole('button', { name: 'Edit' }), 0));
 
     await waitFor(() => expect(screen.getByText(/network down/)).toBeInTheDocument());
     expect(screen.getByText('Editing alice@old.example')).toBeInTheDocument();

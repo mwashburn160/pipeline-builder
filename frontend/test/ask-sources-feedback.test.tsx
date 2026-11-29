@@ -50,6 +50,7 @@ jest.mock('@/lib/help', () => ({
 
 import { AskPanel } from '../src/components/ask/AskPanel';
 import { loadTranscript, saveTranscript, clearTranscript, resetTranscriptSession } from '../src/components/ask/transcript-store';
+import { at } from './helpers/at';
 
 /** One finished turn citing two docs: one with an in-app topic, one without. */
 async function* answerWithSources() {
@@ -101,7 +102,7 @@ describe('Ask feedback', () => {
     fireEvent.click(await screen.findByLabelText('This answer was not helpful'));
 
     await waitFor(() => expect(sendAskFeedback).toHaveBeenCalled());
-    const body = sendAskFeedback.mock.calls[0][0] as Record<string, unknown>;
+    const body = at(sendAskFeedback.mock.calls, 0)[0] as Record<string, unknown>;
     expect(body).toEqual({
       kind: 'answer',
       rating: 'down',
@@ -114,7 +115,7 @@ describe('Ask feedback', () => {
     await ask();
     fireEvent.click(await screen.findByLabelText('This answer was helpful'));
     await waitFor(() => expect(sendAskFeedback).toHaveBeenCalled());
-    expect(JSON.stringify(sendAskFeedback.mock.calls[0][0])).not.toContain('SSO?');
+    expect(JSON.stringify(at(sendAskFeedback.mock.calls, 0)[0])).not.toContain('SSO?');
   });
 
   it('settles after a vote instead of inviting another', async () => {
@@ -226,6 +227,6 @@ describe('transcript store', () => {
     saveTranscript([fat, fat, { role: 'user', content: 'keep me' }]);
     const back = loadTranscript<{ role: string; content: string }>();
     // The recent end is what is worth keeping.
-    expect(back[back.length - 1].content).toBe('keep me');
+    expect(at(back, -1).content).toBe('keep me');
   });
 });

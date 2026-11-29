@@ -15,6 +15,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import type { AnyFn } from './helpers/mock-fn';
 import { ToolchainFixesCard } from '../src/components/toolchain/ToolchainFixesCard';
 import type { ToolchainFixDto } from '../src/types/toolchain';
+import { key } from './helpers/at';
 
 jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule());
 jest.mock('@/components/admin/StepUpModal', () => ({
@@ -38,7 +39,7 @@ const fns = {
 };
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (fns as Record<string, (...x: unknown[]) => unknown>)[k](...a) }),
+  default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => key(fns as Record<string, (...x: unknown[]) => unknown>, k)(...a) }),
 }));
 
 const ok = (data: unknown) => Promise.resolve({ success: true, statusCode: 200, data });

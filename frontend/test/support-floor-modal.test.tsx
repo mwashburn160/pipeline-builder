@@ -32,18 +32,20 @@ jest.mock('@/components/admin/StepUpModal', () => ({
   ),
 }));
 
-const api: Record<string, jest.Mock<AnyFn>> = {
+const api = {
   setSupportFloor: jest.fn<AnyFn>(),
   listAdminSubscriptions: jest.fn<AnyFn>(),
   getAdminBillingSummary: jest.fn<AnyFn>(),
 };
+/** `api` by method name, for the module double below (unlisted names are absent). */
+const apiByName: Readonly<Record<string, jest.Mock<AnyFn> | undefined>> = api;
 jest.mock('@/lib/api', () => {
   const errors = jest.requireActual<typeof import('../src/lib/api/errors')>('../src/lib/api/errors');
   return {
     __esModule: true,
     ApiError: errors.ApiError,
     default: new Proxy({}, {
-      get: (_t, k: string) => (...a: unknown[]) => (api[k] ? api[k](...a) : Promise.resolve({ success: true, data: {} })),
+      get: (_t, k: string) => (...a: unknown[]) => (apiByName[k]?.(...a) ?? Promise.resolve({ success: true, data: {} })),
     }),
   };
 });

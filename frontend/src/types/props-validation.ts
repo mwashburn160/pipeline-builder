@@ -72,12 +72,11 @@ export function validateFormState(state: FormBuilderState): Record<string, strin
   }
 
   // Stages
-  for (let i = 0; i < state.stages.length; i++) {
-    const stage = state.stages[i];
+  for (const [i, stage] of state.stages.entries()) {
     if (!stage.stageName.trim()) errors[`stages.${i}.stageName`] = 'Stage name is required';
     if (stage.steps.length === 0) errors[`stages.${i}.steps`] = 'Stage must have at least one step';
-    for (let j = 0; j < stage.steps.length; j++) {
-      if (!stage.steps[j].plugin.name.trim()) {
+    for (const [j, step] of stage.steps.entries()) {
+      if (!step.plugin.name.trim()) {
         errors[`stages.${i}.steps.${j}.plugin.name`] = 'Plugin name is required';
       }
     }

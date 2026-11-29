@@ -9,6 +9,7 @@
  */
 
 import { it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import OAuthCallbackPage from '../pages/auth/callback/[provider]';
@@ -121,7 +122,7 @@ it('reports a provider denial to the opener rather than a code', async () => {
   await waitFor(() => expect(publishReauthResult).toHaveBeenCalledWith(
     expect.objectContaining({ state: 'reauth.abc', error: expect.stringContaining('access_denied') }),
   ));
-  expect(publishReauthResult.mock.calls[0][0]).not.toHaveProperty('code');
+  expect(at(publishReauthResult.mock.calls, 0)[0]).not.toHaveProperty('code');
   close.mockRestore();
 });
 

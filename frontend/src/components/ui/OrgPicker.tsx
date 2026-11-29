@@ -128,7 +128,7 @@ export function OrgPicker({
         value={box.open ? text : currentName}
         onChange={box.handleInputChange}
         onFocus={() => { setText(''); box.setOpen(true); }}
-        onKeyDown={(e) => box.handleKeyDown(e, options.length, (i) => select(options[i]))}
+        onKeyDown={(e) => box.handleKeyDown(e, options, select)}
         placeholder={placeholder}
         aria-label={ariaLabel}
         autoComplete="off"
@@ -222,7 +222,7 @@ export function OrgMultiPicker({ value, onChange, disabled, className = '', 'ari
           value={text}
           onChange={box.handleInputChange}
           onFocus={() => box.setOpen(true)}
-          onKeyDown={(e) => box.handleKeyDown(e, options.length, (i) => toggle(options[i].id))}
+          onKeyDown={(e) => box.handleKeyDown(e, options, (o) => toggle(o.id))}
           placeholder={value.length ? 'Add organization…' : 'Platform infrastructure (default) — add organizations…'}
           aria-label={ariaLabel}
           autoComplete="off"

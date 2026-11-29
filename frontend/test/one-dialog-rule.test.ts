@@ -32,6 +32,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { at } from './helpers/at';
 
 const FRONTEND_DIR = resolve(__dirname, '..');
 const CONFIRM_PRIMITIVES = ['ConfirmDialog', 'DeleteConfirmModal'] as const;
@@ -47,7 +48,7 @@ function sourceFiles(dir = '', roots = ['pages', 'src']): string[] {
 }
 
 /** `setPendingDelete` for `pendingDelete`. */
-const setterFor = (guard: string) => `set${guard[0].toUpperCase()}${guard.slice(1)}`;
+const setterFor = (guard: string) => `set${guard.charAt(0).toUpperCase()}${guard.slice(1)}`;
 
 /**
  * The OPENING tag of every `<Primitive …>` in `src` — props only, bounded at
@@ -72,10 +73,10 @@ function openingTags(src: string, tag: string): string[] {
 
 /** The declaration of `const name = …` / `function name(…)`, if present. */
 function declarationOf(src: string, name: string): string {
-  const at = new RegExp(`(?:const\\s+${name}\\s*=|function\\s+${name}\\s*\\()`).exec(src);
+  const found = new RegExp(`(?:const\\s+${name}\\s*=|function\\s+${name}\\s*\\()`).exec(src);
   // Declarations in this codebase are short; a fixed window sees the call
   // without reading a LATER declaration's statements as part of this one.
-  return at ? src.slice(at.index, at.index + 800) : '';
+  return found ? src.slice(found.index, found.index + 800) : '';
 }
 
 describe('a destructive step-up action is ONE dialog', () => {
@@ -95,7 +96,7 @@ describe('a destructive step-up action is ONE dialog', () => {
       const src = readFileSync(resolve(FRONTEND_DIR, file), 'utf8');
       if (!src.includes('<StepUpModal')) continue;
       // What each StepUpModal in this file is conditioned on.
-      const guards = [...src.matchAll(/\{\s*(\w+)\s*&&\s*\(?\s*<StepUpModal/g)].map((m) => m[1]);
+      const guards = [...src.matchAll(/\{\s*(\w+)\s*&&\s*\(?\s*<StepUpModal/g)].map((m) => at(m, 1));
       if (guards.length === 0) continue;
 
       for (const primitive of CONFIRM_PRIMITIVES) {
@@ -105,7 +106,7 @@ describe('a destructive step-up action is ONE dialog', () => {
           // `useDelete` callback is where the chain really lives.
           const handler = /onConfirm=\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/.exec(tag)?.[1] ?? '';
           const reach = [tag, ...[...handler.matchAll(/\b([A-Za-z_]\w*)/g)]
-            .map((m) => declarationOf(src, m[1]))].join('\n');
+            .map((m) => declarationOf(src, at(m, 1)))].join('\n');
           for (const guard of guards) {
             if (reach.includes(`${setterFor(guard)}(`)) {
               offenders.push(`${file}: <${primitive}> opens the <StepUpModal> guarded by \`${guard}\``);

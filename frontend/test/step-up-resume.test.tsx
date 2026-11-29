@@ -23,6 +23,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, act, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { ApiCore } from '../src/lib/api/core';
+import { at } from './helpers/at';
 
 // ---------------------------------------------------------------------------
 // The api client: a refused write becomes a resumable event
@@ -69,10 +70,10 @@ describe('step-up refusal carries a retry', () => {
 
     // Same endpoint, same method — plus the header the route was asking for.
     expect(calls).toHaveLength(2);
-    expect(calls[1].url).toBe(calls[0].url);
-    expect(calls[1].init.method).toBe('DELETE');
-    expect((calls[1].init.headers as Record<string, string>)['X-Step-Up-Token']).toBe('fresh-step-up-token');
-    expect((calls[0].init.headers as Record<string, string>)['X-Step-Up-Token']).toBeUndefined();
+    expect(at(calls, 1).url).toBe(at(calls, 0).url);
+    expect(at(calls, 1).init.method).toBe('DELETE');
+    expect((at(calls, 1).init.headers as Record<string, string>)['X-Step-Up-Token']).toBe('fresh-step-up-token');
+    expect((at(calls, 0).init.headers as Record<string, string>)['X-Step-Up-Token']).toBeUndefined();
   });
 
   it('replays the original body, so the retry is the same write', async () => {
@@ -91,8 +92,8 @@ describe('step-up refusal carries a retry', () => {
     })).rejects.toThrow();
     window.removeEventListener('step-up-required', listener);
 
-    await seen[0]('fresh');
-    expect(calls[1].init.body).toBe(JSON.stringify({ name: 'ci-deploy' }));
+    await at(seen, 0)('fresh');
+    expect(at(calls, 1).init.body).toBe(JSON.stringify({ name: 'ci-deploy' }));
   });
 });
 

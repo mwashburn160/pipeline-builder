@@ -21,6 +21,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { AnyFn } from './helpers/mock-fn';
 import { mockRouter, pageToast } from './helpers/pageMocks';
 import { apiFn, resetApiMock } from './helpers/apiMock';
+import { at } from './helpers/at';
 
 jest.mock('@/lib/api', () => require('./helpers/apiMock').apiMockModule());
 jest.mock('next/router', () => require('./helpers/pageMocks').routerModule());
@@ -44,7 +45,7 @@ beforeEach(() => {
   process.env.BILLING_INTERNAL_URL = 'http://billing.internal:3000/';
   jest.spyOn(console, 'error').mockImplementation(() => {});
   try { sessionStorage.clear(); } catch { /* none */ }
-  document.cookie.split(';').forEach((c) => { document.cookie = `${c.split('=')[0].trim()}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`; });
+  document.cookie.split(';').forEach((c) => { document.cookie = `${(c.split('=')[0] ?? '').trim()}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`; });
   auth = { user: null, isAuthenticated: false, isInitialized: true };
   mockRouter();
 });
@@ -57,7 +58,7 @@ describe('resolveRegistrationToken', () => {
   it('posts the token to the internal billing route and returns a pending ref', async () => {
     fetchMock.mockResolvedValue(jsonRes(200, { success: true, data: { registrationRef: 'ref-1', planName: 'Pro' } }));
     await expect(resolveRegistrationToken('tok-123')).resolves.toEqual({ state: 'pending', registrationRef: 'ref-1', planName: 'Pro' });
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = at(fetchMock.mock.calls, 0) as [string, RequestInit];
     expect(url).toBe('http://billing.internal:3000/billing/marketplace/resolve');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toEqual({ 'x-amzn-marketplace-token': 'tok-123' });
@@ -123,7 +124,7 @@ describe('getServerSideProps', () => {
     fetchMock.mockResolvedValue(jsonRes(200, { success: true, data: { registrationRef: 'ref-9', planName: 'Team' } }));
     const out = await getServerSideProps(ctx(req('POST', 'x-amzn-marketplace-token=aws-tok%2B1&other=x')));
     expect(out).toEqual({ props: { outcome: { state: 'pending', registrationRef: 'ref-9', planName: 'Team' } } });
-    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)).toEqual({ 'x-amzn-marketplace-token': 'aws-tok+1' });
+    expect(JSON.parse((at(fetchMock.mock.calls, 0)[1] as RequestInit).body as string)).toEqual({ 'x-amzn-marketplace-token': 'aws-tok+1' });
     expect(JSON.stringify(out)).not.toContain('aws-tok');
   });
 

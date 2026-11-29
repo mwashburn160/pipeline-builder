@@ -4,6 +4,7 @@
 junit.xml
 /coverage/
 /.next/
+/storybook-static/
 /.eslintrc.json
 /dist/js/
 /.gitattributes

@@ -7,6 +7,7 @@ import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import type { OrganizationMember, OrganizationRole } from '@/types';
 import { formatError, settledFailureMessage } from '@/lib/constants';
+import { settleEach } from '@/lib/settle-each';
 
 interface UseMemberRolesOptions {
   orgId: string | undefined;
@@ -87,11 +88,11 @@ export function useMemberRoles({ orgId, canManageRoles, isAuthenticated, onRoles
   const saveRoles = useMutation({
     fn: (member: OrganizationMember, ops: RoleOp[], _currentIds: Set<string>) => {
       if (!orgId) throw new Error('No organization');
-      return Promise.allSettled(ops.map((op) =>
+      return settleEach(ops, (op) =>
         op.kind === 'add'
           ? api.addRoleMember(orgId, op.roleId, { userId: member.id })
           : api.removeRoleMember(orgId, op.roleId, member.id),
-      ));
+      );
     },
     scopeKey: orgId,
     errorFallback: 'Failed to update roles',
@@ -99,8 +100,7 @@ export function useMemberRoles({ orgId, canManageRoles, isAuthenticated, onRoles
     onSuccess: (results, member, ops, currentIds) => {
       const failures: string[] = [];
       const nextRoleIds = new Set(currentIds);
-      results.forEach((r, i) => {
-        const { roleId, kind } = ops[i];
+      results.forEach(({ item: { roleId, kind }, result: r }) => {
         const ok = r.status === 'fulfilled' && r.value.success;
         if (ok) {
           if (kind === 'add') nextRoleIds.add(roleId); else nextRoleIds.delete(roleId);

@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, jest } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import DownloadsPage from '../pages/dashboard/downloads';
@@ -24,7 +25,7 @@ function mockClipboard(writeText: (text: string) => Promise<void>) {
 }
 
 describe('Downloads page install-command copy', () => {
-  const firstCopy = () => screen.getAllByRole('button', { name: 'Copy to clipboard' })[0];
+  const firstCopy = () => at(screen.getAllByRole('button', { name: 'Copy to clipboard' }), 0);
   // The checkmark rides the success token now that the page is tokenised.
   const showsCheck = (btn: HTMLElement) => btn.querySelector('svg')?.getAttribute('class')?.includes('text-success') ?? false;
 
@@ -61,7 +62,7 @@ describe('CopyTagModal share link', () => {
 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy share link' })); });
 
-    const link = new URL(writeText.mock.calls[0][0]);
+    const link = new URL(at(writeText.mock.calls, 0)[0]);
     expect(link.searchParams.get('action')).toBe('copy');
     expect(link.searchParams.get('source')).toBe('org-a/app:v1');
     expect(screen.getByRole('button', { name: 'Share link copied' })).toBeInTheDocument();

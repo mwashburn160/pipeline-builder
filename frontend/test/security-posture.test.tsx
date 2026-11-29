@@ -11,6 +11,7 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, waitFor } from '@testing-library/react';
 import type { User } from '@/types';
+import { key } from './helpers/at';
 
 let entitled = true;
 jest.mock('@/hooks/useFeatures', () => ({
@@ -60,12 +61,12 @@ describe('derivePosture', () => {
       user: baseUser({ authFactors: { hasPassword: false, passkeyCount: 2, hasTotp: true, providers: [] } }),
       recoveryCodes: { remaining: 8, total: 10 }, activeSessions: 1, sso: undefined, canManageOrg: false,
     }));
-    expect(items.password.value).toBe('Not set');
-    expect(items.password.tone).toBe('neutral'); // normal for OAuth / SSO accounts
-    expect(items.passkeys.value).toBe('2');
-    expect(items.totp.value).toBe('On');
+    expect(key(items, 'password').value).toBe('Not set');
+    expect(key(items, 'password').tone).toBe('neutral'); // normal for OAuth / SSO accounts
+    expect(key(items, 'passkeys').value).toBe('2');
+    expect(key(items, 'totp').value).toBe('On');
     expect(items.recovery).toMatchObject({ value: '8 of 10 left', tone: 'good' });
-    expect(items.sessions.value).toBe('1');
+    expect(key(items, 'sessions').value).toBe('1');
   });
 
   it('warns at two or fewer recovery codes', () => {
@@ -73,7 +74,7 @@ describe('derivePosture', () => {
       user: baseUser({ authFactors: { hasPassword: true, passkeyCount: 0, hasTotp: true, providers: [] } }),
       recoveryCodes: { remaining: 2, total: 10 }, activeSessions: null, sso: undefined, canManageOrg: false,
     }));
-    expect(items.recovery.tone).toBe('warn');
+    expect(key(items, 'recovery').tone).toBe('warn');
     expect(items.sessions).toBeUndefined();
   });
 
@@ -82,9 +83,9 @@ describe('derivePosture', () => {
       user: baseUser({ mfaPolicy: { requireMfa: true, enforced: false, graceUntil: '2026-10-01T00:00:00Z', aal: 1 } }),
       recoveryCodes: null, activeSessions: null, sso: undefined, canManageOrg: false,
     }));
-    expect(items['org-mfa'].value).toMatch(/^Required from /);
-    expect(items['org-mfa'].tone).toBe('warn');
-    expect(items['org-mfa'].href).toContain('#passkeys');
+    expect(key(items, 'org-mfa').value).toMatch(/^Required from /);
+    expect(key(items, 'org-mfa').tone).toBe('warn');
+    expect(key(items, 'org-mfa').href).toContain('#passkeys');
   });
 
   // The three policy fields mean three different things; the strip used to
@@ -98,7 +99,7 @@ describe('derivePosture', () => {
     const items = byId(derivePosture({
       user: baseUser({ mfaPolicy }), recoveryCodes: null, activeSessions: null, sso: undefined, canManageOrg: false,
     }));
-    expect(items['org-mfa'].value).toContain(expected);
+    expect(key(items, 'org-mfa').value).toContain(expected);
   });
 
   it('points a person mid-MFA-reset at their own enrolment deadline', () => {
@@ -108,8 +109,8 @@ describe('derivePosture', () => {
     }));
     // The org-wide requirement bites, but THIS account is not refused until its
     // post-reset window ends — so the deadline it gets is its own.
-    expect(items['org-mfa'].value).toBe('Required');
-    expect(items['org-mfa'].detail).toMatch(/^Add a passkey or authenticator app by /);
+    expect(key(items, 'org-mfa').value).toBe('Required');
+    expect(key(items, 'org-mfa').detail).toMatch(/^Add a passkey or authenticator app by /);
   });
 
   it('says "Not required" when the org has no policy', () => {
@@ -125,12 +126,12 @@ describe('derivePosture', () => {
   it('reports an SSO link on the account for a non-admin', () => {
     const user = baseUser({ authFactors: { hasPassword: false, passkeyCount: 0, hasTotp: false, providers: [{ type: 'sso', provider: 'okta', orgId: 'org-1' }] } });
     const items = byId(derivePosture({ user, recoveryCodes: null, activeSessions: null, sso: undefined, canManageOrg: false }));
-    expect(items.sso.value).toBe('Linked to your account');
+    expect(key(items, 'sso').value).toBe('Linked to your account');
   });
 
   it('distinguishes configured, disabled and missing SSO for an admin', () => {
     const run = (sso: { enabled: boolean } | null) =>
-      byId(derivePosture({ user: baseUser(), recoveryCodes: null, activeSessions: null, sso, canManageOrg: true })).sso.value;
+      key(byId(derivePosture({ user: baseUser(), recoveryCodes: null, activeSessions: null, sso, canManageOrg: true })), 'sso').value;
     expect(run({ enabled: true })).toBe('Configured');
     expect(run({ enabled: false })).toBe('Configured, disabled');
     expect(run(null)).toBe('Not configured');

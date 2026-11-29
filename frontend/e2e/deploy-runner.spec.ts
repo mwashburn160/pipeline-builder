@@ -47,7 +47,7 @@ test('pick a runner, follow the deploy through its stages, and cancel it', async
   await stepUp.getByRole('button', { name: 'Confirm' }).click();
 
   await expect.poll(() => api.calls(`POST ${srv.path}/deploys`).length).toBe(1);
-  const start = api.calls(`POST ${srv.path}/deploys`)[0];
+  const start = api.call(`POST ${srv.path}/deploys`);
   expect(start.json).toEqual({ runnerId: RUNNER_PROD, region: 'us-east-1' });
   expect(start.headers['x-step-up-token']).toBe('su-deploy');
   await expect(stepUp).toBeHidden();
@@ -98,7 +98,7 @@ test('a failed deploy explains itself, and Retry deploys again on its runner', a
   await stepUp.getByRole('button', { name: 'Confirm' }).click();
 
   await expect.poll(() => api.calls(`POST ${srv.path}/deploys`).length).toBe(1);
-  expect(api.calls(`POST ${srv.path}/deploys`)[0].json).toEqual({ runnerId: RUNNER_DEFAULT, region: 'us-east-1' });
+  expect(api.call(`POST ${srv.path}/deploys`).json).toEqual({ runnerId: RUNNER_DEFAULT, region: 'us-east-1' });
   await expect(panel.getByText('Deployed to default (us-east-1).')).toBeVisible();
   expect(api.pageErrors).toEqual([]);
 });

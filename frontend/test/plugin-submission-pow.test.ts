@@ -15,6 +15,7 @@
  *    `verifyProofOfWork`, the code the plugin service runs.
  */
 import { describe, it, expect } from '@jest/globals';
+import { at } from './helpers/at';
 import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -60,7 +61,7 @@ describe('solveProofOfWork (main-thread fallback)', () => {
   });
 
   it('gives the same nonce whatever the batch size', async () => {
-    const { challenge, difficulty, nonce } = VECTORS[0];
+    const { challenge, difficulty, nonce } = at(VECTORS, 0);
     for (const batchSize of [1, 7, 256, 5000]) {
       expect((await solveProofOfWork(challenge, difficulty, { subtle, batchSize })).nonce).toBe(nonce);
     }
@@ -77,7 +78,7 @@ describe('solveProofOfWork (main-thread fallback)', () => {
   });
 
   it('checkProofOfWork accepts the answer and refuses its neighbour', async () => {
-    const { challenge, difficulty, nonce } = VECTORS[1];
+    const { challenge, difficulty, nonce } = at(VECTORS, 1);
     expect(await checkProofOfWork(challenge, nonce, difficulty, subtle)).toBe(true);
     expect(await checkProofOfWork(challenge, String(Number(nonce) - 1), difficulty, subtle)).toBe(false);
   });

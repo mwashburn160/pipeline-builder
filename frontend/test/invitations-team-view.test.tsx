@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { mockAuthGuard, mockOrgHierarchy, pageToast } from './helpers/pageMocks';
@@ -81,7 +82,7 @@ describe('invitations page — team view', () => {
     await selectTeam();
     expect(listInvitations).toHaveBeenCalledWith(expect.objectContaining({ targetOrgId: 'team-1' }));
     // The org's own view sends no target.
-    expect(listInvitations.mock.calls[0][0]).not.toHaveProperty('targetOrgId');
+    expect(at(listInvitations.mock.calls, 0)[0]).not.toHaveProperty('targetOrgId');
   });
 
   it("revokes a team's invitation", async () => {

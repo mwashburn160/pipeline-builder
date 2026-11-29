@@ -3,7 +3,7 @@
 
 import { useRef } from 'react';
 
-/** What {@link useRowIds} hands back: the keys, plus the three list mutations. */
+/** What {@link useRowIds} hands back: the keys, plus the list mutations. */
 export interface RowIds<T> {
   /** One stable id per element of `value`, in the same order. Use as the React key. */
   ids: string[];
@@ -13,6 +13,8 @@ export interface RowIds<T> {
   remove: (index: number) => void;
   /** Replace the item at `index`, keeping its id. */
   replace: (index: number, item: T) => void;
+  /** Replace the item at `index` with `change(item)`, keeping its id. No row there: nothing happens. */
+  update: (index: number, change: (item: T) => T) => void;
 }
 
 /**
@@ -64,6 +66,13 @@ export function useRowIds<T>(value: T[], onChange: (next: T[]) => void, prefix: 
     replace: (index: number, item: T) => {
       const next = [...value];
       next[index] = item;
+      onChange(next);
+    },
+    update: (index: number, change: (item: T) => T) => {
+      const current = value[index];
+      if (current === undefined) return;
+      const next = [...value];
+      next[index] = change(current);
       onChange(next);
     },
   };

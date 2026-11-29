@@ -38,7 +38,7 @@ const ROOT = resolve(__dirname, '..', '..');
 const TABLE_DIR = resolve(ROOT, 'frontend/src/generated/route-table');
 
 /** service name (matching its route-table file) → its source root. */
-const SERVICE_SRC: Record<string, string> = {
+const SERVICE_SRC = {
   'ask-agent': 'api/ask-agent/src',
   billing: 'api/billing/src',
   compliance: 'api/compliance/src',
@@ -50,7 +50,7 @@ const SERVICE_SRC: Record<string, string> = {
   quota: 'api/quota/src',
   reporting: 'api/reporting/src',
   platform: 'platform/src',
-};
+} satisfies Record<string, string>;
 
 /**
  * An audit action: dotted segments of letters/digits/`_`/`-`. Up to six
@@ -74,7 +74,7 @@ function referencedActions(srcDir: string): Set<string> {
   for (const file of tsFiles(resolve(ROOT, srcDir))) {
     // Drop the declaration sites, or every declared action trivially "exists".
     const source = readFileSync(file, 'utf8').replace(/audited\([^)]*\)/g, '');
-    for (const m of source.matchAll(ACTION_LITERAL)) found.add(m[1]);
+    for (const [, action] of source.matchAll(ACTION_LITERAL)) if (action !== undefined) found.add(action);
   }
   return found;
 }
@@ -142,7 +142,7 @@ describe('audit actions are documented', () => {
   function catalog(rel: string): string[] {
     const src = readFileSync(resolve(ROOT, rel), 'utf8');
     const body = src.slice(src.indexOf('='));
-    return [...body.matchAll(/^\s*'([a-z0-9_-]+(?:\.[a-z0-9_-]+)+)',\s*$/gm)].map((m) => m[1]);
+    return [...body.matchAll(/^\s*'([a-z0-9_-]+(?:\.[a-z0-9_-]+)+)',\s*$/gm)].flatMap(([, action]) => (action === undefined ? [] : [action]));
   }
 
   /**
@@ -167,9 +167,12 @@ describe('audit actions are documented', () => {
     const doc = readFileSync(DOC, 'utf8').replace(/```[\s\S]*?```/g, '\n');
     const out = new Set<string>();
     for (const [, raw] of doc.matchAll(/`([^`\n]+)`/g)) {
+      if (raw === undefined) continue;
       const tok = raw.trim();
       if (!tok.includes('/')) { out.add(tok); continue; }
-      const [head, ...rest] = tok.split('/');
+      const slash = tok.indexOf('/');
+      const head = tok.slice(0, slash);
+      const rest = tok.slice(slash + 1).split('/');
       out.add(head);
       const prefix = head.includes('.') ? head.slice(0, head.lastIndexOf('.')) : '';
       for (const r of rest) out.add(prefix ? `${prefix}.${r.trim()}` : r.trim());

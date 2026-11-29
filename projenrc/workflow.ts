@@ -216,6 +216,7 @@ export class Workflow extends Component {
         // separate block at the END of test.yml.
         testWorkflow.addJobs({ frontend_e2e: this.createFrontendE2eJob() });
         testWorkflow.addJobs({ frontend_lighthouse: this.createFrontendLighthouseJob() });
+        testWorkflow.addJobs({ frontend_catalog: this.createFrontendCatalogJob() });
         // `container.options` is ONE string of `docker create` flags in GitHub's
         // schema, but projen types it `string[]` and renders a YAML sequence —
         // which makes the whole workflow file invalid (actionlint: "expected
@@ -373,6 +374,38 @@ export class Workflow extends Component {
                         'path': 'frontend/playwright-report\nfrontend/test-results',
                         'retention-days': 7,
                     },
+                },
+            ],
+        };
+    }
+
+    /**
+     * Frontend component catalogue (Storybook, frontend/CATALOG.md):
+     * `catalog:build` type-checks the stories (tsconfig.catalog.json) and builds
+     * the static catalogue, so a story that no longer compiles or bundles against
+     * the primitives fails the PR. Runs whatever the affected set, like the e2e
+     * and Lighthouse jobs. The build output is not uploaded; it is a check, not
+     * a deliverable.
+     */
+    private createFrontendCatalogJob() {
+        return {
+            name: 'frontend catalog (storybook build)',
+            runsOn: ['ubuntu-latest'],
+            timeoutMinutes: 20,
+            permissions: {
+                contents: JobPermission.READ,
+                packages: JobPermission.READ,
+            },
+            steps: [
+                ...this.ciSetupSteps(),
+                {
+                    // The workspace packages the UI imports resolve to their built lib/.
+                    name: 'Build frontend workspace dependencies',
+                    run: 'pnpm nx run-many -t compile --projects=@pipeline-builder/api-core,@pipeline-builder/pipeline-core',
+                },
+                {
+                    name: 'Build the component catalogue',
+                    run: 'cd frontend && pnpm exec projen catalog:build',
                 },
             ],
         };

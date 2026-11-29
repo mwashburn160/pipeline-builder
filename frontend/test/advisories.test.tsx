@@ -60,7 +60,7 @@ const api = {
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: new Proxy({}, {
-    get: (_t, key: string) => (...a: unknown[]) => (api as Record<string, AnyFn>)[key](...a),
+    get: (_t, name: string) => (...a: unknown[]) => key(api, name)(...a),
   }),
 }));
 
@@ -76,6 +76,7 @@ import { InstallWarnings } from '../src/components/plugin-installs/InstallWarnin
 import { ecosystemApi } from '../src/lib/api/domains/ecosystem';
 import { parseCveIds, severityColor, severityLabel, sortBySeverity } from '../src/lib/advisories';
 import type { ListingAdvisory } from '../src/lib/public-directory/types';
+import { at, key } from './helpers/at';
 
 const ok = (data: unknown) => Promise.resolve({ success: true, statusCode: 200, data });
 
@@ -146,9 +147,9 @@ describe('Versions tab markers', () => {
     const listing = detail({
       advisories: [pubAdvisory({ id: 'PBSA-1', severity: 'critical' }), pubAdvisory({ id: 'PBSA-3', severity: 'medium' })],
       versions: [
-        { ...detail().versions[0], version: '1.4.1', advisoryIds: ['PBSA-3', 'PBSA-1'] },
-        { ...detail().versions[0], version: '1.4.2', advisoryIds: [], deprecated: true, deprecationMessage: 'Move to 2.x' },
-        { ...detail().versions[0], version: '1.0.0', advisoryIds: [], yanked: true },
+        { ...at(detail().versions, 0), version: '1.4.1', advisoryIds: ['PBSA-3', 'PBSA-1'] },
+        { ...at(detail().versions, 0), version: '1.4.2', advisoryIds: [], deprecated: true, deprecationMessage: 'Move to 2.x' },
+        { ...at(detail().versions, 0), version: '1.0.0', advisoryIds: [], yanked: true },
       ],
     });
     render(<VersionsPanel listing={listing} />);
@@ -520,7 +521,7 @@ describe('ecosystem API — advisories and deprecation', () => {
       stepUpHeader: (t?: string) => (t ? { 'X-Step-Up-Token': t } : {}),
     } as unknown as ApiCore;
     const e = ecosystemApi(core);
-    const body = (i: number) => JSON.parse(String(calls[i].init.body));
+    const body = (i: number) => JSON.parse(String(at(calls, i).init.body));
 
     await e.listPublisherAdvisories();
     await e.deprecateListingVersion('l 1', '1.0.0', 'Use 2');
@@ -530,17 +531,17 @@ describe('ecosystem API — advisories and deprecation', () => {
     await e.withdrawEcosystemAdvisory('a1', 'why', 'tok');
     await e.setListingVersionDeprecation('l1', '1.0.0', { deprecated: false }, 'tok');
 
-    expect(calls[0].path).toBe('/api/plugins/publisher/advisories');
+    expect(at(calls, 0).path).toBe('/api/plugins/publisher/advisories');
     expect(calls[1]).toMatchObject({ path: '/api/plugins/publisher/listings/l%201/deprecate', init: { method: 'POST' } });
     expect(body(1)).toEqual({ version: '1.0.0', message: 'Use 2' });
-    expect(calls[2].path).toBe('/api/plugins/ecosystem/advisories?state=draft&listingId=l1');
+    expect(at(calls, 2).path).toBe('/api/plugins/ecosystem/advisories?state=draft&listingId=l1');
     expect(calls[3]).toMatchObject({ path: '/api/plugins/ecosystem/advisories', init: { method: 'POST', headers: { 'X-Step-Up-Token': 'tok' } } });
     expect(body(3)).toEqual({ listingId: 'l1', affectedRange: '<2', severity: 'low', summary: 's' });
     expect(calls[4]).toMatchObject({ path: '/api/plugins/ecosystem/advisories/a1', init: { method: 'PATCH', headers: { 'X-Step-Up-Token': 'tok' } } });
     expect(body(4)).toEqual({ summary: 't' });
     expect(calls[5]).toMatchObject({ path: '/api/plugins/ecosystem/advisories/a1/withdraw', init: { method: 'POST' } });
     expect(body(5)).toEqual({ reason: 'why' });
-    expect(calls[6].path).toBe('/api/plugins/ecosystem/listings/l1/versions/1.0.0/deprecate');
+    expect(at(calls, 6).path).toBe('/api/plugins/ecosystem/listings/l1/versions/1.0.0/deprecate');
     expect(body(6)).toEqual({ deprecated: false });
   });
 });

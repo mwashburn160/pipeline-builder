@@ -62,7 +62,11 @@ const api = {
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: new Proxy({}, {
-    get: (_t, key: string) => (...a: unknown[]) => (api as Record<string, AnyFn>)[key](...a),
+    get: (_t, key: string) => (...a: unknown[]) => {
+      const fn = (api as Record<string, AnyFn>)[key];
+      if (!fn) throw new Error(`api.${key} is not mocked`);
+      return fn(...a);
+    },
   }),
 }));
 

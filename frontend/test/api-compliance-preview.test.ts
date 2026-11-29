@@ -4,6 +4,7 @@
 import { expect, it, jest } from '@jest/globals';
 import type { ApiCore } from '@/lib/api/core';
 import { complianceApi } from '@/lib/api/domains/compliance';
+import { at } from './helpers/at';
 
 it('sends pipeline preview attributes in the shape used by pipeline creation', async () => {
   const request = jest.fn(async (_path: string, _init: RequestInit) => ({ success: true }));
@@ -20,7 +21,7 @@ it('sends pipeline preview attributes in the shape used by pipeline creation', a
   await api.dryRunPipelineCompliance(props, { signal });
 
   expect(request).toHaveBeenCalledTimes(1);
-  const [path, init] = request.mock.calls[0];
+  const [path, init] = at(request.mock.calls, 0);
   expect(path).toBe('/api/compliance/validate/pipeline/dry-run');
   expect(init.method).toBe('POST');
   expect(init.signal).toBe(signal);
@@ -41,7 +42,7 @@ it('sends a rule tester\'s typed attributes unchanged (the Rule Editor dry run)'
 
   await api.dryRunPipelineComplianceAttributes(attrs);
 
-  const [path, init] = request.mock.calls[0];
+  const [path, init] = at(request.mock.calls, 0);
   expect(path).toBe('/api/compliance/validate/pipeline/dry-run');
   expect(init.method).toBe('POST');
   expect(JSON.parse(String(init.body))).toEqual({ attributes: attrs });

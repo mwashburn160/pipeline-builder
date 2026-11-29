@@ -63,8 +63,8 @@ export function useInboxSelection(messages: Message[], resetKey: string): InboxS
         // the span, after unticking clears it — the convention mail clients use.
         const tick = prev.has(anchor!);
         const [lo, hi] = from < to ? [from, to] : [to, from];
-        for (let i = lo; i <= hi; i++) {
-          if (tick) next.add(list[i].id); else next.delete(list[i].id);
+        for (const { id: spanned } of list.slice(lo, hi + 1)) {
+          if (tick) next.add(spanned); else next.delete(spanned);
         }
         return next;
       }

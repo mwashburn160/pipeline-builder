@@ -24,10 +24,10 @@ interface VarsEditorProps {
  * template-aware so `{{ … }}` tokens are highlighted.
  */
 export default function VarsEditor({ value, onChange, disabled }: VarsEditorProps) {
-  const { ids, add, remove, replace } = useRowIds(value, onChange, 'var');
+  const { ids, add, remove, update } = useRowIds(value, onChange, 'var');
 
   const handleChange = (index: number, field: keyof MetadataEntry, val: string) =>
-    replace(index, coerceEntryValue({ ...value[index], [field]: val }));
+    update(index, (entry) => coerceEntryValue({ ...entry, [field]: val }));
 
   const inputCls =
     'w-full px-3 py-1.5 border rounded-lg text-sm bg-surface text-fg ' +

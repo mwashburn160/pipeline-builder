@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, render, screen } from '@testing-library/react';
 import { DASHBOARD_REFRESH_MS, DashboardQueryProvider, useDashboardPanelQuery, type PanelQuerySpec } from '../src/hooks/useDashboardQueries';
@@ -78,7 +79,7 @@ describe('DashboardQueryProvider', () => {
     expect(screen.getByTestId('a').textContent).toBe('loading');
     await flush();
     expect(observabilityQueryBatch).toHaveBeenCalledTimes(1);
-    const [range, queries] = observabilityQueryBatch.mock.calls[0] as [string, Array<Record<string, unknown>>];
+    const [range, queries] = at(observabilityQueryBatch.mock.calls, 0) as [string, Array<Record<string, unknown>>];
     expect(range).toBe('1h');
     expect(queries.map((q) => q.key)).toEqual(['k_a', 'k_b', 'audit_recent_events']);
     expect(queries[2]).toMatchObject({ audit: true, requestId: 'r1' });
@@ -141,7 +142,7 @@ describe('DashboardQueryProvider', () => {
     expect(screen.getByTestId('a').textContent).toBe('loading');
     await flush();
     expect(observabilityQueryBatch).toHaveBeenCalledTimes(1);
-    expect(observabilityQueryBatch.mock.calls[0][0]).toBe('6h');
+    expect(at(observabilityQueryBatch.mock.calls, 0)[0]).toBe('6h');
   });
 
   it('throws a clear error when a panel renders outside a provider', () => {

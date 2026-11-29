@@ -48,14 +48,17 @@ async function searchEligibleParents(
   search: string,
   opts: { excludeOrgId?: string; signal?: AbortSignal } = {},
 ): Promise<ParentOrgOption[]> {
-  const pages = await Promise.all(TEAM_TIERS.map((tier) => api.listOrganizations(
-    { ...(search ? { search } : {}), tier, limit: PAGE },
-    { signal: opts.signal },
-  )));
+  const pages = await Promise.all(TEAM_TIERS.map(async (tier) => ({
+    tier,
+    res: await api.listOrganizations(
+      { ...(search ? { search } : {}), tier, limit: PAGE },
+      { signal: opts.signal },
+    ),
+  })));
   return pages
-    .flatMap((res, i) => (res.data?.organizations ?? [])
+    .flatMap(({ tier, res }) => (res.data?.organizations ?? [])
       .filter((o) => !o.parentOrgId && !o.pendingDeletion && o.id !== opts.excludeOrgId)
-      .map((o) => ({ id: o.id, name: o.name, tier: TEAM_TIERS[i] })))
+      .map((o) => ({ id: o.id, name: o.name, tier })))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -133,7 +136,7 @@ export function EligibleParentPicker({
         value={text}
         onChange={box.handleInputChange}
         onFocus={() => box.setOpen(true)}
-        onKeyDown={(e) => box.handleKeyDown(e, options.length, (i) => select(options[i]))}
+        onKeyDown={(e) => box.handleKeyDown(e, options, select)}
         placeholder="Search Team or Enterprise organizations…"
         aria-label={label}
         autoComplete="off"

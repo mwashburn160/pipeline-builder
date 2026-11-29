@@ -300,10 +300,11 @@ export default function PipelinesPage() {
       clearSelection();
       afterWrite();
       const verb = isActive ? 'activated' : 'deactivated';
-      if (failures.length === 0) {
+      const [firstFailure] = failures;
+      if (!firstFailure) {
         toast.success(`${count} pipeline${count === 1 ? '' : 's'} ${verb}`);
       } else {
-        toast.error(`${count} ${verb}, ${failures.length} failed: ${failures[0].error}${failures.length > 1 ? ` (+${failures.length - 1} more)` : ''}`, 12000);
+        toast.error(`${count} ${verb}, ${failures.length} failed: ${firstFailure.error}${failures.length > 1 ? ` (+${failures.length - 1} more)` : ''}`, 12000);
       }
       const pw = pluginWarningsToast(res.data?.pluginWarnings);
       if (pw) toast.toast(pw.type, pw.message, 12000);
@@ -398,7 +399,7 @@ export default function PipelinesPage() {
             inline header would defeat both. */}
         <FilterBar
           sticky
-          searchValue={list.filters.name}
+          searchValue={list.filters.name ?? ''}
           onSearchChange={(v) => list.updateFilter('name', v)}
           searchPlaceholder="Search pipelines... (press /)"
           showAdvanced={showAdvanced}

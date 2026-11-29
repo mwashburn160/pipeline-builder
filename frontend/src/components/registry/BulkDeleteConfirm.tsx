@@ -111,7 +111,7 @@ export function BulkDeleteConfirm({ repo, refs, onClose, onProgress, onDone }: B
     };
 
     // One group per known digest; a tag the scan couldn't resolve is its own group.
-    const groups = new Map<string, string[]>();
+    const groups = new Map<string, [string, ...string[]]>();
     for (const ref of refs) {
       const digest = digestOf.get(ref);
       const key = digest ? `digest:${digest}` : `ref:${ref}`;
@@ -120,14 +120,16 @@ export function BulkDeleteConfirm({ repo, refs, onClose, onProgress, onDone }: B
       else groups.set(key, [ref]);
     }
 
-    const deleteGroup = async (groupRefs: string[]) => {
-      const known = digestOf.get(groupRefs[0]);
+    // A group is never empty: it is created with its first ref.
+    const deleteGroup = async (groupRefs: [string, ...string[]]) => {
+      const [leadRef] = groupRefs;
+      const known = digestOf.get(leadRef);
       if (known && deletedDigests.has(known)) {
         groupRefs.forEach((r) => settle(r, known));
         return;
       }
       try {
-        const res = await api.deleteImageManifest(repo, groupRefs[0]);
+        const res = await api.deleteImageManifest(repo, leadRef);
         const digest = res.data?.digest ?? known;
         if (digest) deletedDigests.add(digest);
         groupRefs.forEach((r) => settle(r, digest));

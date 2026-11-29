@@ -28,9 +28,9 @@ export function tierAvailabilityText(bundle: Bundle): string | null {
   if (tiers.length === 0) return null;
   if (tiers.length >= TIER_KEYS.length) return 'every plan';
   const labels = tiers.map((t) => TIER_META[t].label);
-  return labels.length === 1
-    ? labels[0]
-    : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+  const last = labels.pop();
+  if (last === undefined) return null;
+  return labels.length === 0 ? last : `${labels.join(', ')} and ${last}`;
 }
 
 /** Card-sized version of {@link tierAvailabilityText} — "On Team and Enterprise". */

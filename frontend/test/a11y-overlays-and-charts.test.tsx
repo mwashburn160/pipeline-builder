@@ -20,6 +20,7 @@ import { Users } from 'lucide-react';
 import { useDialogBehavior } from '../src/hooks/useDialogBehavior';
 import { DataTable, type Column } from '../src/components/ui/DataTable';
 import { prepareSeries, SERIES_DASHES } from '../src/components/observability/_chartUtils';
+import { at } from './helpers/at';
 
 function Overlay({ onClose }: { onClose: () => void }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -116,8 +117,8 @@ describe('chart series encoding', () => {
     expect(prepared.map((s) => s.label)).toEqual(['success', 'failed']);
     // Distinct colours AND distinct dashes — colour alone can't carry identity.
     expect(new Set(prepared.map((s) => s.color)).size).toBe(2);
-    expect(prepared[0].dash).toBe(SERIES_DASHES[0]);
-    expect(prepared[1].dash).toBe(SERIES_DASHES[1]);
-    expect(prepared[0].dash).not.toBe(prepared[1].dash);
+    expect(at(prepared, 0).dash).toBe(at(SERIES_DASHES, 0));
+    expect(at(prepared, 1).dash).toBe(at(SERIES_DASHES, 1));
+    expect(at(prepared, 0).dash).not.toBe(at(prepared, 1).dash);
   });
 });

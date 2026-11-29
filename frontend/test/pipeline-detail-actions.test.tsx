@@ -15,6 +15,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
 import PipelineDetailPage from '../pages/dashboard/pipelines/[id]';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
@@ -152,7 +153,7 @@ describe('pipeline detail runs + actions', () => {
     render(<PipelineDetailPage />);
     await screen.findByTestId('execution-failure-e-fail');
     const cancelButtons = screen.getAllByRole('button', { name: /^Cancel$/ });
-    fireEvent.click(cancelButtons[0]);
+    fireEvent.click(at(cancelButtons, 0));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /Stop|Cancel execution/ }));
     await waitFor(() => expect(api.stopPipelineExecution).toHaveBeenCalledWith('p1', 'e-run', expect.anything()));

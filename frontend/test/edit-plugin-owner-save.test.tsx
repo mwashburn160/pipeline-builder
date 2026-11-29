@@ -12,6 +12,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import EditPluginModal from '../src/components/plugin/EditPluginModal';
@@ -71,7 +72,7 @@ describe('EditPluginModal — team ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
 
     await waitFor(() => expect(updatePlugin).toHaveBeenCalled());
-    expect(updatePlugin.mock.calls[0][1]).toMatchObject({ ownerId: 'team-1', ownerType: 'team' });
+    expect(at(updatePlugin.mock.calls, 0)[1]).toMatchObject({ ownerId: 'team-1', ownerType: 'team' });
   });
 
   it('offers the publish fix when the owning team could not see it', async () => {
@@ -85,7 +86,7 @@ describe('EditPluginModal — team ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await waitFor(() => expect(updatePlugin).toHaveBeenCalled());
     // Only changed fields are sent: the visibility fix, not the unchanged owner.
-    expect(updatePlugin.mock.calls[0][1]).toEqual({ visibility: 'public', expectedUpdatedAt: '2026-09-01T00:00:00Z' });
+    expect(at(updatePlugin.mock.calls, 0)[1]).toEqual({ visibility: 'public', expectedUpdatedAt: '2026-09-01T00:00:00Z' });
   });
 
   it('omits the owner entirely for a non-admin, whose values the server drops', async () => {
@@ -95,8 +96,8 @@ describe('EditPluginModal — team ownership', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await waitFor(() => expect(updatePlugin).toHaveBeenCalled());
-    expect(updatePlugin.mock.calls[0][1]).not.toHaveProperty('ownerId');
-    expect(updatePlugin.mock.calls[0][1]).not.toHaveProperty('ownerType');
+    expect(at(updatePlugin.mock.calls, 0)[1]).not.toHaveProperty('ownerId');
+    expect(at(updatePlugin.mock.calls, 0)[1]).not.toHaveProperty('ownerType');
   });
 
   it('hides the control on a flat org with no team owner', async () => {

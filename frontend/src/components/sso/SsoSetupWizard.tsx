@@ -48,7 +48,10 @@ function presetForConfig(config: OrgIdpConfigDto | null, protocol: IdpProtocol):
     const byProvider = options.find((p) => p.oidcProvider === config.provider && p.id !== 'okta-oidc' && p.id !== 'entra-oidc');
     if (byProvider) return byProvider;
   }
-  return options[options.length - 1];
+  // The generic preset closes each protocol's list.
+  const generic = options.at(-1);
+  if (!generic) throw new Error(`No SSO provider presets for ${protocol}`);
+  return generic;
 }
 
 /**

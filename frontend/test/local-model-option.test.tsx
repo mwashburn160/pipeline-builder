@@ -15,6 +15,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AnyFn } from './helpers/mock-fn';
 import { mockAuthGuard } from './helpers/pageMocks';
@@ -121,7 +122,7 @@ describe.each(SURFACES)('$name: the single "Local model" option', (s) => {
     expect(screen.getByText(/self-hosted model/)).toBeInTheDocument();
     await s.generate();
     await waitFor(() => expect(apiFn('askAgentStream')).toHaveBeenCalledTimes(1));
-    expect(apiFn('askAgentStream').mock.calls[0][1]).toMatchObject({ provider: 'openai-compatible', model: 'qwen' });
+    expect(at(apiFn('askAgentStream').mock.calls, 0)[1]).toMatchObject({ provider: 'openai-compatible', model: 'qwen' });
     expect(apiFn(s.directStream)).not.toHaveBeenCalled();
   });
 
@@ -133,7 +134,7 @@ describe.each(SURFACES)('$name: the single "Local model" option', (s) => {
     expect(screen.queryByText(/not responding/)).not.toBeInTheDocument();
     await s.generate();
     await waitFor(() => expect(apiFn(s.directStream)).toHaveBeenCalledTimes(1));
-    expect(apiFn(s.directStream).mock.calls[0].slice(0, 3)).toEqual(s.directArgs('openai-compatible', 'qwen'));
+    expect(at(apiFn(s.directStream).mock.calls, 0).slice(0, 3)).toEqual(s.directArgs('openai-compatible', 'qwen'));
     expect(apiFn('askAgentStream')).not.toHaveBeenCalled();
   });
 

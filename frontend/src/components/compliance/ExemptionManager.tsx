@@ -195,18 +195,21 @@ export default function ExemptionManager({ readOnly = false, sessionReadOnly = f
       const badType: number[] = [];
       const parsedExemptions = parsed.rows
         .map((r, i) => ({ r, row: i + 2 })) // +2: 1-based, after the header
-        .filter(({ r }) => r.ruleId?.trim() && r.entityId?.trim() && r.reason?.trim())
-        .map(({ r, row }) => {
+        .flatMap(({ r, row }) => {
+          const ruleId = r.ruleId?.trim();
+          const entityId = r.entityId?.trim();
+          const reason = r.reason?.trim();
+          if (!ruleId || !entityId || !reason) return [];
           const entityType = (r.entityType ?? '').trim().toLowerCase();
           if (entityType !== 'plugin' && entityType !== 'pipeline') badType.push(row);
-          return {
-            ruleId: r.ruleId.trim(),
+          return [{
+            ruleId,
             entityType: entityType as 'plugin' | 'pipeline',
-            entityId: r.entityId.trim(),
+            entityId,
             entityName: r.entityName?.trim() || undefined,
-            reason: r.reason.trim(),
+            reason,
             expiresAt: r.expiresAt?.trim() || undefined,
-          };
+          }];
         });
 
       if (badType.length > 0) {

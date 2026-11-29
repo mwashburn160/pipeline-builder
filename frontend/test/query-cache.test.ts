@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
+import { at } from './helpers/at';
 import {
   clearQueryCache,
   invalidateQueries,
@@ -171,9 +172,9 @@ describe('clearQueryCache — the tenant boundary', () => {
     });
     pending.catch(() => { /* expected */ });
 
-    expect(seen[0].aborted).toBe(false);
+    expect(at(seen, 0).aborted).toBe(false);
     clearQueryCache();
-    expect(seen[0].aborted).toBe(true);
+    expect(at(seen, 0).aborted).toBe(true);
   });
 });
 
@@ -193,7 +194,7 @@ describe('queryFetch — abort accounting', () => {
     abandoned.catch(() => { /* expected */ });
 
     leaving.abort();
-    expect(seen[0].aborted).toBe(false); // the other subscriber is still waiting
+    expect(at(seen, 0).aborted).toBe(false); // the other subscriber is still waiting
 
     resolveIt('value');
     await expect(kept).resolves.toBe('value');
@@ -212,9 +213,9 @@ describe('queryFetch — abort accounting', () => {
     queryFetch('k', run, { signal: b.signal }).catch(() => {});
 
     a.abort();
-    expect(seen[0].aborted).toBe(false);
+    expect(at(seen, 0).aborted).toBe(false);
     b.abort();
-    expect(seen[0].aborted).toBe(true);
+    expect(at(seen, 0).aborted).toBe(true);
   });
 
   it('rejects immediately for a caller whose signal is already aborted', async () => {

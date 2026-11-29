@@ -20,6 +20,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AnyFn } from './helpers/mock-fn';
 import { mockAuthGuard } from './helpers/pageMocks';
@@ -96,7 +97,7 @@ describe('GitUrlTab inside the create modal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    const [props, visibility, desc, keywords] = onSubmit.mock.calls[0];
+    const [props, visibility, desc, keywords] = at(onSubmit.mock.calls, 0);
     expect(props).toMatchObject({ project: 'web', organization: 'acme', stages: GENERATED.stages });
     expect(visibility).toBe('org');
     expect(desc).toBe('Generated web pipeline');
@@ -233,7 +234,7 @@ describe('GitUrlTab: a generated config without a project or organization asks f
     fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'axum-api' } });
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(onSubmit.mock.calls[0][0]).toMatchObject({ project: 'axum-api', organization: 'system' });
+    expect(at(onSubmit.mock.calls, 0)[0]).toMatchObject({ project: 'axum-api', organization: 'system' });
     expect(screen.queryByRole('dialog', { name: 'Name the pipeline' })).not.toBeInTheDocument();
     // The review fields show what it was created with.
     expect(screen.getByDisplayValue('axum-api')).toBeInTheDocument();
@@ -246,7 +247,7 @@ describe('GitUrlTab: a generated config without a project or organization asks f
     expect(await screen.findByText(/The generated configuration has no organization\./)).toBeInTheDocument();
     expect(screen.getByLabelText('Project name')).toHaveValue('web');
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Name the pipeline' })).getByRole('button', { name: 'Create' }));
-    await waitFor(() => expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ project: 'web', organization: 'system' }));
+    await waitFor(() => expect(at(onSubmit.mock.calls, 0)?.[0]).toMatchObject({ project: 'web', organization: 'system' }));
   });
 
   it('a name left empty is refused in the prompt; Cancel creates nothing', async () => {

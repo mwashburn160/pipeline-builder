@@ -35,7 +35,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   res.setHeader(REPORTING_STATE_HEADER, endpoint ? 'on' : 'off');
   // Always 204: the reporter is fire-and-forget, and the outcome (dropped,
   // rate-limited, collector down) is not the browser's to act on.
-  const type = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  const [mediaType = ''] = (req.headers['content-type'] ?? '').split(';');
+  const type = mediaType.trim().toLowerCase();
   const reports: unknown[] = (CSP_REPORT_CONTENT_TYPES as readonly string[]).includes(type)
     ? cspReportsToClientErrors(req.body)
     : [req.body];

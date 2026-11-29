@@ -41,6 +41,7 @@ import DefaultsSection from '@/components/pipeline/sections/DefaultsSection';
 import PipelineConfigSection from '@/components/pipeline/sections/PipelineConfigSection';
 import { createEmptyStage, createEmptyStep, createInitialFormState, type FormBuilderState, type FormStep } from '@/types/form-types';
 import { WIZARD_STEPS } from '@/lib/wizard-validation';
+import { at } from './helpers/at';
 
 const change = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 
@@ -144,7 +145,7 @@ describe('NetworkConfigEditor', () => {
     );
     return onValue;
   }
-  const last = (fn: jest.Mock<AnyFn>) => fn.mock.calls[fn.mock.calls.length - 1][0] as { networkType: string; network: Record<string, unknown> };
+  const last = (fn: jest.Mock<AnyFn>) => at(fn.mock.calls, -1)[0] as { networkType: string; network: Record<string, unknown> };
 
   it('VPC by id: subnet type, availability zones, subnet group and security groups', () => {
     const onValue = renderNet('vpcId');
@@ -168,10 +169,10 @@ describe('NetworkConfigEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ Add Tag' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Add Tag' }));
     const keys = screen.getAllByPlaceholderText('Tag Key');
-    change(keys[0], 'env');
-    change(screen.getAllByPlaceholderText('Tag Value')[0], 'prod');
-    change(keys[1], 'gone');
-    fireEvent.click(within(keys[1].parentElement as HTMLElement).getByRole('button', { name: 'Remove' }));
+    change(at(keys, 0), 'env');
+    change(at(screen.getAllByPlaceholderText('Tag Value'), 0), 'prod');
+    change(at(keys, 1), 'gone');
+    fireEvent.click(within(at(keys, 1).parentElement as HTMLElement).getByRole('button', { name: 'Remove' }));
     change(screen.getByLabelText('VPC Name'), 'main');
     change(screen.getByLabelText('Subnet type'), 'PRIVATE_ISOLATED');
     change(screen.getByLabelText('Subnet group name'), 'grp');
@@ -229,9 +230,9 @@ describe('EnvEditor', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '+ Add Variable' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Add Variable' }));
-    change(screen.getAllByPlaceholderText('KEY')[0], 'A');
-    change(screen.getAllByPlaceholderText('value')[0], '1');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]);
+    change(at(screen.getAllByPlaceholderText('KEY'), 0), 'A');
+    change(at(screen.getAllByPlaceholderText('value'), 0), '1');
+    fireEvent.click(at(screen.getAllByRole('button', { name: 'Remove' }), 1));
     expect(onValue).toHaveBeenLastCalledWith([{ key: 'A', value: '1' }]);
     expect(screen.getByRole('group', { name: 'Environment variables' })).toBeInTheDocument();
     unmount();
@@ -297,7 +298,8 @@ describe('WizardStepper', () => {
   it('ticks a completed valid step, flags an error step, and gates clicks to visited steps', () => {
     const onStepClick = jest.fn<AnyFn>();
     render(<WizardStepper steps={WIZARD_STEPS} currentStep={1} onStepClick={onStepClick} stepStatus={{ 0: 'valid', 1: 'error', 2: 'untouched' }} />);
-    const [first, second, third] = screen.getAllByRole('button');
+    const steps = screen.getAllByRole('button');
+    const [first, second, third] = [at(steps, 0), at(steps, 1), at(steps, 2)];
     expect(first.querySelector('svg')).not.toBeNull(); // the check mark replaces the number
     expect(second).toHaveAttribute('aria-current', 'step');
     expect(second.firstElementChild?.className).toMatch(/bg-brand/);
@@ -312,8 +314,8 @@ describe('WizardStepper', () => {
     render(<WizardStepper steps={WIZARD_STEPS} currentStep={0} stepStatus={{ 2: 'error' }} />);
     const buttons = screen.getAllByRole('button');
     buttons.forEach((b) => expect(b).toBeDisabled());
-    expect(buttons[2].firstElementChild?.className).toMatch(/bg-red-500/);
-    expect(buttons[2]).toHaveTextContent('3');
+    expect(at(buttons, 2).firstElementChild?.className).toMatch(/bg-red-500/);
+    expect(at(buttons, 2)).toHaveTextContent('3');
   });
 });
 

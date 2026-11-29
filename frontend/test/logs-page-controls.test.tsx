@@ -16,6 +16,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
 import LogsPage from '../pages/dashboard/logs';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
@@ -83,7 +84,7 @@ describe('log context window', () => {
     fireEvent.change(within(dialog).getByLabelText('Context window'), { target: { value: '600000' } });
     await waitFor(() => expect(logContext).toHaveBeenCalledTimes(2));
     // Same entry, wider window — not a fresh search.
-    expect(logContext.mock.calls[1][0]).toMatchObject({ at: ENTRY.time, spanMs: 600_000 });
+    expect(at(logContext.mock.calls, 1)[0]).toMatchObject({ at: ENTRY.time, spanMs: 600_000 });
   });
 
   it('a slower read for an earlier span does not replace the one now selected', async () => {
@@ -129,12 +130,12 @@ describe('log export name', () => {
     render(<LogsPage />);
     fireEvent.click(await screen.findByRole('button', { name: /\.log$/i }));
     await waitFor(() => expect(logExport).toHaveBeenCalled());
-    expect(logExport.mock.calls[0][0]).not.toHaveProperty('name');
+    expect(at(logExport.mock.calls, 0)[0]).not.toHaveProperty('name');
 
     fireEvent.change(screen.getByLabelText('Download file name'), { target: { value: '  incident-4821  ' } });
     fireEvent.click(screen.getByRole('button', { name: /\.jsonl$/i }));
     await waitFor(() => expect(logExport).toHaveBeenCalledTimes(2));
-    expect(logExport.mock.calls[1][0]).toMatchObject({ name: 'incident-4821', format: 'jsonl' });
+    expect(at(logExport.mock.calls, 1)[0]).toMatchObject({ name: 'incident-4821', format: 'jsonl' });
   });
 
   it('is not offered without `logs:export`', async () => {
@@ -171,7 +172,7 @@ describe('sysadmin tenant selection', () => {
     mockAuthGuard({ isAuthenticated: true, user: { id: 'u1', organizationId: 'org-1', isSuperAdmin: true }, can: () => true });
     render(<LogsPage />);
     await waitFor(() => expect(logSearch).toHaveBeenCalled());
-    expect(logSearch.mock.calls[0][0]).not.toHaveProperty('orgs');
+    expect(at(logSearch.mock.calls, 0)[0]).not.toHaveProperty('orgs');
 
     const picker = screen.getByLabelText('Organizations to read');
     fireEvent.focus(picker);

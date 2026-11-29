@@ -99,7 +99,7 @@ export default function PluginNameCombobox({
             value={value}
             onChange={handleInputChange}
             onFocus={handleFocus}
-            onKeyDown={(e) => handleKeyDown(e, flat.length, (i) => handleSelect(flat[i].pick))}
+            onKeyDown={(e) => handleKeyDown(e, flat, (o) => handleSelect(o.pick))}
             placeholder="plugin-name (type or select)"
             disabled={disabled}
             autoComplete="off"

@@ -3,7 +3,7 @@
 
 import type { AuthTokens, ApiResponse } from '@/types';
 import { REFRESH_BUFFER_MS } from '../../constants';
-import { base64UrlDecode } from '../util';
+import { decodeTokenClaims } from '../util';
 import {
   IMPERSONATION_REQUEST_KEY,
   readStore,
@@ -127,7 +127,7 @@ export abstract class SessionClient {
     if (!Number.isFinite(serverDeadline)) return null;
     let skew = 0;
     try {
-      const iat = (JSON.parse(base64UrlDecode(accessToken.split('.')[1])) as { iat?: unknown }).iat;
+      const iat = decodeTokenClaims(accessToken).iat;
       if (typeof iat === 'number') skew = Date.now() - iat * 1000;
     } catch { /* undecodable token — assume the clocks agree */ }
     const idleExpiresAt = serverDeadline + skew;
@@ -248,8 +248,8 @@ export abstract class SessionClient {
   protected getTokenExpiryMs(): number | null {
     if (!this.accessToken) return null;
     try {
-      const payload = JSON.parse(base64UrlDecode(this.accessToken.split('.')[1]));
-      return payload.exp ? payload.exp * 1000 : null;
+      const { exp } = decodeTokenClaims(this.accessToken);
+      return typeof exp === 'number' && exp ? exp * 1000 : null;
     } catch {
       return null;
     }
@@ -301,10 +301,10 @@ export abstract class SessionClient {
   protected applyAccessToken(accessToken: string): void {
     this.accessToken = accessToken;
     try {
-      const payload = JSON.parse(base64UrlDecode(accessToken.split('.')[1]));
-      if (payload.organizationId) {
-        this.organizationId = payload.organizationId;
-        writeStore('local', 'organizationId', payload.organizationId);
+      const { organizationId } = decodeTokenClaims(accessToken);
+      if (typeof organizationId === 'string' && organizationId) {
+        this.organizationId = organizationId;
+        writeStore('local', 'organizationId', organizationId);
       }
     } catch {
       // JWT parsing failed - non-critical
@@ -345,7 +345,7 @@ export abstract class SessionClient {
     if (idle) this.setSessionIdle(idle);
     let organizationId: string | null = null;
     try {
-      const claim = (JSON.parse(base64UrlDecode(tokens.accessToken.split('.')[1])) as { organizationId?: unknown }).organizationId;
+      const claim = decodeTokenClaims(tokens.accessToken).organizationId;
       if (typeof claim === 'string' && claim) organizationId = claim;
     } catch { /* undecodable — siblings keep their org */ }
     this.broadcast({ type: 'access-token', accessToken: tokens.accessToken, organizationId, sessionIdle: this.sessionIdle });
@@ -372,8 +372,7 @@ export abstract class SessionClient {
   isImpersonating(): boolean {
     if (!this.accessToken) return false;
     try {
-      const payload = JSON.parse(base64UrlDecode(this.accessToken.split('.')[1]));
-      return payload.impersonationReadOnly === true;
+      return decodeTokenClaims(this.accessToken).impersonationReadOnly === true;
     } catch { return false; }
   }
 

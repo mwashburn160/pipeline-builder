@@ -489,13 +489,13 @@ export default function UsersPage() {
       <div className="filter-bar">
         <ActionBar
           left={
-            <SearchInput placeholder="Search by username or email..." value={list.filters.search} onChange={(v) => list.updateFilter('search', v)} aria-label="Search users by username or email" />
+            <SearchInput placeholder="Search by username or email..." value={list.filters.search ?? ''} onChange={(v) => list.updateFilter('search', v)} aria-label="Search users by username or email" />
           }
           right={
             <div className="flex flex-wrap items-center gap-2">
               {/* Server-searched: every org is reachable, not just the first 100. */}
               <OrgPicker
-                value={list.filters.organizationId}
+                value={list.filters.organizationId ?? 'all'}
                 onChange={(id) => list.updateFilter('organizationId', id)}
                 none={{ value: 'all', label: 'All organizations' }}
                 aria-label="Filter by organization"

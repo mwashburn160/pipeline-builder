@@ -75,7 +75,7 @@ test.describe('invitations', () => {
     await compose.getByRole('button', { name: 'Send', exact: true }).click();
 
     await expect.poll(() => api.calls('POST /api/invitation/send').length).toBe(1);
-    expect(api.calls('POST /api/invitation/send')[0].json).toEqual({
+    expect(api.call('POST /api/invitation/send').json).toEqual({
       emails: ['ivy@example.test', 'jo@example.test'], role: 'admin', invitationType: 'email',
     });
     await expect(compose.getByText('Sent 2.')).toBeVisible();

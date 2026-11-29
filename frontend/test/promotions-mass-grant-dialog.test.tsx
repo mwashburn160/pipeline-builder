@@ -10,6 +10,7 @@
  */
 
 import { it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
@@ -66,7 +67,7 @@ beforeEach(() => {
 });
 
 function startGrant(rowIndex: number) {
-  fireEvent.click(screen.getAllByRole('button', { name: 'Grant to existing eligible base' })[rowIndex]);
+  fireEvent.click(at(screen.getAllByRole('button', { name: 'Grant to existing eligible base' }), rowIndex));
   fireEvent.change(screen.getByPlaceholderText('GRANT'), { target: { value: 'GRANT' } });
   fireEvent.click(screen.getByRole('button', { name: 'Grant credits' }));
 }
@@ -90,7 +91,7 @@ it('a late completion does not close a dialog now showing another promotion', as
   await waitFor(() => expect(activatePromotion).toHaveBeenCalledWith('p1'));
 
   // The dialog is retargeted while the first grant is still in flight.
-  fireEvent.click(screen.getAllByRole('button', { name: 'Grant to existing eligible base' })[1]);
+  fireEvent.click(at(screen.getAllByRole('button', { name: 'Grant to existing eligible base' }), 1));
   expect(screen.getByText('Winter credit', { selector: 'strong' })).toBeInTheDocument();
 
   await act(async () => { finish(); });

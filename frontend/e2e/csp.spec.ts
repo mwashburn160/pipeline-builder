@@ -57,7 +57,7 @@ test('an injected inline handler does not run and is reported', async ({ page })
     document.body.appendChild(div);
   });
   await expect.poll(() => violations.length).toBeGreaterThan(0);
-  expect(violations[0].effectiveDirective).toBe('script-src-attr');
+  expect(violations.at(0)?.effectiveDirective).toBe('script-src-attr');
   expect(await page.evaluate(() => (window as unknown as { __pbInjected?: boolean }).__pbInjected)).toBeUndefined();
 });
 

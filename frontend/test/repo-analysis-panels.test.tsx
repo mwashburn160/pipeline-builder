@@ -15,6 +15,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { AnalysisResultPanel, MissingPluginsPanel, PluginStatusPanel } from '../src/components/pipeline/AnalysisResultPanel';
 import { PrivateRepoFields } from '../src/components/pipeline/PrivateRepoFields';
 import type { RepoAnalysisData, PluginCreationStatus, MissingPluginProposal } from '../src/hooks/internal/useRepoAnalysis';
+import { at } from './helpers/at';
 
 const analysis: RepoAnalysisData = {
   owner: 'acme', repo: 'widgets', provider: 'github', defaultBranch: 'main',
@@ -73,7 +74,7 @@ describe('MissingPluginsPanel', () => {
   it('sends exactly the names the user left ticked', () => {
     const onConfirm = jest.fn<AnyFn>();
     render(<MissingPluginsPanel proposal={proposal} creating={false} onConfirm={onConfirm} />);
-    fireEvent.click(screen.getAllByRole('checkbox')[1]); // untick "scan"
+    fireEvent.click(at(screen.getAllByRole('checkbox'), 1)); // untick "scan"
     fireEvent.click(screen.getByRole('button', { name: /create 1 placeholder plugin$/i }));
     expect(onConfirm).toHaveBeenCalledWith(['lint']);
   });

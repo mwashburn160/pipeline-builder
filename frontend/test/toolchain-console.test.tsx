@@ -100,7 +100,13 @@ const fns = {
 };
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (fns as Record<string, (...x: unknown[]) => unknown>)[k](...a) }),
+  default: new Proxy({}, {
+    get: (_t, k: string) => (...a: unknown[]) => {
+      const fn = (fns as Record<string, (...x: unknown[]) => unknown>)[k];
+      if (!fn) throw new Error(`api.${k} is not mocked`);
+      return fn(...a);
+    },
+  }),
 }));
 
 const SYSTEM_ORG = '000000000000000000000001';

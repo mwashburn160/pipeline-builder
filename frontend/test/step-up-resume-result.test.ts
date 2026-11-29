@@ -17,11 +17,14 @@
  */
 
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { ApiCore } from '../src/lib/api/core';
 import { StepUpRequiredError, withStepUpResume, continueAfterStepUp } from '../src/lib/api/errors';
 
 type Detail = { retry?: (t: string) => Promise<unknown>; cancel?: () => void };
+/** The non-replayable key/ceremony methods, untyped (the suite asserts on transport, not signatures). */
+type NonReplayableApi = Record<'createAccessKey' | 'createServiceAccountKey' | 'regenerateRecoveryCodes' | 'enrolTotp' | 'getPasskeyRegistrationOptions', AnyFn>;
 
 const originalFetch = global.fetch;
 afterEach(() => { global.fetch = originalFetch; });
@@ -59,7 +62,7 @@ describe('the refused call gets the replay back', () => {
     const pending = withStepUpResume(() => core.request('/api/billing/subscriptions/s1/cancel', { method: 'POST' }));
     await new Promise((r) => setTimeout(r, 0));
     expect(seen).toHaveLength(1);
-    await seen[0].retry!('fresh');
+    await at(seen, 0).retry!('fresh');
     await expect(pending).resolves.toEqual({ success: true, data: { subscription: { status: 'canceled' } } });
     stop();
   });
@@ -71,9 +74,9 @@ describe('the refused call gets the replay back', () => {
 
     const pending = withStepUpResume(() => core.request('/api/x', { method: 'DELETE' }));
     await new Promise((r) => setTimeout(r, 0));
-    await expect(seen[0].retry!('stale')).rejects.toBeInstanceOf(StepUpRequiredError);
+    await expect(at(seen, 0).retry!('stale')).rejects.toBeInstanceOf(StepUpRequiredError);
     expect(seen).toHaveLength(2);
-    await seen[1].retry!('fresh');
+    await at(seen, 1).retry!('fresh');
     await expect(pending).resolves.toEqual({ success: true, data: { ok: true } });
     stop();
   });
@@ -89,7 +92,7 @@ describe('the refused call gets the replay back', () => {
     expect(handled).toBe(true);
     expect(refreshed).not.toHaveBeenCalled();
 
-    await seen[0].retry!('fresh');
+    await at(seen, 0).retry!('fresh');
     await new Promise((r) => setTimeout(r, 0));
     expect(refreshed).toHaveBeenCalledWith({ success: true, data: { ok: true } });
     stop();
@@ -102,7 +105,7 @@ describe('the refused call gets the replay back', () => {
 
     const pending = withStepUpResume(() => core.request('/api/x', { method: 'DELETE' }));
     await new Promise((r) => setTimeout(r, 0));
-    seen[0].cancel!();
+    at(seen, 0).cancel!();
     await expect(pending).rejects.toBeInstanceOf(StepUpRequiredError);
     stop();
   });
@@ -129,20 +132,20 @@ describe('calls whose result is a one-time secret or a ceremony are never replay
     expect(seen).toHaveLength(0);
     expect((err as StepUpRequiredError).resume).toBeUndefined();
     // The knob is the client's own: it never reaches fetch.
-    expect((fetchMock.mock.calls[0][1] as Record<string, unknown>).replayOnStepUp).toBeUndefined();
+    expect((at(fetchMock.mock.calls, 0)[1] as Record<string, unknown>).replayOnStepUp).toBeUndefined();
   });
 
   it.each([
-    ['createAccessKey', (api: Record<string, AnyFn>) => api.createAccessKey({ name: 'k' }, 't')],
-    ['createServiceAccountKey', (api: Record<string, AnyFn>) => api.createServiceAccountKey('o', 'a', { name: 'k' }, 't')],
-    ['regenerateRecoveryCodes', (api: Record<string, AnyFn>) => api.regenerateRecoveryCodes('t')],
-    ['enrolTotp', (api: Record<string, AnyFn>) => api.enrolTotp('t')],
-    ['getPasskeyRegistrationOptions', (api: Record<string, AnyFn>) => api.getPasskeyRegistrationOptions('t')],
+    ['createAccessKey', (api: NonReplayableApi) => api.createAccessKey({ name: 'k' }, 't')],
+    ['createServiceAccountKey', (api: NonReplayableApi) => api.createServiceAccountKey('o', 'a', { name: 'k' }, 't')],
+    ['regenerateRecoveryCodes', (api: NonReplayableApi) => api.regenerateRecoveryCodes('t')],
+    ['enrolTotp', (api: NonReplayableApi) => api.enrolTotp('t')],
+    ['getPasskeyRegistrationOptions', (api: NonReplayableApi) => api.getPasskeyRegistrationOptions('t')],
   ])('%s is marked non-replayable', async (_name, call) => {
     mockFetch(1);
     const { api } = await import('../src/lib/api');
     const { seen, stop } = claimRefusals();
-    await expect(call(api as unknown as Record<string, AnyFn>)).rejects.toBeInstanceOf(StepUpRequiredError);
+    await expect(call(api as unknown as NonReplayableApi)).rejects.toBeInstanceOf(StepUpRequiredError);
     stop();
     expect(seen).toHaveLength(0);
   });
@@ -159,8 +162,8 @@ describe('a domain method that reshapes its answer reshapes the replay too', () 
     let handled = false;
     try { await auth.exportOwnData('stale'); } catch (err) { handled = continueAfterStepUp<string>(err, saved); }
     expect(handled).toBe(true);
-    await expect(seen[0].retry!('stale-again')).rejects.toBeInstanceOf(StepUpRequiredError);
-    await seen[1].retry!('fresh');
+    await expect(at(seen, 0).retry!('stale-again')).rejects.toBeInstanceOf(StepUpRequiredError);
+    await at(seen, 1).retry!('fresh');
     await new Promise((r) => setTimeout(r, 0));
     expect(saved).toHaveBeenCalledWith(JSON.stringify({ account: { id: 'u1' } }, null, 2));
     stop();

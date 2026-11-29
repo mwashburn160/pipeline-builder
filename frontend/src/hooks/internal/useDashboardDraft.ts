@@ -4,6 +4,7 @@
 import { useCallback, useMemo, useReducer } from 'react';
 import type { CatalogEntry, DashboardPanel, DashboardWithPanels } from '@/types/observability';
 import type { PanelCoords } from '@/components/observability/DashboardLayoutGrid';
+import { swapAt } from '@/lib/arrays';
 
 /** A panel as the editor drafts it — server-assigned ids are not part of the draft. */
 export type DraftPanel = Omit<DashboardPanel, 'id' | 'dashboardId'>;
@@ -76,11 +77,8 @@ function reduce(state: DashboardDraft, action: Action): DashboardDraft {
       // the grid view stays consistent if the user toggles back to it. Doing all
       // three in one reducer case is the point: as three separate `setX(prev =>
       // …)` calls each had to re-derive the bounds check for itself.
-      const panels = [...state.panels];
-      [panels[index], panels[target]] = [panels[target], panels[index]];
-
-      const panelKeys = [...state.panelKeys];
-      [panelKeys[index], panelKeys[target]] = [panelKeys[target], panelKeys[index]];
+      const panels = swapAt(state.panels, index, target);
+      const panelKeys = swapAt(state.panelKeys, index, target);
 
       const aKey = `p-${index}`;
       const bKey = `p-${target}`;

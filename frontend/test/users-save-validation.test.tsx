@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
@@ -64,7 +65,7 @@ beforeEach(() => {
 
 async function openEditor() {
   render(<UsersPage />);
-  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+  fireEvent.click(at(await screen.findAllByRole('button', { name: 'Edit' }), 0));
   await flush();
   return screen.getByRole('dialog');
 }

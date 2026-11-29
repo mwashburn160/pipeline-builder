@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import WizardPluginTab from '../src/components/plugin/WizardPluginTab';
@@ -71,7 +72,7 @@ describe('WizardPluginTab — execution contract', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Lints harder' } });
     fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
     await waitFor(() => expect(updatePlugin).toHaveBeenCalled());
-    const sent = updatePlugin.mock.calls[0][1] as Record<string, unknown>;
+    const sent = at(updatePlugin.mock.calls, 0)[1] as Record<string, unknown>;
     expect(sent).toMatchObject({ description: 'Lints harder', keywords: ['lint'], visibility: 'org' });
     for (const key of CONTRACT_KEYS) expect(sent).not.toHaveProperty(key);
   }, 20_000);
@@ -88,7 +89,7 @@ describe('WizardPluginTab — execution contract', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'My stale edit' } });
     fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
     await waitFor(() => expect(updatePlugin).toHaveBeenCalledTimes(1));
-    expect(updatePlugin.mock.calls[0][1]).toMatchObject({ expectedUpdatedAt: '2026-09-01T00:00:00.000Z' });
+    expect(at(updatePlugin.mock.calls, 0)[1]).toMatchObject({ expectedUpdatedAt: '2026-09-01T00:00:00.000Z' });
     expect(await screen.findByTestId('concurrency-conflict')).toHaveTextContent(/changed by someone else since you opened it/);
 
     getPluginById.mockResolvedValue({ success: true, data: { plugin: { ...plugin, description: 'Their edit', updatedAt: '2026-09-02T00:00:00.000Z' } } });
@@ -98,6 +99,6 @@ describe('WizardPluginTab — execution contract', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
     await waitFor(() => expect(updatePlugin).toHaveBeenCalledTimes(2));
-    expect(updatePlugin.mock.calls[1][1]).toMatchObject({ description: 'Their edit', expectedUpdatedAt: '2026-09-02T00:00:00.000Z' });
+    expect(at(updatePlugin.mock.calls, 1)[1]).toMatchObject({ description: 'Their edit', expectedUpdatedAt: '2026-09-02T00:00:00.000Z' });
   }, 20_000);
 });

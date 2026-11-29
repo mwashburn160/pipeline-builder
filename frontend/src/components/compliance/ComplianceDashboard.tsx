@@ -43,8 +43,11 @@ const TAB_META: Record<Tab, { label: string; icon: typeof Shield }> = {
 // derived from the active tab (`?view=` stays the one source of truth), and a
 // sub-tab row shows only for a section with more than one member.
 type Section = 'overview' | 'definitions' | 'scanning' | 'settings';
-const SECTIONS: { id: Section; label: string; icon: typeof Shield; tabs: Tab[] }[] = [
-  { id: 'overview', label: 'Overview', icon: Activity, tabs: ['overview'] },
+/** A section always holds at least one view: selecting it opens the first. */
+interface SectionSpec { id: Section; label: string; icon: typeof Shield; tabs: readonly [Tab, ...Tab[]] }
+const OVERVIEW_SECTION: SectionSpec = { id: 'overview', label: 'Overview', icon: Activity, tabs: ['overview'] };
+const SECTIONS: readonly SectionSpec[] = [
+  OVERVIEW_SECTION,
   { id: 'definitions', label: 'Rules & policies', icon: Shield, tabs: ['rules', 'policies', 'subscriptions', 'enforced', 'templates'] },
   { id: 'scanning', label: 'Scanning', icon: Scan, tabs: ['scans', 'schedules'] },
   { id: 'settings', label: 'Settings', icon: SlidersHorizontal, tabs: ['exemptions', 'notifications'] },
@@ -106,7 +109,7 @@ export default function ComplianceDashboard({ canManage = false, sessionReadOnly
 
   // Derive the active top-level section from the current tab, and the sub-tabs to
   // offer beneath it. Overview has no sub-tabs (its section holds only itself).
-  const activeSection = SECTIONS.find(s => s.tabs.includes(tab)) ?? SECTIONS[0];
+  const activeSection = SECTIONS.find(s => s.tabs.includes(tab)) ?? OVERVIEW_SECTION;
   const subTabs = activeSection.tabs.length > 1 ? activeSection.tabs : [];
 
   return (

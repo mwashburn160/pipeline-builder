@@ -16,6 +16,7 @@ import { WHATS_NEW } from '../src/lib/help/whats-new';
 import type { ReactNode } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import HelpPage from '../pages/dashboard/help';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 // The page now mirrors its search into the URL and honours a `#topic-` deep
@@ -80,7 +81,7 @@ describe('Help page — search results', () => {
     fireEvent.change(search(), { target: { value: 'compliance' } });
     const marks = container.querySelectorAll('mark');
     expect(marks.length).toBeGreaterThan(0);
-    expect(marks[0].textContent?.toLowerCase()).toBe('compliance');
+    expect(at([...marks], 0).textContent?.toLowerCase()).toBe('compliance');
   });
 
   it('shows an actionable empty state for a term with no hits', async () => {

@@ -28,6 +28,7 @@ import { describe, it, expect } from '@jest/globals';
 import { DEFAULT_TIER_LIMITS } from '@pipeline-builder/api-core/tier-limits';
 import { QUOTA_KEYS, TIER_PRESETS } from '../src/components/quotas/constants';
 import { ALL_TIER_KEYS, TIER_KEYS } from '../src/lib/tiers';
+import { at } from './helpers/at';
 
 describe('the frontend tier-limit fallback projects api-core', () => {
   it('carries every tier and every displayed quota type', () => {
@@ -82,8 +83,10 @@ describe('the tier ladder keeps its invariants', () => {
       // power-user plan and is allowed a higher per-seat figure than Team.
       const multi = perSeat.filter((r) => limits(r.t).seats > 1);
       for (let i = 1; i < multi.length; i++) {
-        expect({ field, from: multi[i - 1].t, to: multi[i].t, ok: multi[i].v >= multi[i - 1].v })
-          .toEqual({ field, from: multi[i - 1].t, to: multi[i].t, ok: true });
+        const prev = at(multi, i - 1);
+        const cur = at(multi, i);
+        expect({ field, from: prev.t, to: cur.t, ok: cur.v >= prev.v })
+          .toEqual({ field, from: prev.t, to: cur.t, ok: true });
       }
     }
   });
@@ -96,9 +99,11 @@ describe('the tier ladder keeps its invariants', () => {
     const shrinks: string[] = [];
     for (const field of Object.keys(DEFAULT_TIER_LIMITS.developer) as (keyof typeof DEFAULT_TIER_LIMITS.developer)[]) {
       for (let i = 1; i < TIERS.length; i++) {
-        const lo = limits(TIERS[i - 1])[field];
-        const hi = limits(TIERS[i])[field];
-        if (rank(hi) < rank(lo)) shrinks.push(`${field}: ${TIERS[i - 1]} ${lo} → ${TIERS[i]} ${hi}`);
+        const loTier = at(TIERS, i - 1);
+        const hiTier = at(TIERS, i);
+        const lo = limits(loTier)[field];
+        const hi = limits(hiTier)[field];
+        if (rank(hi) < rank(lo)) shrinks.push(`${field}: ${loTier} ${lo} → ${hiTier} ${hi}`);
       }
     }
     expect(shrinks).toEqual([]);

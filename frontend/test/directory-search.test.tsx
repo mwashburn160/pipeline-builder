@@ -14,6 +14,7 @@ const push = jest.fn<AnyFn>();
 jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() => ({ replace, push })));
 
 import { DirectorySearch, SEARCH_DEBOUNCE_MS } from '../src/components/public-directory/DirectorySearch';
+import { at } from './helpers/at';
 
 beforeEach(() => { jest.useFakeTimers(); });
 afterEach(() => { jest.useRealTimers(); });
@@ -36,7 +37,7 @@ describe('DirectorySearch', () => {
     expect(replace).not.toHaveBeenCalled();
     act(() => { jest.advanceTimersByTime(SEARCH_DEBOUNCE_MS); });
     expect(replace).toHaveBeenCalledTimes(1);
-    expect(replace.mock.calls[0][0]).toBe('/plugins?q=terraform&tier=official');
+    expect(at(replace.mock.calls, 0)[0]).toBe('/plugins?q=terraform&tier=official');
   });
 
   it('does not search as you type when live is off', () => {

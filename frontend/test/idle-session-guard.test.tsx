@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
@@ -114,7 +115,7 @@ describe('IdleSessionGuard', () => {
     const stay = screen.getByRole('button', { name: 'Stay signed in' });
     expect(document.activeElement).toBe(stay);
     const buttons = Array.from(dialog()!.querySelectorAll('button'));
-    const last = buttons[buttons.length - 1];
+    const last = at(buttons, -1);
     last.focus();
     fireEvent.keyDown(document, { key: 'Tab' });
     expect(dialog()!.contains(document.activeElement)).toBe(true);

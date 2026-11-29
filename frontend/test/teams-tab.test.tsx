@@ -10,6 +10,7 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { at } from './helpers/at';
 
 const mockBench = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockPolicy = jest.fn<(...a: unknown[]) => Promise<unknown>>();
@@ -65,7 +66,7 @@ describe('sortTeamRows', () => {
 
 describe('teamCsvRows', () => {
   it('flattens each team with its band and n', () => {
-    const [, pay] = teamCsvRows(ROWS);
+    const pay = at(teamCsvRows(ROWS), 1);
     expect(pay).toEqual(expect.objectContaining({
       team: 'Payments', org_id: 't-pay', deployments: 2, deploy_frequency_band: 'insufficient', deploy_frequency_n: 2, success_rate_pct: 90,
     }));

@@ -46,7 +46,7 @@ export function isReleaseSelectable(r: Pick<ToolchainRelease, 'status'>): boolea
 
 /** Numeric semver compare on `major.minor.patch` (prerelease/build ignored); <0 when `a` is older. */
 export function compareReleaseVersions(a: string, b: string): number {
-  const parts = (v: string) => v.replace(/^v/, '').split(/[-+]/)[0].split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const parts = (v: string) => (v.replace(/^v/, '').split(/[-+]/)[0] ?? '').split('.').map((n) => Number.parseInt(n, 10) || 0);
   const pa = parts(a);
   const pb = parts(b);
   for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {

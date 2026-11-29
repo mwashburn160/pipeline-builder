@@ -29,6 +29,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 jest.mock('next/router', () => require('./helpers/pageMocks').routerModule());
 
 import { useListPage } from '../src/hooks/useListPage';
+import { at } from './helpers/at';
 
 const FIELDS = [
   { key: 'search', type: 'text' as const, defaultValue: '', primary: true },
@@ -86,7 +87,7 @@ describe('useListPage', () => {
     await waitFor(() => expect(signals).toHaveLength(2));
 
     // The abandoned request is cancelled ON THE WIRE, not merely ignored.
-    expect(signals[0].aborted).toBe(true);
+    expect(at(signals, 0).aborted).toBe(true);
 
     await waitFor(() => expect(result.current.data).toEqual(['fresh:active']));
 
@@ -113,7 +114,7 @@ describe('useListPage', () => {
     // Otherwise the viewer sits on an offset the narrowed result set no longer
     // reaches, and the list reads as empty.
     await waitFor(() => expect(result.current.pagination.offset).toBe(0));
-    expect(seen[seen.length - 1].offset).toBe('0');
+    expect(at(seen, -1).offset).toBe('0');
   });
 
   it('counts only NON-primary filters toward the advanced badge', async () => {

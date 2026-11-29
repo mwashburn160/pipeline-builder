@@ -394,7 +394,8 @@ export function runnerErrorCopy(code: string | null | undefined, reason?: unknow
   if (code === 'RUNNERS_UNAVAILABLE' && typeof reason === 'string' && Object.hasOwn(RUNNERS_UNAVAILABLE_COPY, reason)) {
     return RUNNERS_UNAVAILABLE_COPY[reason as RunnersUnavailableReason];
   }
-  if (code && Object.hasOwn(RUNNER_ERROR_COPY, code)) return RUNNER_ERROR_COPY[code];
+  const known = code && Object.hasOwn(RUNNER_ERROR_COPY, code) ? RUNNER_ERROR_COPY[code] : undefined;
+  if (known) return known;
   return {
     title: 'The pipeline runner could not complete the request.',
     body: code ? `It answered ${code}.` : 'It gave no reason.',

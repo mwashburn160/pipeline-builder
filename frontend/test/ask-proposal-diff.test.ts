@@ -21,6 +21,7 @@ import {
 } from '../src/components/ask/proposal-diff';
 
 import { ASK_AGENT_PROVENANCE_NOTE, orgSettingsReview, proposalDiff, proposalReady, requiredPermissions } from '../src/components/ask/proposal';
+import { at } from './helpers/at';
 
 // `proposal.ts` reaches the org-settings surface table, which imports the API
 // client; nothing here calls it, so an empty client is enough.
@@ -70,7 +71,7 @@ describe('computeProposalDiff', () => {
       { dockerfile: 'FROM alpine:3.21\nRUN apk add git' },
       ['dockerfile'],
     );
-    expect(diff.rows[0].block).toBe(true);
+    expect(at(diff.rows, 0).block).toBe(true);
   });
 });
 

@@ -17,6 +17,7 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import { useQuery } from '../src/hooks/useQuery';
 import { useListPage } from '../src/hooks/useListPage';
 import { clearQueryCache, invalidateQueries, type Query } from '../src/lib/query-cache';
+import { at } from './helpers/at';
 
 jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() => ({ query: {}, isReady: true, pathname: '/x', replace: jest.fn<AnyFn>() })));
 
@@ -160,8 +161,8 @@ describe('useListPage — cancellation', () => {
     await waitFor(() => expect(signals).toHaveLength(2));
 
     // The first request is cancelled on the wire, not just ignored on arrival.
-    expect(signals[0].aborted).toBe(true);
-    expect(signals[1].aborted).toBe(false);
+    expect(at(signals, 0).aborted).toBe(true);
+    expect(at(signals, 1).aborted).toBe(false);
   });
 
   it('aborts the in-flight fetch on unmount', async () => {
@@ -173,6 +174,6 @@ describe('useListPage — cancellation', () => {
 
     await waitFor(() => expect(signals).toHaveLength(1));
     unmount();
-    expect(signals[0].aborted).toBe(true);
+    expect(at(signals, 0).aborted).toBe(true);
   });
 });

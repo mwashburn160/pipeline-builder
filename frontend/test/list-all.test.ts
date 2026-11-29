@@ -9,6 +9,7 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
+import { at } from './helpers/at';
 
 const getOrganizationMembers = jest.fn<AnyFn>();
 const listPlugins = jest.fn<AnyFn>();
@@ -42,7 +43,7 @@ describe('listAllOrgMembers', () => {
       .mockResolvedValueOnce({ success: true, data: { members: members(0, 200), pagination: { hasMore: true } } })
       .mockResolvedValueOnce({ success: true, data: { members: members(200, 1), pagination: { hasMore: false } } });
     expect(await listAllOrgMembers('org-1')).toHaveLength(201);
-    expect(getOrganizationMembers.mock.calls[1][1]).toMatchObject({ offset: 200 });
+    expect(at(getOrganizationMembers.mock.calls, 1)[1]).toMatchObject({ offset: 200 });
   });
 
   it('throws rather than returning a partial roster', async () => {
@@ -60,7 +61,7 @@ describe('listAllPlugins', () => {
       .mockResolvedValueOnce({ success: true, data: { plugins: [{ id: 'p2' }], pagination: { hasMore: false } } });
     const all = await listAllPlugins({ isActive: 'true' });
     expect(all.map((p) => p.id)).toEqual(['p1', 'p2']);
-    expect(listPlugins.mock.calls[1][0]).toEqual({ isActive: 'true', limit: String(LIST_ALL_PAGE_SIZE), cursor: 'c1' });
+    expect(at(listPlugins.mock.calls, 1)[0]).toEqual({ isActive: 'true', limit: String(LIST_ALL_PAGE_SIZE), cursor: 'c1' });
   });
 
   it('falls back to the offset when no cursor comes back', async () => {
@@ -68,6 +69,6 @@ describe('listAllPlugins', () => {
       .mockResolvedValueOnce({ success: true, data: { plugins: [{ id: 'p1' }, { id: 'p2' }], pagination: { hasMore: true } } })
       .mockResolvedValueOnce({ success: true, data: { plugins: [{ id: 'p3' }], pagination: { hasMore: false } } });
     expect(await listAllPlugins()).toHaveLength(3);
-    expect(listPlugins.mock.calls[1][0]).toEqual({ limit: String(LIST_ALL_PAGE_SIZE), offset: '2' });
+    expect(at(listPlugins.mock.calls, 1)[0]).toEqual({ limit: String(LIST_ALL_PAGE_SIZE), offset: '2' });
   });
 });

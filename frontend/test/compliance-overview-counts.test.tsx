@@ -11,12 +11,13 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ComplianceDashboard from '../src/components/compliance/ComplianceDashboard';
+import { key } from './helpers/at';
 
 jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() => ({ isReady: true, query: {}, pathname: '/', replace: jest.fn<AnyFn>() })));
 
 let counts: Record<string, () => Promise<unknown>>;
 const getComplianceAuditLog = jest.fn<AnyFn>((params?: { result?: string }) => {
-  if (params?.result) return counts[params.result]();
+  if (params?.result) return key(counts, params.result)();
   return Promise.resolve({ success: true, data: { entries: [], pagination: { limit: 25, offset: 0, total: 0 } } });
 });
 const getComplianceRules = jest.fn<AnyFn>();

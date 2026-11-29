@@ -18,6 +18,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { renderHook, waitFor } from '@testing-library/react';
 import { useAIProviders } from '../src/hooks/useAIProviders';
 import { streamAgentDraft } from '../src/lib/ask-agent-draft';
+import { at } from './helpers/at';
 
 const askAgentStream = jest.fn<AnyFn>();
 const getAskProviders = jest.fn<AnyFn>();
@@ -138,9 +139,9 @@ describe('streamAgentDraft', () => {
     ]));
     const events = await collect(streamAgentDraft('pipeline-from-repo', 'https://github.com/o/app', 'anthropic|claude', { repoToken: 'ghp_x' }));
 
-    expect(askAgentStream.mock.calls[0][1]).toEqual({ provider: 'anthropic', model: 'claude', repoToken: 'ghp_x' });
+    expect(at(askAgentStream.mock.calls, 0)[1]).toEqual({ provider: 'anthropic', model: 'claude', repoToken: 'ghp_x' });
     expect(events.map((e) => e.type)).toEqual(['analyzed', 'done']);
-    expect(events[0].data).toEqual({ repo: 'app' });
+    expect(at(events, 0).data).toEqual({ repo: 'app' });
   });
 
   it('ignores drafts of another kind and reports what the agent said instead', async () => {

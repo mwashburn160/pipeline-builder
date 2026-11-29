@@ -27,6 +27,7 @@ import { SsoStatusSummary } from '../src/components/sso/SsoStatusSummary';
 import { SsoRequiredToggle, ssoRequiredBlocker } from '../src/components/sso/SsoRequiredToggle';
 import { SsoEnableToggle } from '../src/components/sso/SsoEnableToggle';
 import type { OrgIdpConfigDto } from '../src/types';
+import { at } from './helpers/at';
 
 const toastWarning = jest.fn<AnyFn>();
 jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule(() => ({ success: jest.fn<AnyFn>(), error: jest.fn<AnyFn>(), warning: toastWarning, info: jest.fn<AnyFn>() })));
@@ -43,7 +44,8 @@ jest.mock('@/lib/api', () => {
   };
   return { __esModule: true, default: api, api };
 });
-const api = jest.requireMock<Record<string, unknown>>('@/lib/api').api as Record<string, jest.Mock<AnyFn>>;
+type SsoApiMethod = 'getOwnOrgIdpSpInfo' | 'listOrgDomains' | 'putOwnOrgIdpConfig' | 'patchOwnOrgIdpConfig' | 'startSsoTest' | 'completeSsoTest' | 'importIdpMetadata';
+const api = jest.requireMock<Record<string, unknown>>('@/lib/api').api as Record<SsoApiMethod, jest.Mock<AnyFn>>;
 jest.mock('@/components/admin/StepUpModal', () => ({
   __esModule: true,
   StepUpModal: ({ onConfirmed, onClose }: { onConfirmed: (t: string) => void; onClose: () => void }) => (
@@ -132,7 +134,7 @@ describe('the wizard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     await waitFor(() => expect(api.putOwnOrgIdpConfig).toHaveBeenCalled());
-    expect(api.putOwnOrgIdpConfig.mock.calls[0][1]).toMatchObject({ protocol: 'saml', enabled: false });
+    expect(at(api.putOwnOrgIdpConfig.mock.calls, 0)[1]).toMatchObject({ protocol: 'saml', enabled: false });
     expect(await screen.findByRole('checkbox', { name: 'acme.com' })).toBeInTheDocument();
     await settled();
   });

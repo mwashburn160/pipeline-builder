@@ -44,7 +44,7 @@ test('register a deployed pipeline with its only runner, and see it linked', asy
   await dialog.getByRole('button', { name: 'Register with default' }).click();
 
   await expect.poll(() => api.calls('POST /api/pipelines/registry').length).toBe(1);
-  expect(api.calls('POST /api/pipelines/registry')[0].json).toMatchObject({ pipelineId: PIPELINE_ID, runnerId: RUNNER_ID, region: 'us-east-1' });
+  expect(api.call('POST /api/pipelines/registry').json).toMatchObject({ pipelineId: PIPELINE_ID, runnerId: RUNNER_ID, region: 'us-east-1' });
   await expect(dialog.getByText('Registered and linked to default.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(dialog).toBeHidden();
@@ -91,6 +91,6 @@ test('Run on a registered pipeline with no runner linked asks which runner, and 
   await dialog.getByRole('button', { name: 'Run with prod' }).click();
 
   await expect.poll(() => api.calls(`POST /api/pipelines/${PIPELINE_ID}/executions`).length).toBe(1);
-  expect(api.calls(`POST /api/pipelines/${PIPELINE_ID}/executions`)[0].json).toEqual({ runnerId: '33333333-3333-4333-8333-333333333333' });
+  expect(api.call(`POST /api/pipelines/${PIPELINE_ID}/executions`).json).toEqual({ runnerId: '33333333-3333-4333-8333-333333333333' });
   await expect(dialog).toBeHidden();
 });

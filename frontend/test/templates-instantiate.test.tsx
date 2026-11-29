@@ -32,6 +32,7 @@ jest.mock('@/lib/api', () => ({
 }));
 
 import TemplatesPage from '../pages/dashboard/templates';
+import { at } from './helpers/at';
 
 const template = (over: Record<string, unknown> = {}) => ({
   id: 't1', name: 'Node service', description: 'Golden path', visibility: 'org', createdBy: 'u1',
@@ -56,7 +57,7 @@ beforeEach(() => {
 async function openFirst() {
   render(<TemplatesPage />);
   await screen.findByText('Node service');
-  fireEvent.click(screen.getAllByRole('button', { name: /Use template/ })[0]);
+  fireEvent.click(at(screen.getAllByRole('button', { name: /Use template/ }), 0));
   return screen.findByRole('dialog');
 }
 

@@ -3,6 +3,7 @@
 
 import { describe, it, expect } from '@jest/globals';
 import { redactDetails, redactString } from '../src/lib/redact';
+import { at } from './helpers/at';
 
 describe('redactDetails', () => {
   it('redacts the account id in an ARN string value', () => {
@@ -41,7 +42,7 @@ describe('redactDetails', () => {
       nested: { apiKey: 'k', deeper: [{ note: 'id 123456789012' }] },
     });
     expect(out.nested.apiKey).toBe('[REDACTED]');
-    expect(out.nested.deeper[0].note).toBe('id [REDACTED]');
+    expect(at(out.nested.deeper, 0).note).toBe('id [REDACTED]');
   });
 
   it('round-trips a clean details object unchanged', () => {

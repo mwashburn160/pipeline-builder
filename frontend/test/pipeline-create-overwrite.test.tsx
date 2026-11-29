@@ -54,6 +54,7 @@ jest.mock('@/lib/api', () => ({
 }));
 
 import PipelinesPage from '../pages/dashboard/pipelines';
+import { at } from './helpers/at';
 
 beforeEach(() => {
   createPipeline.mockReset();
@@ -66,7 +67,7 @@ describe('pipelines — overwrite after a slot conflict', () => {
       .mockRejectedValueOnce(new ApiError('Slot taken', 409, 'CONFLICT', { pipelineName: 'web-pipeline' }))
       .mockRejectedValueOnce(new ApiError('Not the owner of the existing pipeline', 403, 'FORBIDDEN'));
     render(<PipelinesPage />);
-    fireEvent.click((await screen.findAllByRole('button', { name: /create pipeline/i }))[0]);
+    fireEvent.click(at(await screen.findAllByRole('button', { name: /create pipeline/i }), 0));
     fireEvent.click(await screen.findByRole('button', { name: 'stub-submit' }));
 
     fireEvent.click(await screen.findByRole('button', { name: 'Overwrite it' }));
@@ -82,7 +83,7 @@ describe('pipelines — post-create next step', () => {
     try {
       createPipeline.mockResolvedValue({ success: true, data: { inserted: true, pipeline: { id: 'p-new' } } });
       render(<PipelinesPage />);
-      fireEvent.click((await screen.findAllByRole('button', { name: /create pipeline/i }))[0]);
+      fireEvent.click(at(await screen.findAllByRole('button', { name: /create pipeline/i }), 0));
       fireEvent.click(await screen.findByRole('button', { name: 'stub-submit' }));
       expect(await screen.findByText('created: p-new')).toBeInTheDocument();
       act(() => { jest.advanceTimersByTime(5000); });
@@ -99,7 +100,7 @@ describe('pipelines — post-create auto-close', () => {
     try {
       createPipeline.mockResolvedValue({ success: true, data: { inserted: true } });
       render(<PipelinesPage />);
-      fireEvent.click((await screen.findAllByRole('button', { name: /create pipeline/i }))[0]);
+      fireEvent.click(at(await screen.findAllByRole('button', { name: /create pipeline/i }), 0));
       fireEvent.click(await screen.findByRole('button', { name: 'stub-submit' }));
       await waitFor(() => expect(createPipeline).toHaveBeenCalledTimes(1));
       await act(async () => {});
@@ -107,7 +108,7 @@ describe('pipelines — post-create auto-close', () => {
       // Closed by hand inside the 2s window, then opened again for the next one.
       fireEvent.click(screen.getByRole('button', { name: 'stub-close' }));
       expect(screen.queryByRole('button', { name: 'stub-submit' })).not.toBeInTheDocument();
-      fireEvent.click(screen.getAllByRole('button', { name: /create pipeline/i })[0]);
+      fireEvent.click(at(screen.getAllByRole('button', { name: /create pipeline/i }), 0));
       expect(screen.getByRole('button', { name: 'stub-submit' })).toBeInTheDocument();
 
       act(() => { jest.advanceTimersByTime(5000); });

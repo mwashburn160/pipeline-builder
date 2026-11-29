@@ -266,62 +266,67 @@ export default function DashboardEditPage() {
                 layoutJson={layoutJson}
                 onChange={setLayout}
                 width={gridWidth}
-                renderPanel={(_panel, i) => (
-                  <div className="h-full flex flex-col gap-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      {/* `.grid-drag-handle` is the only zone where dragging the
-                          panel is allowed — keeps inputs clickable inside. */}
-                      {/* Mouse: drag this handle. It is not focusable, so it's
-                          hidden from assistive tech — the Move up/down buttons
-                          below are the keyboard-reachable equivalent. */}
-                      <span className="grid-drag-handle cursor-move text-fg-subtle" aria-hidden="true">
-                        <GripVertical className="w-3.5 h-3.5" />
-                      </span>
-                      <input
-                        type="text"
-                        value={panels[i].title}
-                        onChange={(e) => setPanelField(i, { title: e.target.value })}
-                        aria-label={`Panel ${i + 1} title`}
-                        className="flex-1 px-2 py-1 text-sm border border-default rounded bg-surface"
-                      />
-                      <IconButton
-                        onClick={() => movePanel(i, -1)}
-                        disabled={i === 0}
-                        aria-label={`Move ${panels[i].title || `panel ${i + 1}`} earlier`}
+                renderPanel={(_panel, i) => {
+                  // The grid hands back the index of the panel it was given.
+                  const panel = panels[i];
+                  if (!panel) return null;
+                  return (
+                    <div className="h-full flex flex-col gap-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        {/* `.grid-drag-handle` is the only zone where dragging the
+                            panel is allowed — keeps inputs clickable inside. */}
+                        {/* Mouse: drag this handle. It is not focusable, so it's
+                            hidden from assistive tech — the Move up/down buttons
+                            below are the keyboard-reachable equivalent. */}
+                        <span className="grid-drag-handle cursor-move text-fg-subtle" aria-hidden="true">
+                          <GripVertical className="w-3.5 h-3.5" />
+                        </span>
+                        <input
+                          type="text"
+                          value={panel.title}
+                          onChange={(e) => setPanelField(i, { title: e.target.value })}
+                          aria-label={`Panel ${i + 1} title`}
+                          className="flex-1 px-2 py-1 text-sm border border-default rounded bg-surface"
+                        />
+                        <IconButton
+                          onClick={() => movePanel(i, -1)}
+                          disabled={i === 0}
+                          aria-label={`Move ${panel.title || `panel ${i + 1}`} earlier`}
+                        >
+                          <ArrowUp className="w-4 h-4" />
+                        </IconButton>
+                        <IconButton
+                          onClick={() => movePanel(i, 1)}
+                          disabled={i === panels.length - 1}
+                          aria-label={`Move ${panel.title || `panel ${i + 1}`} later`}
+                        >
+                          <ArrowDown className="w-4 h-4" />
+                        </IconButton>
+                        <IconButton
+                          onClick={() => removePanel(i)}
+                          tone="danger"
+                          aria-label="Remove panel"
+                        >
+                          <X className="w-4 h-4" />
+                        </IconButton>
+                      </div>
+                      <div className="text-xs text-fg-muted font-mono truncate">
+                        {panel.queryKey} · {panel.vizKind}
+                      </div>
+                      <Select
+                        value={panel.vizKind}
+                        onChange={(e) => setPanelField(i, { vizKind: e.target.value })}
+                        aria-label={`Panel ${i + 1} visualization type`}
+                        className="px-2 py-0.5 text-xs border border-default rounded bg-surface"
                       >
-                        <ArrowUp className="w-4 h-4" />
-                      </IconButton>
-                      <IconButton
-                        onClick={() => movePanel(i, 1)}
-                        disabled={i === panels.length - 1}
-                        aria-label={`Move ${panels[i].title || `panel ${i + 1}`} later`}
-                      >
-                        <ArrowDown className="w-4 h-4" />
-                      </IconButton>
-                      <IconButton
-                        onClick={() => removePanel(i)}
-                        tone="danger"
-                        aria-label="Remove panel"
-                      >
-                        <X className="w-4 h-4" />
-                      </IconButton>
+                        <option value="stat">stat</option>
+                        <option value="line">line</option>
+                        <option value="table">table</option>
+                        <option value="stacked-bar">stacked-bar</option>
+                      </Select>
                     </div>
-                    <div className="text-xs text-fg-muted font-mono truncate">
-                      {panels[i].queryKey} · {panels[i].vizKind}
-                    </div>
-                    <Select
-                      value={panels[i].vizKind}
-                      onChange={(e) => setPanelField(i, { vizKind: e.target.value })}
-                      aria-label={`Panel ${i + 1} visualization type`}
-                      className="px-2 py-0.5 text-xs border border-default rounded bg-surface"
-                    >
-                      <option value="stat">stat</option>
-                      <option value="line">line</option>
-                      <option value="table">table</option>
-                      <option value="stacked-bar">stacked-bar</option>
-                    </Select>
-                  </div>
-                )}
+                  );
+                }}
               />
             </div>
           ) : (

@@ -24,6 +24,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { at } from './helpers/at';
 
 const ROOT = resolve(__dirname, '..', '..');
 const TABLE_DIR = resolve(ROOT, 'frontend/src/generated/route-table');
@@ -128,7 +129,7 @@ function contractRoutes(): Map<string, string> {
   for (const line of md.split('\n')) {
     // | service | METHOD | `/path` | `authorization` |
     const m = line.match(/^\|\s*([a-z-]+)\s*\|\s*([A-Z]+)\s*\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|$/);
-    if (m) out.set(routeKey(m[1], m[2], m[3]), m[4]);
+    if (m) out.set(routeKey(at(m, 1), at(m, 2), at(m, 3)), at(m, 4));
   }
   return out;
 }

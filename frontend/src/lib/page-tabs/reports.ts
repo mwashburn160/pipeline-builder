@@ -15,15 +15,18 @@ export type ReportId = 'pipelines' | 'plugins' | 'teams' | 'dora' | 'delivery' |
   | 'security' | 'stakeholder';
 export type ReportsSection = Exclude<ReportId, 'security' | 'stakeholder'>;
 
+/** Kept as literal tuples so a tab with sub-tabs is known to have a first one. */
+const REPORTS_GROUPS = {
+  overview: ['pipelines', 'plugins', 'teams'],
+  // `delivery` first: the tab opens on the runner-reliability report.
+  delivery: ['delivery', 'dora', 'flow'],
+  quality: ['scorecard', 'insights'],
+  security: [],
+  stakeholder: [],
+} as const satisfies Record<ReportsTab, readonly ReportsSection[]>;
+
 export const REPORTS_TABS: GroupedTabsConfig<ReportsTab, ReportsSection> = {
-  groups: {
-    overview: ['pipelines', 'plugins', 'teams'],
-    // `delivery` first: the tab opens on the runner-reliability report.
-    delivery: ['delivery', 'dora', 'flow'],
-    quality: ['scorecard', 'insights'],
-    security: [],
-    stakeholder: [],
-  },
+  groups: REPORTS_GROUPS,
   defaultTab: 'overview',
 };
 
@@ -35,5 +38,5 @@ export function resolveReportsTab(tab: string | undefined, section: string | und
 /** The report a settled location shows. */
 export function reportAt(location: TabLocation<ReportsTab, ReportsSection>): ReportId {
   if (location.tab === 'security' || location.tab === 'stakeholder') return location.tab;
-  return location.section ?? REPORTS_TABS.groups[location.tab][0];
+  return location.section ?? REPORTS_GROUPS[location.tab][0];
 }

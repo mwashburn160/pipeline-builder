@@ -14,6 +14,7 @@ import type { ApiCore } from '../src/lib/api/core';
 import { messagesApi } from '../src/lib/api/domains/messages';
 import { billingApi } from '../src/lib/api/domains/billing';
 import { stakeholderReportsApi } from '../src/lib/api/domains/stakeholder-reports';
+import { at } from './helpers/at';
 
 function fakeCore(headers: Record<string, string> = {}) {
   const calls: Array<{ path: string; init: RequestInit }> = [];
@@ -55,7 +56,7 @@ describe('support case lists', () => {
   it('the export is a scripted read that surfaces X-Export-Truncated', async () => {
     const truncated = fakeCore({ 'X-Export-Truncated': 'true' });
     const res = await messagesApi(truncated.core).exportSupportCases();
-    expect(truncated.calls[0].path).toBe('/api/messages/support/cases/export');
+    expect(at(truncated.calls, 0).path).toBe('/api/messages/support/cases/export');
     expect(res.truncated).toBe(true);
     expect(res.blob.size).toBe('case_number\n1'.length);
 
@@ -68,14 +69,14 @@ describe('billing', () => {
   it('reads the account incident balance', async () => {
     const { core, calls } = fakeCore();
     await billingApi(core).getSupportIncidentBalance();
-    expect(calls[0].path).toBe('/api/billing/support-incidents');
+    expect(at(calls, 0).path).toBe('/api/billing/support-incidents');
   });
 
   it('a campaign edit sends null to clear a field', async () => {
     const { core, calls } = fakeCore();
     await billingApi(core).updateCampaign('summer', { budgetCents: null, endsAt: null });
-    expect(calls[0]).toMatchObject({ path: '/api/billing/admin/campaigns/summer', init: { method: 'PUT' } });
-    expect(JSON.parse(String(calls[0].init.body))).toEqual({ budgetCents: null, endsAt: null });
+    expect(at(calls, 0)).toMatchObject({ path: '/api/billing/admin/campaigns/summer', init: { method: 'PUT' } });
+    expect(JSON.parse(String(at(calls, 0).init.body))).toEqual({ budgetCents: null, endsAt: null });
   });
 });
 
@@ -83,6 +84,6 @@ describe('stakeholder reports', () => {
   it('redelivers a run', async () => {
     const { core, calls } = fakeCore();
     await stakeholderReportsApi(core).redeliverReportRun('run/1');
-    expect(calls[0]).toMatchObject({ path: '/api/reports/stakeholder/runs/run%2F1/redeliver', init: { method: 'POST' } });
+    expect(at(calls, 0)).toMatchObject({ path: '/api/reports/stakeholder/runs/run%2F1/redeliver', init: { method: 'POST' } });
   });
 });

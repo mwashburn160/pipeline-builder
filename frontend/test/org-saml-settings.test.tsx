@@ -23,6 +23,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { OrgSamlSettings } from '../src/components/settings/OrgSamlSettings';
@@ -134,7 +135,7 @@ describe('OrgSamlSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save SAML settings/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(patchOwnOrgIdpConfig).toHaveBeenCalled());
-    const [, patch] = patchOwnOrgIdpConfig.mock.calls[0] as [string, Record<string, unknown>];
+    const [, patch] = at(patchOwnOrgIdpConfig.mock.calls, 0) as [string, Record<string, unknown>];
     expect(patch).toMatchObject({
       samlEntityId: 'https://idp.new/entity',
       samlSsoUrl: 'https://idp.new/sso',
@@ -153,7 +154,7 @@ describe('OrgSamlSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save SAML settings/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(patchOwnOrgIdpConfig).toHaveBeenCalled());
-    expect(patchOwnOrgIdpConfig.mock.calls[0][1]).toEqual({ samlEncryptAssertions: true });
+    expect(at(patchOwnOrgIdpConfig.mock.calls, 0)[1]).toEqual({ samlEncryptAssertions: true });
   });
 
   it('in the wizard: no protocol selector, SAML selected, a new connection created DISABLED', async () => {
@@ -169,7 +170,7 @@ describe('OrgSamlSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save and continue/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(putOwnOrgIdpConfig).toHaveBeenCalled());
-    expect(putOwnOrgIdpConfig.mock.calls[0][1]).toMatchObject({ protocol: 'saml', enabled: false });
+    expect(at(putOwnOrgIdpConfig.mock.calls, 0)[1]).toMatchObject({ protocol: 'saml', enabled: false });
   });
 
   it('says the SAML fields are unused while the org is on OIDC', async () => {
@@ -205,7 +206,7 @@ describe('OrgSamlSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(putOwnOrgIdpConfig).toHaveBeenCalled());
 
-    const [, payload] = putOwnOrgIdpConfig.mock.calls[0] as [string, Record<string, unknown>];
+    const [, payload] = at(putOwnOrgIdpConfig.mock.calls, 0) as [string, Record<string, unknown>];
     expect(payload.protocol).toBe('saml');
     expect(payload.samlEntityId).toBe('https://idp.example.com/saml/metadata');
     expect(payload.samlCertificates).toEqual([CERT_A]);
@@ -228,7 +229,7 @@ describe('OrgSamlSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(patchOwnOrgIdpConfig).toHaveBeenCalled());
 
-    const [, patch, token] = patchOwnOrgIdpConfig.mock.calls[0] as [string, Record<string, unknown>, string];
+    const [, patch, token] = at(patchOwnOrgIdpConfig.mock.calls, 0) as [string, Record<string, unknown>, string];
     expect(patch).toEqual({ samlAttributes: { email: 'email', name: 'displayName', groups: 'groups' } });
     expect(token).toBe('tok');
     expect(putOwnOrgIdpConfig).not.toHaveBeenCalled();
@@ -260,7 +261,7 @@ describe('OrgSamlSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save SAML settings/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(patchOwnOrgIdpConfig).toHaveBeenCalled());
-    const [, payload] = patchOwnOrgIdpConfig.mock.calls[0] as [string, Record<string, unknown>];
+    const [, payload] = at(patchOwnOrgIdpConfig.mock.calls, 0) as [string, Record<string, unknown>];
     // New first, outgoing second — both trusted until the IdP has cut over.
     expect(payload.samlCertificates).toEqual([CERT_B, CERT_A]);
   });

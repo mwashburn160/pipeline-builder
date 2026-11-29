@@ -53,7 +53,7 @@ export default function ArtifactKeyCombobox({
         value={value}
         onChange={handleInputChange}
         onFocus={() => setOpen(true)}
-        onKeyDown={(e) => handleKeyDown(e, flatOptions.length, (i) => handleSelect(flatOptions[i]))}
+        onKeyDown={(e) => handleKeyDown(e, flatOptions, handleSelect)}
         placeholder={placeholder}
         disabled={disabled}
         autoComplete="off"

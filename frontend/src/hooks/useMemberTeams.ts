@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { formatError, settledFailureMessage } from '@/lib/constants';
+import { settleEach } from '@/lib/settle-each';
 import { useCallback, useRef, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { useMutation } from '@/hooks/useMutation';
@@ -79,21 +80,20 @@ export function useMemberTeams({ orgId }: UseMemberTeamsOptions) {
   const saveTeams = useMutation({
     fn: (member: OrganizationMember, ops: TeamOp[]) => {
       if (!orgId) throw new Error('No organization');
-      return Promise.allSettled(ops.map(op =>
+      return settleEach(ops, op =>
         op.kind === 'add'
           ? api.bulkAddMemberToTeams(orgId, { userId: member.id, orgIds: op.orgIds, role: 'member' })
           : api.removeMemberFromOrganization(op.orgId, member.id),
-      ));
+      );
     },
     scopeKey: orgId,
     errorFallback: 'Failed to update teams',
     onError: (_err, message) => setTeamsError(message),
-    onSuccess: (results, member, ops) => {
+    onSuccess: (results, member) => {
       const failures: string[] = [];
       const appliedAdds = new Set<string>();
       const appliedRemoves = new Set<string>();
-      results.forEach((r, i) => {
-        const op = ops[i];
+      results.forEach(({ item: op, result: r }) => {
         const ok = r.status === 'fulfilled' && r.value.success;
         const msg = settledFailureMessage(r);
         if (op.kind === 'add') {

@@ -502,7 +502,7 @@ export default function MembersTab({ view = 'members' }: { view?: 'members' | 't
       <div className="filter-bar">
         <ActionBar
           left={
-            <SearchInput placeholder="Search by name or email..." value={list.filters.search} onChange={(v) => list.updateFilter('search', v)} aria-label="Search members by name or email" />
+            <SearchInput placeholder="Search by name or email..." value={list.filters.search ?? ''} onChange={(v) => list.updateFilter('search', v)} aria-label="Search members by name or email" />
           }
           right={
             <div className="flex gap-2">

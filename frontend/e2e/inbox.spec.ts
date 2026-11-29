@@ -39,8 +39,8 @@ test('Notifications lists the action items by severity and the unread summary op
   ]);
   await expect(panel.getByRole('link', { name: /acme-web-pipeline has 3 failed runs/ })).toHaveAttribute('href', '/dashboard/pipelines/pl-web');
   // Only the exemptions awaiting a decision, and only the remediation stages that ask someone.
-  expect(api.calls('GET /api/compliance/exemptions')[0].query.get('status')).toBe('pending');
-  expect(api.calls('GET /api/plugins/remediations')[0].query.get('stage')).toBe('awaiting_approval,needs_owner,needs_review,rolling_out');
+  expect(api.call('GET /api/compliance/exemptions').query.get('status')).toBe('pending');
+  expect(api.call('GET /api/plugins/remediations').query.get('stage')).toBe('awaiting_approval,needs_owner,needs_review,rolling_out');
 
   await panel.getByRole('link', { name: /1 unread message/ }).click();
   await expect(page).toHaveURL(/\/dashboard\/inbox\?tab=messages/);
@@ -74,7 +74,7 @@ test('Messages opens the unread conversation, marks it read and sends a reply', 
   await reply.fill('Booked — thanks!');
   await send.click();
   await expect.poll(() => api.calls(`POST /api/messages/${CONVERSATION.id}/reply`).length).toBe(1);
-  const sent = api.calls(`POST /api/messages/${CONVERSATION.id}/reply`)[0];
+  const sent = api.call(`POST /api/messages/${CONVERSATION.id}/reply`);
   expect(sent.json).toEqual({ content: 'Booked — thanks!' });
   expect(sent.headers['idempotency-key']).toBeTruthy();
   await expect(reply).toHaveValue('');
@@ -98,7 +98,7 @@ test('Access requests: approving restates the grant, and ending a live session a
   await approve.getByRole('button', { name: 'Approve' }).click();
   await expect(approve).toBeHidden();
   await expect.poll(() => api.calls(`POST /api/admin/impersonate/requests/${ACCESS_REQUEST.id}/decide`).length).toBe(1);
-  expect(api.calls(`POST /api/admin/impersonate/requests/${ACCESS_REQUEST.id}/decide`)[0].json).toEqual({ approve: true });
+  expect(api.call(`POST /api/admin/impersonate/requests/${ACCESS_REQUEST.id}/decide`).json).toEqual({ approve: true });
   await expect(page.getByText('Request approved')).toBeVisible();
   await expect(panel.getByText('Nothing is waiting for you.')).toBeVisible();
 

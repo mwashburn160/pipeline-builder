@@ -24,6 +24,9 @@ export interface FilterField {
   primary?: boolean;
 }
 
+/** What a fetcher receives: the active filters and sort, and always the page window. */
+export type ListFetchParams = Record<string, string> & { limit: string; offset: string };
+
 export interface UseListPageOptions<T> {
   /** Filter field definitions */
   fields: FilterField[];
@@ -35,7 +38,7 @@ export interface UseListPageOptions<T> {
    * the abandoned request stops on the wire; a fetcher that ignores it only has
    * its late answer discarded.
    */
-  fetcher: (params: Record<string, string>, signal: AbortSignal) => Promise<{
+  fetcher: (params: ListFetchParams, signal: AbortSignal) => Promise<{
     items: T[];
     pagination?: { total: number; offset: number };
   }>;
@@ -161,10 +164,13 @@ export function useListPage<T>(options: UseListPageOptions<T>): UseListPageResul
   const debouncedFilters = useMemo(() => {
     const result: Record<string, string> = { ...filters };
     try {
-      const parsed = JSON.parse(debouncedTextValues) as string[];
-      textFieldKeys.forEach((key, i) => {
-        result[key] = parsed[i];
-      });
+      const parsed: unknown = JSON.parse(debouncedTextValues);
+      if (Array.isArray(parsed)) {
+        textFieldKeys.forEach((key, i) => {
+          const value: unknown = parsed[i];
+          if (typeof value === 'string') result[key] = value;
+        });
+      }
     } catch {
       // Use raw filter values if parse fails
     }
@@ -204,11 +210,12 @@ export function useListPage<T>(options: UseListPageOptions<T>): UseListPageResul
     }
 
     // Apply custom param transformations
-    const finalParams = buildParams ? { ...params, ...buildParams(debouncedFilters) } : params;
-
-    // Add pagination
-    finalParams.limit = String(limit);
-    finalParams.offset = String(offset);
+    const finalParams: ListFetchParams = {
+      ...params,
+      ...(buildParams ? buildParams(debouncedFilters) : {}),
+      limit: String(limit),
+      offset: String(offset),
+    };
 
     // Add server-side sort (only when opted into — empty means unset)
     if (sortState.sortBy) finalParams.sortBy = sortState.sortBy;

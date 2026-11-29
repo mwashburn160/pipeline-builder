@@ -11,6 +11,7 @@ import { computeAvailableArtifacts, pluginArtifactAlias } from '../src/lib/artif
 import { createEmptyStep, createInitialFormState, type FormStage } from '../src/types/form-types';
 import type { Plugin } from '../src/types';
 import { catalogEntry, installView, officialEntry } from './helpers/pluginInstallFixtures';
+import { at } from './helpers/at';
 
 describe('pluginArtifactAlias', () => {
   it('explicit alias, else publisher-name-alias, else name-alias', () => {
@@ -46,7 +47,7 @@ describe('computeAvailableArtifacts with listings', () => {
       'no-stage:no-stage-alias:terraform-plan:acme-terraform-plan-alias:plan-out',
       'build:build-alias:trivy:trivy-alias:reports',
     ]);
-    expect(opts[0].label).toBe('acme/terraform-plan → plan-out');
+    expect(at(opts, 0).label).toBe('acme/terraform-plan → plan-out');
   });
 
   it('an own plugin wins for an unqualified name; a qualified one only matches its publisher', () => {

@@ -25,7 +25,8 @@ export function pluginProducesImage(plugin: Pick<SupplyChainFields, 'buildType' 
 
 /** `sha256:abcdef…123456` — enough of both ends to eyeball-compare digests. */
 export function truncateDigest(digest: string): string {
-  const [algo, hex] = digest.includes(':') ? digest.split(':', 2) : ['', digest];
+  const [head = '', tail] = digest.split(':', 2);
+  const [algo, hex] = tail === undefined ? ['', head] : [head, tail];
   const short = hex.length > 16 ? `${hex.slice(0, 8)}…${hex.slice(-8)}` : hex;
   return algo ? `${algo}:${short}` : short;
 }

@@ -47,6 +47,7 @@ const api = {
 jest.mock('@/lib/api', () => ({ __esModule: true, default: new Proxy({}, { get: (_t, k: string) => (api as Record<string, unknown>)[k] }) }));
 
 import PluginsPage from '../pages/dashboard/plugins';
+import { at } from './helpers/at';
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -160,7 +161,7 @@ it('a version already listed offers its public page, not "Publish to ecosystem"'
   ownPublicPlugins();
   render(<PluginsPage />);
   const rows = await screen.findAllByRole('button', { name: 'acr-push' });
-  fireEvent.click(rows[0]);
+  fireEvent.click(at(rows, 0));
   expect(await screen.findByRole('link', { name: /View public page/ })).toHaveAttribute('href', '/plugins/pipeline-builder/acr-push');
   expect(screen.queryByRole('link', { name: /Publish to ecosystem/ })).toBeNull();
   expect(api.listPublisherListings).toHaveBeenCalledTimes(1);
@@ -170,11 +171,11 @@ it('a version not yet listed offers "Publish to ecosystem"', async () => {
   ownPublicPlugins();
   render(<PluginsPage />);
   const rows = await screen.findAllByRole('button', { name: 'acr-push' });
-  fireEvent.click(rows[1]);
+  fireEvent.click(at(rows, 1));
   expect(await screen.findByRole('link', { name: /Publish to ecosystem/ })).toHaveAttribute('href', '/dashboard/publisher?tab=requests&section=publish&pluginId=a2');
   expect(screen.queryByRole('link', { name: /View public page/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /close/i }));
-  fireEvent.click(rows[0]);
+  fireEvent.click(at(rows, 0));
   await screen.findByRole('link', { name: /View public page/ });
   expect(api.listPublisherListings).toHaveBeenCalledTimes(1);
 });

@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
+import { at } from './helpers/at';
 import { propsToFormState, parseArtifactKeyString } from '../src/types/props-parsing';
 import { assembleBuilderProps } from '../src/types/props-assembly';
 
@@ -90,13 +91,13 @@ describe('props ⇄ wizard state round trip', () => {
       { source: { type: 'github', options: { repo: 'acme/web' } }, network: { type: 'vpcLookup', options: { vpcName: 'main', region: 'us-west-2' } }, metadata: { k: 'v' } },
       { stages: [{ stageName: 'Prod', alias: 'p', environment: 'prod', steps: [step] }] },
     ));
-    const s = state.stages[0].steps[0];
+    const s = at(at(state.stages, 0).steps, 0);
     expect(s.installCommands).toEqual({ position: 'pre', commands: ['npm ci'] });
     expect(s.buildCommands).toEqual({ position: 'post', commands: ['./smoke.sh'] });
     expect(s.inputArtifact).toBe('Build::cdk-synth:synth:cdk.out');
     expect(s.additionalInputArtifacts).toEqual([{ path: 'extra', key: 'Build::lint::' }]);
     // A stage saved without steps opens with one empty step to fill in.
-    expect(propsToFormState({ stages: [{ stageName: 'Empty' }] }).stages[0].steps).toHaveLength(1);
+    expect(at(propsToFormState({ stages: [{ stageName: 'Empty' }] }).stages, 0).steps).toHaveLength(1);
 
     expect(out.synth.network).toMatchObject({ type: 'vpcLookup' });
     const outStep = out.stages[0].steps[0];
@@ -109,7 +110,7 @@ describe('props ⇄ wizard state round trip', () => {
     expect(state.synth.sourceType).toBe('github');
     expect(state.synth.plugin.name).toBe('');
     expect(state.role.type).toBe('none');
-    expect(state.stages[0].steps).toHaveLength(1);
+    expect(at(state.stages, 0).steps).toHaveLength(1);
   });
 
   it('parses an artifact key string back into its fields', () => {

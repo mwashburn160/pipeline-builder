@@ -53,6 +53,7 @@ export function OfferBasketModal({
 
   const per = interval === 'annual' ? 'year' : 'month';
   const priceOf = (b: Bundle) => (interval === 'annual' ? b.prices.annual : b.prices.monthly);
+  const [firstItem] = items;
   const totalCents = items.reduce((sum, i) => sum + priceOf(i.bundle) * i.quantity, 0);
 
   const applyM = useMutation({
@@ -86,7 +87,7 @@ export function OfferBasketModal({
       }
     >
       <div className="space-y-4">
-        {items.length === 0 ? (
+        {firstItem === undefined ? (
           <p className="text-sm text-fg-muted">
             None of the suggested add-ons are available on your current plan. Comparing plans is the better
             route from here.
@@ -110,7 +111,7 @@ export function OfferBasketModal({
               ))}
             </ul>
             <p className="text-sm text-fg" data-testid="offer-basket-total">
-              Total <strong className="tabular-nums">{formatPrice(totalCents, items[0].bundle.currency)}</strong> per {per}, added to
+              Total <strong className="tabular-nums">{formatPrice(totalCents, firstItem.bundle.currency)}</strong> per {per}, added to
               your current bill.
             </p>
           </>

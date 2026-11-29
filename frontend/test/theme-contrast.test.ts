@@ -11,6 +11,7 @@
  * here instead of in an accessibility audit.
  */
 import { describe, it, expect } from '@jest/globals';
+import { key } from './helpers/at';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -22,7 +23,10 @@ function tokens(selector: string): Record<string, string> {
   if (start < 0) throw new Error(`no ${selector} block in globals.css`);
   const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
   const out: Record<string, string> = {};
-  for (const m of body.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(--pb-[\w-]+)\s*:\s*([^;]+);/g)) out[m[1]] = m[2].trim();
+  for (const m of body.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(--pb-[\w-]+)\s*:\s*([^;]+);/g)) {
+    const [, name, value] = m;
+    if (name !== undefined && value !== undefined) out[name] = value.trim();
+  }
   return out;
 }
 
@@ -30,22 +34,28 @@ const light = tokens(':root');
 const dark = { ...light, ...tokens('.dark') };
 
 function resolve(theme: Record<string, string>, value: string, depth = 0): string {
-  const v = /^var\((--pb-[\w-]+)\)$/.exec(value);
-  if (!v) return value;
-  if (depth > 5 || !(v[1] in theme)) throw new Error(`unresolvable ${value}`);
-  return resolve(theme, theme[v[1]], depth + 1);
+  const ref = /^var\((--pb-[\w-]+)\)$/.exec(value)?.[1];
+  if (ref === undefined) return value;
+  const target = theme[ref];
+  if (depth > 5 || target === undefined) throw new Error(`unresolvable ${value}`);
+  return resolve(theme, target, depth + 1);
 }
 
 function luminance(hex: string): number {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!m) throw new Error(`not a #rrggbb colour: ${hex}`);
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const digits = /^#([0-9a-f]{6})$/i.exec(hex)?.[1];
+  if (digits === undefined) throw new Error(`not a #rrggbb colour: ${hex}`);
+  const channel = (i: number) => {
+    const c = parseInt(digits.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
 }
 
 export function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  const la = luminance(a);
+  const lb = luminance(b);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
   return (hi + 0.05) / (lo + 0.05);
 }
 
@@ -73,9 +83,33 @@ describe.each([['light', light], ['dark', dark]] as const)('%s theme', (_name, t
   });
 });
 
+/**
+ * The accent buttons with a white label declare their fill (and hover fill) in
+ * their own `.btn-*` rule rather than through PAIRS above, so the rule itself
+ * is read: `background-color: …` and `hover:bg-[color:…]`, each a hex or a
+ * `--pb-*` token, checked in both themes.
+ */
+function buttonFills(selector: string): string[] {
+  const start = css.search(new RegExp(`^\\s*\\${selector}\\s*\\{`, 'm'));
+  if (start < 0) throw new Error(`no ${selector} rule in globals.css`);
+  const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
+  const fill = /background-color:\s*([^;]+);/.exec(body)?.[1]?.trim();
+  const hover = /hover:bg-\[color:([^\]]+)\]/.exec(body)?.[1]?.trim();
+  if (fill === undefined || hover === undefined) throw new Error(`${selector} must declare a fill and a hover fill`);
+  return [fill, hover];
+}
+
+describe.each([['light', light], ['dark', dark]] as const)('white label on the accent buttons, %s theme', (_name, theme) => {
+  it.each(['.btn-indigo', '.btn-purple', '.btn-orange'])('%s (rest and hover) meets 4.5:1', (selector) => {
+    for (const fill of buttonFills(selector)) {
+      expect(contrast('#ffffff', resolve(theme, fill))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
 describe('danger text on its alert tint (light theme, opaque tint)', () => {
   it('meets 4.5:1', () => {
-    expect(contrast(resolve(light, light['--pb-danger-fg']), light['--pb-danger-bg'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(resolve(light, key(light, '--pb-danger-fg')), key(light, '--pb-danger-bg'))).toBeGreaterThanOrEqual(4.5);
   });
 });
 

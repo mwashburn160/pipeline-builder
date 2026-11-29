@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { key } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { ScorecardCard } from '../src/components/pipeline/ScorecardCard';
@@ -104,8 +105,8 @@ describe('ScorecardCard', () => {
     // GRADE_STYLES map rather than a hard-coded palette token, so re-theming the
     // badge can't fail this test while the grade→style wiring is still correct —
     // and rendering grade A with, say, grade F's style still does.
-    expect(grade).toHaveClass(...GRADE_STYLES.A.split(' '));
-    expect(grade).not.toHaveClass(...GRADE_STYLES.F.split(' '));
+    expect(grade).toHaveClass(...key(GRADE_STYLES, 'A').split(' '));
+    expect(grade).not.toHaveClass(...key(GRADE_STYLES, 'F').split(' '));
     expect(screen.getByText('Maturity scorecard')).toBeInTheDocument();
   });
 
@@ -207,7 +208,7 @@ describe('ScorecardCard grade history', () => {
     const cells = within(strip).getAllByRole('listitem');
     expect(cells).toHaveLength(3);
     expect(cells[0]).toHaveAccessibleName('2026-W45: grade D, score 58');
-    expect(cells[0]).toHaveClass(...GRADE_STYLES.D.split(' '));
+    expect(cells[0]).toHaveClass(...key(GRADE_STYLES, 'D').split(' '));
     // A failed window is a gap, never an F; the current one says it is partial.
     expect(cells[1]).toHaveAccessibleName('2026-W46: could not be computed');
     expect(cells[2]).toHaveAccessibleName('2026-W47 (so far): grade A, score 82');

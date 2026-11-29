@@ -22,6 +22,7 @@ import { SESSION_REFRESH_UNAVAILABLE } from '../src/lib/api/client/shared';
 import { ApiCore } from '../src/lib/api/core';
 import { ApiError } from '../src/lib/api/errors';
 import { REFRESH_RETRY_DELAYS_MS, REFRESH_FAILURE_COOLDOWN_MS, REFRESH_REQUEST_TIMEOUT_MS, REFRESH_LOCK_WAIT_MS } from '../src/lib/constants';
+import { at } from './helpers/at';
 
 /** A decodable access token whose `exp` is `secondsFromNow` out. */
 function accessToken(sub: string, secondsFromNow = 3600, organizationId = 'org-1'): string {
@@ -104,7 +105,7 @@ describe('ApiCore token refresh', () => {
 
     await expect(settle(refresh(core))).resolves.toBe(true);
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = at(fetchMock.mock.calls, 0) as [string, RequestInit];
     expect(url).toBe('/api/auth/refresh');
     expect(init.credentials).toBe('same-origin');
     expect((init.headers as Record<string, string>)['X-Pb-Client']).toBe('web');
@@ -293,7 +294,7 @@ describe('ApiCore token refresh', () => {
 
     await core.request('/api/user/profile');
 
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [, init] = at(fetchMock.mock.calls, 0) as [string, RequestInit];
     expect((init.headers as Record<string, string>)['X-Pb-Client']).toBe('web');
   });
 });
@@ -352,8 +353,8 @@ describe('ApiCore request(): a 401 that lands across an identity change', () => 
 
     const calls = fetchMock.mock.calls.filter(([u]) => !(u as string).endsWith('/api/auth/refresh'));
     expect(calls).toHaveLength(2);
-    expect(authOf(calls[0])).toBe(`Bearer ${FIRST.accessToken}`);
-    expect(authOf(calls[1])).toBe(`Bearer ${NEW_SESSION.accessToken}`);
+    expect(authOf(at(calls, 0))).toBe(`Bearer ${FIRST.accessToken}`);
+    expect(authOf(at(calls, 1))).toBe(`Bearer ${NEW_SESSION.accessToken}`);
     // The dropped refresh never displaced the new session.
     expect(core.getAccessToken()).toBe(NEW_SESSION.accessToken);
   });
@@ -364,7 +365,7 @@ describe('ApiCore request(): a 401 that lands across an identity change', () => 
 
     await expect(run(core.request('/api/pipelines'), land)).resolves.toEqual({ success: true, data: { ok: 1 } });
 
-    const last = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
+    const last = at(fetchMock.mock.calls, -1);
     expect(authOf(last)).toBe(`Bearer ${IMPERSONATION}`);
   });
 

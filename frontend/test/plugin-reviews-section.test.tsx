@@ -17,6 +17,7 @@ import { ApiError } from '../src/lib/api/errors';
 import type { PublicReview } from '../src/lib/public-directory/types';
 import type { OwnReview, ReviewState } from '../src/types/plugin-reviews';
 import { detail } from './helpers/publicDirectoryFixtures';
+import { at } from './helpers/at';
 
 let signedIn = false;
 let readOnly = false;
@@ -383,12 +384,12 @@ describe('ReviewsPanel — server-rendered first page and fresh re-reads', () =>
     api.createReview.mockImplementation(() => ok({ review: ownReview() }));
     renderPanel();
     await waitFor(() => expect(getListingReviews).toHaveBeenCalledTimes(1));
-    expect(getListingReviews.mock.calls[0][2]).not.toHaveProperty('fresh');
+    expect(at(getListingReviews.mock.calls, 0)[2]).not.toHaveProperty('fresh');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Write a review' }));
     fireEvent.click(screen.getByRole('radio', { name: '4 stars' }));
     fireEvent.click(screen.getByRole('button', { name: 'Post review' }));
     await waitFor(() => expect(getListingReviews).toHaveBeenCalledTimes(2));
-    expect(getListingReviews.mock.calls[1][2]).toMatchObject({ fresh: true });
+    expect(at(getListingReviews.mock.calls, 1)[2]).toMatchObject({ fresh: true });
   });
 });

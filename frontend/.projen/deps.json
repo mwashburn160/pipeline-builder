@@ -21,6 +21,21 @@
       "type": "build"
     },
     {
+      "name": "@storybook/addon-a11y",
+      "version": "10.6.7",
+      "type": "build"
+    },
+    {
+      "name": "@storybook/addon-themes",
+      "version": "10.6.7",
+      "type": "build"
+    },
+    {
+      "name": "@storybook/nextjs-vite",
+      "version": "10.6.7",
+      "type": "build"
+    },
+    {
       "name": "@stylistic/eslint-plugin",
       "version": "^2",
       "type": "build"
@@ -134,6 +149,11 @@
       "type": "build"
     },
     {
+      "name": "storybook",
+      "version": "10.6.7",
+      "type": "build"
+    },
+    {
       "name": "ts-jest",
       "version": "29.4.15",
       "type": "build"
@@ -141,6 +161,11 @@
     {
       "name": "typescript",
       "version": "npm:@typescript/typescript6@^6.0.2",
+      "type": "build"
+    },
+    {
+      "name": "vite",
+      "version": "8.3.8",
       "type": "build"
     },
     {

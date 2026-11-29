@@ -3,6 +3,8 @@
 
 /* eslint-disable no-bitwise -- colour maths: unpacking #rrggbb channels and a 32-bit string hash are bit operations by definition. */
 
+import { cyclic } from '@/lib/arrays';
+
 /**
  * Colour decisions for plugin icons, all pure and deterministic so the
  * server-rendered HTML and the hydrated page agree.
@@ -22,9 +24,9 @@ function channel(c: number): number {
 
 /** `#rrggbb` → relative luminance, or null when it isn't a 6-digit hex colour. */
 export function luminance(hex: string): number | null {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return null;
-  const n = parseInt(m[1], 16);
+  const digits = /^#?([0-9a-f]{6})$/i.exec(hex.trim())?.[1];
+  if (digits === undefined) return null;
+  const n = parseInt(digits, 16);
   return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
 }
 
@@ -73,13 +75,13 @@ export function hashString(s: string): number {
 
 /** 1–2 uppercase letters from a plugin name: `snyk-python` → `SP`, `trivy` → `TR`. */
 export function monogramLetters(name: string): string {
-  const words = name.split(/[^A-Za-z0-9]+/).filter(Boolean);
-  if (words.length === 0) return '?';
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
+  const [first, second] = name.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (first === undefined) return '?';
+  if (second === undefined) return first.slice(0, 2).toUpperCase();
+  return (first.charAt(0) + second.charAt(0)).toUpperCase();
 }
 
 /** The monogram tile colour for a name (deterministic). */
 export function monogramColor(name: string): string {
-  return MONOGRAM_PALETTE[hashString(name) % MONOGRAM_PALETTE.length];
+  return cyclic(MONOGRAM_PALETTE, hashString(name));
 }

@@ -41,7 +41,7 @@ import type { Message, SupportCaseSummary } from '@/types';
  */
 export function responseTargetLabel(level: string): string | null {
   // api-core's own phrases — the same ones the add-on descriptions are built from.
-  return Object.hasOwn(SUPPORT_RESPONSE_TARGETS, level) ? SUPPORT_RESPONSE_TARGETS[level] : null;
+  return Object.hasOwn(SUPPORT_RESPONSE_TARGETS, level) ? (SUPPORT_RESPONSE_TARGETS[level] ?? null) : null;
 }
 
 /**
@@ -190,6 +190,19 @@ function getAvatarLetters(name: string): string {
 }
 
 /** Scrollable inbox list displaying message previews with unread indicators. */
+/** The case number and status chip for a support thread — nothing for a thread with no case. */
+function CaseChip({ supportCase }: { supportCase: SupportCaseSummary | undefined }) {
+  if (!supportCase) return null;
+  return (
+    <span
+      className="text-2xs uppercase tracking-wide font-semibold px-1.5 py-0.5 rounded bg-surface-muted text-fg-muted"
+      title={caseTitle(supportCase)}
+    >
+      {`#${supportCase.displayNumber} ${caseStatusLabel(supportCase.status)}`}
+    </span>
+  );
+}
+
 export function MessageList({ messages, onSelect, selectedId, currentOrgId, resolveOrgName, onDelete, canDelete, hasMore, loadingMore, onLoadMore, casesByThread, selectedIds, onToggleSelect, emptyTitle, emptyDescription }: MessageListProps) {
   if (messages.length === 0) {
     return (
@@ -309,14 +322,7 @@ export function MessageList({ messages, onSelect, selectedId, currentOrgId, reso
                         case. This is the identifier a customer quotes back, so it
                         belongs on the row rather than only inside the thread.
                         Status is shown as text, not colour alone. */}
-                    {casesByThread?.[msg.id] && (
-                      <span
-                        className="text-2xs uppercase tracking-wide font-semibold px-1.5 py-0.5 rounded bg-surface-muted text-fg-muted"
-                        title={caseTitle(casesByThread[msg.id])}
-                      >
-                        {`#${casesByThread[msg.id].displayNumber} ${caseStatusLabel(casesByThread[msg.id].status)}`}
-                      </span>
-                    )}
+                    <CaseChip supportCase={casesByThread?.[msg.id]} />
                     {/* The dot is the visual cue; the sr-only text carries it for
                         screen readers, which can't perceive a colour. */}
                     {isUnreadFor(msg, currentOrgId) && (

@@ -31,8 +31,8 @@ export function stashMarketplaceRef(registrationRef: string, planName: string | 
 }
 
 function readCookie(name: string): string | null {
-  const m = typeof document !== 'undefined' ? document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`)) : null;
-  return m ? decodeURIComponent(m[1]) : null;
+  const value = typeof document !== 'undefined' ? document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`))?.[1] : undefined;
+  return value === undefined ? null : decodeURIComponent(value);
 }
 
 /** Read the stashed ref from either channel (sessionStorage first, cookie fallback). */

@@ -20,6 +20,7 @@ import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals
 import type { AnyFn } from './helpers/mock-fn';
 import { act, renderHook } from '@testing-library/react';
 import { useSSE } from '../src/hooks/useSSE';
+import { at } from './helpers/at';
 
 // ---------------------------------------------------------------------------
 // Mock EventSource
@@ -56,7 +57,7 @@ class MockEventSource {
 
 /** The most recently constructed EventSource (the currently-live connection). */
 function latest(): MockEventSource {
-  return MockEventSource.instances[MockEventSource.instances.length - 1];
+  return at(MockEventSource.instances, -1, 'EventSource');
 }
 
 const originalEventSource = (globalThis as any).EventSource;

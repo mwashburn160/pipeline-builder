@@ -12,6 +12,7 @@ import { describe, expect, it } from '@jest/globals';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { FailedJobsTable } from '../src/components/build-queue/FailedJobsTable';
 import { remediationJobOf } from '../src/components/build-queue/remediation-job';
+import { at } from './helpers/at';
 
 const PAGE = { total: 2, limit: 25, offset: 0 };
 const JOBS = [
@@ -41,7 +42,7 @@ describe('remediation builds in the failed-builds table', () => {
   });
 
   it('offers no remediation filter when the page has none', () => {
-    render(<FailedJobsTable jobs={[JOBS[1]]} pagination={{ ...PAGE, total: 1 }} onPageChange={() => {}} title="failed jobs" />);
+    render(<FailedJobsTable jobs={[at(JOBS, 1)]} pagination={{ ...PAGE, total: 1 }} onPageChange={() => {}} title="failed jobs" />);
     expect(screen.queryByRole('button', { name: 'Remediation builds' })).toBeNull();
     expect(screen.queryByText('No build credits')).toBeNull();
   });

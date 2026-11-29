@@ -51,7 +51,7 @@ test('a still-deployed tombstone says it is kept, and purging it removes the sta
   await confirmPassword(page);
 
   await expect.poll(() => api.calls(`POST /api/pipelines/${WEB.id}/purge`).length).toBe(1);
-  expect(api.calls(`POST /api/pipelines/${WEB.id}/purge`)[0].headers['x-step-up-token']).toBe('su-purge');
+  expect(api.call(`POST /api/pipelines/${WEB.id}/purge`).headers['x-step-up-token']).toBe('su-purge');
   await expect(row(page, 'acme-web-pipeline')).toHaveCount(0);
   await expect(page.getByTestId('pipeline-purge-result')).toContainText('prod was asked to delete its stack');
   await expect(page.getByText('Showing 2 deleted pipelines')).toBeVisible();

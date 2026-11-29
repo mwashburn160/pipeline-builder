@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AskTurn } from '../src/lib/api/domains/ask';
 import { boundAskHistory } from '../src/lib/ask-history';
 
@@ -23,13 +24,13 @@ describe('boundAskHistory', () => {
     const h = Array.from({ length: 30 }, (_, i) => turn(i));
     const out = boundAskHistory(h);
     expect(out).toHaveLength(20);
-    expect(out[0]).toEqual(h[10]);
-    expect(out[19]).toEqual(h[29]);
+    expect(at(out, 0)).toEqual(h[10]);
+    expect(at(out, 19)).toEqual(h[29]);
   });
 
   it('caps a single turn at 8000 characters', () => {
     const out = boundAskHistory([turn(0, 9000)]);
-    expect(out[0].content).toHaveLength(8000);
+    expect(at(out, 0).content).toHaveLength(8000);
   });
 
   it('drops the oldest turns once the total would pass 32,000 characters', () => {
@@ -37,6 +38,6 @@ describe('boundAskHistory', () => {
     const out = boundAskHistory(h);
     expect(out.reduce((n, t) => n + t.content.length, 0)).toBeLessThanOrEqual(32_000);
     expect(out).toHaveLength(4);
-    expect(out[3]).toEqual(h[5]);
+    expect(at(out, 3)).toEqual(h[5]);
   });
 });

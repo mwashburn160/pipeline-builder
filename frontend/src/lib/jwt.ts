@@ -16,11 +16,11 @@ interface JwtParts {
 
 export function decodeJwt(token: string): JwtParts | null {
   try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const header = JSON.parse(base64UrlDecode(parts[0]));
-    const payload = JSON.parse(base64UrlDecode(parts[1]));
-    return { header, payload, signature: parts[2] };
+    const [rawHeader, rawPayload, signature, ...extra] = token.split('.');
+    if (rawHeader === undefined || rawPayload === undefined || signature === undefined || extra.length > 0) return null;
+    const header = JSON.parse(base64UrlDecode(rawHeader));
+    const payload = JSON.parse(base64UrlDecode(rawPayload));
+    return { header, payload, signature };
   } catch {
     return null;
   }

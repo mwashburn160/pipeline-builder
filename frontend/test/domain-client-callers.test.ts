@@ -19,6 +19,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, it, expect } from '@jest/globals';
+import { at } from './helpers/at';
 
 const ROOT = join(__dirname, '..');
 const DOMAINS = join(ROOT, 'src/lib/api/domains');
@@ -36,8 +37,8 @@ function walk(dir: string, out: string[] = []): string[] {
  *  and exported functions (`export function name(`). */
 function methodsOf(source: string): string[] {
   const names = new Set<string>();
-  for (const m of source.matchAll(/^ {4}(\w+): (?:async )?(?:<[^>]*>)?\(/gm)) names.add(m[1]);
-  for (const m of source.matchAll(/^export (?:async )?function (\w+)/gm)) names.add(m[1]);
+  for (const m of source.matchAll(/^ {4}(\w+): (?:async )?(?:<[^>]*>)?\(/gm)) names.add(at(m, 1));
+  for (const m of source.matchAll(/^export (?:async )?function (\w+)/gm)) names.add(at(m, 1));
   return [...names];
 }
 

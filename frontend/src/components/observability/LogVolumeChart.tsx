@@ -77,7 +77,9 @@ export function LogVolumeChart({ data, loading, error, onSelectBucket }: LogVolu
       </div>
     );
   }
-  if (buckets.length === 0) {
+  const firstBucket = buckets[0];
+  const lastBucket = buckets.at(-1);
+  if (!firstBucket || !lastBucket) {
     return (
       <div className="flex h-24 items-center justify-center rounded border border-dashed border-default text-xs text-fg-muted">
         No log volume in this window
@@ -85,8 +87,8 @@ export function LogVolumeChart({ data, loading, error, onSelectBucket }: LogVolu
     );
   }
 
-  const first = buckets[0].time * 1000;
-  const last = buckets[buckets.length - 1].time * 1000;
+  const first = firstBucket.time * 1000;
+  const last = lastBucket.time * 1000;
 
   return (
     <div>

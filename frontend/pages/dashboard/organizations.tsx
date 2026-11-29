@@ -359,7 +359,7 @@ export default function OrganizationsPage() {
         <SearchInput
           containerClassName="flex-1 min-w-[16rem]"
           placeholder="Search organizations..."
-          value={list.filters.search}
+          value={list.filters.search ?? ''}
           onChange={(v) => list.updateFilter('search', v)}
           aria-label="Search organizations"
         />

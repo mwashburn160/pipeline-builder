@@ -17,6 +17,7 @@ import { describe, it, expect } from '@jest/globals';
 import { NextRequest } from 'next/server';
 import { buildContentSecurityPolicy, generateNonce, requestNonce, NONCE_HEADER, REPORTING_ENDPOINTS } from '../src/lib/csp';
 import { proxy, config } from '../proxy';
+import { at } from './helpers/at';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const nextConfig = require('../next.config.js') as { headers: () => Promise<Array<{ source: string; headers: Array<{ key: string }> }>> };
 
@@ -112,7 +113,7 @@ describe('proxy', () => {
   });
 
   it('skips static assets, API routes and link prefetches', () => {
-    const [{ source, missing }] = config.matcher;
+    const { source, missing } = at(config.matcher, 0);
     const re = new RegExp(`^${source}$`);
     expect(re.test('/dashboard')).toBe(true);
     expect(re.test('/')).toBe(true);

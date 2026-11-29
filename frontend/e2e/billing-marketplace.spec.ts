@@ -84,7 +84,7 @@ test('marketplace register: a stashed ref is linked to the signed-in org', async
   await expect(page.getByText('Team')).toBeVisible();
   await page.getByRole('button', { name: 'Link to Acme' }).click();
   await expect(page).toHaveURL(/\/dashboard\/usage\?tab=billing/);
-  expect(api.calls('POST /api/billing/marketplace/claim')[0].json).toEqual({ registrationRef: 'ref-123' });
+  expect(api.call('POST /api/billing/marketplace/claim').json).toEqual({ registrationRef: 'ref-123' });
   // Claimed exactly once: the dashboard's pending-claim hook finds nothing left.
   await page.waitForLoadState('networkidle');
   expect(api.calls('POST /api/billing/marketplace/claim')).toHaveLength(1);

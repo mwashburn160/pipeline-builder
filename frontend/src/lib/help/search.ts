@@ -132,18 +132,16 @@ function scoreTopic(topic: HelpTopic, terms: readonly string[], first: string): 
     });
   }
 
-  if (!inTitle && !inDescription && sections.length === 0) return null;
-
   // Section-title hits before body hits, otherwise original document order.
   sections.sort((a, b) => (a.where === b.where ? 0 : a.where === 'section' ? -1 : 1));
 
-  const where: MatchField = inTitle
-    ? 'title'
-    : inDescription
-      ? 'description'
-      : sections[0].where;
-
-  const base = inTitle ? 1000 : inDescription ? 500 : sections[0].where === 'section' ? 250 : 100;
+  const best = sections[0];
+  let where: MatchField;
+  let base: number;
+  if (inTitle) { where = 'title'; base = 1000; }
+  else if (inDescription) { where = 'description'; base = 500; }
+  else if (best) { where = best.where; base = best.where === 'section' ? 250 : 100; }
+  else { return null; }
   return {
     topic,
     where,
@@ -159,9 +157,10 @@ function scoreTopic(topic: HelpTopic, terms: readonly string[], first: string): 
  */
 export function searchHelp(topics: readonly HelpTopic[], query: string): HelpSearchResult[] {
   const terms = queryTerms(query);
-  if (terms.length === 0) return [];
+  const [first] = terms;
+  if (first === undefined) return [];
   return topics
-    .map((t) => scoreTopic(t, terms, terms[0]))
+    .map((t) => scoreTopic(t, terms, first))
     .filter((r): r is HelpSearchResult => r !== null)
     .sort((a, b) => b.score - a.score);
 }

@@ -53,7 +53,7 @@ test('create a pipeline through the form builder', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 
   await expect.poll(() => api.calls('POST /api/pipelines').length).toBe(1);
-  const body = api.calls('POST /api/pipelines')[0].json as Record<string, any>;
+  const body = api.call('POST /api/pipelines').json as Record<string, any>;
   expect(body).toMatchObject({ project: 'web', organization: 'acme', pipelineName: 'acme-web-pipeline', visibility: 'org' });
   expect(body.props.synth).toMatchObject({ source: { type: 'github', options: { repo: 'acme/web', branch: 'main' } }, plugin: { name: 'cdk-synth' } });
   expect(body.props.stages[0]).toMatchObject({ stageName: 'Deploy', steps: [{ plugin: { name: 'cdk-deploy' } }] });
@@ -80,10 +80,11 @@ test('a step-up refusal prompts for the password and replays the write', async (
   await stepUp.getByRole('button', { name: 'Confirm' }).click();
 
   await expect.poll(() => api.calls('POST /api/pipelines').length).toBe(2);
-  const [refused, replayed] = api.calls('POST /api/pipelines');
+  const refused = api.call('POST /api/pipelines', 0);
+  const replayed = api.call('POST /api/pipelines', 1);
   expect(refused.headers['x-step-up-token']).toBeUndefined();
   expect(replayed.headers['x-step-up-token']).toBe('su-1');
   expect(replayed.json).toEqual(refused.json);
-  expect(api.calls('POST /api/auth/step-up')[0].json).toMatchObject({ password: 'correct horse battery' });
+  expect(api.call('POST /api/auth/step-up').json).toMatchObject({ password: 'correct horse battery' });
   await expect(stepUp).toBeHidden();
 });

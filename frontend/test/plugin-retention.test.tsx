@@ -26,6 +26,7 @@ import {
   retentionStateLabel, retentionTotalsLines, runAvailability, runOutcome,
 } from '../src/lib/plugin-retention';
 import type { RetentionReport } from '../src/types/plugin-retention';
+import { at, key } from './helpers/at';
 
 jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule());
 
@@ -48,7 +49,7 @@ const fns = {
 };
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (fns as Record<string, (...x: unknown[]) => unknown>)[k](...a) }),
+  default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => key(fns, k)(...a) }),
 }));
 
 const ok = (data: unknown) => Promise.resolve({ success: true, statusCode: 200, data });
@@ -94,11 +95,11 @@ const report = (over: Partial<RetentionReport> = {}): RetentionReport => ({
 
 const ranReport = (): RetentionReport => {
   const r = report({ dryRun: false });
-  const v = r.plugins[0].versions;
-  v[2] = { ...v[2], action: 'deprecated' };
-  v[3] = { ...v[3], action: 'deferred', error: 'later pass' };
-  v[4] = { ...v[4], action: 'failed', error: 'registry timeout' };
-  v[5] = { ...v[5], action: 'reversed' };
+  const v = at(r.plugins, 0).versions;
+  v[2] = { ...at(v, 2), action: 'deprecated' };
+  v[3] = { ...at(v, 3), action: 'deferred', error: 'later pass' };
+  v[4] = { ...at(v, 4), action: 'failed', error: 'registry timeout' };
+  v[5] = { ...at(v, 5), action: 'reversed' };
   r.collected = [
     { name: 'eslint', version: '8.6.0', digest: null, outcome: 'collected' },
     { name: 'eslint', version: '8.5.0', digest: null, outcome: 'held', rule: 'pipeline_reference' },
@@ -140,7 +141,8 @@ describe('retention helpers', () => {
     // A run's batch cap also defers, without the plan's flag.
     expect(deferredCount(ranReport())).toBe(1);
     const capped = ranReport();
-    capped.plugins[0].versions[2] = { ...capped.plugins[0].versions[2], action: 'deferred' };
+    const cappedVersions = at(capped.plugins, 0).versions;
+    cappedVersions[2] = { ...at(cappedVersions, 2), action: 'deferred' };
     expect(deferredCount(capped)).toBe(2);
     expect(retentionTotalsLines(capped).find((l) => l.label === 'Deferred')!.value).toBe('2');
   });
@@ -216,7 +218,8 @@ describe('RetentionPanel', () => {
 
   it('names why a refused plugin was refused', async () => {
     const r = report();
-    r.plugins[0] = { ...r.plugins[0], refusedReason: 'resolution_refresh_incomplete', versions: r.plugins[0].versions.map((v) => (v.state === 'keep' ? v : { ...v, state: 'refused' as const, deferred: undefined })) };
+    const refused = at(r.plugins, 0);
+    r.plugins[0] = { ...refused, refusedReason: 'resolution_refresh_incomplete', versions: refused.versions.map((v) => (v.state === 'keep' ? v : { ...v, state: 'refused' as const, deferred: undefined })) };
     fns.getRetentionPlan.mockImplementation(() => ok(r));
     render(<RetentionPanel holds={holdsAll} can={holdsAll} readOnly={false} />);
     expect((await screen.findByTestId('retention-refused')).textContent).toContain('did not finish');

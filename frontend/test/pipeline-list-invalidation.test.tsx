@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at, key } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
@@ -91,9 +92,9 @@ describe('pipelines catalog', () => {
     render(<PipelinesPage />);
     await screen.findByText('web-pipeline');
 
-    const params = listPipelines.mock.calls[0][0] as Record<string, string>;
-    expect(params.fields.split(',')).toEqual([...PIPELINE_LIST_FIELDS]);
-    expect(params.fields.split(',')).not.toContain('props');
+    const params = at(listPipelines.mock.calls, 0)[0] as Record<string, string>;
+    expect(key(params, 'fields').split(',')).toEqual([...PIPELINE_LIST_FIELDS]);
+    expect(key(params, 'fields').split(',')).not.toContain('props');
   });
 
   it('drops the shared pipeline cache after a delete', async () => {
@@ -121,7 +122,7 @@ describe('pipelines catalog filters', () => {
     expect(screen.queryByLabelText('Filter by keyword')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Filter by project')).toBeInTheDocument();
 
-    const params = listPipelines.mock.calls[0][0] as Record<string, string>;
+    const params = at(listPipelines.mock.calls, 0)[0] as Record<string, string>;
     expect(params).not.toHaveProperty('organization');
     expect(params).not.toHaveProperty('keyword');
   });

@@ -17,6 +17,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { TabBar, tabPanelProps, type TabBarItem } from '../src/components/ui/TabBar';
+import { at } from './helpers/at';
 
 const ITEMS: TabBarItem[] = [
   { id: 'a', label: 'Alpha' },
@@ -50,7 +51,7 @@ describe('TabBar — state tabs', () => {
     render(<Harness />);
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1']);
-    fireEvent.click(tabs[2]);
+    fireEvent.click(at(tabs, 2));
     expect(screen.getAllByRole('tab').map((t) => t.getAttribute('tabindex'))).toEqual(['-1', '-1', '0', '-1']);
   });
 

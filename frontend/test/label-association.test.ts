@@ -17,6 +17,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { at } from './helpers/at';
 
 const ROOT = resolve(__dirname, '..');
 const CONTROL = /<(input|Input|Checkbox|Switch|select|Select|textarea|Textarea|FilterInput|FilterSelect|SearchInput)\b/;
@@ -34,7 +35,7 @@ function unassociatedLabels(): string[] {
   for (const file of [...tsxFiles(join(ROOT, 'src')), ...tsxFiles(join(ROOT, 'pages'))]) {
     const src = readFileSync(file, 'utf8');
     for (const m of src.matchAll(/<label\b([^>]*)>/g)) {
-      if (m[1].includes('htmlFor')) continue;
+      if (at(m, 1).includes('htmlFor')) continue;
       const start = (m.index ?? 0) + m[0].length;
       const inner = src.slice(start, src.indexOf('</label>', start));
       if (CONTROL.test(inner)) continue;

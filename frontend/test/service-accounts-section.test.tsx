@@ -19,6 +19,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ServiceAccountsSection } from '../src/components/settings/ServiceAccountsSection';
@@ -145,7 +146,7 @@ describe('ServiceAccountsSection', () => {
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'reporting-bot' } });
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Pushes DORA events' } });
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Admin' })[0]);
+    fireEvent.click(at(screen.getAllByRole('checkbox', { name: 'Admin' }), 0));
     fireEvent.click(screen.getByRole('button', { name: /create/i }));
 
     // A machine credential is a durable grant — nothing is sent before step-up.

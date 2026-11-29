@@ -9,6 +9,7 @@
  */
 
 import { it, expect, jest } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
@@ -22,7 +23,7 @@ it('drops a result that arrives after the org in scope changed', async () => {
   verifyAuditChain.mockReturnValueOnce(new Promise((r) => { resolveA = r; }));
   const { rerender } = render(<ChainVerifyStrip orgId="org-a" renderOrgRef={(id) => id} />);
   fireEvent.click(screen.getByRole('button', { name: /verify integrity/i }));
-  const signal = (verifyAuditChain.mock.calls[0][1] as { signal: AbortSignal }).signal;
+  const signal = (at(verifyAuditChain.mock.calls, 0)[1] as { signal: AbortSignal }).signal;
 
   rerender(<ChainVerifyStrip orgId="org-b" renderOrgRef={(id) => id} />);
   expect(signal.aborted).toBe(true);

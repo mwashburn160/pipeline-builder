@@ -10,6 +10,7 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { OrgIdpConfigModal } from '../src/components/admin/OrgIdpConfigModal';
+import { at } from './helpers/at';
 
 const getOrgIdpConfig = jest.fn<AnyFn>();
 const listOrgDomains = jest.fn<AnyFn>();
@@ -84,8 +85,8 @@ describe('OrgIdpConfigModal — verified-domain picker', () => {
     fireEvent.click(stepUp);
 
     await waitFor(() => expect(patchOrgIdpConfig).toHaveBeenCalled());
-    expect(patchOrgIdpConfig.mock.calls[0][1].allowedEmailDomains).toEqual(['acme.io', 'acme.dev']);
-    expect(patchOrgIdpConfig.mock.calls[0][2]).toBe('step-up-token');
+    expect(at(patchOrgIdpConfig.mock.calls, 0)[1].allowedEmailDomains).toEqual(['acme.io', 'acme.dev']);
+    expect(at(patchOrgIdpConfig.mock.calls, 0)[2]).toBe('step-up-token');
   });
 });
 

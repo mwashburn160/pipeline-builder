@@ -44,13 +44,13 @@ export function getStepStatuses(
   const allErrors = validateFormState(state);
   const result: Record<number, 'valid' | 'error' | 'untouched'> = {};
 
-  for (let i = 0; i < STEP_PREFIXES.length; i++) {
+  for (const [i, prefixes] of STEP_PREFIXES.entries()) {
     if (!visitedSteps.has(i)) {
       result[i] = 'untouched';
       continue;
     }
     const hasErrors = Object.keys(allErrors).some((key) =>
-      STEP_PREFIXES[i].some((prefix) => key === prefix || key.startsWith(prefix + '.'))
+      prefixes.some((prefix) => key === prefix || key.startsWith(prefix + '.'))
     );
     result[i] = hasErrors ? 'error' : 'valid';
   }

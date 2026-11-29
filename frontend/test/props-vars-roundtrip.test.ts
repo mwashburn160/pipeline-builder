@@ -4,6 +4,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { propsToFormState } from '../src/types/props-parsing';
 import { assembleBuilderProps } from '../src/types/props-assembly';
+import { at } from './helpers/at';
 
 /**
  * Regression coverage for pipeline `vars` editing in the form builder.
@@ -83,10 +84,10 @@ describe('plugin publisher round-trip', () => {
   it('parses and reassembles `publisher` (and omits it for unqualified references)', () => {
     const state = propsToFormState(rawProps);
     expect(state.synth.plugin.publisher).toBe('acme');
-    expect(state.stages[0].steps[0].plugin.publisher).toBe('');
+    expect(at(at(state.stages, 0).steps, 0).plugin.publisher).toBe('');
     const { props } = assembleBuilderProps(state, { skipValidation: true });
     expect((props?.synth as { plugin: unknown }).plugin).toEqual({ publisher: 'acme', name: 'terraform-plan', filter: { version: '^1' } });
-    const step = (props?.stages as Array<{ steps: Array<{ plugin: Record<string, unknown> }> }>)[0].steps[0];
+    const step = at(at(props?.stages as Array<{ steps: Array<{ plugin: Record<string, unknown> }> }>, 0).steps, 0);
     expect(step.plugin).toEqual({ name: 'trivy' });
     expect(step.plugin).not.toHaveProperty('publisher');
   });

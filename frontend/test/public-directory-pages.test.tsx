@@ -40,6 +40,7 @@ import CategoryPage, { getServerSideProps as categoryGssp, type CategoryPageProp
 import PluginPage, { getServerSideProps as pluginGssp, type PluginPageProps } from '../pages/plugins/[publisher]/[name]';
 import { getServerSideProps as sitemapGssp } from '../pages/sitemap.xml';
 import { PUBLIC_CACHE_CONTROL } from '../src/lib/public-directory/server';
+import { at } from './helpers/at';
 
 const fetchMock = jest.fn<AnyFn>();
 const realFetch = global.fetch;
@@ -96,7 +97,7 @@ describe('/plugins getServerSideProps', () => {
     const { c } = ctx({ query: { q: 'trivy', tier: 'official', evil: '1', sort: 'bogus' } });
     const out = await directoryGssp(c);
     expect(out).toMatchObject({ props: { mode: 'results', query: { q: 'trivy', tier: 'official' } } });
-    expect(calls()[0].url).toMatch(/\/api\/public\/plugins\?q=trivy&tier=official&limit=24$/);
+    expect(at(calls(), 0).url).toMatch(/\/api\/public\/plugins\?q=trivy&tier=official&limit=24$/);
     expectNoCredentials();
   });
 
@@ -227,7 +228,7 @@ describe('/plugins/category/[category]', () => {
     fetchMock.mockResolvedValue(jsonResponse(200, searchResult([card()])));
     const { c, res } = ctx({ params: { category: 'security' }, query: { category: 'security', sort: 'name' } });
     expect(await categoryGssp(c)).toMatchObject({ props: { category: 'security', query: { sort: 'name' } } });
-    expect(calls()[0].url).toMatch(/\/api\/public\/plugins\?category=security&sort=name&limit=48$/);
+    expect(at(calls(), 0).url).toMatch(/\/api\/public\/plugins\?category=security&sort=name&limit=48$/);
     expect(res.headers['cache-control']).toBe(PUBLIC_CACHE_CONTROL);
     expectNoCredentials();
   });
@@ -247,7 +248,7 @@ describe('/plugins/[publisher]/[name]', () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { listing: detail() }));
     const { c, res } = ctx({ params: { publisher: 'pipeline-builder', name: 'trivy' }, query: { tab: 'versions' } });
     expect(await pluginGssp(c)).toMatchObject({ props: { tab: 'versions', listing: { name: 'trivy' } } });
-    expect(calls()[0].url).toMatch(/\/api\/public\/plugins\/pipeline-builder\/trivy$/);
+    expect(at(calls(), 0).url).toMatch(/\/api\/public\/plugins\/pipeline-builder\/trivy$/);
     expect(res.headers['cache-control']).toBe(PUBLIC_CACHE_CONTROL);
     expectNoCredentials();
 
@@ -286,7 +287,7 @@ describe('/plugins/[publisher]/[name]', () => {
     expect(screen.getByRole('list', { name: 'Rating distribution' })).toBeInTheDocument();
     // The review list loads in the browser from the anonymous API, credential-free.
     expect(await screen.findByText('No reviews yet.')).toBeInTheDocument();
-    expect(calls()[0].url).toMatch(/\/api\/public\/plugins\/pipeline-builder\/trivy\/reviews\?sort=helpful&limit=10$/);
+    expect(at(calls(), 0).url).toMatch(/\/api\/public\/plugins\/pipeline-builder\/trivy\/reviews\?sort=helpful&limit=10$/);
     expectNoCredentials();
     expect(screen.getByTestId('vendor-disclaimer')).toHaveTextContent('Not affiliated with or endorsed by Trivy.');
     const icon = screen.getByTestId('plugin-icon-vendor');
@@ -382,7 +383,7 @@ describe('/sitemap.xml', () => {
     expect(res.body).toContain('<loc>https://localhost:8443/plugins/pipeline-builder/trivy</loc><lastmod>2026-09-21</lastmod>');
     expect(res.body).toContain('<loc>https://localhost:8443/plugins/acme/snyk</loc>');
     expect(calls()).toHaveLength(1);
-    expect(calls()[0].url).toContain('/api/public/plugins/sitemap');
+    expect(at(calls(), 0).url).toContain('/api/public/plugins/sitemap');
     expectNoCredentials();
   });
 

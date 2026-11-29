@@ -14,6 +14,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import type { ApiCore } from '../src/lib/api/core';
 import { reportingApi } from '../src/lib/api/domains/reporting';
 import { observabilityApi } from '../src/lib/api/domains/observability';
+import { at } from './helpers/at';
 
 function makeCore(payload: unknown = {}) {
   const calls: string[] = [];
@@ -43,8 +44,8 @@ describe('reporting client — includeDescendants on every rollup-aware report',
     const { core, calls } = makeCore();
     const api = reportingApi(core);
     await (api[method] as (p: typeof range) => Promise<unknown>)(range);
-    expect(calls[0].split('?')[0]).toBe(path);
-    expect(queryOf(calls[0]).get('includeDescendants')).toBe('true');
+    expect(at(calls, 0).split('?')[0]).toBe(path);
+    expect(queryOf(at(calls, 0)).get('includeDescendants')).toBe('true');
   });
 });
 
@@ -66,7 +67,7 @@ describe('observability client', () => {
     ];
     await observabilityApi(core).observabilityQueryBatch('6h', queries);
     expect(calls).toEqual(['/api/observability/query/batch']);
-    const init = (core.request as jest.Mock).mock.calls[0][1] as { method: string; body: string };
+    const init = at((core.request as jest.Mock).mock.calls, 0)[1] as { method: string; body: string };
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ range: '6h', queries });
   });
@@ -74,8 +75,8 @@ describe('observability client', () => {
   it('pages the alert-rules list server-side', async () => {
     const { core, calls } = makeCore({ rules: [], pagination: { total: 0, offset: 25, limit: 25, hasMore: false } });
     await observabilityApi(core).listAlertRules({ offset: 25, limit: 25 });
-    expect(calls[0].split('?')[0]).toBe('/api/observability/alert-rules');
-    expect(queryOf(calls[0]).get('offset')).toBe('25');
-    expect(queryOf(calls[0]).get('limit')).toBe('25');
+    expect(at(calls, 0).split('?')[0]).toBe('/api/observability/alert-rules');
+    expect(queryOf(at(calls, 0)).get('offset')).toBe('25');
+    expect(queryOf(at(calls, 0)).get('limit')).toBe('25');
   });
 });

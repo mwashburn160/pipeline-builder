@@ -27,6 +27,7 @@ jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() 
 jest.mock('@/hooks/useOrgHierarchy', () => require('./helpers/pageMocks').orgHierarchyModule());
 
 import EditPipelineModal from '@/components/pipeline/EditPipelineModal';
+import { at } from './helpers/at';
 
 const PROPS = {
   project: 'web',
@@ -119,7 +120,7 @@ describe('EditPipelineModal — round trip', () => {
     await screen.findByRole('button', { name: '+ Add Stage' });
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(apiFn('updatePipeline')).toHaveBeenCalledTimes(1));
-    const body = apiFn('updatePipeline').mock.calls[0][1] as Record<string, any>;
+    const body = at(apiFn('updatePipeline').mock.calls, 0)[1] as Record<string, any>;
     expect(body).toMatchObject({ keywords: ['web', 'api'], isActive: false, isDefault: true, visibility: 'private', ownerId: 'u1', ownerType: 'user' });
     expect(body.props.synth.source.options.branch).toBe('release');
   });
@@ -180,8 +181,8 @@ describe('EditPipelineModal — warnings and failures', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => expect(apiFn('updatePipeline')).toHaveBeenCalledTimes(2));
-    expect(apiFn('updatePipeline').mock.calls[0][1]).toMatchObject({ expectedUpdatedAt: '2026-11-02T00:00:00Z' });
-    expect(apiFn('updatePipeline').mock.calls[1][1]).toMatchObject({ expectedUpdatedAt: '2026-11-05T00:00:00Z' });
+    expect(at(apiFn('updatePipeline').mock.calls, 0)[1]).toMatchObject({ expectedUpdatedAt: '2026-11-02T00:00:00Z' });
+    expect(at(apiFn('updatePipeline').mock.calls, 1)[1]).toMatchObject({ expectedUpdatedAt: '2026-11-05T00:00:00Z' });
   });
 
   it('a refused save shows the error and stays editable', async () => {
@@ -203,7 +204,7 @@ describe('EditPipelineModal — warnings and failures', () => {
     await toLastStep();
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(apiFn('updatePipeline')).toHaveBeenCalledTimes(1));
-    expect(apiFn('updatePipeline').mock.calls[0][1]).toMatchObject({ expectedUpdatedAt: '2026-11-02T00:00:00Z' });
+    expect(at(apiFn('updatePipeline').mock.calls, 0)[1]).toMatchObject({ expectedUpdatedAt: '2026-11-02T00:00:00Z' });
 
     const alert = await screen.findByTestId('concurrency-conflict');
     expect(alert).toHaveTextContent('This was changed by someone else since you opened it. Reload to see the latest.');
@@ -222,7 +223,7 @@ describe('EditPipelineModal — warnings and failures', () => {
     await toLastStep();
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(apiFn('updatePipeline')).toHaveBeenCalledTimes(2));
-    expect(apiFn('updatePipeline').mock.calls[1][1]).toMatchObject({ description: 'Their edit', expectedUpdatedAt: '2026-11-03T00:00:00Z' });
+    expect(at(apiFn('updatePipeline').mock.calls, 1)[1]).toMatchObject({ description: 'Their edit', expectedUpdatedAt: '2026-11-03T00:00:00Z' });
     expect(await screen.findByText('Pipeline updated successfully!')).toBeInTheDocument();
   });
 

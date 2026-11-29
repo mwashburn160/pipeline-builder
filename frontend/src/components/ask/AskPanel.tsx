@@ -247,6 +247,8 @@ export function AskPanel({ onClose }: { onClose: () => void }) {
     );
   }
 
+  const lastMessage = messages.at(-1);
+
   return (
     <SideDrawer
       title={(
@@ -267,8 +269,8 @@ export function AskPanel({ onClose }: { onClose: () => void }) {
         <p className="sr-only" role="status" aria-live="polite">
           {busy
             ? 'Assistant is responding…'
-            : messages.length > 0 && messages[messages.length - 1].role === 'assistant'
-              ? `Assistant replied: ${messages[messages.length - 1].content}`
+            : lastMessage?.role === 'assistant'
+              ? `Assistant replied: ${lastMessage.content}`
               : ''}
         </p>
 

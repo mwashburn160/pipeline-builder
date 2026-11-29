@@ -35,6 +35,16 @@ export function base64UrlDecode(str: string): string {
 }
 
 /**
+ * The parsed claims segment of a JWT. Throws when the token has no payload
+ * segment or it is not base64url JSON — callers decode inside a `try`.
+ */
+export function decodeTokenClaims(token: string): Record<string, unknown> {
+  const segment = token.split('.')[1];
+  if (segment === undefined) throw new Error('token has no payload segment');
+  return JSON.parse(base64UrlDecode(segment));
+}
+
+/**
  * True iff a 401 says the ACCESS TOKEN itself is no good — expired, invalid,
  * missing or revoked (api-core `requireAuth` and platform's auth middleware
  * answer with exactly these codes). Only such a 401 is worth a token refresh

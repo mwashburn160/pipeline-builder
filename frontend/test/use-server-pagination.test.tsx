@@ -14,6 +14,7 @@ import { describe, it, expect, jest } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useServerPagination } from '../src/hooks/useServerPagination';
+import { at } from './helpers/at';
 
 interface Row { id: string; }
 type Filters = { q?: string };
@@ -63,7 +64,7 @@ describe('useServerPagination', () => {
     await waitFor(() => expect(result.current.pagination.offset).toBe(0));
 
     // Verify the last fetch was with offset=0 and new filters
-    const lastCall = fetcher.mock.calls[fetcher.mock.calls.length - 1][0];
+    const lastCall = at(fetcher.mock.calls, -1)[0];
     expect(lastCall.offset).toBe(0);
     expect(lastCall.filters).toEqual({ q: 'b' });
   });
@@ -82,7 +83,7 @@ describe('useServerPagination', () => {
     rerender({ filters: { q: 'b' } });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher.mock.calls[0]![0]).toMatchObject({ offset: 0, filters: { q: 'b' } });
+    expect(at(fetcher.mock.calls, 0)![0]).toMatchObject({ offset: 0, filters: { q: 'b' } });
   });
 
   it('setOffset triggers a re-fetch with the new offset', async () => {

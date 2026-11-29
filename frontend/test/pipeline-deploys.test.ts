@@ -24,6 +24,7 @@ import {
   purgeDeployInProgressCopy, purgeResultCopy,
 } from '../src/lib/pipeline-deploys';
 import { RUNNER_ERROR_COPY } from '../src/lib/pipeline-runners';
+import { key } from './helpers/at';
 
 describe('deploy copy is exhaustive', () => {
   it('every deploy result code has a title, a body and at least one next step', () => {
@@ -60,7 +61,7 @@ describe('deployFailureCopy', () => {
 
   it('a runner catalog code reads the runner copy, with the class next step', () => {
     const c = deployFailureCopy('DEPLOY_NOT_ENABLED', 'account_setup');
-    expect(c.title).toBe(RUNNER_ERROR_COPY.DEPLOY_NOT_ENABLED.title);
+    expect(c.title).toBe(key(RUNNER_ERROR_COPY, 'DEPLOY_NOT_ENABLED').title);
     expect(c.nextSteps).toContain(DEPLOY_FAILURE_CLASS_COPY.account_setup.nextStep);
   });
 
@@ -116,8 +117,8 @@ describe('the runner catalog\'s deploy codes', () => {
       const c = RUNNER_ERROR_COPY[code];
       expect({ code, ok: !!c && c.body.length > 40 }).toEqual({ code, ok: true });
     }
-    expect(RUNNER_ERROR_COPY.RUNNER_DEPLOY_UNSUPPORTED.body).toContain(DEPLOY_SETUP_COMMAND);
-    expect(RUNNER_ERROR_COPY.DEPLOY_NOT_ENABLED.body).toContain(DEPLOY_SETUP_COMMAND);
+    expect(key(RUNNER_ERROR_COPY, 'RUNNER_DEPLOY_UNSUPPORTED').body).toContain(DEPLOY_SETUP_COMMAND);
+    expect(key(RUNNER_ERROR_COPY, 'DEPLOY_NOT_ENABLED').body).toContain(DEPLOY_SETUP_COMMAND);
   });
 });
 

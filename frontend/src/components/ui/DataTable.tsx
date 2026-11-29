@@ -235,12 +235,13 @@ export function DataTable<T>({
             <button
               type="button"
               onClick={() => setShowColumnMenu((prev) => !prev)}
-              aria-label="Toggle column visibility"
+              // Named by its visible text ("Columns", plus the hidden count):
+              // an aria-label without that word broke WCAG 2.5.3 Label in Name.
               aria-haspopup="menu"
               aria-expanded={showColumnMenu}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:text-fg rounded-lg hover:bg-surface-muted transition-colors"
             >
-              <Columns3 className="w-3.5 h-3.5" />
+              <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
               Columns
               {hiddenColumns.size > 0 && (
                 <span className="inline-flex items-center justify-center w-4 h-4 text-2xs font-bold rounded-full bg-brand-solid text-white">

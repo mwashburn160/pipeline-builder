@@ -15,6 +15,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PublishQueuePanel } from '../src/components/ecosystem/PublishQueuePanel';
 import { triggerBlobDownload } from '../src/lib/download';
+import { key } from './helpers/at';
 
 jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule());
 jest.mock('@/lib/download', () => ({ __esModule: true, triggerBlobDownload: jest.fn() }));
@@ -31,7 +32,7 @@ const api = {
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: new Proxy({}, {
-    get: (_t, key: string) => (...a: unknown[]) => (api as Record<string, AnyFn>)[key](...a),
+    get: (_t, name: string) => (...a: unknown[]) => key(api, name)(...a),
   }),
 }));
 

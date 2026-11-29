@@ -24,6 +24,7 @@ jest.mock('../src/components/reports/DoraParts', () => {
 import { DoraReport } from '../src/components/reports/DoraReport';
 import type { ExecutionCountRow } from '../src/types';
 import type { DoraMetrics } from '../src/lib/api/domains/reporting';
+import { at } from './helpers/at';
 
 const execRow: ExecutionCountRow = {
   id: 'p1', project: 'Proj', organization: 'org-1', pipeline_name: 'Pipe One',
@@ -144,7 +145,7 @@ describe('DoraReport — performance bands', () => {
   it('shows the server-scored band on the deployment-frequency and MTTR cards too', () => {
     // The server scores all four metrics; the client type dropped `level` from
     // deployment frequency and MTTR, so only two cards ever showed a band.
-    const env = doraWithData.environments[0];
+    const env = at(doraWithData.environments, 0);
     render(
       <DoraReport
         {...baseProps}

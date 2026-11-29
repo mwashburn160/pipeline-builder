@@ -34,6 +34,7 @@ jest.mock('@/lib/api', () => ({
 }));
 
 import PluginsPage from '../pages/dashboard/plugins';
+import { at } from './helpers/at';
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -60,7 +61,7 @@ it('first run and filtered-empty are distinct, and a quick filter is not counted
   // The Filters toggle carries no count badge for a quick filter.
   expect(screen.getByRole('button', { name: /^filters$/i })).toBeInTheDocument();
 
-  fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+  fireEvent.click(at(screen.getAllByRole('button', { name: 'Clear filters' }), 0));
   expect(await screen.findByText('No plugins yet')).toBeInTheDocument();
   expect(screen.getByLabelText('Filter by category')).toHaveValue('all');
 });

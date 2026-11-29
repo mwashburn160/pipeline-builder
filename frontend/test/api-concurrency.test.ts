@@ -16,6 +16,7 @@ import { pipelinesApi } from '@/lib/api/domains/pipelines';
 import { pluginsApi } from '@/lib/api/domains/plugins';
 import { ApiError } from '@/lib/api/errors';
 import { CONCURRENCY_CONFLICT_MESSAGE, expectedUpdatedAtOf, isConcurrencyConflict } from '@/lib/api/concurrency';
+import { at } from './helpers/at';
 
 type Call = { path: string; init?: RequestInit };
 
@@ -42,15 +43,15 @@ describe('update methods carry expectedUpdatedAt', () => {
   it.each(UPDATES)('$name forwards it in the PUT body', async ({ path, call }) => {
     const { core, calls } = fakeCore();
     await call(core, { expectedUpdatedAt: AT });
-    expect(calls[0].path).toBe(path);
-    expect(calls[0].init?.method).toBe('PUT');
-    expect(JSON.parse(String(calls[0].init?.body))).toMatchObject({ expectedUpdatedAt: AT });
+    expect(at(calls, 0).path).toBe(path);
+    expect(at(calls, 0).init?.method).toBe('PUT');
+    expect(JSON.parse(String(at(calls, 0).init?.body))).toMatchObject({ expectedUpdatedAt: AT });
   });
 
   it.each(UPDATES)('$name omits it when the caller does (last write wins)', async ({ call }) => {
     const { core, calls } = fakeCore();
     await call(core, {});
-    expect(JSON.parse(String(calls[0].init?.body))).not.toHaveProperty('expectedUpdatedAt');
+    expect(JSON.parse(String(at(calls, 0).init?.body))).not.toHaveProperty('expectedUpdatedAt');
   });
 
   it('getComplianceRule reads one rule by id (the rule editor\'s reload after a conflict)', async () => {

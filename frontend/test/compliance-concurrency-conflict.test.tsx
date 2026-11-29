@@ -18,6 +18,7 @@ import PolicyManager from '@/components/compliance/PolicyManager';
 import { ApiError } from '@/lib/api/errors';
 import { CONCURRENCY_CONFLICT_MESSAGE } from '@/lib/api/concurrency';
 import type { ComplianceRule, CompliancePolicy } from '@/types/compliance';
+import { at, key } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/RecentlyDeletedPanel', () => ({ __esModule: true, RecentlyDeletedPanel: () => null }));
@@ -35,7 +36,7 @@ const api = {
 };
 jest.mock('@/lib/api', () => ({
   __esModule: true,
-  default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (api as Record<string, AnyFn>)[k](...a) }),
+  default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => key(api as Record<string, AnyFn>, k)(...a) }),
 }));
 
 const conflict = () => new ApiError('The record was modified by someone else.', 412, 'PRECONDITION_FAILED', {
@@ -66,7 +67,7 @@ describe('RuleEditor', () => {
     fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'My stale name' } });
     fireEvent.click(screen.getByRole('button', { name: 'Update Rule' }));
     await waitFor(() => expect(api.updateComplianceRule).toHaveBeenCalledTimes(1));
-    expect(api.updateComplianceRule.mock.calls[0]).toEqual(['r1', expect.objectContaining({ expectedUpdatedAt: '2026-01-01T00:00:00.000Z' })]);
+    expect(at(api.updateComplianceRule.mock.calls, 0)).toEqual(['r1', expect.objectContaining({ expectedUpdatedAt: '2026-01-01T00:00:00.000Z' })]);
 
     expect(await screen.findByTestId('concurrency-conflict')).toHaveTextContent(CONCURRENCY_CONFLICT_MESSAGE);
     expect(screen.queryByText('The record was modified by someone else.')).toBeNull();
@@ -82,7 +83,7 @@ describe('RuleEditor', () => {
     api.updateComplianceRule.mockResolvedValueOnce({ success: true, data: { rule: LATEST } });
     fireEvent.click(screen.getByRole('button', { name: 'Update Rule' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(LATEST));
-    expect(api.updateComplianceRule.mock.calls[1][1]).toMatchObject({ name: 'Their name', expectedUpdatedAt: '2026-01-02T00:00:00.000Z' });
+    expect(at(api.updateComplianceRule.mock.calls, 1)[1]).toMatchObject({ name: 'Their name', expectedUpdatedAt: '2026-01-02T00:00:00.000Z' });
   });
 
   it('a failed reload keeps the conflict and says why', async () => {
@@ -141,7 +142,7 @@ describe('PolicyManager', () => {
     api.updateCompliancePolicy.mockResolvedValueOnce({ success: true, data: { policy: LATEST } });
     fireEvent.click(screen.getByRole('button', { name: 'Update Policy' }));
     await waitFor(() => expect(api.updateCompliancePolicy).toHaveBeenCalledTimes(2));
-    expect(api.updateCompliancePolicy.mock.calls[1][1]).toMatchObject({ expectedUpdatedAt: '2026-01-02T00:00:00.000Z' });
+    expect(at(api.updateCompliancePolicy.mock.calls, 1)[1]).toMatchObject({ expectedUpdatedAt: '2026-01-02T00:00:00.000Z' });
   });
 
   it('the row toggle is conditional on the row shown', async () => {

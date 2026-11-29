@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, jest } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import type { ApiCore } from '../src/lib/api/core';
 import { reportingApi, type DoraMetrics, type DoraTrendPoint } from '../src/lib/api/domains/reporting';
@@ -29,7 +30,7 @@ describe('getDora', () => {
     const { api, calls } = makeApi({ dora: null });
     await api.getDora({ from: '2026-01-01', to: '2026-01-31', includeDescendants: true });
     expect(calls).toHaveLength(1);
-    const [path, query] = calls[0].split('?');
+    const [path, query] = at(calls, 0).split('?');
     expect(path).toBe('/api/reports/execution/dora');
     const params = new URLSearchParams(query);
     expect(params.get('from')).toBe('2026-01-01');
@@ -55,7 +56,7 @@ describe('getDora', () => {
     };
     const { api, calls } = makeApi({ dora });
     const result = await api.getDora();
-    expect(calls[0]).toBe('/api/reports/execution/dora');
+    expect(at(calls, 0)).toBe('/api/reports/execution/dora');
     expect(result).toEqual(dora);
   });
 });
@@ -78,7 +79,7 @@ describe('markDeploymentOutcome', () => {
       environment: 'production',
     });
     // executionId is URL-encoded into the path.
-    expect(calls[0]).toBe('/api/reports/deployments/exec-1%2F2/outcome');
+    expect(at(calls, 0)).toBe('/api/reports/deployments/exec-1%2F2/outcome');
     expect(captured?.method).toBe('POST');
     expect(JSON.parse(captured?.body ?? '{}')).toEqual({
       outcome: 'failed',
@@ -97,7 +98,7 @@ describe('getDoraTrend', () => {
     const { api, calls } = makeApi({ trend });
     const result = await api.getDoraTrend({ interval: 'week', from: '2026-01-01', to: '2026-01-31', includeDescendants: true, tz: 'America/Chicago', weekStart: 'sunday' });
     expect(calls).toHaveLength(1);
-    const [path, query] = calls[0].split('?');
+    const [path, query] = at(calls, 0).split('?');
     expect(path).toBe('/api/reports/execution/dora/trend');
     const params = new URLSearchParams(query);
     expect(params.get('interval')).toBe('week');

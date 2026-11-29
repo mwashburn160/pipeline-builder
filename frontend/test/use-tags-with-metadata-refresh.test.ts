@@ -12,6 +12,7 @@ import { it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useTagsWithMetadata } from '../src/hooks/useTagsWithMetadata';
+import { key } from './helpers/at';
 
 const getImageManifest = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
@@ -38,7 +39,7 @@ it('a same-repo refresh keeps existing rows until each new read lands', async ()
   let tags = ['v1', 'v2'];
   const { result, rerender } = renderHook(({ r, t }) => useTagsWithMetadata(r, t), { initialProps: { r: 'app', t: tags } });
   await waitFor(() => expect(pending.v1 && pending.v2).toBeTruthy());
-  await act(async () => { pending.v1(manifest('sha256:111')); pending.v2(manifest('sha256:222')); });
+  await act(async () => { key(pending, 'v1')(manifest('sha256:111')); key(pending, 'v2')(manifest('sha256:222')); });
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.metadata.get('v2')?.digest).toBe('sha256:222');
 
@@ -47,7 +48,7 @@ it('a same-repo refresh keeps existing rows until each new read lands', async ()
   tags = ['v1', 'v2'];
   rerender({ r: 'app', t: tags });
   await waitFor(() => expect(pending.v1).toBeTruthy());
-  await act(async () => { pending.v1(manifest('sha256:aaa')); });
+  await act(async () => { key(pending, 'v1')(manifest('sha256:aaa')); });
 
   // v1 updated; v2 still shows its previous metadata — no blank row.
   expect(result.current.metadata.get('v1')?.digest).toBe('sha256:aaa');
@@ -57,7 +58,7 @@ it('a same-repo refresh keeps existing rows until each new read lands', async ()
 it('drops tags no longer listed, and a different repo starts clean', async () => {
   const { result, rerender } = renderHook(({ r, t }) => useTagsWithMetadata(r, t), { initialProps: { r: 'app', t: ['v1', 'v2'] } });
   await waitFor(() => expect(pending.v1 && pending.v2).toBeTruthy());
-  await act(async () => { pending.v1(manifest('sha256:111')); pending.v2(manifest('sha256:222')); });
+  await act(async () => { key(pending, 'v1')(manifest('sha256:111')); key(pending, 'v2')(manifest('sha256:222')); });
   await waitFor(() => expect(result.current.metadata.size).toBe(2));
 
   rerender({ r: 'app', t: ['v1'] });

@@ -248,11 +248,12 @@ interface ExportButtonProps {
 
 export function ExportCSVButton({ data, filename }: ExportButtonProps) {
   const handleExport = () => {
-    if (data.length === 0) return;
+    const [first] = data;
+    if (!first) return;
     // Delegate to the shared serializer — it owns the formula-injection defense,
     // newline/quote escaping (this inline copy missed `\n`), header quoting, and
     // the DOM-attached anchor (Firefox needs it) in ONE place.
-    downloadCsv(data, Object.keys(data[0]), filename);
+    downloadCsv(data, Object.keys(first), filename);
   };
 
   return (

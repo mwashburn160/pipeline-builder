@@ -52,9 +52,9 @@ function packNoun(name: string): string {
  * multi-dimension grant (no single unit to show) or a fractional step.
  */
 function packUnit(bundle: Bundle): { unit: string; step: number } | null {
-  const entries = Object.entries(bundle.grants ?? {});
-  if (entries.length !== 1) return null;
-  const [dimension, amount] = entries[0];
+  const [entry, ...others] = Object.entries(bundle.grants ?? {});
+  if (!entry || others.length > 0) return null;
+  const [dimension, amount] = entry;
   const spec = quotaPackUnit(dimension);
   if (!spec || typeof amount !== 'number') return null;
   const step = amount / spec.per;

@@ -7,6 +7,7 @@
  * step-up save of only the changed fields), the approvals tab and the catalog.
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { POLICY, catalogEntry, installView, officialEntry } from './helpers/pluginInstallFixtures';
@@ -312,10 +313,10 @@ describe('ApprovalsTab', () => {
     render(<ApprovalsTab />);
     const rows = await screen.findAllByTestId('approval-row');
     expect(api.listPluginInstalls).toHaveBeenCalledWith({ status: 'pending_approval' }, expect.anything());
-    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Approve' }));
+    fireEvent.click(within(at(rows, 0)).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(api.approvePluginInstall).toHaveBeenCalledWith('i1'));
 
-    fireEvent.click(within(rows[1]).getByRole('button', { name: 'Deny' }));
+    fireEvent.click(within(at(rows, 1)).getByRole('button', { name: 'Deny' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'unvetted' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Deny' }));
@@ -367,10 +368,10 @@ describe('CatalogTab and InstallsTab', () => {
     render(<CatalogTab canInstall usage={{ trivy: 2, 'acme/terraform-plan': 1 }} initialQuery="t" />);
     const cards = await screen.findAllByTestId('catalog-card');
     expect(cards).toHaveLength(2);
-    expect(cards[0]).toHaveTextContent('Reference: trivy');
-    expect(cards[0]).toHaveTextContent('used by 2 pipelines');
-    expect(cards[1]).toHaveTextContent('Reference: acme/terraform-plan');
-    expect(cards[1].querySelector('[data-tier="verified"]')).not.toBeNull();
+    expect(at(cards, 0)).toHaveTextContent('Reference: trivy');
+    expect(at(cards, 0)).toHaveTextContent('used by 2 pipelines');
+    expect(at(cards, 1)).toHaveTextContent('Reference: acme/terraform-plan');
+    expect(at(cards, 1).querySelector('[data-tier="verified"]')).not.toBeNull();
     expect(api.getPluginCatalog).toHaveBeenCalledWith({ q: 't', category: undefined, installed: undefined, limit: 200 }, expect.anything());
 
     fireEvent.change(screen.getByLabelText('Catalog category'), { target: { value: 'security' } });
@@ -385,11 +386,11 @@ describe('CatalogTab and InstallsTab', () => {
     ] }));
     render(<CatalogTab canInstall usage={{}} />);
     const cards = await screen.findAllByTestId('catalog-card');
-    const stats = within(cards[0]).getByTestId('catalog-stats');
+    const stats = within(at(cards, 0)).getByTestId('catalog-stats');
     expect(stats).toHaveTextContent('4.3 out of 5 (27 ratings)');
     expect(stats).toHaveTextContent('1.5k installs');
     // Unrated and never installed: no stats row at all.
-    expect(within(cards[1]).queryByTestId('catalog-stats')).toBeNull();
+    expect(within(at(cards, 1)).queryByTestId('catalog-stats')).toBeNull();
   });
 
   it('installs tab asks for implicit Official installs on demand', async () => {

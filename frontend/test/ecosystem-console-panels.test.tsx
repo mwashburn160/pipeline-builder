@@ -26,6 +26,7 @@ import { ListingStatePanel } from '../src/components/ecosystem/ListingStatePanel
 import { ReservedNamesPanel } from '../src/components/ecosystem/ReservedNamesPanel';
 import { pageToast } from './helpers/pageMocks';
 import { ApiError } from '../src/lib/api/errors';
+import { key } from './helpers/at';
 
 jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule());
 // The console's tab lives in the query string (`useUrlTab`), so it needs a router.
@@ -75,7 +76,7 @@ const api = {
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: new Proxy({}, {
-    get: (_t, key: string) => (...a: unknown[]) => (api as Record<string, AnyFn>)[key](...a),
+    get: (_t, k: string) => (...a: unknown[]) => key(api as Record<string, AnyFn>, k)(...a),
   }),
 }));
 

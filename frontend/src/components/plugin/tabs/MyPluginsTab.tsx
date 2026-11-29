@@ -78,7 +78,7 @@ export function MyPluginsTab({
           inline header would defeat both. */}
       <FilterBar
         sticky
-        searchValue={mine.list.filters.name}
+        searchValue={mine.list.filters.name ?? ''}
         onSearchChange={(v) => mine.list.updateFilter('name', v)}
         searchPlaceholder="Search plugins... (press /)"
         showAdvanced={showAdvanced}

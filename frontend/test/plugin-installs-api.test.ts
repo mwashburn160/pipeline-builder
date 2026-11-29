@@ -9,6 +9,7 @@ import { describe, it, expect, jest } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import type { ApiCore } from '../src/lib/api/core';
 import { pluginInstallsApi } from '../src/lib/api/domains/plugin-installs';
+import { at } from './helpers/at';
 
 function fakeCore() {
   const calls: Array<{ path: string; init: RequestInit }> = [];
@@ -32,9 +33,9 @@ describe('plugin installs API', () => {
     const { api, calls } = fakeCore();
     await api.getPluginCatalog();
     await api.getPluginCatalog({ q: 'tf plan', category: 'deploy', installed: false });
-    expect(calls[0].path).toBe('/api/plugins/catalog');
-    expect(calls[1].path).toBe('/api/plugins/catalog?q=tf+plan&category=deploy&installed=false');
-    expect(calls[1].init.method).toBeUndefined();
+    expect(at(calls, 0).path).toBe('/api/plugins/catalog');
+    expect(at(calls, 1).path).toBe('/api/plugins/catalog?q=tf+plan&category=deploy&installed=false');
+    expect(at(calls, 1).init.method).toBeUndefined();
   });
 
   it('drains every catalog page for the pipeline editor', async () => {
@@ -64,22 +65,22 @@ describe('plugin installs API', () => {
       ['POST', '/api/plugins/installs/i1/change-requests/approve'],
       ['POST', '/api/plugins/installs/i1/change-requests/reject'],
     ]);
-    expect(body(calls[0].init)).toEqual({ version: '2.0.0', note: 'n' });
-    expect(body(calls[3].init)).toEqual({ reason: 'no' });
+    expect(body(at(calls, 0).init)).toEqual({ version: '2.0.0', note: 'n' });
+    expect(body(at(calls, 3).init)).toEqual({ reason: 'no' });
   });
 
   it('reads a listing install state with encoded segments', async () => {
     const { api, calls } = fakeCore();
     await api.getListingInstallState('acme co', 'tf/plan');
-    expect(calls[0].path).toBe('/api/plugins/listings/acme%20co/tf%2Fplan/install-state');
+    expect(at(calls, 0).path).toBe('/api/plugins/listings/acme%20co/tf%2Fplan/install-state');
   });
 
   it('lists installs, optionally with the implicit Official ones', async () => {
     const { api, calls } = fakeCore();
     await api.listPluginInstalls();
     await api.listPluginInstalls({ status: 'pending_approval', implicit: true });
-    expect(calls[0].path).toBe('/api/plugins/installs');
-    expect(calls[1].path).toBe('/api/plugins/installs?status=pending_approval&implicit=true');
+    expect(at(calls, 0).path).toBe('/api/plugins/installs');
+    expect(at(calls, 1).path).toBe('/api/plugins/installs?status=pending_approval&implicit=true');
   });
 
   it('creates, updates, deletes, approves and denies installs', async () => {
@@ -92,28 +93,28 @@ describe('plugin installs API', () => {
     await api.denyPluginInstall('i2');
 
     expect(calls[0]).toMatchObject({ path: '/api/plugins/installs', init: { method: 'POST' } });
-    expect(body(calls[0].init)).toEqual({ publisher: 'acme', name: 'terraform-plan', versionPolicy: 'pinned', version: '1.0.0' });
+    expect(body(at(calls, 0).init)).toEqual({ publisher: 'acme', name: 'terraform-plan', versionPolicy: 'pinned', version: '1.0.0' });
     expect(calls[1]).toMatchObject({ path: '/api/plugins/installs/i%201', init: { method: 'PATCH' } });
-    expect(body(calls[1].init)).toEqual({ version: '2.0.0' });
+    expect(body(at(calls, 1).init)).toEqual({ version: '2.0.0' });
     expect(calls[2]).toMatchObject({ path: '/api/plugins/installs/i1', init: { method: 'DELETE' } });
     expect(calls[3]).toMatchObject({ path: '/api/plugins/installs/i1/approve', init: { method: 'POST' } });
     expect(calls[4]).toMatchObject({ path: '/api/plugins/installs/i1/deny', init: { method: 'POST' } });
-    expect(body(calls[4].init)).toEqual({ reason: 'not vetted' });
-    expect(body(calls[5].init)).toEqual({});
+    expect(body(at(calls, 4).init)).toEqual({ reason: 'not vetted' });
+    expect(body(at(calls, 5).init)).toEqual({});
   });
 
   it('reads the policy and saves a partial policy with the step-up token', async () => {
     const { api, calls } = fakeCore();
     await api.getInstallPolicy();
     await api.updateInstallPolicy({ blockOnAdvisory: 'high' }, 'tok');
-    expect(calls[0].path).toBe('/api/plugins/install-policy');
+    expect(at(calls, 0).path).toBe('/api/plugins/install-policy');
     expect(calls[1]).toMatchObject({ path: '/api/plugins/install-policy', init: { method: 'PUT', headers: { 'X-Step-Up-Token': 'tok' } } });
-    expect(body(calls[1].init)).toEqual({ blockOnAdvisory: 'high' });
+    expect(body(at(calls, 1).init)).toEqual({ blockOnAdvisory: 'high' });
   });
 
   it('reads the shadowing report', async () => {
     const { api, calls } = fakeCore();
     await api.getPluginShadowing();
-    expect(calls[0].path).toBe('/api/plugins/shadowing');
+    expect(at(calls, 0).path).toBe('/api/plugins/shadowing');
   });
 });

@@ -14,6 +14,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import EditPluginModal from '../src/components/plugin/EditPluginModal';
 import type { PluginSummary } from '../src/lib/api/domains/plugins';
 import { ApiError } from '../src/lib/api/errors';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useOrgHierarchy', () => ({
   __esModule: true,
@@ -65,7 +66,7 @@ function renderModal() {
   return { onClose };
 }
 
-const sent = () => updatePlugin.mock.calls[0][1] as Record<string, unknown>;
+const sent = () => at(updatePlugin.mock.calls, 0)[1] as Record<string, unknown>;
 
 describe('EditPluginModal — catalog details only', () => {
   it('offers no execution-contract inputs and explains why', async () => {
@@ -168,7 +169,7 @@ describe('EditPluginModal — concurrent edit (412)', () => {
     fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'Rebased edit' } });
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await waitFor(() => expect(updatePlugin).toHaveBeenCalledTimes(2));
-    expect(updatePlugin.mock.calls[1][1]).toMatchObject({ summary: 'Rebased edit', expectedUpdatedAt: '2026-09-02T00:00:00Z' });
+    expect(at(updatePlugin.mock.calls, 1)[1]).toMatchObject({ summary: 'Rebased edit', expectedUpdatedAt: '2026-09-02T00:00:00Z' });
   });
 });
 

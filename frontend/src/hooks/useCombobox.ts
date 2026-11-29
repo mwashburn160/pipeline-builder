@@ -10,8 +10,8 @@ import { useState, useRef, useEffect, useCallback, useId } from 'react';
  * accessibility — keyboard navigation (↑/↓/Home/End/Enter/Escape) with a tracked
  * `activeIndex`, plus WAI-ARIA combobox/listbox/option wiring helpers.
  *
- * The option list lives in the consumer, so `handleKeyDown(e, optionCount,
- * onSelect)` takes the current option count + a select-by-index callback. Every
+ * The option list lives in the consumer, so `handleKeyDown(e, options,
+ * onSelect)` takes the current options + a callback for the highlighted one. Every
  * combobox is expected to wire this + `inputAriaProps` + the listbox/option
  * roles so the whole app's typeaheads are keyboard + screen-reader operable.
  */
@@ -46,7 +46,8 @@ export function useCombobox(onChange: (value: string) => void) {
   );
 
   const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent, optionCount: number, onSelect: (index: number) => void) => {
+    <T,>(e: React.KeyboardEvent, options: readonly T[], onSelect: (option: T) => void) => {
+      const optionCount = options.length;
       if (e.key === 'Escape') {
         setOpen(false);
         setActiveIndex(-1);
@@ -69,12 +70,14 @@ export function useCombobox(onChange: (value: string) => void) {
         case 'End':
           if (open) { e.preventDefault(); setActiveIndex(optionCount - 1); }
           break;
-        case 'Enter':
-          if (open && activeIndex >= 0 && activeIndex < optionCount) {
+        case 'Enter': {
+          const option = activeIndex >= 0 ? options[activeIndex] : undefined;
+          if (open && option !== undefined) {
             e.preventDefault();
-            onSelect?.(activeIndex);
+            onSelect(option);
           }
           break;
+        }
       }
     },
     [open, activeIndex],

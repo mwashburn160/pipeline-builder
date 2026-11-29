@@ -1,4 +1,4 @@
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { ModalPortal } from './ModalPortal';
 import { useDialogBehavior } from '@/hooks/useDialogBehavior';
@@ -10,7 +10,7 @@ interface SideDrawerProps {
   subtitle?: ReactNode;
   onClose: () => void;
   children: ReactNode;
-  /** Accessible name for the dialog. */
+  /** Accessible name for the dialog. Without it the dialog is named by `title`. */
   ariaLabel?: string;
 }
 
@@ -25,7 +25,8 @@ interface SideDrawerProps {
  */
 export function SideDrawer({ title, subtitle, onClose, children, ariaLabel }: SideDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
 
   // Escape / Tab trap / focus-in / focus-restore / scroll-lock (shared hook).
   useDialogBehavior({ panelRef, onClose, initialFocusRef: closeRef });
@@ -34,20 +35,21 @@ export function SideDrawer({ title, subtitle, onClose, children, ariaLabel }: Si
     <ModalPortal>
       <div className="fixed inset-0 z-40" role="presentation" onClick={onClose}>
         <div className="absolute inset-0 bg-black/30" />
+        {/* A <div>: `dialog` is not an allowed role on <aside> (a complementary landmark). */}
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- stopPropagation only, see onClick */}
-        <aside
+        <div
           ref={panelRef}
           className="absolute top-0 right-0 h-full w-full max-w-2xl bg-surface shadow-2xl flex flex-col"
           role="dialog"
           aria-modal="true"
-          aria-label={ariaLabel}
+          {...(ariaLabel ? { 'aria-label': ariaLabel } : { 'aria-labelledby': titleId })}
           // Not an interaction: keeps a click inside the drawer from reaching
           // the backdrop's close handler (Escape closes via useDialogBehavior).
           onClick={(e) => e.stopPropagation()}
         >
           <div className="px-5 py-4 border-b border-default flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-mono text-fg break-all">{title}</h2>
+              <h2 id={titleId} className="text-sm font-mono text-fg break-all">{title}</h2>
               {subtitle && <div className="mt-1 text-xs text-fg-muted flex items-center gap-2 flex-wrap">{subtitle}</div>}
             </div>
             <button
@@ -60,7 +62,7 @@ export function SideDrawer({ title, subtitle, onClose, children, ariaLabel }: Si
             </button>
           </div>
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">{children}</div>
-        </aside>
+        </div>
       </div>
     </ModalPortal>
   );

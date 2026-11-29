@@ -44,8 +44,8 @@ const typeSubpaths = Object.entries(apiCore.exports ?? {})
   .flatMap(([key, target]) => {
     const dflt = (target as { default?: string } | string | undefined);
     const file = typeof dflt === 'object' && dflt ? dflt.default : undefined;
-    const m = /^\.\/lib\/types\/([A-Za-z0-9-]+)\.js$/.exec(file ?? '');
-    return m && key === `./${m[1]}` ? [m[1]] : [];
+    const name = /^\.\/lib\/types\/([A-Za-z0-9-]+)\.js$/.exec(file ?? '')?.[1];
+    return name !== undefined && key === `./${name}` ? [name] : [];
   })
   .sort();
 

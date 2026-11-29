@@ -21,22 +21,26 @@ export function diffLines(previous: string | null, current: string | null): Diff
   if (a.length > MAX_LINES || b.length > MAX_LINES) {
     return [...a.map((text) => ({ op: 'del' as const, text })), ...b.map((text) => ({ op: 'add' as const, text }))];
   }
-  // lcs[i][j] = LCS length of a[i..] and b[j..].
-  const lcs: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  // lcs(i, j) = LCS length of a[i..] and b[j..]; an empty suffix (either
+  // index at its end) has none, which is what a read past the table gives.
+  const width = b.length + 1;
+  const table = new Array<number>((a.length + 1) * width).fill(0);
+  const lcs = (i: number, j: number): number => table[i * width + j] ?? 0;
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
-      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      table[i * width + j] = a[i] === b[j] ? lcs(i + 1, j + 1) + 1 : Math.max(lcs(i + 1, j), lcs(i, j + 1));
     }
   }
   const out: DiffLine[] = [];
   let i = 0;
   let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { out.push({ op: 'same', text: a[i] }); i += 1; j += 1; }
-    else if (lcs[i + 1][j] >= lcs[i][j + 1]) { out.push({ op: 'del', text: a[i] }); i += 1; }
-    else { out.push({ op: 'add', text: b[j] }); j += 1; }
+  for (;;) {
+    const del = a[i];
+    const add = b[j];
+    if (del !== undefined && add !== undefined && del === add) { out.push({ op: 'same', text: del }); i += 1; j += 1; }
+    else if (del !== undefined && (add === undefined || lcs(i + 1, j) >= lcs(i, j + 1))) { out.push({ op: 'del', text: del }); i += 1; }
+    else if (add !== undefined) { out.push({ op: 'add', text: add }); j += 1; }
+    else { break; }
   }
-  while (i < a.length) { out.push({ op: 'del', text: a[i] }); i += 1; }
-  while (j < b.length) { out.push({ op: 'add', text: b[j] }); j += 1; }
   return out;
 }

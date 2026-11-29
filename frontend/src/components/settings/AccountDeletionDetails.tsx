@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { AccountDeletionPlan } from '@/lib/api/domains/auth';
+import { soleEntry } from '@/lib/arrays';
 
 type Blocker = AccountDeletionPlan['blockedBy'][number];
 
@@ -20,8 +21,9 @@ export function blockerText(b: Blocker): string {
 /** The reason the Delete button is disabled, or null when the plan allows it. */
 export function deletionBlockedReason(plan: AccountDeletionPlan): string | null {
   if (plan.canDelete) return null;
-  return plan.blockedBy.length === 1
-    ? `Your organization ${plan.blockedBy[0].name} ${blockerText(plan.blockedBy[0])}.`
+  const blocker = soleEntry(plan.blockedBy);
+  return blocker
+    ? `Your organization ${blocker.name} ${blockerText(blocker)}.`
     : 'Organizations you own must be handed on first — see the list above.';
 }
 

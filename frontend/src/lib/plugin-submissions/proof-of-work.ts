@@ -101,8 +101,8 @@ export async function solveProofOfWork(challenge: string, difficulty: number, op
       digests.push(subtle.digest('SHA-256', encoder.encode(powInput(challenge, next + i))));
     }
     const hashes = await Promise.all(digests);
-    for (let i = 0; i < hashes.length; i++) {
-      if (leadingZeroBits(new Uint8Array(hashes[i])) >= difficulty) {
+    for (const [i, hash] of hashes.entries()) {
+      if (leadingZeroBits(new Uint8Array(hash)) >= difficulty) {
         return { nonce: String(next + i), attempts: next + i + 1 };
       }
     }

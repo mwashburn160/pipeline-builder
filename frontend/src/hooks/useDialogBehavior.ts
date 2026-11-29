@@ -74,13 +74,13 @@ export function useDialogBehavior({ panelRef, onClose, initialFocusRef, active =
     if (e.key !== 'Tab' || openPanels[openPanels.length - 1] !== panelRef) return;
 
     const focusable = focusableWithin(panel);
-    if (focusable.length === 0) {
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !last) {
       // Nothing to focus — keep Tab from escaping into the page behind.
       e.preventDefault();
       return;
     }
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
     const active_ = document.activeElement;
     const inside = active_ instanceof Node && panel.contains(active_);
 

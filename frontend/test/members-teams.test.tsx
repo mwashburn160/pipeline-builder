@@ -14,6 +14,7 @@ import { mockAuthGuard, pageToast } from './helpers/pageMocks';
 import type { UserOrgMembership } from '@/types';
 import MembersPage from '../src/components/members/MembersTab';
 import { ApiError, StepUpRequiredError } from '../src/lib/api/errors';
+import { key } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
@@ -53,7 +54,7 @@ jest.mock('@/lib/download', () => ({ __esModule: true, triggerBlobDownload: (...
 const mockApi: Record<string, jest.Mock<AnyFn>> = {};
 jest.mock('@/lib/api', () => {
   const api = new Proxy({}, {
-    get: (_t, key: string) => mockApi[key] ?? (() => Promise.resolve({ success: true, data: {} })),
+    get: (_t, name: string) => mockApi[name] ?? (() => Promise.resolve({ success: true, data: {} })),
   });
   return { __esModule: true, default: api, api, ApiError: class extends Error {} };
 });
@@ -323,7 +324,7 @@ describe('Recently deleted teams: platform takedowns', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Restore Legacy' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(pageToast.error).toHaveBeenCalledWith('Legacy was deleted by a platform operator — contact support to restore it'));
-    await waitFor(() => expect(mockApi.listDeletedTeams.mock.calls.length).toBeGreaterThan(1));
+    await waitFor(() => expect(key(mockApi, 'listDeletedTeams').mock.calls.length).toBeGreaterThan(1));
   });
 });
 

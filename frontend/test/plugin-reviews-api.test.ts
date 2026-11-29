@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import type { ApiCore } from '../src/lib/api/core';
 import { pluginReviewsApi } from '../src/lib/api/domains/plugin-reviews';
@@ -38,13 +39,13 @@ describe('plugin reviews API — viewer', () => {
     await api.updateReview('r 1', { rating: 5 });
     await api.deleteReview('r1');
 
-    expect(calls[0].path).toBe('/api/plugins/listings/acme/tf%20plan/review-state');
-    expect(calls[0].init.method).toBeUndefined();
-    expect(calls[1]).toMatchObject({ path: '/api/plugins/listings/acme/tf/reviews', init: { method: 'POST' } });
-    expect(body(calls[1].init)).toEqual({ rating: 4, title: 'Good', body: 'Works', version: '1.0.0' });
-    expect(calls[2]).toMatchObject({ path: '/api/plugins/reviews/r%201', init: { method: 'PATCH' } });
-    expect(body(calls[2].init)).toEqual({ rating: 5 });
-    expect(calls[3]).toMatchObject({ path: '/api/plugins/reviews/r1', init: { method: 'DELETE' } });
+    expect(at(calls, 0).path).toBe('/api/plugins/listings/acme/tf%20plan/review-state');
+    expect(at(calls, 0).init.method).toBeUndefined();
+    expect(at(calls, 1)).toMatchObject({ path: '/api/plugins/listings/acme/tf/reviews', init: { method: 'POST' } });
+    expect(body(at(calls, 1).init)).toEqual({ rating: 4, title: 'Good', body: 'Works', version: '1.0.0' });
+    expect(at(calls, 2)).toMatchObject({ path: '/api/plugins/reviews/r%201', init: { method: 'PATCH' } });
+    expect(body(at(calls, 2).init)).toEqual({ rating: 5 });
+    expect(at(calls, 3)).toMatchObject({ path: '/api/plugins/reviews/r1', init: { method: 'DELETE' } });
   });
 
   it('votes, reports and replies', async () => {
@@ -64,9 +65,9 @@ describe('plugin reviews API — viewer', () => {
       'PUT /api/plugins/reviews/r1/reply',
       'DELETE /api/plugins/reviews/r1/reply',
     ]);
-    expect(body(calls[2].init)).toEqual({ category: 'spam' });
-    expect(body(calls[3].init)).toEqual({ category: 'security', reason: 'Leaks a token' });
-    expect(body(calls[4].init)).toEqual({ body: 'Thanks!' });
+    expect(body(at(calls, 2).init)).toEqual({ category: 'spam' });
+    expect(body(at(calls, 3).init)).toEqual({ category: 'security', reason: 'Leaks a token' });
+    expect(body(at(calls, 4).init)).toEqual({ body: 'Thanks!' });
   });
 });
 
@@ -81,8 +82,8 @@ describe('plugin reviews API — moderation', () => {
     await api.removeReview('r1', 'Abusive');
     await api.removeReviewReply('r1', 'Off topic');
 
-    expect(calls[0].path).toBe('/api/plugins/ecosystem/reviews');
-    expect(calls[1].path).toBe('/api/plugins/ecosystem/reviews?queue=removed');
+    expect(at(calls, 0).path).toBe('/api/plugins/ecosystem/reviews');
+    expect(at(calls, 1).path).toBe('/api/plugins/ecosystem/reviews?queue=removed');
     expect(calls.slice(2).map((c) => `${c.init.method} ${c.path}`)).toEqual([
       'POST /api/plugins/ecosystem/reviews/r1/hold',
       'POST /api/plugins/ecosystem/reviews/r1/release',
@@ -90,11 +91,11 @@ describe('plugin reviews API — moderation', () => {
       'POST /api/plugins/ecosystem/reviews/r1/remove',
       'POST /api/plugins/ecosystem/reviews/r1/remove-reply',
     ]);
-    expect(body(calls[2].init)).toEqual({ reason: 'Suspicious burst' });
-    expect(body(calls[3].init)).toEqual({});
-    expect(body(calls[4].init)).toEqual({ note: 'Fine after all' });
-    expect(body(calls[5].init)).toEqual({ reason: 'Abusive' });
-    expect(body(calls[6].init)).toEqual({ reason: 'Off topic' });
+    expect(body(at(calls, 2).init)).toEqual({ reason: 'Suspicious burst' });
+    expect(body(at(calls, 3).init)).toEqual({});
+    expect(body(at(calls, 4).init)).toEqual({ note: 'Fine after all' });
+    expect(body(at(calls, 5).init)).toEqual({ reason: 'Abusive' });
+    expect(body(at(calls, 6).init)).toEqual({ reason: 'Off topic' });
   });
 });
 
@@ -107,13 +108,13 @@ describe('public review list', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
     const res = await getListingReviews('acme', 'tf', { sort: 'lowest', rating: 2, cursor: 'c 1', limit: 10 });
     expect(res).toEqual({ ok: true, data: { reviews: [], total: 0, nextCursor: null } });
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = at(fetchMock.mock.calls, 0) as [string, RequestInit];
     expect(url).toMatch(/\/api\/public\/plugins\/acme\/tf\/reviews\?sort=lowest&rating=2&cursor=c\+1&limit=10$/);
     expect(init.credentials).toBe('omit');
     expect(Object.keys(init.headers as Record<string, string>).map((k) => k.toLowerCase())).not.toContain('authorization');
 
     await getListingReviews('acme', 'tf');
-    expect(String(fetchMock.mock.calls[1][0])).toMatch(/\/reviews$/);
+    expect(String(at(fetchMock.mock.calls, 1)[0])).toMatch(/\/reviews$/);
   });
 });
 

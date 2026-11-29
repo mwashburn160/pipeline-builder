@@ -21,6 +21,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { usePlugins } from '../src/hooks/usePlugins';
 import { clearQueryCache } from '../src/lib/query-cache';
+import { at } from './helpers/at';
 
 const listPlugins = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 jest.mock('@/lib/api', () => ({
@@ -66,32 +67,32 @@ describe('error-reporter egress', () => {
     window.history.replaceState({}, '', new URL(href).pathname + new URL(href).search);
     const { reportClientError } = await import('../src/lib/error-reporter');
     reportClientError(error, { source: 'react', url: href });
-    return JSON.parse(String(sent[0].init.body));
+    return JSON.parse(String(at(sent, 0).init.body));
   }
 
   it('posts to the same-origin relay (CSP connect-src stays self)', async () => {
     await report('http://localhost/dashboard');
-    expect(sent[0].url).toBe('/client-errors');
-    expect(sent[0].init).toEqual(expect.objectContaining({ method: 'POST', keepalive: true, credentials: 'omit' }));
+    expect(at(sent, 0).url).toBe('/client-errors');
+    expect(at(sent, 0).init).toEqual(expect.objectContaining({ method: 'POST', keepalive: true, credentials: 'omit' }));
   });
 
   it('REGRESSION: strips the query string, which carries the invite token', async () => {
     const payload = await report('http://localhost/invite/accept?token=SECRET-INVITE-TOKEN');
     expect(payload.url).toBe('http://localhost/invite/accept');
-    expect(String(sent[0].init.body)).not.toContain('SECRET-INVITE-TOKEN');
+    expect(String(at(sent, 0).init.body)).not.toContain('SECRET-INVITE-TOKEN');
   });
 
   it('REGRESSION: strips the OAuth authorization code and state', async () => {
     const payload = await report('http://localhost/auth/callback/google?code=AUTH-CODE&state=ST8');
     expect(payload.url).toBe('http://localhost/auth/callback/google');
-    expect(String(sent[0].init.body)).not.toContain('AUTH-CODE');
-    expect(String(sent[0].init.body)).not.toContain('ST8');
+    expect(String(at(sent, 0).init.body)).not.toContain('AUTH-CODE');
+    expect(String(at(sent, 0).init.body)).not.toContain('ST8');
   });
 
   it('strips the email-verification token', async () => {
     const payload = await report('http://localhost/auth/verify-email?token=VERIFY-TOK');
     expect(payload.url).toBe('http://localhost/auth/verify-email');
-    expect(String(sent[0].init.body)).not.toContain('VERIFY-TOK');
+    expect(String(at(sent, 0).init.body)).not.toContain('VERIFY-TOK');
   });
 
   it('keeps the path, so the report is still actionable', async () => {

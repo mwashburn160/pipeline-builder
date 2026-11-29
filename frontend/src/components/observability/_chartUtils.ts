@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { cyclic, type NonEmpty } from '@/lib/arrays';
 import type { DataSeries } from '@/types/observability';
 
 /**
@@ -16,7 +17,7 @@ import type { DataSeries } from '@/types/observability';
  * blue/green/cyan run in this palette is exactly the hard case. The dash is a
  * second, redundant channel — mirrored in the legend swatch.
  */
-export const SERIES_DASHES = [
+export const SERIES_DASHES: NonEmpty<string> = [
   '',        // solid
   '6 3',
   '2 3',
@@ -25,7 +26,7 @@ export const SERIES_DASHES = [
   '1 3',
 ];
 
-export const SERIES_COLORS = [
+export const SERIES_COLORS: NonEmpty<string> = [
   '#2563eb', // blue
   '#16a34a', // green
   '#dc2626', // red
@@ -60,8 +61,8 @@ export function prepareSeries(series: DataSeries[], groupBy: string | undefined)
   const groupKey = groupBy ?? findCommonLabelKey(series);
   return series.map((s, i) => ({
     label: (groupKey && s.labels[groupKey]) || `series ${i + 1}`,
-    color: SERIES_COLORS[i % SERIES_COLORS.length],
-    dash: SERIES_DASHES[i % SERIES_DASHES.length],
+    color: cyclic(SERIES_COLORS, i),
+    dash: cyclic(SERIES_DASHES, i),
     points: s.values
       .map((p) => ({ x: p.time, y: parseFloat(p.value) }))
       .filter((p) => Number.isFinite(p.y)),

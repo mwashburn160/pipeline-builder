@@ -377,7 +377,10 @@ export default function DashboardPage() {
               <DashboardLayoutGrid
                 panels={dashboard.panels.map((p) => ({ id: `p-${p.position}`, title: p.title, span: p.span }))}
                 layoutJson={dashboard.layoutJson}
-                renderPanel={(_panel, i) => <PanelRenderer panel={dashboard.panels[i]} urlFilters={urlFilters} />}
+                renderPanel={(_panel, i) => {
+                  const panel = dashboard.panels[i];
+                  return panel ? <PanelRenderer panel={panel} urlFilters={urlFilters} /> : null;
+                }}
                 width={gridWidth}
                 readOnly
               />

@@ -78,18 +78,16 @@ export function parseCsv(input: string): ParsedCsv {
   }
 
   // Drop fully-blank trailing rows (single empty-string cell).
-  while (records.length > 0) {
-    const last = records[records.length - 1];
-    if (last.length === 1 && last[0] === '') records.pop();
-    else break;
-  }
+  const isBlankRow = (r: string[] | undefined) => r !== undefined && r.length === 1 && r[0] === '';
+  while (isBlankRow(records.at(-1))) records.pop();
 
-  if (records.length === 0) return { headers: [], rows: [], rowCount: 0 };
+  const [headerRow, ...dataRows] = records;
+  if (headerRow === undefined) return { headers: [], rows: [], rowCount: 0 };
 
-  const headers = records[0].map((h) => h.trim());
-  const rows = records.slice(1).map((cells) => {
+  const headers = headerRow.map((h) => h.trim());
+  const rows = dataRows.map((cells) => {
     const obj: Record<string, string> = {};
-    for (let i = 0; i < headers.length; i++) obj[headers[i]] = cells[i] ?? '';
+    headers.forEach((header, i) => { obj[header] = cells[i] ?? ''; });
     return obj;
   });
 

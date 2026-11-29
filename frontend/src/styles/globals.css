@@ -169,6 +169,10 @@
        #1f9d6d and #e24b4b gave white text 3.44 and 3.93. */
     --pb-success: #15803d;
     --pb-danger: #c53030;
+    /* Fill behind the white .btn-orange label (5.18:1) and its hover (7.31:1);
+       the old #ea580c gave white text 3.56. */
+    --pb-orange: #c2410c;
+    --pb-orange-strong: #9a3412;
 
     /* Elevation, in three steps. `--pb-shadow` is the hairline every resting
        panel gets (and the name SectionCard reads); `-md` is for a layer that
@@ -226,6 +230,8 @@
     /* Button fills under white labels (were #22c58b 2.3 and #f07171 2.87). */
     --pb-success: #15803d;
     --pb-danger: #c53030;
+    --pb-orange: #c2410c;
+    --pb-orange-strong: #9a3412;
 
     /* Dark surfaces separate by value, not by shadow, so the resting hairline
        is nearly invisible on purpose; the floating steps stay strong enough to
@@ -443,9 +449,9 @@
   /* Solid orange accent — destructive-adjacent "promote/overwrite/exempt"
      actions that read stronger than a neutral button but aren't red/danger. */
   .btn-orange {
-    background-color: #ea580c;
+    background-color: var(--pb-orange);
     color: #fff;
-    @apply hover:bg-[color:#c2410c] active:brightness-95;
+    @apply hover:bg-[color:var(--pb-orange-strong)] active:brightness-95;
   }
 
   /* Text-link button: strips the .btn box so an inline action reads as a link

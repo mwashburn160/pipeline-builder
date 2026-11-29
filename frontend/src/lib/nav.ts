@@ -617,7 +617,9 @@ const underPath = (path: string, prefix: string): boolean => path === prefix || 
  *  - the longest matched path wins, and an exact query match beats a path match.
  */
 export function activeNavItem(items: NavItem[], currentPath: string): NavItem | undefined {
-  const [rawPath, rawQuery = ''] = currentPath.split('#')[0].split('?');
+  // `split` with a non-empty separator always yields at least one part.
+  const [beforeHash = ''] = currentPath.split('#');
+  const [rawPath = '', rawQuery = ''] = beforeHash.split('?');
   const path = rawPath.length > 1 ? rawPath.replace(/\/$/, '') : rawPath;
   const query = new URLSearchParams(rawQuery);
 
@@ -627,7 +629,7 @@ export function activeNavItem(items: NavItem[], currentPath: string): NavItem | 
   };
 
   for (const item of items) {
-    const [hrefPath, hrefQuery] = item.href.split('?');
+    const [hrefPath = '', hrefQuery] = item.href.split('?');
     if (hrefPath === '/dashboard') {
       if (path === '/dashboard') offer(item, hrefPath.length);
     } else if (hrefQuery) {

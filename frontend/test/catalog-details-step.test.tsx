@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import CreatePluginModal from '../src/components/plugin/CreatePluginModal';
@@ -94,7 +95,7 @@ describe('Catalog details step', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^upload$/i }));
     await waitFor(() => expect(uploadPlugin).toHaveBeenCalled());
-    expect(uploadPlugin.mock.calls[0][2]).toMatchObject({ catalogEdits: {} });
+    expect(at(uploadPlugin.mock.calls, 0)[2]).toMatchObject({ catalogEdits: {} });
   });
 
   it('sends only the edited fields as catalog edits, and a revert drops the edit', async () => {
@@ -128,10 +129,10 @@ describe('Catalog details step', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^upload$/i }));
     await waitFor(() => expect(uploadPlugin).toHaveBeenCalled());
-    expect(uploadPlugin.mock.calls[0][2]).toMatchObject({
+    expect(at(uploadPlugin.mock.calls, 0)[2]).toMatchObject({
       catalogEdits: { summary: 'Find lint in JS and TS', keywords: ['lint', 'typescript', 'js'], category: 'testing' },
     });
-    expect(Object.keys((uploadPlugin.mock.calls[0][2] as { catalogEdits: object }).catalogEdits).sort())
+    expect(Object.keys((at(uploadPlugin.mock.calls, 0)[2] as { catalogEdits: object }).catalogEdits).sort())
       .toEqual(['category', 'keywords', 'summary']);
   }, 20_000);
 
@@ -155,7 +156,7 @@ describe('Catalog details step', () => {
     expect(upload).not.toBeDisabled();
     fireEvent.click(upload);
     await waitFor(() => expect(uploadPlugin).toHaveBeenCalled());
-    expect(uploadPlugin.mock.calls[0][2]).toMatchObject({ catalogEdits: {} });
+    expect(at(uploadPlugin.mock.calls, 0)[2]).toMatchObject({ catalogEdits: {} });
   });
 
   it('shows the server 400 message when an edit is refused on upload', async () => {
@@ -180,12 +181,12 @@ describe('plugins API client — inspect + catalog edits', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
     return fetchMock;
   }
-  const sentForm = (fetchMock: jest.Mock<AnyFn>) => (fetchMock.mock.calls[0][1] as { body: FormData }).body;
+  const sentForm = (fetchMock: jest.Mock<AnyFn>) => (at(fetchMock.mock.calls, 0)[1] as { body: FormData }).body;
 
   it('inspectPlugin posts the file and unwraps the payload', async () => {
     const fetchMock = respond(200, { success: true, statusCode: 200, data: INSPECT });
     await expect(pluginsApi(core).inspectPlugin(file)).resolves.toEqual(INSPECT);
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/plugins/inspect');
+    expect(at(fetchMock.mock.calls, 0)[0]).toBe('/api/plugins/inspect');
     expect(sentForm(fetchMock).get('plugin')).toBeInstanceOf(File);
   });
 

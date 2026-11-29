@@ -22,10 +22,10 @@ interface EnvEditorProps {
  */
 export default function EnvEditor({ value, onChange, disabled }: EnvEditorProps) {
   const uid = useId();
-  const { ids, add, remove, replace } = useRowIds(value, onChange, 'env');
+  const { ids, add, remove, update } = useRowIds(value, onChange, 'env');
 
   const handleChange = (index: number, field: 'key' | 'value', val: string) =>
-    replace(index, { ...value[index], [field]: val });
+    update(index, (entry) => ({ ...entry, [field]: val }));
 
   return (
     <div>

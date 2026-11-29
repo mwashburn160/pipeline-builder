@@ -22,6 +22,7 @@ import { pipelineTemplatesApi } from '@/lib/api/domains/pipeline-templates';
 import { pipelinesApi } from '@/lib/api/domains/pipelines';
 import { pluginsApi } from '@/lib/api/domains/plugins';
 import { reportingApi } from '@/lib/api/domains/reporting';
+import { at } from './helpers/at';
 
 type Call = { path: string; init?: RequestInit };
 
@@ -87,17 +88,17 @@ describe('the provenance header on every Ask-committable write', () => {
       const { core, calls } = fakeCore();
       await call(apis(core), AGENT);
       expect(calls).toHaveLength(1);
-      expect((calls[0].init?.headers ?? {}) as Record<string, string>).toEqual({ [HEADER]: ASK_AGENT_PROPOSER });
+      expect((at(calls, 0).init?.headers ?? {}) as Record<string, string>).toEqual({ [HEADER]: ASK_AGENT_PROPOSER });
       // It is NOT in the payload — that is the point of using a header.
-      expect(String(calls[0].init?.body ?? '')).not.toContain('proposedBy');
-      expect(String(calls[0].init?.body ?? '')).not.toContain(ASK_AGENT_PROPOSER);
+      expect(String(at(calls, 0).init?.body ?? '')).not.toContain('proposedBy');
+      expect(String(at(calls, 0).init?.body ?? '')).not.toContain(ASK_AGENT_PROPOSER);
     });
 
     it(`${name} sends nothing for an ordinary call`, async () => {
       const { core, calls } = fakeCore();
       await call(apis(core));
       expect(calls).toHaveLength(1);
-      expect((calls[0].init?.headers ?? {}) as Record<string, string>).toEqual({});
+      expect((at(calls, 0).init?.headers ?? {}) as Record<string, string>).toEqual({});
     });
   }
 });

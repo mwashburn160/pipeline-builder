@@ -27,6 +27,7 @@ jest.mock('@/lib/api', () => ({
 import { CreateCampaignModal } from '@/components/discounts/CreateCampaignModal';
 import { EditCampaignModal } from '@/components/discounts/EditCampaignModal';
 import type { Campaign } from '@/types';
+import { at } from './helpers/at';
 
 const campaign = (over: Partial<Campaign> = {}): Campaign => ({
   id: 'summer-26', name: 'Summer 26', budgetCents: 50_000, spentCents: 12_000, remainingCents: 38_000,
@@ -140,7 +141,7 @@ describe('EditCampaignModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(updateCampaign).toHaveBeenCalledWith('summer-26', expect.objectContaining({ budgetCents: null, endsAt: null }));
-    expect(updateCampaign.mock.calls[0][1]).not.toHaveProperty('startsAt', null);
+    expect(at(updateCampaign.mock.calls, 0)[1]).not.toHaveProperty('startsAt', null);
   });
 
   it('clears a stored start date with null', async () => {

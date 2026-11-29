@@ -71,7 +71,8 @@ describe('domain clients keep ids inside their path segment', () => {
         await Promise.resolve((fn as (...a: unknown[]) => unknown)(HOSTILE, HOSTILE, HOSTILE, HOSTILE)).catch(() => undefined);
       } catch { /* a method that needs a real body */ }
       for (const path of paths.slice(before)) {
-        const segments = path.split(/[?#]/)[0].split('/');
+        const [pathname = path] = path.split(/[?#]/);
+        const segments = pathname.split('/');
         if (segments.includes('..') || segments.includes('evil')) offenders.push(`${method}: ${path}`);
       }
     }

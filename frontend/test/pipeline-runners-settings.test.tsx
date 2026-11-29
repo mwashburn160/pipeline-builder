@@ -18,6 +18,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { key } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { PipelineRunnersSettings } from '../src/components/settings/PipelineRunnersSettings';
@@ -340,7 +341,7 @@ describe('PipelineRunnersSettings — writes (step-up gated)', () => {
     confirmStepUp();
     const result = await screen.findByTestId('runner-test-result-r1');
     expect(result).toHaveTextContent('Test failed');
-    expect(result).toHaveTextContent(RUNNER_ERROR_COPY.SIGNATURE_INVALID.title);
+    expect(result).toHaveTextContent(key(RUNNER_ERROR_COPY, 'SIGNATURE_INVALID').title);
   });
 
   it('revoke: the step-up dialog is the confirmation; cancel makes no call, confirm DELETEs', async () => {

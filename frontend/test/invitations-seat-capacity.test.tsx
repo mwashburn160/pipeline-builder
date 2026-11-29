@@ -17,6 +17,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
 import InvitationsPage from '../src/components/invitations/InvitationsTab';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
@@ -45,7 +46,7 @@ async function openComposer() {
   render(<InvitationsPage />);
   await waitFor(() => expect(getOrganizationSeatUsage).toHaveBeenCalledWith('org-1', expect.anything()));
   // The header action — the empty-state also offers one, so take the first.
-  fireEvent.click((await screen.findAllByRole('button', { name: /send invitation/i }))[0]);
+  fireEvent.click(at(await screen.findAllByRole('button', { name: /send invitation/i }), 0));
   return screen.findByRole('dialog');
 }
 

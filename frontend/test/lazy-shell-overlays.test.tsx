@@ -57,6 +57,7 @@ jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() =>
 import { StepUpModal } from '../src/components/admin/StepUpModal';
 import { CommandPalette } from '../src/components/ui/CommandPalette';
 import { IdleSessionGuard, IDLE_WARNING_MS } from '../src/components/auth/IdleSessionGuard';
+import { at } from './helpers/at';
 
 /** Every element Tab can reach inside `root`, in order. */
 function tabbables(root: HTMLElement): HTMLElement[] {
@@ -80,7 +81,7 @@ describe('lazily loaded step-up dialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByPlaceholderText('Password')));
 
     const inside = tabbables(dialog);
-    const last = inside[inside.length - 1];
+    const last = at(inside, -1);
     last.focus();
     fireEvent.keyDown(last, { key: 'Tab' });
     expect(dialog.contains(document.activeElement)).toBe(true);

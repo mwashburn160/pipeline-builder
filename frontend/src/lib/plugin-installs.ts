@@ -79,7 +79,8 @@ export function formatReference(ref: PluginReference): string {
 /** Parse `publisher/name` (the blocked-listings input). Null when malformed. */
 export function parseListingRef(input: string): { publisher: string; name: string } | null {
   const m = /^\s*([A-Za-z0-9][A-Za-z0-9._-]{0,127})\s*\/\s*([A-Za-z0-9][A-Za-z0-9._-]{0,127})\s*$/.exec(input);
-  return m ? { publisher: m[1], name: m[2] } : null;
+  const [, publisher, name] = m ?? [];
+  return publisher !== undefined && name !== undefined ? { publisher, name } : null;
 }
 
 /** Catalog entries a pipeline step can reference now: something resolves and nothing blocks it. */

@@ -232,7 +232,7 @@ export function RecipientPicker({
           value={teamText}
           onChange={handleTeamInput}
           onFocus={() => team.setOpen(true)}
-          onKeyDown={(e) => team.handleKeyDown(e, teamMatches.length, (i) => handleTeamSelect(teamMatches[i]))}
+          onKeyDown={(e) => team.handleKeyDown(e, teamMatches, handleTeamSelect)}
           placeholder="To: team or organization"
           aria-label="Recipient team or organization"
           autoComplete="off"
@@ -287,7 +287,7 @@ export function RecipientPicker({
               value={userText}
               onChange={user.handleInputChange}
               onFocus={() => user.setOpen(true)}
-              onKeyDown={(e) => user.handleKeyDown(e, members.length, (i) => handleUserSelect(members[i]))}
+              onKeyDown={(e) => user.handleKeyDown(e, members, handleUserSelect)}
               placeholder="To a specific user (optional) — leave blank for the whole team"
               aria-label="Recipient user (optional)"
               autoComplete="off"

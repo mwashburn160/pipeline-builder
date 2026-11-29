@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
@@ -84,7 +85,7 @@ describe('UsersPage editor auto-close', () => {
     const editButtons = await screen.findAllByRole('button', { name: 'Edit' });
 
     // Save alice.
-    fireEvent.click(editButtons[0]);
+    fireEvent.click(at(editButtons, 0));
     await flushSave(); // the editor's detail read
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -95,7 +96,7 @@ describe('UsersPage editor auto-close', () => {
     expect(jest.getTimerCount()).toBeGreaterThan(0);
 
     // Within the 1.5s window, open bob.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+    fireEvent.click(at(screen.getAllByRole('button', { name: 'Edit' }), 1));
     await flushSave(); // the second editor's detail read
     expect(screen.getByText('Editing bob@acme.com')).toBeInTheDocument();
 
@@ -107,7 +108,7 @@ describe('UsersPage editor auto-close', () => {
 
   it("still closes the saved user's editor after the delay", async () => {
     render(<UsersPage />);
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    fireEvent.click(at(await screen.findAllByRole('button', { name: 'Edit' }), 0));
     await flushSave(); // the editor's detail read
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

@@ -106,14 +106,14 @@ export default function NetworkConfigEditor({
 
   // Row keys for the free-text tag rows; never serialized — the tags written
   // back through `update` carry only key/value.
-  const { ids: tagIds, add: addTagRow, remove: removeTag, replace: replaceTag } = useRowIds(
+  const { ids: tagIds, add: addTagRow, remove: removeTag, update: updateTag } = useRowIds(
     network.tags,
     (tags) => update({ tags }),
     'tag',
   );
 
   const handleTagChange = (index: number, field: 'key' | 'value', val: string) =>
-    replaceTag(index, { ...network.tags[index], [field]: val });
+    updateTag(index, (tag) => ({ ...tag, [field]: val }));
 
   const addTag = () => addTagRow({ key: '', value: '' });
 

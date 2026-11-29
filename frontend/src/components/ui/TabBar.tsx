@@ -112,7 +112,6 @@ export function TabBar({ items, activeId, onSelect, disabledIds, className = '',
     }${disabled ? ' opacity-50 cursor-not-allowed' : ''}`;
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (enabled.length === 0) return;
     const current = enabled.findIndex((item) => item.id === (e.target as HTMLElement).dataset.tabId);
     let next: number;
     switch (e.key) {
@@ -122,8 +121,9 @@ export function TabBar({ items, activeId, onSelect, disabledIds, className = '',
       case 'End': next = enabled.length - 1; break;
       default: return;
     }
-    e.preventDefault();
     const target = enabled[next];
+    if (!target) return;
+    e.preventDefault();
     tabRefs.current.get(target.id)?.focus();
     if (target.id !== activeId) onSelect?.(target.id);
   };

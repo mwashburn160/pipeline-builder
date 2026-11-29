@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { pluginsApi } from '../src/lib/api/domains/plugins';
@@ -106,7 +107,7 @@ describe('downloadPluginSbom', () => {
     respond(200, null, { 'Content-Disposition': 'attachment; filename="scan-1.0.0.spdx.json"' });
     const res = await pluginsApi(core).downloadPluginSbom('p1');
     expect(res.filename).toBe('scan-1.0.0.spdx.json');
-    expect((global.fetch as unknown as jest.Mock).mock.calls[0][0]).toBe('/api/plugins/p1/sbom');
+    expect(at((global.fetch as unknown as jest.Mock).mock.calls, 0)[0]).toBe('/api/plugins/p1/sbom');
   });
 
   it('keeps the error envelope\'s message and code', async () => {

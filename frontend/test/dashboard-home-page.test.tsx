@@ -49,6 +49,7 @@ jest.mock('next/dynamic', () => {
 });
 
 import DashboardPage from '../pages/dashboard/index';
+import { at } from './helpers/at';
 
 const today = new Date().toISOString().slice(0, 10);
 const EXEC = [
@@ -119,7 +120,7 @@ describe('dashboard home — member', () => {
     const readsBefore = apiFn('getExecutionCount').mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
     await waitFor(() => expect(apiFn('createPipeline')).toHaveBeenCalledTimes(1));
-    expect(apiFn('createPipeline').mock.calls[0][0]).toMatchObject({ project: 'web', organization: 'acme', props: PROPS, visibility: 'org' });
+    expect(at(apiFn('createPipeline').mock.calls, 0)[0]).toMatchObject({ project: 'web', organization: 'acme', props: PROPS, visibility: 'org' });
     await waitFor(() => expect(screen.queryByLabelText('Pipeline Props (JSON)')).not.toBeInTheDocument());
     await waitFor(() => expect(apiFn('getExecutionCount').mock.calls.length).toBeGreaterThan(readsBefore));
   });

@@ -15,6 +15,7 @@ import { describe, it, expect } from '@jest/globals';
 import { buildTierPresets, TIER_KEYS, TIER_PRESETS } from '../src/components/quotas/constants';
 import { tierAllowsTeams } from '@pipeline-builder/api-core/tier-limits';
 import { ALL_TIER_KEYS, TIER_KEYS as SELECTABLE_TIER_KEYS, TIER_META, getTierMeta } from '../src/lib/tiers';
+import { at } from './helpers/at';
 
 /**
  * api-core's tier union, read from SOURCE rather than imported: the package
@@ -28,7 +29,7 @@ const CORE = readFileSync(path.join(__dirname, '../../packages/api-core/src/type
 function coreTiers(): string[] {
   const m = /export type PlanTier =([^;]*);/.exec(CORE);
   if (!m) throw new Error('PlanTier union not found in api-core plan-tiers.ts');
-  return [...m[1].matchAll(/'([a-z]+)'/g)].map((x) => x[1]);
+  return [...at(m, 1).matchAll(/'([a-z]+)'/g)].map((x) => at(x, 1));
 }
 
 /** The quota pages' tier pill is the shared TIER_META one. */

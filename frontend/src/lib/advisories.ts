@@ -107,11 +107,13 @@ export function advisoryRangeProblem(range: string): string | null {
     if (set === '') return 'The affected range has an empty "||" alternative.';
     const hyphen = /^(\S+)\s+-\s+(\S+)$/.exec(set);
     if (hyphen) {
-      if (!isSemverVersion(hyphen[1]) || !isSemverVersion(hyphen[2])) return `"${set}" is not a valid hyphen range.`;
+      const [, from, to] = hyphen;
+      if (from === undefined || to === undefined || !isSemverVersion(from) || !isSemverVersion(to)) return `"${set}" is not a valid hyphen range.`;
       continue;
     }
     const parts = set.split(/\s+/).filter(Boolean);
-    if (parts.length === 1 && parts[0] !== 'latest' && SPEC.test(parts[0])) continue;
+    const [only] = parts;
+    if (parts.length === 1 && only !== undefined && only !== 'latest' && SPEC.test(only)) continue;
     const bad = parts.find((x) => !COMPARATOR.test(x));
     if (bad !== undefined) return `"${bad}" is not a version, a ^/~ range or a comparator (>=, <=, >, <, =).`;
   }

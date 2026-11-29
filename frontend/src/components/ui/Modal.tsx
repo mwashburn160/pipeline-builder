@@ -44,6 +44,36 @@ interface ModalProps {
   discardMessage?: string;
 }
 
+/**
+ * Whether the element's content is taller than its box, tracked as either
+ * changes: the box (a window resize, a viewport-capped panel) and each child
+ * (content that grows or shrinks) are observed, re-subscribed when the
+ * children change. Reads `false` without `ResizeObserver`.
+ */
+function useOverflowsVertically(ref: RefObject<HTMLElement | null>, active: boolean): boolean {
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!active || !el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight);
+    const resize = new ResizeObserver(measure);
+    const observeAll = () => {
+      resize.disconnect();
+      resize.observe(el);
+      for (const child of Array.from(el.children)) resize.observe(child);
+      measure();
+    };
+    const mutations = new MutationObserver(observeAll);
+    mutations.observe(el, { childList: true });
+    observeAll();
+    return () => {
+      resize.disconnect();
+      mutations.disconnect();
+    };
+  }, [ref, active]);
+  return overflows;
+}
+
 /** Accessible modal dialog with focus trapping, Escape-to-close, and backdrop click dismissal. */
 export function Modal({
   title, titleIcon, onClose, initialFocusRef, maxWidth = 'max-w-md', tall = false,
@@ -99,6 +129,17 @@ export function Modal({
   // holds everything until the portal (and so the panel) exists.
   useDialogBehavior({ panelRef, onClose: requestClose, initialFocusRef, active: mounted });
 
+  // A body that scrolls must be scrollable from the keyboard even when nothing
+  // inside it can take focus (axe scrollable-region-focusable, WCAG 2.1.1).
+  // While — and only while — it overflows, it is a focusable region named by
+  // the dialog title; a body that fits adds no extra tab stop.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const setBodyRef = useCallback((el: HTMLDivElement | null) => {
+    bodyRef.current = el;
+    if (scrollRef) scrollRef.current = el;
+  }, [scrollRef]);
+  const bodyOverflows = useOverflowsVertically(bodyRef, mounted);
+
   if (!mounted) return null;
 
   return createPortal(
@@ -133,7 +174,11 @@ export function Modal({
         {subHeader}
 
         {/* Scrollable Content */}
-        <div ref={scrollRef} className={contentClasses}>
+        <div
+          ref={setBodyRef}
+          className={bodyOverflows ? `${contentClasses} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--pb-ring)]` : contentClasses}
+          {...(bodyOverflows ? { role: 'region', tabIndex: 0, 'aria-labelledby': titleId } : {})}
+        >
           {children}
         </div>
 

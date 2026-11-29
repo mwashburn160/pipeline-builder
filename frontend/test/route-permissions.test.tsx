@@ -50,6 +50,7 @@ import { REMEDIATION } from './helpers/remediationFixtures';
 import { resolveViewGate } from '../src/lib/page-access';
 import { FEATURE_GATES } from '../src/lib/feature-gates';
 import { ALL_FEATURE_FLAGS, type FeatureFlag } from '../src/lib/feature-flags';
+import { at } from './helpers/at';
 
 // ── The page shell every dashboard page needs ──────────────────────────────
 // Deliberately uniform, so a control's row supplies only the API payloads and
@@ -1155,7 +1156,7 @@ const CONTROLS: Control[] = [
       // BEFORE it looks at authorship, so a read-only author saw a 404-on-save.
       mount: page('../src/components/message/MessagesTab'),
       api: { getMessages: MESSAGE_PAGE, getThread: { messages: [THREAD_MESSAGE] } },
-      reveal: () => fireEvent.click(screen.getAllByRole('button', { name: /hi there/i })[0]),
+      reveal: () => fireEvent.click(at(screen.getAllByRole('button', { name: /hi there/i }), 0)),
       find: button(/^edit message$/i),
     },
   },
@@ -1168,7 +1169,7 @@ const CONTROLS: Control[] = [
     behaviour: {
       mount: page('../src/components/message/MessagesTab'),
       api: { getMessages: MESSAGE_PAGE, getThread: { messages: [THREAD_MESSAGE] } },
-      reveal: () => fireEvent.click(screen.getAllByRole('button', { name: /hi there/i })[0]),
+      reveal: () => fireEvent.click(at(screen.getAllByRole('button', { name: /hi there/i }), 0)),
       // Disabled rather than removed: the viewer is already reading the thread,
       // so an empty footer would read as a broken page. The composer's input is
       // the control (Send is inert until something is typed either way).
@@ -1242,7 +1243,7 @@ const CONTROLS: Control[] = [
       // log that explains their case. This route remains writer-only.
       mount: page('../src/components/message/MessagesTab'),
       api: { getMessages: MESSAGE_PAGE, getThread: { messages: [THREAD_MESSAGE] } },
-      reveal: () => fireEvent.click(screen.getAllByRole('button', { name: /hi there/i })[0]),
+      reveal: () => fireEvent.click(at(screen.getAllByRole('button', { name: /hi there/i }), 0)),
       absence: 'disabled',
       find: button(/^attach files$/i),
     },
@@ -1332,7 +1333,7 @@ const CONTROLS: Control[] = [
         getScan: { scan: RUNNING_SCAN },
         getComplianceAuditLog: { entries: [], pagination: EMPTY_PAGE },
       },
-      reveal: () => fireEvent.click(screen.getAllByRole('button', { name: /view scan details/i })[0]),
+      reveal: () => fireEvent.click(at(screen.getAllByRole('button', { name: /view scan details/i }), 0)),
       find: button(/^cancel scan$/i),
     },
   },
@@ -1436,7 +1437,7 @@ const CONTROLS: Control[] = [
       mount: page('../pages/dashboard/observability/new'),
       // The submit also waits on a name, so give it one — otherwise "disabled"
       // would prove nothing about the permission.
-      reveal: () => fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'My board' } }),
+      reveal: () => fireEvent.change(at(screen.getAllByRole('textbox'), 0), { target: { value: 'My board' } }),
       absence: 'disabled',
       find: button(/create & add panels/i),
     },
@@ -3839,10 +3840,16 @@ const KNOWN_UI_GATE_MISMATCHES: Record<string, string> = {
 
 // ── Shared lookups ─────────────────────────────────────────────────────────
 
+/** Split `<service> <METHOD> <path>`; a malformed key is a broken table, not a lookup miss. */
+function parseRoute(route: string): { service: string; method: string; path: string } {
+  const [service, method, ...rest] = route.split(' ');
+  if (!service || !method) throw new Error(`malformed route key "${route}"`);
+  return { service, method, path: rest.join(' ') };
+}
+
 /** Resolve `<service> <METHOD> <path>` against the generated tables. */
 function lookup(route: string): { service: string; entry: RouteTableEntry | undefined } {
-  const [service, method, ...rest] = route.split(' ');
-  const path = rest.join(' ');
+  const { service, method, path } = parseRoute(route);
   return { service, entry: tables[service]?.find((e) => e.method === method && e.path === path) };
 }
 
@@ -3958,7 +3965,8 @@ function normaliseEndpoint(literal: string): string {
       i = j;
     } else {out += literal[i];}
   }
-  return out.split('?')[0].replace(/\/+$/, '') || '/';
+  const [pathOnly = out] = out.split('?');
+  return pathOnly.replace(/\/+$/, '') || '/';
 }
 
 const CLIENT_CALLS: Map<string, string[]> = (() => {
@@ -3974,17 +3982,17 @@ const CLIENT_CALLS: Map<string, string[]> = (() => {
     const src = readFileSync(resolve(FRONTEND_DIR, file), 'utf8');
     const hits = [...src.matchAll(endpoint)];
     hits.forEach((m, i) => {
-      const at = m.index ?? 0;
+      const start = m.index ?? 0;
       // The options object belongs to THIS call: stop at the next endpoint.
-      const from = at + m[0].length;
+      const from = start + m[0].length;
       const to = Math.min(hits[i + 1]?.index ?? src.length, from + 400);
       // `streamRequest` takes no options object — it always POSTs (SSE).
-      const before = src.slice(Math.max(0, at - 160), at);
+      const before = src.slice(Math.max(0, start - 160), start);
       const streamed = /streamRequest\s*\(\s*$/.test(before);
       // The ecosystem client's `post<T>(path, body, stepUpToken)` helper always POSTs.
       const viaPost = /\bpost\s*(?:<[^\n]*>)?\(\s*$/.test(before);
       const method = streamed || viaPost ? 'POST' : (/method:\s*'(\w+)'/.exec(src.slice(from, to))?.[1] ?? 'GET');
-      const key = `${method} ${normaliseEndpoint(m[1])}`;
+      const key = `${method} ${normaliseEndpoint(at(m, 1))}`;
       index.set(key, [...new Set([...(index.get(key) ?? []), file])]);
     });
   }
@@ -3993,8 +4001,8 @@ const CLIENT_CALLS: Map<string, string[]> = (() => {
 
 /** The api-client file(s) a browser session could reach `route` through. */
 function clientCallers(route: string): string[] {
-  const [service, method, ...rest] = route.split(' ');
-  return CLIENT_CALLS.get(`${method} ${clientPathFor(service, rest.join(' '))}`) ?? [];
+  const { service, method, path } = parseRoute(route);
+  return CLIENT_CALLS.get(`${method} ${clientPathFor(service, path)}`) ?? [];
 }
 
 describe('generated route tables', () => {

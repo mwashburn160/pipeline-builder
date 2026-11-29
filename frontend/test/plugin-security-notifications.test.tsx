@@ -12,6 +12,7 @@
  *    on the button, and the call carries no credentials.
  */
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
@@ -107,8 +108,8 @@ describe('PluginSecurityNotificationSettings', () => {
     fireEvent.click(await screen.findByRole('switch', { name: /rescan findings/i }));
     fireEvent.click(saveButton());
     await waitFor(() => expect(updatePrefs).toHaveBeenCalledTimes(1));
-    expect(updatePrefs.mock.calls[0][0]).toMatchObject({ notifyRescan: false });
-    expect(updatePrefs.mock.calls[0][0]).not.toHaveProperty('webhookUrl');
+    expect(at(updatePrefs.mock.calls, 0)[0]).toMatchObject({ notifyRescan: false });
+    expect(at(updatePrefs.mock.calls, 0)[0]).not.toHaveProperty('webhookUrl');
   });
 
   it('never shows the stored secret, and sends one only when typed', async () => {
@@ -122,14 +123,14 @@ describe('PluginSecurityNotificationSettings', () => {
     fireEvent.click(screen.getByRole('switch', { name: /rescan findings/i }));
     fireEvent.click(saveButton());
     await waitFor(() => expect(updatePrefs).toHaveBeenCalledTimes(1));
-    expect(updatePrefs.mock.calls[0][0]).not.toHaveProperty('webhookSecret');
-    expect(updatePrefs.mock.calls[0][0]).toMatchObject({ notifyRescan: false, webhookUrl: 'https://hooks.example.com/pb' });
+    expect(at(updatePrefs.mock.calls, 0)[0]).not.toHaveProperty('webhookSecret');
+    expect(at(updatePrefs.mock.calls, 0)[0]).toMatchObject({ notifyRescan: false, webhookUrl: 'https://hooks.example.com/pb' });
 
     // Typing one sends it, once; the field clears after the save.
     fireEvent.change(screen.getByLabelText(/webhook signing secret/i), { target: { value: 's3cret' } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(updatePrefs).toHaveBeenCalledTimes(2));
-    expect(updatePrefs.mock.calls[1][0]).toMatchObject({ webhookSecret: 's3cret' });
+    expect(at(updatePrefs.mock.calls, 1)[0]).toMatchObject({ webhookSecret: 's3cret' });
     await waitFor(() => expect(screen.getByLabelText(/webhook signing secret/i)).toHaveValue(''));
   });
 
@@ -138,7 +139,7 @@ describe('PluginSecurityNotificationSettings', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: /remove the signing secret/i }));
     fireEvent.click(saveButton());
     await waitFor(() => expect(updatePrefs).toHaveBeenCalled());
-    expect(updatePrefs.mock.calls[0][0]).toMatchObject({ webhookSecret: null });
+    expect(at(updatePrefs.mock.calls, 0)[0]).toMatchObject({ webhookSecret: null });
   });
 
   it('refuses an http webhook before it reaches the server', async () => {
@@ -157,10 +158,10 @@ describe('PluginSecurityNotificationSettings', () => {
     expect(await screen.findByText(/choose at least one member/i)).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
     const group = await screen.findByRole('group', { name: /members to notify/i });
-    fireEvent.click(within(group).getAllByRole('checkbox')[0]);
+    fireEvent.click(at(within(group).getAllByRole('checkbox'), 0));
     fireEvent.click(saveButton());
     await waitFor(() => expect(updatePrefs).toHaveBeenCalled());
-    expect(updatePrefs.mock.calls[0][0]).toMatchObject({ recipientMode: 'users', targetUsers: ['u1'] });
+    expect(at(updatePrefs.mock.calls, 0)[0]).toMatchObject({ recipientMode: 'users', targetUsers: ['u1'] });
   });
 
   it('shows a pending external address with Resend, and a verified one without', async () => {
@@ -193,7 +194,7 @@ describe('PluginSecurityNotificationSettings', () => {
     fireEvent.change(await screen.findByLabelText(/add an address/i), { target: { value: 'security@partner.test' } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(updatePrefs).toHaveBeenCalled());
-    expect(updatePrefs.mock.calls[0][0]).toMatchObject({ externalEmail: 'security@partner.test' });
+    expect(at(updatePrefs.mock.calls, 0)[0]).toMatchObject({ externalEmail: 'security@partner.test' });
     expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/confirmation link/i));
   });
 
@@ -244,7 +245,7 @@ describe('/notifications/confirm', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /confirm address/i }));
     expect(await screen.findByTestId('confirm-done')).toBeInTheDocument();
-    const [[url, init]] = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    const [url, init] = at(fetchMock.mock.calls as Array<[string, RequestInit]>, 0);
     expect(url).toBe('/api/public/plugin-security-notifications/confirm');
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('omit');
@@ -273,6 +274,6 @@ describe('/notifications/confirm', () => {
     fireEvent.click(toggle);
     fireEvent.click(saveButton());
     await waitFor(() => expect(updatePrefs).toHaveBeenCalledTimes(1));
-    expect(updatePrefs.mock.calls[0][0]).toMatchObject({ notifyPipelineOwners: false, notifyRescan: true });
+    expect(at(updatePrefs.mock.calls, 0)[0]).toMatchObject({ notifyPipelineOwners: false, notifyRescan: true });
   });
 });

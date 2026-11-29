@@ -17,6 +17,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import SubscriptionManager from '../src/components/compliance/SubscriptionManager';
 import type { PublishedRuleCatalogEntry } from '../src/types/compliance';
+import { at } from './helpers/at';
 
 // Per-test toggle for the org's held compliance features.
 let mockEnabled = new Set<string>();
@@ -227,7 +228,8 @@ describe('SubscriptionManager preview race', () => {
 
     render(<SubscriptionManager />);
     await screen.findByText('Rule A');
-    const [previewA, previewB] = screen.getAllByRole('button', { name: 'Preview impact' });
+    const previews = screen.getAllByRole('button', { name: 'Preview impact' });
+    const [previewA, previewB] = [at(previews, 0), at(previews, 1)];
     fireEvent.click(previewA);
     fireEvent.click(previewB);
     expect(await screen.findByText('7 rules evaluated')).toBeInTheDocument();
@@ -325,10 +327,10 @@ describe('SubscriptionManager activate vs deactivate gating', () => {
   it('a compliance:read member can bulk Activate but not bulk Deactivate', async () => {
     render(<SubscriptionManager readOnly />);
     await screen.findByText('Inactive rule');
-    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    fireEvent.click(at(screen.getAllByRole('checkbox'), 0));
     fireEvent.click(await screen.findByRole('button', { name: /^activate all$/i }));
     await waitFor(() => expect(bulkSetSubscriptionActive).toHaveBeenCalledWith(['rule-off'], true));
-    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    fireEvent.click(at(screen.getAllByRole('checkbox'), 0));
     expect(screen.queryByRole('button', { name: /^deactivate all$/i })).not.toBeInTheDocument();
   });
 
@@ -336,7 +338,7 @@ describe('SubscriptionManager activate vs deactivate gating', () => {
     render(<SubscriptionManager />);
     expect(await screen.findByRole('button', { name: 'Activate' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Deactivate' })).toBeEnabled();
-    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    fireEvent.click(at(screen.getAllByRole('checkbox'), 0));
     expect(screen.getByRole('button', { name: /^activate all$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^deactivate all$/i })).toBeInTheDocument();
   });

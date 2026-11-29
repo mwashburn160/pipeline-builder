@@ -73,12 +73,13 @@ const DRIFT_RANK: Record<DriftStatus, number> = { orphaned: 0, renamed: 1, unkno
 
 // Client-side sort accessors (the registry endpoint doesn't sort server-side,
 // and drift is a derived field, so sorting happens over the full fetched set).
+const byLastDeployed = (r: DeploymentRow): number => (r.lastDeployed ? new Date(r.lastDeployed).getTime() : 0);
 const SORT_ACCESSORS: Record<string, (r: DeploymentRow) => string | number> = {
   name: (r) => (r.pipelineName || '').toLowerCase(),
   drift: (r) => DRIFT_RANK[r.drift],
   region: (r) => (r.region || '').toLowerCase(),
   stack: (r) => (r.stackName || '').toLowerCase(),
-  lastDeployed: (r) => (r.lastDeployed ? new Date(r.lastDeployed).getTime() : 0),
+  lastDeployed: byLastDeployed,
 };
 
 
@@ -199,7 +200,7 @@ export default function DeploymentsPage() {
   }, [deploymentRows, search, driftFilter]);
 
   const sortedRows = useMemo(() => {
-    const acc = SORT_ACCESSORS[sort.col] ?? SORT_ACCESSORS.lastDeployed;
+    const acc = SORT_ACCESSORS[sort.col] ?? byLastDeployed;
     const arr = [...filteredRows].sort((a, b) => {
       const av = acc(a);
       const bv = acc(b);

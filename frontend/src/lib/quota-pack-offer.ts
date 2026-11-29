@@ -64,7 +64,8 @@ export function packForQuota(
 
   const cheapest = candidates.reduce((best, b) =>
     (priceFor(b, interval) < priceFor(best, interval) ? b : best));
-  const grantRaw = cheapest.grants[type];
+  const grantRaw = cheapest.grants?.[type];
+  if (!grantRaw) return null;
   return {
     bundleId: cheapest.id,
     name: cheapest.name,

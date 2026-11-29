@@ -31,6 +31,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { at } from './helpers/at';
 
 const FRONTEND_DIR = resolve(__dirname, '..');
 
@@ -73,8 +74,9 @@ function scan(re: RegExp, name: RegExp): Map<string, string[]> {
   for (const file of FILES) {
     const src = readFileSync(resolve(FRONTEND_DIR, file), 'utf8');
     for (const m of src.matchAll(re)) {
-      if (!name.test(m[1])) continue;
-      out.set(file, [...(out.get(file) ?? []), m[1]]);
+      const flag = at(m, 1);
+      if (!name.test(flag)) continue;
+      out.set(file, [...(out.get(file) ?? []), flag]);
     }
   }
   return out;

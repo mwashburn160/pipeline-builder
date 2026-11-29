@@ -10,6 +10,7 @@ import {
   createEmptyStage,
   createInitialFormState,
 } from '../src/types/form-types';
+import { at } from './helpers/at';
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -86,7 +87,7 @@ describe('createEmptyStage', () => {
     expect(stage.stageName).toBe('');
     expect(stage.alias).toBe('');
     expect(stage.steps).toHaveLength(1);
-    expect(stage.steps[0].plugin.name).toBe('');
+    expect(at(stage.steps, 0).plugin.name).toBe('');
   });
 
   it('should generate unique IDs', () => {

@@ -18,6 +18,7 @@
  *     manufacturing another operator look routine.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { AnyFn } from './helpers/mock-fn';
 import { PlatformStaffingPanel } from '../src/components/admin/PlatformStaffingPanel';
@@ -119,7 +120,7 @@ describe('PlatformStaffingPanel', () => {
     const i = roleIndex('Support Agent');
     const picker = await screen.findByLabelText('System-organization member to add to Support Agent');
     fireEvent.change(picker, { target: { value: candidate.id } });
-    fireEvent.click(screen.getAllByRole('button', { name: /^Add$/ })[i]);
+    fireEvent.click(at(screen.getAllByRole('button', { name: /^Add$/ }), i));
     await waitFor(() => expect(addRoleMember).toHaveBeenCalledWith(SYSTEM_ORG_ID, `r-${i}`, { userId: candidate.id }));
   });
 
@@ -161,6 +162,6 @@ describe('PlatformStaffingPanel', () => {
   it('names what nobody holding a Role costs', async () => {
     getOrganizationRoles.mockResolvedValue(rolesResponse([]));
     render(<PlatformStaffingPanel isSuperAdmin canWrite />);
-    expect(await screen.findByText(SYSTEM_ORG_JOB_ROLES[0].emptyDescription)).toBeInTheDocument();
+    expect(await screen.findByText(at(SYSTEM_ORG_JOB_ROLES, 0).emptyDescription)).toBeInTheDocument();
   });
 });

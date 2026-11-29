@@ -20,6 +20,7 @@ import {
 } from '@/types/form-types';
 import type { BuilderProps } from '@/types';
 import { assembleBuilderProps as assembleProps } from '@/types/props-assembly';
+import { updateAt } from '@/lib/arrays';
 
 // ─── Action Types ──────────────────────────────────────────────
 
@@ -143,34 +144,30 @@ function formReducer(state: FormBuilderState, action: Action): FormBuilderState 
       return { ...state, stages: [...state.stages, createEmptyStage()] };
     case 'REMOVE_STAGE':
       return { ...state, stages: state.stages.filter((_, i) => i !== action.index) };
-    case 'SET_STAGE_FIELD': {
-      const stages = [...state.stages];
-      stages[action.index] = { ...stages[action.index], [action.field]: action.value };
-      return { ...state, stages };
-    }
-    case 'ADD_STEP': {
-      const stages = [...state.stages];
-      stages[action.stageIndex] = {
-        ...stages[action.stageIndex],
-        steps: [...stages[action.stageIndex].steps, createEmptyStep()],
+    case 'SET_STAGE_FIELD':
+      return { ...state, stages: updateAt(state.stages, action.index, (stage) => ({ ...stage, [action.field]: action.value })) };
+    case 'ADD_STEP':
+      return {
+        ...state,
+        stages: updateAt(state.stages, action.stageIndex, (stage) => ({ ...stage, steps: [...stage.steps, createEmptyStep()] })),
       };
-      return { ...state, stages };
-    }
-    case 'REMOVE_STEP': {
-      const stages = [...state.stages];
-      stages[action.stageIndex] = {
-        ...stages[action.stageIndex],
-        steps: stages[action.stageIndex].steps.filter((_, i) => i !== action.stepIndex),
+    case 'REMOVE_STEP':
+      return {
+        ...state,
+        stages: updateAt(state.stages, action.stageIndex, (stage) => ({
+          ...stage,
+          steps: stage.steps.filter((_, i) => i !== action.stepIndex),
+        })),
       };
-      return { ...state, stages };
-    }
-    case 'SET_STEP': {
-      const stages = [...state.stages];
-      const steps = [...stages[action.stageIndex].steps];
-      steps[action.stepIndex] = action.step;
-      stages[action.stageIndex] = { ...stages[action.stageIndex], steps };
-      return { ...state, stages };
-    }
+    case 'SET_STEP':
+      return {
+        ...state,
+        stages: updateAt(state.stages, action.stageIndex, (stage) => {
+          const steps = [...stage.steps];
+          steps[action.stepIndex] = action.step;
+          return { ...stage, steps };
+        }),
+      };
 
     case 'RESET':
       return createInitialFormState();

@@ -1201,6 +1201,36 @@ const typecheckTests = frontend.addTask('typecheck:tests', {
   exec: 'tsc -p tsconfig.test.json --noEmit',
 });
 frontend.testTask.prependSpawn(typecheckTests);
+// Component catalogue (Storybook, frontend/CATALOG.md): the shared UI
+// primitives rendered in isolation, light and dark, desktop and phone, with
+// the a11y (axe) panel. `@storybook/nextjs-vite` supplies next/link,
+// next/router and next/dynamic, so the components render unmodified. Config in
+// .storybook/, stories in stories/ — OUTSIDE src/ and outside tsconfig.json, so
+// neither `next build` (its type-check and bundles) nor jest (and its coverage
+// of src/**) ever sees them; tsconfig.catalog.json type-checks them instead.
+// `catalog:build` runs in CI (test.yml → frontend catalog), so a broken story
+// fails the PR. Output goes to storybook-static/ (gitignored, never packed).
+frontend.addDevDeps(
+  'storybook@10.6.7', '@storybook/nextjs-vite@10.6.7',
+  '@storybook/addon-a11y@10.6.7', '@storybook/addon-themes@10.6.7',
+  'vite@8.3.8',
+);
+const typecheckCatalog = frontend.addTask('typecheck:catalog', {
+  description: 'Type-check the component catalogue (stories and .storybook config)',
+  exec: 'tsc -p tsconfig.catalog.json --noEmit',
+});
+frontend.addTask('catalog', {
+  description: 'Component catalogue (Storybook) dev server on http://localhost:6006',
+  exec: 'storybook dev -p 6006 --no-open',
+  receiveArgs: true,
+});
+const catalogBuild = frontend.addTask('catalog:build', {
+  description: 'Type-check and build the static component catalogue into storybook-static/',
+});
+catalogBuild.spawn(typecheckCatalog);
+catalogBuild.exec('storybook build --output-dir storybook-static --quiet', { receiveArgs: true });
+frontend.gitignore.exclude('/storybook-static/');
+frontend.addPackageIgnore('/storybook-static/');
 
 // ESLint for the frontend — it had none at all (NextJsProject brings no linter),
 // so nothing enforced hooks rules or accessibility. Same projen Eslint component
@@ -1278,6 +1308,14 @@ frontendEslint.addRules({
 // Test files mock with jest.requireActual / require() inside factories, and
 // mount anonymous component factories.
 frontendEslint.addOverride({ files: ['test/**'], rules: { '@typescript-eslint/no-require-imports': 'off', 'react/display-name': 'off' } });
+// The component catalogue is linted with everything else. Its files live in
+// tsconfig.catalog.json, not tsconfig.json (see `catalog:build`), so the
+// type-aware parser is given both projects; `.storybook` is a dot-directory,
+// which eslint skips unless un-ignored.
+frontendEslint.addLintPattern('stories');
+frontendEslint.addLintPattern('.storybook');
+frontendEslint.addIgnorePattern('!.storybook');
+frontendEslint.file.addOverride('parserOptions.project', ['./tsconfig.json', './tsconfig.catalog.json']);
 // Heap for eslint in every project (see the no-`--fix` loop below): type-aware
 // linting of the larger projects is OOM-killed (exit 137) at Node's default.
 const ESLINT_NODE_OPTIONS = '--max-old-space-size=6144';

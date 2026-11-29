@@ -55,8 +55,8 @@ test.describe('KMS runner-key re-wrap', () => {
     await pending.getByRole('button', { name: 'Retry runner-key re-wrap' }).click();
     await confirmWithCode('123456');
     await expect.poll(() => api.calls(REWRAP).length).toBe(1);
-    expect(api.calls(REWRAP)[0].headers['x-step-up-token']).toBe('su-totp-1');
-    expect(api.calls('POST /api/auth/step-up/totp')[0].json).toEqual({ code: '123456' });
+    expect(api.call(REWRAP).headers['x-step-up-token']).toBe('su-totp-1');
+    expect(api.call('POST /api/auth/step-up/totp').json).toEqual({ code: '123456' });
     await expect(dialog.getByText('Runner-key re-wrap failed again, so its cause is still present: pipeline service unreachable')).toBeVisible();
     await expect(pending).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Save & re-encrypt' })).toBeDisabled();
@@ -65,7 +65,7 @@ test.describe('KMS runner-key re-wrap', () => {
     await pending.getByRole('button', { name: 'Retry runner-key re-wrap' }).click();
     await confirmWithCode('654321');
     await expect.poll(() => api.calls(REWRAP).length).toBe(2);
-    expect(api.calls(REWRAP)[1].headers['x-step-up-token']).toBe('su-totp-2');
+    expect(api.call(REWRAP, 1).headers['x-step-up-token']).toBe('su-totp-2');
     await expect(dialog.getByRole('status').filter({ hasText: 'Re-wrapped' })).toHaveText('Re-wrapped 3 of 3 runner signing keys. KMS changes are allowed again.');
     await expect(pending).toBeHidden();
     await expect(dialog.getByText('Runner-key re-wrap failed again')).toBeHidden();
@@ -110,7 +110,7 @@ test('redrive a dead cascade leg', async ({ page }) => {
   await confirm.getByRole('button', { name: 'Confirm' }).click();
 
   await expect.poll(() => api.calls('POST /api/admin/cascade/leg-billing/redrive').length).toBe(1);
-  const call = api.calls('POST /api/admin/cascade/leg-billing/redrive')[0];
+  const call = api.call('POST /api/admin/cascade/leg-billing/redrive');
   expect(call.json).toEqual({ resetAttempts: true, reason: 'billing redeployed' });
   expect(call.headers['x-step-up-token']).toBe('su-pw');
   await expect(page.getByText('Cascade leg to billing queued for redelivery')).toBeVisible();

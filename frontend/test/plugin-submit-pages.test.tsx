@@ -29,6 +29,7 @@ jest.mock('@/lib/plugin-submissions/proof-of-work', () => ({
 import SubmitPluginPage from '../pages/plugins/submit/index';
 import VerifySubmissionPage from '../pages/plugins/submit/verify';
 import SubmissionStatusPage from '../pages/plugins/submit/status';
+import { at } from './helpers/at';
 
 const fetchMock = jest.fn<AnyFn>();
 const realFetch = global.fetch;
@@ -232,7 +233,7 @@ describe('/plugins/submit/verify', () => {
     expect(screen.getByTestId('status-link')).toHaveTextContent('/plugins/submit/status?token=stat%20tok');
     expect(within(result).getByRole('link', { name: 'Open the status page' })).toHaveAttribute('href', '/plugins/submit/status?token=stat%20tok');
 
-    const [[url, init]] = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    const [url, init] = at(fetchMock.mock.calls as Array<[string, RequestInit]>, 0);
     expect(url).toBe('/api/public/plugin-submissions/verify');
     expect(init.method).toBe('POST');
     expect(JSON.parse(String(init.body))).toEqual({ token: 'magic-tok' });
@@ -268,7 +269,7 @@ describe('/plugins/submit/status', () => {
     expect(screen.getByText('Automated checks (1 failed)')).toBeInTheDocument();
     expect(screen.getByTestId('gate-smoke_test')).toHaveAttribute('data-ok', 'false');
     expect(screen.getByTestId('status-reason')).toHaveTextContent('The smoke test failed');
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/public/plugin-submissions/status?token=st');
+    expect(at(fetchMock.mock.calls, 0)[0]).toBe('/api/public/plugin-submissions/status?token=st');
     expectNoCredentials();
   });
 

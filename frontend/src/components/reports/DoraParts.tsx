@@ -162,7 +162,9 @@ export function DoraCard({ label, value, sub, delta, level = null, n, tooltip }:
  * height encodes deployments per bucket; hue reddens with change-failure %.
  */
 export function DoraTrendSparkline({ points }: { points: DoraTrendPoint[] }) {
-  if (points.length === 0) return null;
+  const firstPoint = points[0];
+  const lastPoint = points.at(-1);
+  if (!firstPoint || !lastPoint) return null;
   const max = Math.max(1, ...points.map((p) => p.deployments));
   // Per-bucket change-failure rate, TWO-CLASS like the headline card:
   // (deploy-time + post-deploy failures) / attempts. Counting deploy-time
@@ -223,9 +225,9 @@ export function DoraTrendSparkline({ points }: { points: DoraTrendPoint[] }) {
         </tbody>
       </table>
       <div className="flex items-center justify-between mt-1.5 text-xs text-fg-subtle tabular-nums">
-        <span>{fmtDate(points[0].period)}</span>
+        <span>{fmtDate(firstPoint.period)}</span>
         <span>Deploys / period &middot; red = elevated change-failure</span>
-        <span>{fmtDate(points[points.length - 1].period)}</span>
+        <span>{fmtDate(lastPoint.period)}</span>
       </div>
     </Card>
   );

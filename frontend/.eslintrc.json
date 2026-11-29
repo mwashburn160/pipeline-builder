@@ -17,7 +17,10 @@
   "parserOptions": {
     "ecmaVersion": 2018,
     "sourceType": "module",
-    "project": "./tsconfig.json"
+    "project": [
+      "./tsconfig.json",
+      "./tsconfig.catalog.json"
+    ]
   },
   "extends": [
     "plugin:import/typescript",
@@ -48,7 +51,8 @@
     "*.d.ts",
     "node_modules/",
     "*.generated.ts",
-    "coverage"
+    "coverage",
+    "!.storybook"
   ],
   "rules": {
     "@stylistic/indent": "off",

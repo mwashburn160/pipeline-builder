@@ -68,6 +68,8 @@ Next.js commands are:
 | `pnpm server` | `next start` | Serve the production build |
 | `pnpm test` | `jest` | Jest + Testing Library (jsdom) |
 | `npx next analyze` | `next analyze` | Interactive bundle-size report (Turbopack's analyzer; builds no app) |
+| `pnpm catalog` | `storybook dev` | Component catalogue on http://localhost:6006 — see [CATALOG.md](CATALOG.md) |
+| `pnpm catalog:build` | `tsc` + `storybook build` | Static catalogue in `storybook-static/` (CI builds it) |
 
 `next dev` serves the app directly on port 3000 for local iteration. In a
 running deployment the dashboard is served through nginx (which terminates TLS)

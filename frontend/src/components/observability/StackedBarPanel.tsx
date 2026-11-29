@@ -4,6 +4,7 @@
 import { useObservabilityLogs } from '@/hooks/useObservabilityLogs';
 import type { DataSeries } from '@/types/observability';
 import { Panel } from './Panel';
+import { cyclic } from '@/lib/arrays';
 import { SERIES_COLORS } from './_chartUtils';
 
 interface StackedBarPanelProps {
@@ -40,11 +41,11 @@ export function StackedBarPanel({ queryKey, title, span = 12, groupBy = 'event' 
   for (const t of times) seriesByTime.set(t, []);
   series.forEach((s, i) => {
     const label = s.labels[groupBy] ?? `series ${i + 1}`;
-    const color = SERIES_COLORS[i % SERIES_COLORS.length];
+    const color = cyclic(SERIES_COLORS, i);
     const map = new Map(s.values.map((p) => [p.time, parseFloat(p.value)]));
-    for (const t of times) {
+    for (const [t, stack] of seriesByTime) {
       const v = map.get(t) ?? 0;
-      if (v > 0) seriesByTime.get(t)!.push({ label, color, value: v });
+      if (v > 0) stack.push({ label, color, value: v });
     }
   });
 
@@ -114,7 +115,7 @@ export function StackedBarPanel({ queryKey, title, span = 12, groupBy = 'event' 
       <div className="flex flex-wrap gap-3 mt-2 text-xs text-fg-muted">
         {series.map((s, i) => (
           <span key={s.labels[groupBy] ?? `series-${i}`} className="inline-flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: SERIES_COLORS[i % SERIES_COLORS.length] }} />
+            <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: cyclic(SERIES_COLORS, i) }} />
             {s.labels[groupBy] ?? `series ${i + 1}`}
           </span>
         ))}

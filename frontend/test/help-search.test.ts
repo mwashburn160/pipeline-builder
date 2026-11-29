@@ -9,6 +9,7 @@
  * a ranking that puts a title match above a body match.
  */
 import { describe, it, expect, beforeAll } from '@jest/globals';
+import { at } from './helpers/at';
 import { Boxes } from 'lucide-react';
 import { searchHelp, snippetAround, sectionText, blockText } from '../src/lib/help/search';
 import { loadHelpTopics } from '../src/lib/help';
@@ -38,12 +39,12 @@ describe('searchHelp', () => {
   it('ranks a title match above a body-only match', () => {
     const results = searchHelp(CORPUS, 'sprocket');
     expect(results.map((r) => r.topic.id)).toEqual(['beta', 'alpha']);
-    expect(results[0].where).toBe('title');
-    expect(results[1].where).toBe('body');
+    expect(at(results, 0).where).toBe('title');
+    expect(at(results, 1).where).toBe('body');
   });
 
   it('reports WHICH sections matched, not just the topic', () => {
-    const [result] = searchHelp(CORPUS, 'widget');
+    const result = at(searchHelp(CORPUS, 'widget'), 0);
     // 'alpha' matches on title; its matching sections are still enumerated.
     const beta = searchHelp(CORPUS, 'widget').find((r) => r.topic.id === 'beta')!;
     expect(beta.sections.map((s) => s.section.id)).toEqual(['s1']);
@@ -51,9 +52,9 @@ describe('searchHelp', () => {
   });
 
   it('puts a section-heading hit before a body hit within one topic', () => {
-    const [beta] = searchHelp(CORPUS, 'sprocket').filter((r) => r.topic.id === 'beta');
-    expect(beta.sections[0].where).toBe('section');
-    expect(beta.sections[0].section.id).toBe('s1');
+    const beta = at(searchHelp(CORPUS, 'sprocket').filter((r) => r.topic.id === 'beta'), 0);
+    expect(at(beta.sections, 0).where).toBe('section');
+    expect(at(beta.sections, 0).section.id).toBe('s1');
   });
 
   it('searches inside table cells', () => {
@@ -62,8 +63,8 @@ describe('searchHelp', () => {
   });
 
   it('returns a snippet centred on the hit', () => {
-    const [alpha] = searchHelp(CORPUS, 'jams');
-    expect(alpha.sections[0].snippet).toContain('jams');
+    const alpha = at(searchHelp(CORPUS, 'jams'), 0);
+    expect(at(alpha.sections, 0).snippet).toContain('jams');
   });
 
   it('is case-insensitive', () => {

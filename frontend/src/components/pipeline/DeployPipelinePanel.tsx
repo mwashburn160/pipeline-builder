@@ -25,6 +25,7 @@ import {
   deployTargetLabel, isActiveDeployStatus, logHintGuidance,
 } from '@/lib/pipeline-deploys';
 import { isRunnerError, PIPELINE_RUNNERS_HREF, RUNNERS_UNAVAILABLE_COPY, runnerErrorCopy } from '@/lib/pipeline-runners';
+import { soleEntry } from '@/lib/arrays';
 
 type TargetRunner = DeployTargetsDto['runners'][number];
 
@@ -152,7 +153,7 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, className = '' }: 
   }, [activeId, tracker.resumed, deploy?.requestId, follow]);
 
   const deployable = useMemo(() => (t?.runners ?? []).filter((r) => r.deployable), [t]);
-  const runnerId = picked ?? (deployable.length === 1 ? deployable[0].id : null);
+  const runnerId = picked ?? soleEntry(deployable)?.id ?? null;
   const selected: TargetRunner | null = deployable.find((r) => r.id === runnerId) ?? null;
   const region = selected ? (pickedRegion && selected.regions.includes(pickedRegion) ? pickedRegion : selected.regions[0] ?? null) : null;
 

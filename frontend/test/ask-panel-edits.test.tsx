@@ -26,6 +26,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
 import { AskPanel } from '../src/components/ask/AskPanel';
 import { ApiError } from '../src/lib/api/errors';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 
@@ -218,7 +219,7 @@ describe('AskPanel edit proposals', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Apply change/i })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /Apply change/i }));
     await waitFor(() => expect(updatePipeline).toHaveBeenCalled());
-    expect(updatePipeline.mock.calls[0]![1]).not.toHaveProperty('expectedUpdatedAt');
+    expect(at(updatePipeline.mock.calls, 0)![1]).not.toHaveProperty('expectedUpdatedAt');
   });
 
   it('leaves the card readable but inert without the route\'s permission', async () => {
@@ -533,7 +534,7 @@ describe('AskPanel remediation proposals', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Request change/i }));
     await waitFor(() => expect(requestInstallChange).toHaveBeenCalled());
-    const [id, body] = requestInstallChange.mock.calls[0] as [string, { version: string; note: string }];
+    const [id, body] = at(requestInstallChange.mock.calls, 0) as [string, { version: string; note: string }];
     expect(id).toBe('i1');
     expect(body.version).toBe('1.4.2');
     // Provenance reaches the approver in the note they already read.
@@ -567,7 +568,7 @@ describe('AskPanel remediation proposals', () => {
     fireEvent.click(screen.getByRole('button', { name: /Request exemption/i }));
 
     await waitFor(() => expect(createExemption).toHaveBeenCalled());
-    const body = createExemption.mock.calls[0][0] as { ruleId: string; entityId: string; reason: string };
+    const body = at(createExemption.mock.calls, 0)[0] as { ruleId: string; entityId: string; reason: string };
     expect(body).toMatchObject({ ruleId: 'r1', entityId: 'pl1' });
     expect(body.reason).toContain('upstream fix pending');
     expect(body.reason).toContain('ask-agent');

@@ -25,12 +25,13 @@ test('a passkey confirms the step-up and the refused write is replayed once', as
 
   await expect.poll(() => api.calls('POST /api/pipelines').length).toBe(2);
   await expect(dialog).toBeHidden();
-  const [refused, replayed] = api.calls('POST /api/pipelines');
+  const refused = api.call('POST /api/pipelines', 0);
+  const replayed = api.call('POST /api/pipelines', 1);
   expect(refused.headers['x-step-up-token']).toBeUndefined();
   expect(replayed.headers['x-step-up-token']).toBe(STEP_UP_TOKEN);
   expect(replayed.json).toEqual(refused.json);
   // The assertion the browser produced for the stubbed challenge.
-  const verify = api.calls('POST /api/auth/step-up/webauthn/verify')[0].json as { ceremonyId: string; response: { id: string; type: string } };
+  const verify = api.call('POST /api/auth/step-up/webauthn/verify').json as { ceremonyId: string; response: { id: string; type: string } };
   expect(verify.ceremonyId).toBe('cer-1');
   expect(verify.response).toMatchObject({ id: credentialId, type: 'public-key' });
   await expect(page.getByText('Confirmed — the action completed.')).toBeVisible();
@@ -63,7 +64,7 @@ test('an authenticator code confirms the step-up; a wrong one is refused in plac
   await expect(dialog).toBeHidden();
   expect(api.calls('POST /api/auth/step-up/totp').map((c) => c.json)).toEqual([{ code: '000000' }, { code: '123456' }]);
   await expect.poll(() => api.calls('POST /api/pipelines').length).toBe(2);
-  expect(api.calls('POST /api/pipelines')[1].headers['x-step-up-token']).toBe(STEP_UP_TOKEN);
+  expect(api.call('POST /api/pipelines', 1).headers['x-step-up-token']).toBe(STEP_UP_TOKEN);
   await expect(page.getByText('Pipeline created successfully!')).toBeVisible();
   expect(api.pageErrors).toEqual([]);
 });

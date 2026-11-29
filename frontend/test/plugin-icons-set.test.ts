@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { isPluginCategory } from '../src/lib/plugin-categories';
 import { CATEGORY_ICONS } from '../src/lib/plugin-category-icons';
 import { PLUGIN_ICONS } from '../src/generated/plugin-icons';
+import { at } from './helpers/at';
 
 const PLUGINS = resolve(__dirname, '..', '..', 'deploy', 'plugins');
 const TOOLCHAIN = resolve(__dirname, '..', '..', 'deploy', 'toolchain');
@@ -42,9 +43,9 @@ function specs(): Spec[] {
 function iconKeys(text: string): string[] | null {
   const line = /^icon:\s*(.+?)\s*$/m.exec(text);
   if (!line) return null;
-  const v = line[1];
+  const v = at(line, 1);
   const obj = /^\{\s*key:\s*([^,\s}]+)\s*(?:,\s*badge:\s*([^,\s}]+)\s*)?\}$/.exec(v);
-  return obj ? [obj[1], obj[2]].filter((k): k is string => !!k) : [v];
+  return obj ? [at(obj, 1), obj[2]].filter((k): k is string => !!k) : [v];
 }
 
 const svgFiles = readdirSync(ICONS).filter((f) => f.endsWith('.svg')).sort();
@@ -55,7 +56,7 @@ function sourceRows(): Map<string, string> {
   const rows = new Map<string, string>();
   for (const line of readFileSync(join(ICONS, 'SOURCES.md'), 'utf8').split('\n')) {
     const m = /^\|\s*`([^`]+)`\s*\|/.exec(line);
-    if (m) rows.set(m[1], line);
+    if (m) rows.set(at(m, 1), line);
   }
   return rows;
 }
@@ -125,7 +126,7 @@ describe('curated plugin icon set', () => {
 
   it('the generated manifest covers the whole set with a brand colour', () => {
     expect(Object.keys(PLUGIN_ICONS).sort()).toEqual(svgKeys);
-    for (const key of svgKeys) expect({ key, hex: PLUGIN_ICONS[key].hex }).toEqual({ key, hex: expect.stringMatching(/^#[0-9a-f]{6}$/) });
+    for (const key of svgKeys) expect({ key, hex: PLUGIN_ICONS[key]?.hex }).toEqual({ key, hex: expect.stringMatching(/^#[0-9a-f]{6}$/) });
   });
 
   it('every spec category has a glyph', () => {

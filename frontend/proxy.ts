@@ -19,7 +19,8 @@ import { buildContentSecurityPolicy, generateNonce, NONCE_HEADER, REPORTING_ENDP
  * only effect is `upgrade-insecure-requests` on its own response.
  */
 function viaHttps(request: NextRequest): boolean {
-  return request.headers.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase() === 'https';
+  const [nearest = ''] = request.headers.get('x-forwarded-proto')?.split(',') ?? [];
+  return nearest.trim().toLowerCase() === 'https';
 }
 
 export function proxy(request: NextRequest): NextResponse {

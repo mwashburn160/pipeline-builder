@@ -9,7 +9,7 @@
  *   const api = await stubBackend(page);          // signed-out defaults
  *   api.on('POST /api/pipelines', (req) => ({ status: 201, json: { success: true, data: {} } }));
  *   …
- *   expect(api.calls('POST /api/pipelines')[0].json).toMatchObject({ … });
+ *   expect(api.call('POST /api/pipelines').json).toMatchObject({ … });
  *
  * Unknown endpoints answer `{ success: true }` (200) and are recorded in
  * `api.unhandled`, so a page that grows a new read keeps rendering while the
@@ -134,6 +134,8 @@ export interface Backend {
   on(key: string, handler: Handler | StubReply): void;
   /** Every recorded request for `METHOD /path`. */
   calls(key: string): RecordedCall[];
+  /** The `n`th (0-based) recorded request for `METHOD /path`; throws when there are fewer. */
+  call(key: string, n?: number): RecordedCall;
   /** `METHOD /path` keys that fell through to the default. */
   unhandled: Set<string>;
   /** Uncaught exceptions the page threw (a spec asserts this stays empty). */
@@ -156,6 +158,12 @@ export async function stubBackend(page: Page): Promise<Backend> {
       handlers.set(key, typeof handler === 'function' ? handler : () => handler);
     },
     calls(key) { return recorded.get(key) ?? []; },
+    call(key, n = 0) {
+      const all = recorded.get(key) ?? [];
+      const found = all[n];
+      if (!found) throw new Error(`expected request #${n + 1} to ${key}, but ${all.length} were recorded`);
+      return found;
+    },
     unhandled,
     pageErrors,
     signIn(user = OWNER) {

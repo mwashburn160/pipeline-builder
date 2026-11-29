@@ -29,6 +29,7 @@ jest.mock('@/components/ui/OrgPicker', () => ({
 import { EditUserModal } from '@/components/users/EditUserModal';
 import { PlanGrid } from '@/components/billing/PlanGrid';
 import type { FormState } from '@/hooks/useFormState';
+import { at } from './helpers/at';
 
 const form = (over: Partial<FormState> = {}): FormState => ({
   loading: false, error: null, success: null,
@@ -127,7 +128,7 @@ describe('EditUserModal', () => {
 });
 
 const plan = (id: string, monthly: number, annual: number) => ({
-  id, name: id[0].toUpperCase() + id.slice(1), description: `${id} plan`, tier: id, prices: { monthly, annual }, currency: 'usd',
+  id, name: id.charAt(0).toUpperCase() + id.slice(1), description: `${id} plan`, tier: id, prices: { monthly, annual }, currency: 'usd',
   features: [`${id} feature`], isDefault: false, sortOrder: 0,
 });
 const plans = [plan('developer', 0, 0), plan('pro', 4900, 49_000), plan('team', 19_900, 199_000)];
@@ -145,7 +146,7 @@ describe('PlanGrid', () => {
   it('subscribes to the clicked plan; "Get started" without a subscription', () => {
     const onSubscribe = jest.fn<AnyFn>();
     render(<PlanGrid plans={plans as never} subscription={null} billingInterval="monthly" actionLoading={false} canChangePlan onSubscribe={onSubscribe} />);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Get started' })[1]);
+    fireEvent.click(at(screen.getAllByRole('button', { name: 'Get started' }), 1));
     expect(onSubscribe).toHaveBeenCalledWith('pro');
   });
 

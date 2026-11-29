@@ -56,6 +56,7 @@ jest.mock('next/dynamic', () => {
 });
 
 import PipelinesPage from '../pages/dashboard/pipelines';
+import { at } from './helpers/at';
 
 const SYNTH_PLUGIN = {
   id: 'plug-synth', orgId: 'org-1', name: 'node-synth', version: '2.1.0', description: 'Node CDK synth',
@@ -75,7 +76,7 @@ const next = () => click(screen.getByRole('button', { name: /^Next/ }));
 
 async function openWizard() {
   render(<PipelinesPage />);
-  click((await screen.findAllByRole('button', { name: /create pipeline/i }))[0]);
+  click(at(await screen.findAllByRole('button', { name: /create pipeline/i }), 0));
   click(await screen.findByRole('tab', { name: 'Wizard' }));
   await screen.findByLabelText('Project *');
 }
@@ -225,12 +226,12 @@ describe('pipeline builder — the assembled create request', () => {
     change(env.getByPlaceholderText('KEY'), 'NODE_ENV');
     change(env.getByPlaceholderText('value'), 'production');
     const inputs = section('Inputs');
-    const primary = inputs.getAllByPlaceholderText('stageName:stageAlias:pluginName:pluginAlias:outputDir')[0];
+    const primary = at(inputs.getAllByPlaceholderText('stageName:stageAlias:pluginName:pluginAlias:outputDir'), 0);
     fireEvent.focus(primary);
     click(await screen.findByRole('option', { name: /cdk\.out/ }));
     click(inputs.getByRole('button', { name: '+ Add Additional Input' }));
     change(inputs.getByPlaceholderText('directory (optional, defaults to outputDir)'), 'extra');
-    change(inputs.getAllByPlaceholderText('stageName:stageAlias:pluginName:pluginAlias:outputDir')[1], 'a:b:c:d:e');
+    change(at(inputs.getAllByPlaceholderText('stageName:stageAlias:pluginName:pluginAlias:outputDir'), 1), 'a:b:c:d:e');
 
     // The JSON preview is what Create will send.
     click(screen.getByRole('button', { name: 'Preview JSON' }));
@@ -299,7 +300,7 @@ describe('pipeline builder — the assembled create request', () => {
     await screen.findByRole('button', { name: '+ Add Stage' });
     click(screen.getByRole('button', { name: /^Create$/ }));
     await waitFor(() => expect(apiFn('createPipeline')).toHaveBeenCalledTimes(1));
-    expect(apiFn('createPipeline').mock.calls[0][0]).toMatchObject({ description: 'Web app', keywords: ['web', 'prod'] });
+    expect(at(apiFn('createPipeline').mock.calls, 0)[0]).toMatchObject({ description: 'Web app', keywords: ['web', 'prod'] });
   });
 
   it('a stage needs a name and a step plugin before Create sends anything', async () => {
@@ -314,7 +315,7 @@ describe('pipeline builder — the assembled create request', () => {
     // A second step, then removed again.
     click(screen.getByRole('button', { name: '+ Add Step' }));
     expect(screen.getByText('Steps (2)')).toBeInTheDocument();
-    click(screen.getAllByRole('button', { name: 'Remove Step' })[1]);
+    click(at(screen.getAllByRole('button', { name: 'Remove Step' }), 1));
     click(screen.getByRole('button', { name: /^Create$/ }));
     expect(await screen.findByText('Stage name is required')).toBeInTheDocument();
     expect(screen.getByText('Plugin name is required')).toBeInTheDocument();
@@ -324,7 +325,7 @@ describe('pipeline builder — the assembled create request', () => {
     click(screen.getByRole('button', { name: 'Remove Stage' }));
     click(screen.getByRole('button', { name: /^Create$/ }));
     await waitFor(() => expect(apiFn('createPipeline')).toHaveBeenCalledTimes(1));
-    expect((apiFn('createPipeline').mock.calls[0][0] as { props: { synth: { plugin: { name: string } } } }).props.synth.plugin.name).toBe('cdk-synth');
+    expect((at(apiFn('createPipeline').mock.calls, 0)[0] as { props: { synth: { plugin: { name: string } } } }).props.synth.plugin.name).toBe('cdk-synth');
   });
 
   it('the stepper jumps back to a visited step, never ahead to an unvisited one', async () => {

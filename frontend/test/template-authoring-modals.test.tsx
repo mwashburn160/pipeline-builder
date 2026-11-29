@@ -27,6 +27,7 @@ jest.mock('@/lib/api', () => require('./helpers/apiMock').apiMockModule());
 import { CreateTemplateModal } from '@/components/pipeline/CreateTemplateModal';
 import EditTemplateModal from '@/components/pipeline/EditTemplateModal';
 import { ImportTemplateModal } from '@/components/pipeline/ImportTemplateModal';
+import { at } from './helpers/at';
 
 const REPO = 'acme/web';
 const REPO_URL = `https://github.com/${REPO}`;
@@ -75,10 +76,10 @@ describe('CreateTemplateModal', () => {
     // A second, typed input: number default coerced, options split.
     fireEvent.click(screen.getByRole('button', { name: /Add input/ }));
     const names = screen.getAllByLabelText('Input name');
-    fireEvent.change(names[1], { target: { value: 'replicas' } });
-    fireEvent.change(screen.getAllByLabelText('Input type')[1], { target: { value: 'number' } });
-    fireEvent.change(screen.getAllByLabelText('Input default')[1], { target: { value: '3' } });
-    fireEvent.change(screen.getAllByLabelText('Input options')[1], { target: { value: '1, 3, 5' } });
+    fireEvent.change(at(names, 1), { target: { value: 'replicas' } });
+    fireEvent.change(at(screen.getAllByLabelText('Input type'), 1), { target: { value: 'number' } });
+    fireEvent.change(at(screen.getAllByLabelText('Input default'), 1), { target: { value: '3' } });
+    fireEvent.change(at(screen.getAllByLabelText('Input options'), 1), { target: { value: '1, 3, 5' } });
 
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'backend' } });
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: ' Node service ' } });
@@ -87,7 +88,7 @@ describe('CreateTemplateModal', () => {
     fireEvent.click(createBtn());
 
     await waitFor(() => expect(apiFn('createPipelineTemplate')).toHaveBeenCalledTimes(1));
-    const body = apiFn('createPipelineTemplate').mock.calls[0][0] as Record<string, any>;
+    const body = at(apiFn('createPipelineTemplate').mock.calls, 0)[0] as Record<string, any>;
     expect(body).toMatchObject({
       name: 'web-template', category: 'backend', description: 'Node service', keywords: ['golden', 'node'], visibility: 'org',
       inputs: [
@@ -120,7 +121,7 @@ describe('CreateTemplateModal', () => {
     expect(screen.getByText(/No inputs — the template instantiates as a fixed clone/)).toBeInTheDocument();
     fireEvent.click(createBtn());
     await waitFor(() => expect(apiFn('createPipelineTemplate')).toHaveBeenCalledTimes(1));
-    expect(apiFn('createPipelineTemplate').mock.calls[0][0]).toMatchObject({ name: 'web-template', visibility: 'private', inputs: [], props: PROPS });
+    expect(at(apiFn('createPipelineTemplate').mock.calls, 0)[0]).toMatchObject({ name: 'web-template', visibility: 'private', inputs: [], props: PROPS });
   });
 
   it('a refused create keeps the modal usable and shows the server message', async () => {
@@ -198,11 +199,11 @@ describe('EditTemplateModal', () => {
     fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'node-svc' } });
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: /Add input/ }));
-    fireEvent.change(screen.getAllByLabelText('Input name')[1], { target: { value: 'debug' } });
-    fireEvent.change(screen.getAllByLabelText('Input type')[1], { target: { value: 'boolean' } });
-    fireEvent.change(screen.getAllByLabelText('Input default')[1], { target: { value: 'true' } });
-    fireEvent.change(screen.getAllByLabelText('Input label')[1], { target: { value: 'Debug' } });
-    fireEvent.click(within(screen.getAllByLabelText('Input name')[1].closest('.rounded-lg') as HTMLElement).getByRole('checkbox'));
+    fireEvent.change(at(screen.getAllByLabelText('Input name'), 1), { target: { value: 'debug' } });
+    fireEvent.change(at(screen.getAllByLabelText('Input type'), 1), { target: { value: 'boolean' } });
+    fireEvent.change(at(screen.getAllByLabelText('Input default'), 1), { target: { value: 'true' } });
+    fireEvent.change(at(screen.getAllByLabelText('Input label'), 1), { target: { value: 'Debug' } });
+    fireEvent.click(within(at(screen.getAllByLabelText('Input name'), 1).closest('.rounded-lg') as HTMLElement).getByRole('checkbox'));
     fireEvent.change(screen.getByLabelText('Visibility'), { target: { value: 'public' } });
 
     await toLast();
@@ -263,7 +264,7 @@ describe('EditTemplateModal', () => {
     await toLast();
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(apiFn('updatePipelineTemplate')).toHaveBeenCalledTimes(1));
-    expect(apiFn('updatePipelineTemplate').mock.calls[0][1]).toMatchObject({ expectedUpdatedAt: '2026-11-02T00:00:00Z' });
+    expect(at(apiFn('updatePipelineTemplate').mock.calls, 0)[1]).toMatchObject({ expectedUpdatedAt: '2026-11-02T00:00:00Z' });
     expect(await screen.findByTestId('concurrency-conflict')).toHaveTextContent('This was changed by someone else since you opened it. Reload to see the latest.');
     expect(onSaved).not.toHaveBeenCalled();
 
@@ -275,7 +276,7 @@ describe('EditTemplateModal', () => {
     await toLast();
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(apiFn('updatePipelineTemplate')).toHaveBeenCalledTimes(2));
-    expect(apiFn('updatePipelineTemplate').mock.calls[1][1]).toMatchObject({ name: 'their-name', expectedUpdatedAt: '2026-11-03T00:00:00Z' });
+    expect(at(apiFn('updatePipelineTemplate').mock.calls, 1)[1]).toMatchObject({ name: 'their-name', expectedUpdatedAt: '2026-11-03T00:00:00Z' });
   });
 
   it('Edit JSON opens the template props; a refused save shows the error', async () => {
@@ -330,7 +331,7 @@ describe('ImportTemplateModal', () => {
     paste(JSON.stringify({ id: 'ignored', name: ' node ', description: ' d ', keywords: ['a', 3, 'b'], visibility: 'public', props: PROPS, inputs: [{ name: 'repoUrl', type: 'string' }] }));
     fireEvent.click(importBtn());
     await waitFor(() => expect(apiFn('createPipelineTemplate')).toHaveBeenCalledTimes(1));
-    expect(apiFn('createPipelineTemplate').mock.calls[0][0]).toEqual({
+    expect(at(apiFn('createPipelineTemplate').mock.calls, 0)[0]).toEqual({
       name: 'node', description: 'd', keywords: ['a', 'b'], category: 'general', visibility: 'org', props: PROPS,
       inputs: [{ name: 'repoUrl', type: 'string' }],
     });
@@ -344,7 +345,7 @@ describe('ImportTemplateModal', () => {
     paste(JSON.stringify({ name: 'a', visibility: 'public', props: PROPS }));
     fireEvent.click(importBtn());
     await waitFor(() => expect(apiFn('createPipelineTemplate')).toHaveBeenCalledTimes(1));
-    expect(apiFn('createPipelineTemplate').mock.calls[0][0]).toMatchObject({ visibility: 'public', inputs: [] });
+    expect(at(apiFn('createPipelineTemplate').mock.calls, 0)[0]).toMatchObject({ visibility: 'public', inputs: [] });
   });
 
   it('reads an uploaded .json file into the editor; a refused import shows the message', async () => {
@@ -359,7 +360,7 @@ describe('ImportTemplateModal', () => {
     await waitFor(() => expect(screen.getByLabelText('Template JSON')).toHaveValue(json));
     fireEvent.click(importBtn());
     expect(await screen.findByText('Name taken')).toBeInTheDocument();
-    expect(apiFn('createPipelineTemplate').mock.calls[0][0]).toMatchObject({ category: 'ops', visibility: 'org' });
+    expect(at(apiFn('createPipelineTemplate').mock.calls, 0)[0]).toMatchObject({ category: 'ops', visibility: 'org' });
     apiFn('createPipelineTemplate').mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(importBtn());
     expect(await screen.findByText(/offline/)).toBeInTheDocument();

@@ -13,6 +13,7 @@
  */
 
 import { describe, it, expect, jest } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { renderHook } from '@testing-library/react';
 import type { User } from '../src/types';
@@ -71,7 +72,7 @@ describe('useAuthGuard() derives each declared page gate', () => {
     // …and admitted by a viewer who meets exactly that declaration.
     const qualified: Partial<User> = gate.systemAdminOnly
       ? { id: 'u2', isSuperAdmin: true }
-      : { id: 'u2', role: gate.adminOnly ? 'admin' : 'member', permissions: gate.permission ? [gate.permission] : gate.anyOf ? [gate.anyOf[0].permission] : [] };
+      : { id: 'u2', role: gate.adminOnly ? 'admin' : 'member', permissions: gate.permission ? [gate.permission] : gate.anyOf ? [at(gate.anyOf, 0).permission] : [] };
     const admitted = guardAt(route, qualified);
     expect(admitted.accessDenied).toBeNull();
     expect(admitted.isReady).toBe(true);

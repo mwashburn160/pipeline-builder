@@ -49,6 +49,7 @@ jest.mock('@/lib/api', () => ({
 
 import CreatePipelineModal from '@/components/pipeline/CreatePipelineModal';
 import { useFormBuilderState } from '@/hooks/useFormBuilderState';
+import { at } from './helpers/at';
 
 const PROPS = {
   project: 'web', organization: 'acme',
@@ -223,13 +224,13 @@ describe('useFormBuilderState', () => {
     act(() => { result.current.assembleBuilderProps(); });
     expect(Object.keys(result.current.validationErrors)).toEqual(['stages.0.steps.0.plugin.name']);
 
-    const step = result.current.state.stages[0].steps[0];
+    const step = at(at(result.current.state.stages, 0).steps, 0);
     act(() => {
       result.current.dispatch({ type: 'SET_STEP', stageIndex: 0, stepIndex: 0, step: { ...step, plugin: { ...step.plugin, name: 'deploy' } } });
     });
     act(() => { props = result.current.assembleBuilderProps() as Record<string, unknown> | null; });
     expect(result.current.validationErrors).toEqual({});
-    expect((props as unknown as { stages: Array<{ stageName: string }> }).stages[0].stageName).toBe('Deploy');
+    expect(at((props as unknown as { stages: Array<{ stageName: string }> }).stages, 0).stageName).toBe('Deploy');
 
     act(() => { result.current.dispatch({ type: 'REMOVE_STAGE', index: 0 }); result.current.reset(); });
     expect(result.current.state.project).toBe('');
@@ -331,7 +332,7 @@ describe('useFormBuilderState reducer → assembly, section by section', () => {
       h.result.current.dispatch({ type: 'ADD_STEP', stageIndex: 0 });
       h.result.current.dispatch({ type: 'REMOVE_STEP', stageIndex: 0, stepIndex: 1 });
     });
-    const step = h.result.current.state.stages[0].steps[0];
+    const step = at(at(h.result.current.state.stages, 0).steps, 0);
     act(() => {
       h.result.current.dispatch({ type: 'SET_STEP', stageIndex: 0, stepIndex: 0, step: {
         ...step, plugin: { ...step.plugin, name: 'deploy' },

@@ -18,6 +18,7 @@ import { messagesApi } from '../src/lib/api/domains/messages';
 import { pluginsApi, PLUGIN_LIST_FIELDS } from '../src/lib/api/domains/plugins';
 import { bulkResultFromError, parseBulkPipelineSpecs } from '../src/components/pipeline/BulkImportPipelinesModal';
 import { ApiError } from '../src/lib/api/errors';
+import { at } from './helpers/at';
 
 function fakeCore(responses: unknown[] = []) {
   const calls: string[] = [];
@@ -43,10 +44,10 @@ describe('listAllPipelines', () => {
 
     expect(rows.map((r) => r.id)).toEqual(['a', 'b', 'c']);
     expect(calls).toHaveLength(2);
-    expect(query(calls[0]).get('fields')).toBe('pipelineName');
-    expect(query(calls[0]).get('ownerId')).toBe('u1');
-    expect(query(calls[0]).get('cursor')).toBeNull();
-    expect(query(calls[1]).get('cursor')).toBe('c1');
+    expect(query(at(calls, 0)).get('fields')).toBe('pipelineName');
+    expect(query(at(calls, 0)).get('ownerId')).toBe('u1');
+    expect(query(at(calls, 0)).get('cursor')).toBeNull();
+    expect(query(at(calls, 1)).get('cursor')).toBe('c1');
   });
 
   it('throws on a failed page instead of returning a partial set', async () => {
@@ -85,8 +86,8 @@ describe('message list filters', () => {
   ] as const)('%s sends isRead / priority / channel', async (method, path) => {
     const { core, calls } = fakeCore();
     await messagesApi(core)[method]({ isRead: false, priority: 'urgent', channel: 'support', limit: 25, offset: 0 });
-    expect(calls[0].split('?')[0]).toBe(path);
-    const q = query(calls[0]);
+    expect(at(calls, 0).split('?')[0]).toBe(path);
+    const q = query(at(calls, 0));
     expect(q.get('isRead')).toBe('false');
     expect(q.get('priority')).toBe('urgent');
     expect(q.get('channel')).toBe('support');
@@ -95,7 +96,7 @@ describe('message list filters', () => {
   it('getMessage reads one message by (encoded) id', async () => {
     const { core, calls } = fakeCore();
     await messagesApi(core).getMessage('m 1');
-    expect(calls[0]).toBe('/api/messages/m%201');
+    expect(at(calls, 0)).toBe('/api/messages/m%201');
   });
 });
 
@@ -105,8 +106,8 @@ describe('build-queue listings', () => {
     const api = pluginsApi(core);
     await api.getQueueFailed({ limit: 25, offset: 50 });
     await api.getQueueDlq({ limit: 10, offset: 0 });
-    expect(calls[0]).toBe('/api/plugins/queue/failed?limit=25&offset=50');
-    expect(calls[1]).toBe('/api/plugins/queue/dlq?limit=10&offset=0');
+    expect(at(calls, 0)).toBe('/api/plugins/queue/failed?limit=25&offset=50');
+    expect(at(calls, 1)).toBe('/api/plugins/queue/dlq?limit=10&offset=0');
   });
 });
 

@@ -14,6 +14,7 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ContactSupportCard } from '../src/components/help/ContactSupportCard';
+import { at } from './helpers/at';
 
 jest.mock('@/hooks/useFeatures', () => ({
   __esModule: true,
@@ -56,9 +57,9 @@ describe('ContactSupportCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /^send$/i }));
 
     await waitFor(() => expect(sendSupportMessage).toHaveBeenCalled());
-    expect(sendSupportMessage.mock.calls[0][0]).toMatchObject({ content: 'my build is stuck' });
+    expect(at(sendSupportMessage.mock.calls, 0)[0]).toMatchObject({ content: 'my build is stuck' });
     // No recipient is ever sent — the server forces it.
-    expect(sendSupportMessage.mock.calls[0][0]).not.toHaveProperty('recipientOrgId');
+    expect(at(sendSupportMessage.mock.calls, 0)[0]).not.toHaveProperty('recipientOrgId');
     // Confirmed INLINE, not through a toast: this card renders on every Help
     // page load and must not require a ToastProvider above it.
     expect(await screen.findByTestId('help-support-sent')).toBeInTheDocument();

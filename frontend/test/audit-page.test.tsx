@@ -15,6 +15,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import AuditPage from '../pages/dashboard/audit';
 import { mockAuthGuard } from './helpers/pageMocks';
+import { at } from './helpers/at';
 
 const authGuard = mockAuthGuard();
 
@@ -52,7 +53,7 @@ beforeEach(() => {
 });
 
 /** The filter object of the most recent list call. */
-const lastFilters = () => listAuditEvents.mock.calls[listAuditEvents.mock.calls.length - 1][0] as Record<string, unknown>;
+const lastFilters = () => at(listAuditEvents.mock.calls, -1)[0] as Record<string, unknown>;
 
 describe('AuditPage — verify integrity gating', () => {
   it('shows the Verify integrity button for a sysadmin', async () => {
@@ -129,7 +130,7 @@ describe('AuditPage — ecosystem / moderation quick filters', () => {
     expect(chip).toHaveAttribute('aria-pressed', 'true');
 
     await waitFor(() => {
-      const last = listAuditEvents.mock.calls[listAuditEvents.mock.calls.length - 1][0] as { actions?: string; action?: string };
+      const last = at(listAuditEvents.mock.calls, -1)[0] as { actions?: string; action?: string };
       expect(last.actions).toBe('publisher.,plugin.listing.,plugin.request.,plugin.install.,org.plugin-install-policy.update');
       expect(last.action).toBeUndefined();
     });
@@ -146,7 +147,7 @@ describe('AuditPage — ecosystem / moderation quick filters', () => {
     fireEvent.click(chip);
     expect(chip).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => {
-      const last = listAuditEvents.mock.calls[listAuditEvents.mock.calls.length - 1][0] as { actions?: string };
+      const last = at(listAuditEvents.mock.calls, -1)[0] as { actions?: string };
       expect(last.actions).toBe('plugin.remediation.,plugin.remediation_level.update,plugin.remediation_settings.update,'
         + 'pipeline.remediation-upgrades.update,plugin.delete-all,plugin.restore-all,plugin.purge-all');
     });
@@ -264,7 +265,7 @@ describe('AuditPage — identity filters', () => {
     routerQuery = { roleId: 'role-1' };
     render(<AuditPage />);
     expect(await screen.findByText(/no matching audit events/i)).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: /clear filters/i })[0]);
+    fireEvent.click(at(screen.getAllByRole('button', { name: /clear filters/i }), 0));
     await waitFor(() => expect(lastFilters()).not.toHaveProperty('roleId'));
   });
 });

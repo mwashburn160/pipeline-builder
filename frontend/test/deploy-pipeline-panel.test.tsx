@@ -25,6 +25,7 @@ import { DEPLOY_SETUP_COMMAND } from '@pipeline-builder/api-core/pipeline-runner
 import { ApiError, StepUpRequiredError } from '../src/lib/api/errors';
 import { PIPELINE_RUNNERS_HREF } from '../src/lib/pipeline-runners';
 import { DEPLOY_ERROR_COPY } from '../src/lib/pipeline-deploys';
+import { at } from './helpers/at';
 
 jest.mock('@/components/admin/StepUpModal', () => ({
   __esModule: true,
@@ -205,7 +206,7 @@ describe('progress, cancel, failure, resume', () => {
     render(<DeployPipelinePanel pipelineId="p1" />);
     const failure = await screen.findByTestId('deploy-failure');
     expect(failure).toHaveTextContent(DEPLOY_ERROR_COPY.CFN_DEPLOY_FAILED.title);
-    expect(failure).toHaveTextContent(DEPLOY_ERROR_COPY.CFN_DEPLOY_FAILED.nextSteps[0]);
+    expect(failure).toHaveTextContent(at(DEPLOY_ERROR_COPY.CFN_DEPLOY_FAILED.nextSteps, 0));
     expect(failure).toHaveTextContent('/aws/codebuild/pipeline-builder-runner-deploy-r1');
     expect(failure).toHaveTextContent('pipeline-builder-runner-deploy-r1:abc');
     expect(failure).toHaveTextContent(/CloudWatch in the runner's AWS account/);

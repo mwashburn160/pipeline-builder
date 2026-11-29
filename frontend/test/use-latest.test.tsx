@@ -14,6 +14,7 @@ import { describe, it, expect, jest } from '@jest/globals';
 import { useEffect, useMemo } from 'react';
 import { fireEvent, render, renderHook } from '@testing-library/react';
 import { useEventCallback, useKeyedValue, useLatest, useStableDeps } from '../src/hooks/useLatest';
+import { at } from './helpers/at';
 
 describe('useLatest', () => {
   it('holds the value of the latest committed render', () => {
@@ -62,7 +63,7 @@ describe('useEventCallback', () => {
       const onRow = useEventCallback(() => { calls.push(label); });
       // A memoised column builder, as the dashboard tables use.
       const columns = useMemo(() => { builds++; return [{ onClick: onRow }]; }, [onRow]);
-      return <button type="button" onClick={columns[0].onClick}>row</button>;
+      return <button type="button" onClick={at(columns, 0).onClick}>row</button>;
     }
     const { rerender, getByRole } = render(<Table label="a" />);
     rerender(<Table label="b" />);

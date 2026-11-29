@@ -24,6 +24,7 @@ import { ComposeModal } from '../src/components/message/ComposeModal';
 import { useMessages } from '../src/hooks/useMessages';
 import type { ApiCore } from '../src/lib/api/core';
 import { messagesApi } from '../src/lib/api/domains/messages';
+import { at } from './helpers/at';
 
 const sendMessage = jest.fn<AnyFn>();
 const sendSupportMessage = jest.fn<AnyFn>();
@@ -87,7 +88,7 @@ describe('ComposeModal — support-only contact form (no messages:write)', () =>
       content: 'the build page is blank',
     }));
     // No per-user target on a support send.
-    expect(onSend.mock.calls[0][0]).not.toHaveProperty('recipientUserId');
+    expect(at(onSend.mock.calls, 0)[0]).not.toHaveProperty('recipientUserId');
   });
 
   it('offers no way to address anything but support — the recipient is not editable', () => {
@@ -123,7 +124,7 @@ describe('ComposeModal — full compose (messages:write)', () => {
     compose('hello team');
 
     await waitFor(() => expect(onSend).toHaveBeenCalled());
-    expect(onSend.mock.calls[0][0]).not.toHaveProperty('support');
+    expect(at(onSend.mock.calls, 0)[0]).not.toHaveProperty('support');
     expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ recipientOrgId: 'team-2' }));
   });
 });
@@ -192,7 +193,7 @@ describe('useMessages().sendMessage — support routing', () => {
     });
     // The recipient the composer computed never leaves the client: the server
     // decides it, so sending it would only invite the illusion that it matters.
-    const body = sendSupportMessage.mock.calls[0][0] as Record<string, unknown>;
+    const body = at(sendSupportMessage.mock.calls, 0)[0] as Record<string, unknown>;
     expect(body).not.toHaveProperty('recipientOrgId');
     expect(body).not.toHaveProperty('recipientUserId');
   });
@@ -236,9 +237,9 @@ describe('messagesApi send contracts', () => {
     await api.sendSupportMessage({ subject: 'help', content: 'the build page is blank', priority: 'normal' });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].path).toBe('/api/messages/support');
-    expect(calls[0].init.method).toBe('POST');
-    expect(JSON.parse(calls[0].init.body ?? '{}')).toEqual({ subject: 'help', content: 'the build page is blank', priority: 'normal' });
+    expect(at(calls, 0).path).toBe('/api/messages/support');
+    expect(at(calls, 0).init.method).toBe('POST');
+    expect(JSON.parse(at(calls, 0).init.body ?? '{}')).toEqual({ subject: 'help', content: 'the build page is blank', priority: 'normal' });
   });
 
   it('sendSupportMessage carries a fresh idempotency key, or the caller\'s', async () => {
@@ -252,7 +253,7 @@ describe('messagesApi send contracts', () => {
     expect(keys[1]).not.toBe(keys[0]);
     expect(keys[2]).toBe('fixed-key');
     // The key is a header, never part of the body the server validates.
-    expect(JSON.parse(calls[2].init.body ?? '{}')).not.toHaveProperty('idempotencyKey');
+    expect(JSON.parse(at(calls, 2).init.body ?? '{}')).not.toHaveProperty('idempotencyKey');
   });
 
   it('replyToSupportCase carries the caller\'s idempotency key, or a fresh one', async () => {
@@ -260,27 +261,27 @@ describe('messagesApi send contracts', () => {
     await api.replyToSupportCase('case-1', 'hi', undefined, 'bubble-key');
     await api.replyToSupportCase('case-1', 'hi');
 
-    expect(calls[0].path).toBe('/api/messages/support/case-1/reply');
-    expect(calls[0].init.headers?.['Idempotency-Key']).toBe('bubble-key');
-    expect(calls[1].init.headers?.['Idempotency-Key']).toBeTruthy();
-    expect(calls[1].init.headers?.['Idempotency-Key']).not.toBe('bubble-key');
-    expect(JSON.parse(calls[0].init.body ?? '{}')).toEqual({ content: 'hi' });
+    expect(at(calls, 0).path).toBe('/api/messages/support/case-1/reply');
+    expect(at(calls, 0).init.headers?.['Idempotency-Key']).toBe('bubble-key');
+    expect(at(calls, 1).init.headers?.['Idempotency-Key']).toBeTruthy();
+    expect(at(calls, 1).init.headers?.['Idempotency-Key']).not.toBe('bubble-key');
+    expect(JSON.parse(at(calls, 0).init.body ?? '{}')).toEqual({ content: 'hi' });
   });
 
   it('sendMessage still POSTs /api/messages with the recipient', async () => {
     const { api, calls } = makeApi();
     await api.sendMessage({ recipientOrgId: 'team-2', messageType: 'conversation', subject: 's', content: 'c' });
 
-    expect(calls[0].path).toBe('/api/messages');
-    expect(JSON.parse(calls[0].init.body ?? '{}')).toMatchObject({ recipientOrgId: 'team-2' });
+    expect(at(calls, 0).path).toBe('/api/messages');
+    expect(JSON.parse(at(calls, 0).init.body ?? '{}')).toMatchObject({ recipientOrgId: 'team-2' });
   });
 
   it('replyToMessage POSTs to the thread', async () => {
     const { api, calls } = makeApi();
     await api.replyToMessage('m1', 'on it', ['att-1']);
 
-    expect(calls[0].path).toBe('/api/messages/m1/reply');
-    expect(JSON.parse(calls[0].init.body ?? '{}')).toEqual({ content: 'on it', attachmentIds: ['att-1'] });
+    expect(at(calls, 0).path).toBe('/api/messages/m1/reply');
+    expect(JSON.parse(at(calls, 0).init.body ?? '{}')).toEqual({ content: 'on it', attachmentIds: ['att-1'] });
   });
 });
 

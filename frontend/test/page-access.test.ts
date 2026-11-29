@@ -95,9 +95,8 @@ describe('gated pages render the denial instead of stalling', () => {
 describe('explicit useAuthGuard options agree with the declared gate', () => {
   it.each(PAGES.map((p) => [p.pathname, p.file] as const))('%s', (pathname, file) => {
     const source = readFileSync(resolve(FRONTEND_DIR, file), 'utf8');
-    const call = /useAuthGuard\(\{([^}]*)\}\)/.exec(source);
-    if (!call) return; // no options — the page rides the declared gate alone
-    const options = call[1];
+    const options = /useAuthGuard\(\{([^}]*)\}\)/.exec(source)?.[1];
+    if (options === undefined) return; // no options — the page rides the declared gate alone
     const gate = resolvePageGate(pathname);
     const permission = /requirePermission:\s*'([^']+)'/.exec(options)?.[1];
     // A page may ask for MORE than its nav entry (never less by omission — the

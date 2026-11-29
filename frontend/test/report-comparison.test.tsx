@@ -12,6 +12,7 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, waitFor } from '@testing-library/react';
+import { at } from './helpers/at';
 
 const mockDoraComparison = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockSuccessComparison = jest.fn<(...a: unknown[]) => Promise<unknown>>();
@@ -100,7 +101,7 @@ describe('DeltaChip', () => {
 
 describe('doraDeltas', () => {
   it('compares the same environment the cards show', () => {
-    const d = doraDeltas(CURRENT.environments[0], CURRENT, PREVIOUS);
+    const d = doraDeltas(at(CURRENT.environments, 0), CURRENT, PREVIOUS);
     render(<div>{d.deploymentFrequency}{d.changeFailureRate}{d.leadTime}{d.timeToRestore}</div>);
     const chips = screen.getAllByTestId('delta-chip');
     expect(chips.map((c) => [c.getAttribute('data-tone'), c.getAttribute('aria-label')])).toEqual([
@@ -113,7 +114,7 @@ describe('doraDeltas', () => {
 
   it('treats an environment missing from the previous window as zero deploys and no rate', () => {
     const empty = { ...PREVIOUS, environments: [] };
-    const d = doraDeltas(CURRENT.environments[0], CURRENT, empty);
+    const d = doraDeltas(at(CURRENT.environments, 0), CURRENT, empty);
     expect(d.changeFailureRate).toBeUndefined();
     expect(d.leadTime).toBeUndefined();
     render(<div>{d.deploymentFrequency}</div>);

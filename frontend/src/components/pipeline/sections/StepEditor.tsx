@@ -53,14 +53,14 @@ export default function StepEditor({
 
   // Row keys for the free-text additional-input rows; never serialized — the
   // step's artifacts carry only path/key.
-  const { ids: inputIds, add: addInputRow, remove: removeAdditionalInput, replace: replaceInput } = useRowIds(
+  const { ids: inputIds, add: addInputRow, remove: removeAdditionalInput, update: updateInput } = useRowIds(
     step.additionalInputArtifacts,
     (additionalInputArtifacts) => onChange({ ...step, additionalInputArtifacts }),
     'ain',
   );
 
   const updateAdditionalInput = (index: number, field: 'path' | 'key', value: string) =>
-    replaceInput(index, { ...step.additionalInputArtifacts[index], [field]: value });
+    updateInput(index, (artifact) => ({ ...artifact, [field]: value }));
   const addAdditionalInput = () => addInputRow({ path: '', key: '' });
 
   return (

@@ -20,6 +20,7 @@ import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals
 import type { AnyFn } from './helpers/mock-fn';
 import { ApiCore } from '../src/lib/api/core';
 import { ActivityTracker, ACTIVITY_THROTTLE_MS, activityTracker } from '../src/lib/session/activity';
+import { at } from './helpers/at';
 
 const MINUTE = 60_000;
 
@@ -149,22 +150,22 @@ describe('ActivityTracker', () => {
   it('falls back to the storage event where there is no BroadcastChannel', () => {
     const tabB = new ActivityTracker();
     const stop = tabB.start();
-    const at = Date.now() - 1000;
-    window.dispatchEvent(new StorageEvent('storage', { key: 'pb.activity', newValue: String(at) }));
-    expect(tabB.lastActivityAt()).toBe(at);
+    const stamp = Date.now() - 1000;
+    window.dispatchEvent(new StorageEvent('storage', { key: 'pb.activity', newValue: String(stamp) }));
+    expect(tabB.lastActivityAt()).toBe(stamp);
     // An older value never moves it backwards; junk is ignored.
-    window.dispatchEvent(new StorageEvent('storage', { key: 'pb.activity', newValue: String(at - 5000) }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'pb.activity', newValue: String(stamp - 5000) }));
     window.dispatchEvent(new StorageEvent('storage', { key: 'pb.activity', newValue: 'nope' }));
-    expect(tabB.lastActivityAt()).toBe(at);
+    expect(tabB.lastActivityAt()).toBe(stamp);
     stop();
   });
 
   it('a new page starts from the activity another tab stored', () => {
-    const at = Date.now() - 2000;
-    localStorage.setItem('pb.activity', String(at));
+    const stamp = Date.now() - 2000;
+    localStorage.setItem('pb.activity', String(stamp));
     const t = new ActivityTracker();
     const stop = t.start();
-    expect(t.lastActivityAt()).toBe(at);
+    expect(t.lastActivityAt()).toBe(stamp);
     stop();
   });
 });
@@ -193,7 +194,7 @@ describe('ApiCore reports activity on refresh', () => {
     const core = signedIn();
     fetchMock.mockResolvedValue(res(200, { data: { accessToken: accessToken('u1'), session: idleState(MINUTE) } }));
     await refresh(core);
-    expect(bodyOf(fetchMock.mock.calls[0])).toEqual({ activity: 'passive' });
+    expect(bodyOf(at(fetchMock.mock.calls, 0))).toEqual({ activity: 'passive' });
   });
 
   it('polling never counts as activity: many API calls, still a passive refresh', async () => {
@@ -206,7 +207,7 @@ describe('ApiCore reports activity on refresh', () => {
     fetchMock.mockClear();
     fetchMock.mockResolvedValue(res(200, { data: { accessToken: accessToken('u1'), session: idleState(4 * MINUTE) } }));
     await refresh(core);
-    expect(bodyOf(fetchMock.mock.calls[0])).toEqual({ activity: 'passive' });
+    expect(bodyOf(at(fetchMock.mock.calls, 0))).toEqual({ activity: 'passive' });
   });
 
   it('a refresh after real input is USER — and only once: the next one, with no new input, is passive', async () => {
@@ -215,12 +216,12 @@ describe('ApiCore reports activity on refresh', () => {
     input('keydown');
     fetchMock.mockResolvedValueOnce(res(200, { data: { accessToken: accessToken('u1'), session: idleState(0) } }));
     await refresh(core);
-    expect(bodyOf(fetchMock.mock.calls[0])).toEqual({ activity: 'user' });
+    expect(bodyOf(at(fetchMock.mock.calls, 0))).toEqual({ activity: 'user' });
 
     jest.advanceTimersByTime(10_000);
     fetchMock.mockResolvedValueOnce(res(200, { data: { accessToken: accessToken('u1'), session: idleState(10_000) } }));
     await refresh(core);
-    expect(bodyOf(fetchMock.mock.calls[1])).toEqual({ activity: 'passive' });
+    expect(bodyOf(at(fetchMock.mock.calls, 1))).toEqual({ activity: 'passive' });
   });
 
   it('input in ANOTHER tab counts', async () => {
@@ -234,7 +235,7 @@ describe('ApiCore reports activity on refresh', () => {
     otherTab.record();
     fetchMock.mockResolvedValue(res(200, { data: { accessToken: accessToken('u1'), session: idleState(0) } }));
     await refresh(core);
-    expect(bodyOf(fetchMock.mock.calls[0])).toEqual({ activity: 'user' });
+    expect(bodyOf(at(fetchMock.mock.calls, 0))).toEqual({ activity: 'user' });
     stopOther();
   });
 
@@ -274,7 +275,7 @@ describe('ApiCore reports activity on refresh', () => {
     fetchMock.mockResolvedValue(res(200, { data: { accessToken: accessToken('u1'), session: idleState(0) } }));
     await expect(core.reportActivity()).resolves.toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(bodyOf(fetchMock.mock.calls[0])).toEqual({ activity: 'user' });
+    expect(bodyOf(at(fetchMock.mock.calls, 0))).toEqual({ activity: 'user' });
   });
 });
 

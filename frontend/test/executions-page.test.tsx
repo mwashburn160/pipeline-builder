@@ -7,6 +7,7 @@
  */
 
 import { it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
@@ -56,7 +57,7 @@ it('filtered to nothing: a distinct state with a Clear filters button that resto
   expect(screen.queryByText('No executions yet')).not.toBeInTheDocument();
 
   const clearButtons = screen.getAllByRole('button', { name: 'Clear filters' });
-  fireEvent.click(clearButtons[clearButtons.length - 1]);
+  fireEvent.click(at(clearButtons, -1));
   expect(screen.getByText('pipe-a')).toBeInTheDocument();
   expect(screen.getByText('pipe-b')).toBeInTheDocument();
 });

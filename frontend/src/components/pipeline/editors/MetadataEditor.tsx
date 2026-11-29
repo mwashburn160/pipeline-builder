@@ -99,7 +99,7 @@ function MetadataKeyCombobox({
         value={value}
         onChange={handleInputChange}
         onFocus={() => setOpen(true)}
-        onKeyDown={(e) => handleKeyDown(e, flatKeys.length, (i) => handleSelect(flatKeys[i]))}
+        onKeyDown={(e) => handleKeyDown(e, flatKeys, handleSelect)}
         placeholder="Key (type or select)"
         disabled={disabled}
         autoComplete="off"
@@ -154,15 +154,15 @@ function MetadataKeyCombobox({
  */
 export default function MetadataEditor({ value, onChange, disabled, label }: MetadataEditorProps) {
   const uid = useId();
-  const { ids, add, remove, replace } = useRowIds(value, onChange, 'meta');
+  const { ids, add, remove, update } = useRowIds(value, onChange, 'meta');
 
   const handleChange = (index: number, field: keyof MetadataEntry, val: string) =>
-    replace(index, coerceEntryValue({ ...value[index], [field]: val }));
+    update(index, (entry) => coerceEntryValue({ ...entry, [field]: val }));
 
   // Picking a predefined key also adopts its declared type, so the value has to
   // be coerced for that new type in the same update.
   const handleSelectPredefined = (index: number, opt: MetadataKeyOption) =>
-    replace(index, coerceEntryValue({ ...value[index], key: opt.key, type: opt.type }));
+    update(index, (entry) => coerceEntryValue({ ...entry, key: opt.key, type: opt.type }));
 
   return (
     <div>

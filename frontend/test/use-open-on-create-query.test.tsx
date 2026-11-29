@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { renderHook } from '@testing-library/react';
 import { useOpenOnCreateQuery } from '../src/hooks/useOpenOnCreateQuery';
@@ -34,6 +35,6 @@ describe('useOpenOnCreateQuery', () => {
     rerender({ ready: true });
     expect(open).toHaveBeenCalledTimes(1);
     expect(replace).toHaveBeenCalledTimes(1);
-    expect(replace.mock.calls[0][0].query).not.toHaveProperty('create');
+    expect(at(replace.mock.calls, 0)[0].query).not.toHaveProperty('create');
   });
 });

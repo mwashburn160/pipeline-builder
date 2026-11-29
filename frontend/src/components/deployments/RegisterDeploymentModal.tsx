@@ -17,6 +17,7 @@ import { runnerErrorCopy } from '@/lib/pipeline-runners';
 import { RunnerChoice, useRunnerChoice, type RegisterRunner } from '@/components/pipeline/RunnerChoice';
 import type { PipelineDeployment, RunnerLinkDto, RunnerLinkStatus } from '@/lib/api/domains/pipelines';
 import type { Pipeline } from '@/types';
+import { soleEntry } from '@/lib/arrays';
 
 /** The pipeline fields the register form needs — the page drains the rest. */
 export type PipelineConfig = Pick<Pipeline, 'pipelineName' | 'project' | 'organization' | 'id'>;
@@ -107,7 +108,7 @@ export function RegisterDeploymentModal({
   const { facts, runner, needsPick } = choice;
   const neverDeployed = !!facts && !facts.registered && !facts.hasEvents;
   const blockedNeverDeployed = neverDeployed && !deployedElsewhere;
-  const effectiveRegion = regionTouched ? region : (runner?.regions.length === 1 ? runner.regions[0] : region);
+  const effectiveRegion = regionTouched ? region : (soleEntry(runner?.regions ?? []) ?? region);
 
   const register = useMutation({
     fn: async (config: PipelineConfig, picked: RegisterRunner | null) => {

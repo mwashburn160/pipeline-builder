@@ -42,7 +42,11 @@ interface TriageGroup {
  * nine categories, and mapping only the four that happen to fit would leave the
  * legend half-tokenised and visually inconsistent.
  */
-const CATEGORY_LABELS: Record<string, { label: string; hint: string; color: string }> = {
+interface CategoryMeta { label: string; hint: string; color: string }
+
+const OTHER_CATEGORY: CategoryMeta = { label: 'Other', hint: 'Uncategorized failure — open a sample for the raw error', color: 'bg-gray-50 border-default text-fg dark:bg-gray-800/40' };
+
+const CATEGORY_LABELS: Record<string, CategoryMeta> = {
   'docker-build': { label: 'Docker build', hint: 'Dockerfile or image build failed — check Dockerfile syntax / base-image pulls', color: 'bg-danger-bg border-danger-border text-danger-strong' },
   'template': { label: 'Template resolution', hint: 'Plugin templates reference missing metadata/vars — run `pipeline-manager template validate`', color: 'bg-warning-bg border-warning-border text-warning-strong' },
   'quota': { label: 'Quota exceeded', hint: 'Org hit plugin / build quota — raise limit or reduce concurrency', color: 'bg-purple-50 border-purple-200 text-purple-800 dark:bg-purple-900/20 dark:border-purple-800 dark:text-purple-200' },
@@ -50,7 +54,7 @@ const CATEGORY_LABELS: Record<string, { label: string; hint: string; color: stri
   'auth-secrets': { label: 'Auth / Secrets', hint: 'Missing or invalid secret — check secrets yaml in plugin-spec and Secrets Manager path', color: 'bg-danger-bg border-danger-border text-danger-strong' },
   'network': { label: 'Network', hint: 'DNS / connect failure — check platform URL, DNS, outbound egress', color: 'bg-indigo-50 border-indigo-200 text-indigo-800 dark:bg-indigo-900/20 dark:border-indigo-800 dark:text-indigo-200' },
   'validation': { label: 'Validation', hint: 'Plugin spec failed validation — missing required fields or bad schema', color: 'bg-warning-bg border-warning-border text-warning-strong' },
-  'other': { label: 'Other', hint: 'Uncategorized failure — open a sample for the raw error', color: 'bg-gray-50 border-default text-fg dark:bg-gray-800/40' },
+  'other': OTHER_CATEGORY,
   'unknown': { label: 'Unknown', hint: 'No error message captured on the job', color: 'bg-gray-50 border-default text-fg dark:bg-gray-800/40' },
 };
 
@@ -198,7 +202,7 @@ export default function TriagePage() {
 
         <div className="space-y-3">
           {groups.map(g => {
-            const meta = CATEGORY_LABELS[g.category] ?? CATEGORY_LABELS.other;
+            const meta = CATEGORY_LABELS[g.category] ?? OTHER_CATEGORY;
             const isOpen = expanded.has(g.category);
             return (
               <div key={g.category} className={`border rounded-lg ${meta.color}`}>

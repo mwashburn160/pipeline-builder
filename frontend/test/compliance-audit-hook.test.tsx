@@ -13,6 +13,7 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useComplianceAudit } from '../src/components/compliance/useComplianceAudit';
+import { at } from './helpers/at';
 
 const getComplianceAuditLog = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
@@ -84,10 +85,10 @@ describe('useComplianceAudit', () => {
 
     getComplianceAuditLog.mockResolvedValue(page([{ id: 'fresh' }]));
     act(() => result.current.setTarget('pipeline'));
-    await waitFor(() => expect(result.current.entries[0].id).toBe('fresh'));
+    await waitFor(() => expect(at(result.current.entries, 0).id).toBe('fresh'));
 
     await act(async () => { releaseStale(page([{ id: 'stale' }])); });
-    expect(result.current.entries[0].id).toBe('fresh');
+    expect(at(result.current.entries, 0).id).toBe('fresh');
   });
 
   it('surfaces a failed fetch, with the server\'s message, as an error the caller can retry', async () => {

@@ -10,6 +10,7 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { key } from './helpers/at';
 
 const toast = { success: jest.fn<AnyFn>(), error: jest.fn<AnyFn>(), warning: jest.fn<AnyFn>(), info: jest.fn<AnyFn>() };
 jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule(() => toast));
@@ -252,7 +253,7 @@ describe('RemediationCard', () => {
     ['reject', /^Reject/, 'rejectPluginRemediation', REMEDIATION],
     ['retry', /Retry remediation/, 'retryPluginRemediation', { ...REMEDIATION, stage: 'failed' as const }],
   ])('a 503 on %s (operator turned remediation off) shows the operator-off notice, not a generic error', async (_k, button, fn, rem) => {
-    (api as Record<string, jest.Mock<AnyFn>>)[fn].mockRejectedValue(new ApiError('Plugin remediation is turned off by the operator', 503, 'SERVICE_UNAVAILABLE'));
+    key(api as Record<string, jest.Mock<AnyFn>>, fn).mockRejectedValue(new ApiError('Plugin remediation is turned off by the operator', 503, 'SERVICE_UNAVAILABLE'));
     render(<RemediationCard remediation={rem} canWrite />);
     fireEvent.click(screen.getByRole('button', { name: button }));
     const confirm = screen.queryByRole('button', { name: 'Confirm password' });

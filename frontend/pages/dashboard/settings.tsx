@@ -130,7 +130,8 @@ export default function SettingsPage() {
     orgSectionIds[0] ?? 'ai',
     { hashTabs: ANCHOR_SECTIONS },
   );
-  const activeSection = orgSectionIds.includes(urlSection) ? urlSection : orgSectionIds[0];
+  // `ai` is visible to everyone, so it is a real section to fall back to.
+  const activeSection = orgSectionIds.includes(urlSection) ? urlSection : (orgSectionIds[0] ?? 'ai');
   const activeSectionMeta = orgSections.find((s) => s.id === activeSection);
 
   const [username, setUsername] = useState('');

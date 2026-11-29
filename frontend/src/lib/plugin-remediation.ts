@@ -151,7 +151,8 @@ export function packageTypeLabel(type: string | null | undefined): string {
 /** The short layer id (`sha256:abcdef123456`) a findings row shows. */
 export function shortLayer(layerID: string | null | undefined): string {
   if (!layerID) return '';
-  const [algo, hex] = layerID.includes(':') ? layerID.split(':', 2) : ['', layerID];
+  const [head = '', tail] = layerID.split(':', 2);
+  const [algo, hex] = tail === undefined ? ['', head] : [head, tail];
   return `${algo ? `${algo}:` : ''}${hex.slice(0, 12)}`;
 }
 

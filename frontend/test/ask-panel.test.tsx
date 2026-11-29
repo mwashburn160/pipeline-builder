@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { mockAuthGuard } from './helpers/pageMocks';
@@ -321,13 +322,13 @@ describe('AskPanel model + repository controls', () => {
 
     ask('public repo please');
     await waitFor(() => expect(askAgentStream).toHaveBeenCalled());
-    expect(askAgentStream.mock.calls[0][1]).not.toHaveProperty('repoToken');
+    expect(at(askAgentStream.mock.calls, 0)[1]).not.toHaveProperty('repoToken');
 
     fireEvent.change(screen.getByLabelText(/Private repository token/i), { target: { value: ' ghp_secret ' } });
     ask('now analyse my private repo');
     await waitFor(() => expect(askAgentStream).toHaveBeenCalledTimes(2));
     // Trimmed, and never echoed into the transcript.
-    expect(askAgentStream.mock.calls[1][1]).toMatchObject({ repoToken: 'ghp_secret' });
+    expect(at(askAgentStream.mock.calls, 1)[1]).toMatchObject({ repoToken: 'ghp_secret' });
     expect(screen.queryByText(/ghp_secret/)).not.toBeInTheDocument();
   });
 

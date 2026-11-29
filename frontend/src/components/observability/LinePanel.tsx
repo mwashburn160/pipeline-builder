@@ -20,6 +20,12 @@ const CHART_WIDTH = 480;
 const CHART_HEIGHT = 160;
 const PAD = { top: 8, right: 8, bottom: 18, left: 32 };
 
+/** The latest value of a series, formatted — or `no data` for an empty one. */
+function lastPointLabel(points: ReadonlyArray<{ y: number }>, format: (v: number) => string): string {
+  const last = points.at(-1);
+  return last ? format(last.y) : 'no data';
+}
+
 export function LinePanel({ queryKey, title, span = 6, groupBy, format = defaultFormat }: LinePanelProps) {
   const { data, loading, error } = useObservabilityQuery(queryKey);
 
@@ -105,7 +111,7 @@ export function LinePanel({ queryKey, title, span = 6, groupBy, format = default
           {prepared.map((s) => (
             <tr key={s.label}>
               <td>{s.label}</td>
-              <td>{s.points.length > 0 ? format(s.points[s.points.length - 1].y) : 'no data'}</td>
+              <td>{lastPointLabel(s.points, format)}</td>
             </tr>
           ))}
         </tbody>

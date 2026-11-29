@@ -7,6 +7,7 @@
  * opens for whoever may see ANY of its tabs.
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { key } from './helpers/at';
 import { render, screen, within } from '@testing-library/react';
 import { mockAuthGuard, mockRouter } from './helpers/pageMocks';
 import { resolvePageGate, resolveViewGate, pageGateRefuses } from '../src/lib/page-access';
@@ -59,7 +60,7 @@ describe('tab declarations', () => {
       '/dashboard/members': [['members', 'members:manage'], ['teams', 'members:manage'], ['roles', 'roles:manage'], ['invitations', 'invitations:manage']],
       '/dashboard/usage': [['quotas', 'quotas:read'], ['billing', 'billing:read']],
     });
-    expect(TABBED_PAGES['/dashboard/usage'].find((t) => t.id === 'billing')?.requiresBillingEnabled).toBe(true);
+    expect(key(TABBED_PAGES, '/dashboard/usage').find((t) => t.id === 'billing')?.requiresBillingEnabled).toBe(true);
   });
 
   it('opens a tabbed page to a holder of ANY tab permission, and refuses one with none', () => {

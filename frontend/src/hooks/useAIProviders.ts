@@ -273,7 +273,8 @@ export function useAIProviders(
       const first = pickDefaultProvider(merged);
       if (!first) return;
       setSelectedProviderState(first.id);
-      if (first.models.length > 0) setSelectedModel(first.models[0].id);
+      const [firstModel] = first.models;
+      if (firstModel) setSelectedModel(firstModel.id);
       // Nothing configured: the only route to an answer is the user's own key,
       // so open that field rather than leaving them to find it.
       if (first.source === 'none') setShowKeyOverride(true);
@@ -289,8 +290,9 @@ export function useAIProviders(
   const setSelectedProvider = (providerId: string) => {
     setSelectedProviderState(providerId);
     const provider = providers.find((p) => p.id === providerId);
-    if (provider && provider.models.length > 0) {
-      setSelectedModel(provider.models[0].id);
+    const firstModel = provider?.models[0];
+    if (firstModel) {
+      setSelectedModel(firstModel.id);
     } else {
       setSelectedModel('');
     }

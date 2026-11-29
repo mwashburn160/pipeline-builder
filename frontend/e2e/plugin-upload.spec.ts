@@ -49,7 +49,7 @@ test('upload a plugin, follow its build to completion, and find it listed', asyn
   await expect(dialog.getByText('Building image org-1/cdk-lint:1.2.0')).toBeVisible();
   await expect(dialog.getByText('Plugin deployed successfully!')).toBeVisible();
   expect(api.calls('POST /api/plugins/upload')).toHaveLength(1);
-  expect(api.calls('POST /api/plugins/logs/ticket')[0].json).toMatchObject({ requestId: 'rq-build-1' });
+  expect(api.call('POST /api/plugins/logs/ticket').json).toMatchObject({ requestId: 'rq-build-1' });
 
   // It closes itself and the list re-reads with the new plugin in it.
   await expect(dialog).toBeHidden({ timeout: 10_000 });

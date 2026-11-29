@@ -30,7 +30,7 @@ Object.defineProperty(document, 'cookie', {
   get: () => [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
   set: (raw: string) => {
     writes.push(raw);
-    const [pair, ...attrs] = raw.split(';').map((p) => p.trim());
+    const [pair = '', ...attrs] = raw.split(';').map((p) => p.trim());
     const [k, v] = [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)];
     if (attrs.some((a) => a === 'Max-Age=0') || v === '') jar.delete(k); else jar.set(k, v);
   },

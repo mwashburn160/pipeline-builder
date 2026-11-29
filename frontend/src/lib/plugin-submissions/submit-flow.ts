@@ -183,7 +183,7 @@ const CATALOG_FIELDS: ReadonlySet<string> = new Set(PLUGIN_CATALOG_FIELDS);
 
 /** Route one `field → message` pair onto the form. */
 function assignField(out: SubmissionFieldErrors, rawField: string, message: string): boolean {
-  const field = rawField.replace(/^metadata[.[]/, '').replace(/]$/, '').split(/[.[]/)[0];
+  const [field = ''] = rawField.replace(/^metadata[.[]/, '').replace(/]$/, '').split(/[.[]/);
   if (field === 'email') { out.email = message; return true; }
   if (field === 'acceptTerms' || field === 'terms') { out.acceptTerms = message; return true; }
   if (field === 'plugin' || field === 'file' || field === 'zip') { out.plugin = message; return true; }
@@ -215,12 +215,10 @@ export function fieldErrorsFrom(message: string, details: Record<string, unknown
     if (path && typeof o.message === 'string') assignField(out, path, o.message);
   }
   if (typeof d.field === 'string') assignField(out, d.field, message);
-  const meta = /^Invalid metadata:\s*(.+)$/i.exec(message);
-  if (meta) {
-    for (const part of meta[1].split(/;\s*/)) {
-      const m = /^([\w.[\]]+):\s*(.+)$/.exec(part.trim());
-      if (m) assignField(out, m[1], m[2]);
-    }
+  const metaList = /^Invalid metadata:\s*(.+)$/i.exec(message)?.[1];
+  for (const part of metaList?.split(/;\s*/) ?? []) {
+    const [, field, fieldMessage] = /^([\w.[\]]+):\s*(.+)$/.exec(part.trim()) ?? [];
+    if (field !== undefined && fieldMessage !== undefined) assignField(out, field, fieldMessage);
   }
   // A bare message about the email or the terms still belongs next to that field.
   if (!hasErrors(out)) {

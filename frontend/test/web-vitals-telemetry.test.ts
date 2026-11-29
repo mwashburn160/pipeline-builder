@@ -34,6 +34,7 @@ import {
 } from '../src/lib/telemetry/web-vitals';
 import { shellApi } from '../src/lib/api/domains/shell';
 import type { ApiCore } from '../src/lib/api/core';
+import { at } from './helpers/at';
 
 const fetchMock = jest.fn<(url: string, init: RequestInit) => Promise<Response>>();
 let token: string | null = 'tok';
@@ -77,7 +78,7 @@ describe('web vitals reporting', () => {
     expect(fetchMock).not.toHaveBeenCalled(); // batched, not one request per metric
     hide();
     expect(sent()).toHaveLength(1);
-    const [{ url, init, body }] = sent();
+    const { url, init, body } = at(sent(), 0);
     expect(url).toBe('/api/observability/client-vitals');
     expect(init).toMatchObject({ method: 'POST', keepalive: true });
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');

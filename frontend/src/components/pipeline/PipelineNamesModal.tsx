@@ -18,9 +18,9 @@ export interface PipelineNames { project: string; organization: string }
 export function repoNameFromGitUrl(url: string): string {
   const raw = url.trim().replace(/[?#].*$/, '');
   let path: string;
-  const scp = /^[\w.-]+@[\w.-]+:(.+)$/.exec(raw);
-  if (scp) {
-    path = scp[1];
+  const scpPath = /^[\w.-]+@[\w.-]+:(.+)$/.exec(raw)?.[1];
+  if (scpPath !== undefined) {
+    path = scpPath;
   } else {
     // A bare host ("https://github.com") has no path, so no repository.
     const noScheme = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');

@@ -18,6 +18,7 @@ import api from '@/lib/api';
 import { formatError } from '@/lib/constants';
 import { PIPELINE_RUNNERS_HREF, RUNNERS_UNAVAILABLE_COPY } from '@/lib/pipeline-runners';
 import type { RegisterRunnersDto } from '@/lib/api/domains/pipelines';
+import { soleEntry } from '@/lib/arrays';
 
 export type RegisterRunner = RegisterRunnersDto['runners'][number];
 
@@ -63,7 +64,8 @@ export function useRunnerChoice(pipelineId: string): RunnerChoiceState {
   const pickedId = picked?.pipelineId === pipelineId ? picked.runnerId : null;
   const runner = usable.find((r) => r.id === pickedId)
     ?? usable.find((r) => r.id === facts?.linkedRunnerId)
-    ?? (usable.length === 1 ? usable[0] : null);
+    ?? soleEntry(usable)
+    ?? null;
 
   return {
     facts,
@@ -140,8 +142,8 @@ export function RunnerChoice({ mode, uid, state, pipelineLabel, disabled }: {
       </p>
     );
   }
-  if (runners.length === 1) {
-    const only = runners[0];
+  const only = soleEntry(runners);
+  if (only) {
     if (only.health !== 'healthy') {
       return (
         <Callout variant="warning" title={`The pipeline runner ${runnerName(only)} is unreachable.`}>

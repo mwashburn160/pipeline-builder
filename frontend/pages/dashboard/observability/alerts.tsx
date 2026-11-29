@@ -25,7 +25,15 @@ import { formatRelativeTime } from '@/lib/relative-time';
 import { formatError } from '@/lib/constants';
 import { useMutation } from '@/hooks/useMutation';
 
-const SEVERITY_STYLES: Record<string, { bg: string; text: string; chip: string }> = {
+interface SeverityStyle { bg: string; text: string; chip: string }
+
+const INFO_STYLE: SeverityStyle = {
+  bg: 'border-info-border bg-info-bg',
+  text: 'text-info-strong',
+  chip: 'bg-blue-500 text-white',
+};
+
+const SEVERITY_STYLES: Record<string, SeverityStyle> = {
   critical: {
     bg: 'border-danger-border bg-danger-bg',
     text: 'text-danger-strong',
@@ -36,11 +44,7 @@ const SEVERITY_STYLES: Record<string, { bg: string; text: string; chip: string }
     text: 'text-warning-strong',
     chip: 'bg-yellow-500 text-white',
   },
-  info: {
-    bg: 'border-info-border bg-info-bg',
-    text: 'text-info-strong',
-    chip: 'bg-blue-500 text-white',
-  },
+  info: INFO_STYLE,
 };
 
 const DURATIONS = [
@@ -48,14 +52,14 @@ const DURATIONS = [
   { label: '4 hours', ms: 4 * 60 * 60 * 1000 },
   { label: '1 day', ms: 24 * 60 * 60 * 1000 },
   { label: '3 days', ms: 3 * 24 * 60 * 60 * 1000 },
-];
+] as const;
 
 function severityOf(a: Alert): string {
   return a.labels.severity || 'info';
 }
 
-function styleFor(a: Alert): { bg: string; text: string; chip: string } {
-  return SEVERITY_STYLES[severityOf(a)] || SEVERITY_STYLES.info;
+function styleFor(a: Alert): SeverityStyle {
+  return SEVERITY_STYLES[severityOf(a)] || INFO_STYLE;
 }
 
 export default function AlertsPage() {
@@ -309,7 +313,7 @@ function SilenceModal(props: {
     ...(alert.labels.org_id ? [{ name: 'org_id', value: alert.labels.org_id }] : []),
   ].filter(m => m.value);
 
-  const [durationMs, setDurationMs] = useState(DURATIONS[0].ms);
+  const [durationMs, setDurationMs] = useState<number>(DURATIONS[0].ms);
   const [comment, setComment] = useState('');
   const create = useMutation({
     fn: (text: string) => onSubmit(seedMatchers, durationMs, text),

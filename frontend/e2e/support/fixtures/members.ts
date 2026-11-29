@@ -17,9 +17,7 @@ export const TEAM_ID = 'org-team-1';
 /** OWNER, with the org parenting one team (so the Teams tab has rows). */
 export const OWNER_WITH_TEAM: StubUser = {
   ...OWNER,
-  organizations: [
-    { ...OWNER.organizations[0], childOrgCount: 1 },
-  ],
+  organizations: OWNER.organizations.map((o) => ({ ...o, childOrgCount: 1 })),
 };
 
 const member = (id: string, username: string, role: string, roles: Array<{ id: string; name: string }>, extra: Record<string, unknown> = {}) => ({

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, it, expect, jest } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent } from '@testing-library/react';
 import VarsEditor from '../src/components/pipeline/editors/VarsEditor';
@@ -39,14 +40,14 @@ describe('VarsEditor', () => {
       { key: 'b', value: '2', type: 'string' },
     ];
     render(<VarsEditor value={rows} onChange={onChange} />);
-    fireEvent.click(screen.getAllByRole('button', { name: /remove/i })[0]);
+    fireEvent.click(at(screen.getAllByRole('button', { name: /remove/i }), 0));
     expect(onChange).toHaveBeenCalledWith([{ key: 'b', value: '2', type: 'string' }]);
   });
 
   it('coerces the value to a boolean when the type switches to boolean', () => {
     const onChange = jest.fn<AnyFn>();
     render(<VarsEditor value={[{ key: 'flag', value: 'xyz', type: 'string' }]} onChange={onChange} />);
-    fireEvent.change(screen.getAllByRole('combobox').slice(-1)[0], { target: { value: 'boolean' } });
+    fireEvent.change(at(screen.getAllByRole('combobox'), -1), { target: { value: 'boolean' } });
     expect(onChange).toHaveBeenCalledWith([{ key: 'flag', value: 'false', type: 'boolean' }]);
   });
 });

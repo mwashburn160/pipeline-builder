@@ -29,7 +29,7 @@ test('sign in with a password reaches the dashboard', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/dashboard/);
   await expect(page.getByText(`Welcome back, ${OWNER.username}`)).toBeVisible();
-  expect(api.calls('POST /api/auth/login')[0].json).toEqual({ identifier: 'dana', password: 'correct horse battery' });
+  expect(api.call('POST /api/auth/login').json).toEqual({ identifier: 'dana', password: 'correct horse battery' });
   // Authenticated reads carry the token the sign-in returned.
   const profile = api.calls('GET /api/user/profile').at(-1)!;
   expect(profile.headers.authorization).toBe(`Bearer ${token}`);

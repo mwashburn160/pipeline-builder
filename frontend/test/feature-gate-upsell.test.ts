@@ -48,10 +48,10 @@ const PLAN_LABEL: Record<(typeof PLAN_ORDER)[number], string> = {
  * (enterprise / unlimited) means every flag.
  */
 function tierFeatures(tier: string): Set<string> {
-  const m = new RegExp(`\\n\\s*${tier}:\\s*\\[([^\\]]*)\\]`).exec(apiCoreCatalog);
-  if (!m) throw new Error(`TIER_FEATURES.${tier} not found — the extraction regex needs updating`);
-  if (m[1].includes('...ALL_FEATURE_FLAGS')) return new Set(ALL_FEATURE_FLAGS);
-  return new Set([...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+  const list = new RegExp(`\\n\\s*${tier}:\\s*\\[([^\\]]*)\\]`).exec(apiCoreCatalog)?.[1];
+  if (list === undefined) throw new Error(`TIER_FEATURES.${tier} not found — the extraction regex needs updating`);
+  if (list.includes('...ALL_FEATURE_FLAGS')) return new Set(ALL_FEATURE_FLAGS);
+  return new Set([...list.matchAll(/'([^']+)'/g)].flatMap(([, flag]) => (flag === undefined ? [] : [flag])));
 }
 
 /** The cheapest sellable plan whose TIER_FEATURES include `flag`, or null. */

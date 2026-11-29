@@ -66,7 +66,8 @@ export function stubCascade(api: Backend) {
     return ok({ legs: rows, pagination: { total: rows.length, limit: 50, offset: 0, hasMore: false } });
   });
   api.on('POST /api/admin/cascade/leg-billing/redrive', (call) => {
-    const row = legs[0];
+    const row = legs.find((l) => l.id === 'leg-billing');
+    if (!row) throw new Error('the leg-billing fixture row is missing');
     const { resetAttempts } = call.json as { resetAttempts: boolean };
     Object.assign(row, { status: 'pending', attempts: resetAttempts ? 0 : row.attempts, updatedAt: '2026-11-27T00:00:00Z' });
     return { json: { success: true, message: 'Cascade leg to billing queued for redelivery', data: { leg: row } } };

@@ -36,18 +36,22 @@ jest.mock('@/components/admin/StepUpModal', () => ({
   ),
 }));
 
-const api: Record<string, jest.Mock<AnyFn>> = {
+const api = {
   grantSupportIncidents: jest.fn<AnyFn>(),
   getOrganization: jest.fn<AnyFn>(),
   getOrgKmsConfig: jest.fn<AnyFn>(),
 };
+const apiByName: Readonly<Record<string, jest.Mock<AnyFn>>> = api;
 jest.mock('@/lib/api', () => {
   const errors = jest.requireActual<typeof import('../src/lib/api/errors')>('../src/lib/api/errors');
   return {
     __esModule: true,
     ApiError: errors.ApiError,
     default: new Proxy({}, {
-      get: (_t, k: string) => (...a: unknown[]) => (api[k] ? api[k](...a) : Promise.resolve({ success: true, data: {} })),
+      get: (_t, k: string) => (...a: unknown[]) => {
+        const fn = apiByName[k];
+        return fn ? fn(...a) : Promise.resolve({ success: true, data: {} });
+      },
     }),
   };
 });

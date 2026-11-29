@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { mockAuthGuard, pageToast } from './helpers/pageMocks';
@@ -112,7 +113,9 @@ describe('DiscountsPage issue code', () => {
     listPage.data = [discount, { ...discount, id: 'd2', campaign: 'autumn' }];
     apiMock.issueDiscountToken.mockImplementation(() => new Promise(() => {}));
     render(<DiscountsPage />);
-    const [first, second] = screen.getAllByRole('button', { name: /issue code/i });
+    const issueButtons = screen.getAllByRole('button', { name: /issue code/i });
+    const first = at(issueButtons, 0);
+    const second = at(issueButtons, 1);
     fireEvent.click(first);
     await waitFor(() => expect(second).toBeDisabled());
     fireEvent.click(second);
@@ -175,7 +178,7 @@ describe('BillingAdminPage finance summary', () => {
     apiMock.getAdminBillingSummary.mockResolvedValue({ success: true, data: null });
     const { container } = render(<BillingAdminPage />);
     await waitFor(() => expect(apiMock.getAdminBillingSummary).toHaveBeenCalledTimes(1));
-    const [fromInput] = Array.from(container.querySelectorAll('input[type="date"]'));
+    const fromInput = at(Array.from(container.querySelectorAll('input[type="date"]')), 0);
     fireEvent.change(fromInput, { target: { value: '2026-01-01' } });
     expect(apiMock.getAdminBillingSummary).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /Apply/ }));

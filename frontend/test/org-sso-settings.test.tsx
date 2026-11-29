@@ -26,6 +26,7 @@ import { OrgSsoSettings } from '../src/components/settings/OrgSsoSettings';
 import { SsoDisconnect } from '../src/components/settings/SsoDisconnect';
 import { DOMAIN_SETTINGS_HREF } from '../src/components/sso/VerifiedDomainPicker';
 import type { OrgIdpConfigDto } from '../src/types';
+import { at } from './helpers/at';
 
 const putOwnOrgIdpConfig = jest.fn<AnyFn>();
 const patchOwnOrgIdpConfig = jest.fn<AnyFn>();
@@ -104,7 +105,7 @@ describe('OrgSsoSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(putOwnOrgIdpConfig).toHaveBeenCalled());
 
-    const [orgId, body, token] = putOwnOrgIdpConfig.mock.calls[0] as [string, Record<string, unknown>, string];
+    const [orgId, body, token] = at(putOwnOrgIdpConfig.mock.calls, 0) as [string, Record<string, unknown>, string];
     expect(orgId).toBe('org-1');
     expect(token).toBe('tok');
     expect(body).toMatchObject({ provider: 'generic-oidc', clientId: 'cid', clientSecret: 's3cret', discoveryUrl: stored.discoveryUrl });
@@ -250,7 +251,7 @@ describe('OrgSsoSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save and continue/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(putOwnOrgIdpConfig).toHaveBeenCalled());
-    const body = putOwnOrgIdpConfig.mock.calls[0][1] as Record<string, unknown>;
+    const body = at(putOwnOrgIdpConfig.mock.calls, 0)[1] as Record<string, unknown>;
     expect(body).toMatchObject({ protocol: 'oidc', provider: 'cognito', enabled: false });
     expect(body).not.toHaveProperty('allowedEmailDomains');
   });

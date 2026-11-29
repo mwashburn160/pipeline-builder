@@ -20,6 +20,7 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import type { User } from '../src/types';
+import { key } from './helpers/at';
 
 jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() => ({ isReadOnly: false, user: mockViewer })));
 jest.mock('@/hooks/useBillingEnabled', () => ({ __esModule: true, useBillingEnabled: () => true }));
@@ -258,7 +259,7 @@ describe('canonical merged URLs', () => {
     it('agrees with the tab table: visible exactly when at least one tab would show', () => {
       for (const perms of [[], ['quotas:read'], ['billing:read'], ['quotas:read', 'billing:read']]) {
         for (const billingEnabled of [true, false]) {
-          const anyTab = TABBED_PAGES['/dashboard/usage'].some((t) =>
+          const anyTab = key(TABBED_PAGES, '/dashboard/usage').some((t) =>
             (!t.permission || perms.includes(t.permission)) && (!t.requiresBillingEnabled || billingEnabled));
           expect({ perms, billingEnabled, visible: isNavItemVisible(usage(), ctx(perms, billingEnabled) as never) })
             .toEqual({ perms, billingEnabled, visible: anyTab });
@@ -275,7 +276,7 @@ describe('canonical merged URLs', () => {
   it('agrees with the merged pages\' own tab table', () => {
     // Each palette entry for a tab carries that tab's gate…
     for (const item of allItems()) {
-      const [path, query] = item.href.split('?');
+      const [path = item.href, query] = item.href.split('?');
       const tabs = TABBED_PAGES[path];
       if (!tabs || !query) continue;
       const tab = tabs.find((t) => t.id === new URLSearchParams(query).get('tab'));
@@ -283,11 +284,11 @@ describe('canonical merged URLs', () => {
         .toEqual({ href: item.href, tab: expect.any(String), permission: tab?.permission });
     }
     // …and a merged page's row shows for exactly the permissions its tabs need.
-    const tabPerms = (path: string) => [...new Set(TABBED_PAGES[path].map((t) => t.permission))];
+    const tabPerms = (path: string) => [...new Set(key(TABBED_PAGES, path).map((t) => t.permission))];
     expect(byTitle('Members').requiredAnyPermission).toEqual(tabPerms('/dashboard/members'));
     expect(byTitle('Usage & billing').requiredAnyOf?.map((g) => g.permission)).toEqual(tabPerms('/dashboard/usage'));
     // Inbox has ungated tabs, so its row is ungated.
-    expect(TABBED_PAGES['/dashboard/inbox'].some((t) => !t.permission)).toBe(true);
+    expect(key(TABBED_PAGES, '/dashboard/inbox').some((t) => !t.permission)).toBe(true);
     expect(byTitle('Inbox').requiredPermission ?? byTitle('Inbox').requiredAnyPermission).toBeUndefined();
   });
 

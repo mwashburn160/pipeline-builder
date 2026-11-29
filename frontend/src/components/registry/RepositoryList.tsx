@@ -93,15 +93,16 @@ export const RepositoryList = forwardRef<RepositoryListHandle, RepositoryListPro
 
   useImperativeHandle(ref, () => ({
     step: (delta: number) => {
-      if (visibleRepoNames.length === 0) return;
       const idx = selectedRepo ? visibleRepoNames.indexOf(selectedRepo) : -1;
       const next = idx === -1
         ? (delta > 0 ? 0 : visibleRepoNames.length - 1)
         : Math.max(0, Math.min(visibleRepoNames.length - 1, idx + delta));
-      onSelect(visibleRepoNames[next]);
+      const name = visibleRepoNames[next];
+      if (name === undefined) return;
+      onSelect(name);
       // Try to scroll the newly-selected row into view.
       requestAnimationFrame(() => {
-        const el = containerRef.current?.querySelector(`[data-repo="${CSS.escape(visibleRepoNames[next])}"]`);
+        const el = containerRef.current?.querySelector(`[data-repo="${CSS.escape(name)}"]`);
         (el as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
       });
     },

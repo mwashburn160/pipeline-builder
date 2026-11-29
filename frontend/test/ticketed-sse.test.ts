@@ -14,6 +14,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, renderHook } from '@testing-library/react';
 import { useTicketedSSE, type TicketedSSEOptions } from '../src/hooks/useTicketedSSE';
@@ -42,7 +43,7 @@ class MockEventSource {
   constructor(readonly url: string) { MockEventSource.instances.push(this); }
   close() { this.closed = true; }
 }
-const latest = () => MockEventSource.instances[MockEventSource.instances.length - 1];
+const latest = () => at(MockEventSource.instances, -1, 'EventSource');
 const originalEventSource = (globalThis as { EventSource?: unknown }).EventSource;
 
 /** Settle pending promise callbacks (ticket mints) inside act. */

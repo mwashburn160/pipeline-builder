@@ -76,7 +76,7 @@ function gateOf(item: NavItem): PageGate {
  * is the pathname alone. Without this the entry registered a gate under a
  * pathname no page has, and `resolvePageGate` found nothing for the real route.
  */
-const pagePathOf = (href: string): string => href.split(/[?#]/)[0];
+const pagePathOf = (href: string): string => href.split(/[?#]/)[0] ?? href;
 
 /**
  * A TAB link names one view of a page, so it says what that tab needs — not what
@@ -153,7 +153,8 @@ export function resolvePageGate(pathname: string): PageGate {
  */
 export function resolveViewGate(href: string): PageGate {
   const path = pagePathOf(href);
-  const tabId = new URLSearchParams(href.split('#')[0].split('?')[1] ?? '').get('tab') ?? undefined;
+  const [beforeHash = ''] = href.split('#');
+  const tabId = new URLSearchParams(beforeHash.split('?')[1] ?? '').get('tab') ?? undefined;
   const tab = findTab(path, tabId);
   if (!tab) return resolvePageGate(path);
   return tab.permission ? { permission: tab.permission } : OPEN;

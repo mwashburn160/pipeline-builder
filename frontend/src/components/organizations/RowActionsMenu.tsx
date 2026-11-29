@@ -73,12 +73,15 @@ export function RowActionsMenu({
   // Roving focus across items per the menu contract.
   const onMenuKeyDown = (e: React.KeyboardEvent) => {
     const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
-    if (items.length === 0) return;
     const idx = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); items[(idx + 1) % items.length].focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); }
-    else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
-    else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+    const target = e.key === 'ArrowDown' ? items[(idx + 1) % items.length]
+      : e.key === 'ArrowUp' ? items[(idx - 1 + items.length) % items.length]
+        : e.key === 'Home' ? items[0]
+          : e.key === 'End' ? items.at(-1)
+            : undefined;
+    if (!target) return;
+    e.preventDefault();
+    target.focus();
   };
 
   const toggle = () => {

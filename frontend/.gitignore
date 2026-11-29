@@ -44,4 +44,5 @@ junit.xml
 /.lighthouseci/
 /lighthouse-reports/
 /public/plugin-icons/
+/storybook-static/
 !/.eslintrc.json
