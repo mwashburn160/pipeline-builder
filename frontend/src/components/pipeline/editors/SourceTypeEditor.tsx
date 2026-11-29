@@ -3,6 +3,7 @@ import { FormField } from '@/components/ui/FormField';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { ConnectionArnField } from './ConnectionArnField';
 
 /** Props for {@link SourceTypeEditor}. */
 interface SourceTypeEditorProps {
@@ -179,15 +180,13 @@ export default function SourceTypeEditor({
               disabled={disabled}
             />
           </FormField>
-          <FormField label="Connection ARN *" error={errors['synth.codestar.connectionArn']}>
-            <Input
-              type="text"
-              value={codestar.connectionArn}
-              onChange={(e) => onCodestarChange('connectionArn', e.target.value)}
-              placeholder="arn:aws:codestar-connections:..."
-              disabled={disabled}
-            />
-          </FormField>
+          <ConnectionArnField
+            value={codestar.connectionArn}
+            onChange={(v) => onCodestarChange('connectionArn', v)}
+            error={errors['synth.codestar.connectionArn']}
+            showError={false}
+            disabled={disabled}
+          />
           <FormField label="Trigger">
             <Select
               value={codestar.trigger}

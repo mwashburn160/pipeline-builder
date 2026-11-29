@@ -290,7 +290,11 @@ describe('PipelineBuilder', () => {
       // Without an orgId there is no per-org registry secret to pull the
       // toolchain image with — and no platform-secret grant could be scoped
       // either. The synth stops rather than fall back to any other image.
-      expect(() => build(baseProps({ orgId: undefined }))).toThrow(/BOOTSTRAP_IMAGE_UNRESOLVED.*orgId/);
+      // (A token-bearing source: a token-less GitHub source would stop first on
+      // its own per-org github-token secret.)
+      const props = baseProps({ orgId: undefined });
+      const tokened = { ...props, synth: { ...props.synth, source: { type: 'github', options: { repo: 'acme/checkout', token: 'secretsmanager:gh' } } } } as BuilderProps;
+      expect(() => build(tokened)).toThrow(/BOOTSTRAP_IMAGE_UNRESOLVED.*orgId/);
     });
 
     it('does not emit a pb.pipeline-id tag when pipelineId is omitted', () => {

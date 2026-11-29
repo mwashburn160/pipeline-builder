@@ -131,24 +131,24 @@ describe('analyzeGitHubRepo', () => {
     });
 
   it('sends the token as a Bearer header only when one is given', async () => {
-    route({ '/repos/acme/web': safeRes('{}'), '/languages': safeRes('{}'), '/contents/': safeRes('[]') });
-    await analyzeGitHubRepo(parsed, 'ghp_x');
+    route({ '/repos/acme/web': safeRes('{}'), '/languages': safeRes('{}'), '/contents/?ref=main': safeRes('[]') });
+    await analyzeGitHubRepo(parsed, { token: 'ghp_x' });
     expect((mockSafeFetch.mock.calls[0][1] as any).headers.Authorization).toBe('Bearer ghp_x');
     mockSafeFetch.mockClear();
     await analyzeGitHubRepo(parsed);
     expect((mockSafeFetch.mock.calls[0][1] as any).headers.Authorization).toBeUndefined();
   });
 
-  it('throws on a failed repo read, naming the status', async () => {
-    route({ '/repos/acme/web': safeRes('{}', { ok: false, status: 404, statusText: 'Not Found' }) });
-    await expect(analyzeGitHubRepo(parsed)).rejects.toThrow('GitHub API error: 404 Not Found');
+  it('throws on a failed repo read, naming the status (a 404 is "not accessible", covered below)', async () => {
+    route({ '/repos/acme/web': safeRes('{}', { ok: false, status: 502, statusText: 'Bad Gateway' }) });
+    await expect(analyzeGitHubRepo(parsed)).rejects.toThrow('GitHub API error: 502 Bad Gateway');
   });
 
   it('reads metadata, languages and root entries (files and dirs only)', async () => {
     route({
       '/repos/acme/web': safeRes(JSON.stringify({ default_branch: 'trunk', description: 'web app', topics: ['cdk'] })),
       '/languages': safeRes(JSON.stringify({ TypeScript: 900 })),
-      '/contents/': safeRes(JSON.stringify([
+      '/contents/?ref=trunk': safeRes(JSON.stringify([
         { name: 'package.json', type: 'file' }, { name: 'src', type: 'dir' }, { name: 'link', type: 'symlink' }, { name: 'Dockerfile', type: 'file' },
       ])),
     });
@@ -168,7 +168,7 @@ describe('analyzeGitHubRepo', () => {
     route({
       '/repos/acme/web': safeRes('{}'),
       '/languages': safeRes('', { ok: false, status: 403 }),
-      '/contents/': safeRes('', { ok: false, status: 404 }),
+      '/contents/?ref=main': safeRes('', { ok: false, status: 404 }),
     });
     const a = await analyzeGitHubRepo(parsed);
     expect(a).toEqual(expect.objectContaining({ defaultBranch: 'main', description: '', topics: [], languages: {}, detectedFiles: [] }));
@@ -182,7 +182,7 @@ describe('analyzeBitbucketRepo', () => {
 
   it('sends the token as a Bearer header only when one is given', async () => {
     route(safeRes('{}'), safeRes('{}'));
-    await analyzeBitbucketRepo(parsed, 'app-pw');
+    await analyzeBitbucketRepo(parsed, { token: 'app-pw' });
     expect((mockSafeFetch.mock.calls[0][1] as any).headers.Authorization).toBe('Bearer app-pw');
     mockSafeFetch.mockClear();
     await analyzeBitbucketRepo(parsed);
@@ -190,8 +190,8 @@ describe('analyzeBitbucketRepo', () => {
   });
 
   it('throws on a failed repo read, naming the status', async () => {
-    route(safeRes('{}', { ok: false, status: 401, statusText: 'Unauthorized' }), safeRes('{}'));
-    await expect(analyzeBitbucketRepo(parsed)).rejects.toThrow('Bitbucket API error: 401 Unauthorized');
+    route(safeRes('{}', { ok: false, status: 500, statusText: 'Server Error' }), safeRes('{}'));
+    await expect(analyzeBitbucketRepo(parsed)).rejects.toThrow('Bitbucket API error: 500 Server Error');
   });
 
   it('reads the main branch, the single language and the commit entries', async () => {
@@ -221,5 +221,85 @@ describe('analyzeBitbucketRepo', () => {
     }));
     route(safeRes('{}'), safeRes('{}'));
     expect((await analyzeBitbucketRepo(parsed)).detectedFiles).toEqual([]);
+  });
+});
+
+/** Branch, subdirectory, the file contents read for the prompt, and an inaccessible repository. */
+describe('analyzers read the chosen branch and directory, and their build files', () => {
+  const github = { host: 'github.com', owner: 'acme', repo: 'web', provider: 'github' } as any;
+  const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
+  const file = (content: string) => safeRes(JSON.stringify({ type: 'file', encoding: 'base64', content: b64(content) }));
+
+  it('GitHub: lists the subdirectory on the branch, reads package.json scripts only and the workflows', async () => {
+    mockSafeFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith('/repos/acme/web')) return safeRes(JSON.stringify({ default_branch: 'main' }));
+      if (url.endsWith('/languages')) return safeRes('{}');
+      if (url.endsWith('/contents/?ref=develop')) return safeRes(JSON.stringify([{ name: '.github', type: 'dir' }, { name: 'services', type: 'dir' }]));
+      if (url.endsWith('/contents/services/api?ref=develop')) return safeRes(JSON.stringify([{ name: 'package.json', type: 'file' }, { name: 'Dockerfile', type: 'file' }]));
+      if (url.endsWith('/contents/.github/workflows?ref=develop')) return safeRes(JSON.stringify([{ name: 'ci.yml', type: 'file' }, { name: 'notes.md', type: 'file' }]));
+      if (url.endsWith('/contents/services/api/package.json?ref=develop')) return file(JSON.stringify({ scripts: { test: 'jest' }, dependencies: { huge: '1' } }));
+      if (url.endsWith('/contents/services/api/Dockerfile?ref=develop')) return file('FROM node:22');
+      if (url.endsWith('/contents/.github/workflows/ci.yml?ref=develop')) return file('jobs: {}');
+      return safeRes('', { ok: false, status: 404 });
+    });
+
+    const a = await analyzeGitHubRepo(github, { branch: 'develop', subdirectory: 'services/api' });
+
+    expect(a).toEqual(expect.objectContaining({ branch: 'develop', subdirectory: 'services/api', defaultBranch: 'main', projectType: 'nodejs', hasDockerfile: true }));
+    expect(a.detectedFiles).toEqual(['package.json', 'Dockerfile', '.github/workflows']);
+    expect(a.files).toEqual([
+      { path: 'services/api/package.json', content: '{"scripts":{"test":"jest"}}' },
+      { path: 'services/api/Dockerfile', content: 'FROM node:22' },
+      { path: '.github/workflows/ci.yml', content: 'jobs: {}' },
+    ]);
+    // Each file read is capped well below the listing cap.
+    const fileCall = mockSafeFetch.mock.calls.find((c) => c[0].includes('/package.json'))!;
+    expect((fileCall[1] as any).maxResponseBytes).toBeLessThan(MAX_RESPONSE_BYTES);
+  });
+
+  it('GitHub: answers a 404 / 401 repository as not accessible, worded for with and without a token', async () => {
+    const { RepositoryNotAccessibleError } = await import('../src/services/git-analysis/analysis-core.js');
+    mockSafeFetch.mockImplementation(async () => safeRes('', { ok: false, status: 404, statusText: 'Not Found' }));
+    const err = await analyzeGitHubRepo(github).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RepositoryNotAccessibleError);
+    expect((err as Error).message).toContain('add an access token');
+    mockSafeFetch.mockImplementation(async () => safeRes('', { ok: false, status: 401, statusText: 'Unauthorized' }));
+    expect(((await analyzeGitHubRepo(github, { token: 'ghp_x' }).catch((e: unknown) => e)) as Error).message).toContain("token can't read it");
+  });
+
+  it('GitHub: a chosen branch that does not exist is said plainly', async () => {
+    mockSafeFetch.mockImplementation(async (url: string) => (url.endsWith('/repos/acme/web') || url.endsWith('/languages')
+      ? safeRes(JSON.stringify({ default_branch: 'main' }))
+      : safeRes('', { ok: false, status: 404 })));
+    await expect(analyzeGitHubRepo(github, { branch: 'nope' })).rejects.toThrow('Branch "nope" was not found');
+  });
+
+  it('Bitbucket: names the branch in the listing path (the bare /src/ redirects) and reads raw files', async () => {
+    const parsed = { host: 'bitbucket.org', owner: 'acme', repo: 'svc', provider: 'bitbucket' } as any;
+    mockSafeFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith('/repositories/acme/svc')) return safeRes(JSON.stringify({ mainbranch: { name: 'develop' } }));
+      if (url.endsWith('/src/develop/?pagelen=100')) return safeRes(JSON.stringify({ values: [{ path: 'buildspec.yml', type: 'commit_file' }] }));
+      if (url.endsWith('/src/develop/buildspec.yml')) return safeRes('phases: {}');
+      return safeRes('', { ok: false, status: 404 });
+    });
+    const a = await analyzeBitbucketRepo(parsed);
+    expect(a.branch).toBe('develop');
+    expect(a.files).toEqual([{ path: 'buildspec.yml', content: 'phases: {}' }]);
+    expect(mockSafeFetch.mock.calls.some((c) => /\/src\/\?/.test(c[0]))).toBe(false);
+  });
+
+  it('refuses a traversal segment in a repository path', async () => {
+    const { encodePath } = await import('../src/services/git-analysis/repo-files.js');
+    expect(() => encodePath('a/../b')).toThrow();
+    expect(encodePath('a b/c')).toBe('a%20b/c');
+  });
+
+  it('reads at most MAX_FILES files and at most MAX_WORKFLOWS workflows', async () => {
+    const { filesToRead, MAX_FILES, MAX_WORKFLOWS } = await import('../src/services/git-analysis/repo-files.js');
+    const files = (names: string[]) => names.map((name) => ({ name, type: 'file' as const }));
+    const all = ['package.json', 'buildspec.yml', 'buildspec.yaml', 'Dockerfile', '.gitlab-ci.yml', 'bitbucket-pipelines.yml'];
+    const paths = filesToRead({ subdirectory: 'app', dirEntries: files(all), rootEntries: files(all), workflowEntries: files(['a.yml', 'b.yaml', 'c.yml', 'd.yml']) });
+    expect(paths.length).toBe(MAX_FILES);
+    expect(filesToRead({ subdirectory: '', dirEntries: [], rootEntries: [], workflowEntries: files(['a.yml', 'b.yaml', 'c.yml', 'd.yml']) }).length).toBe(MAX_WORKFLOWS);
   });
 });

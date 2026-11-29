@@ -32,7 +32,7 @@ describe('props ⇄ wizard state round trip', () => {
   it.each([
     ['github', { type: 'github', options: { repo: 'acme/web', branch: 'main', token: 'secretsmanager:gh', trigger: 'SCHEDULE', schedule: 'rate(1 day)' } }],
     ['s3', { type: 's3', options: { bucketName: 'src-bucket', objectKey: 'app.zip', trigger: 'POLL' } }],
-    ['codestar', { type: 'codestar', options: { repo: 'acme/web', branch: 'dev', connectionArn: 'arn:aws:codestar-connections:x', codeBuildCloneOutput: true } }],
+    ['codestar', { type: 'codestar', options: { repo: 'acme/web', branch: 'dev', connectionArn: 'arn:aws:codestar-connections:us-east-1:123456789012:connection/abc-123', codeBuildCloneOutput: true } }],
     ['codecommit', { type: 'codecommit', options: { repositoryName: 'web', branch: 'main', trigger: 'SCHEDULE', schedule: 'cron(0 1 * * ? *)' } }],
   ])('keeps a %s source', (_t, source) => {
     const { out } = roundTrip(base({ source }));

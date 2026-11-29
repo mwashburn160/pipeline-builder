@@ -19,6 +19,7 @@ import { formatError } from '@/lib/constants';
 import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
 import { pipelineNameFieldError, projectFieldError } from '@/lib/pipeline-naming';
 import { useReportDraftName, type PipelineDraftName } from '@/components/pipeline/DeployWithField';
+import { useReportCheckDraft, type CheckDraft } from '@/hooks/usePipelineCheck';
 
 /** Methods exposed to parent modals via React ref. */
 export interface FormBuilderTabRef {
@@ -64,6 +65,10 @@ interface FormBuilderTabProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** The draft's name (project, pipeline name) while both are valid — what the create form's "Deploy with" judges. */
   onDraftChange?: (draft: PipelineDraftName | null) => void;
+  /** The form's config for the modal's Check (only while `checkEnabled`: the last step). */
+  onCheckDraft?: (draft: CheckDraft | null) => void;
+  /** Report a Check draft — the create modal sets it on the review (last) step. */
+  checkEnabled?: boolean;
   /**
    * Leave out the "Toolchain" release selector — for TEMPLATES, which never
    * carry `toolchain` (the server strips it on save and ignores it on
@@ -86,7 +91,7 @@ interface FormBuilderTabProps {
  * through a ref for the parent modal to retrieve assembled BuilderProps.
  */
 const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
-  ({ disabled, initialProps, initialDescription, initialKeywords, currentStep = 0, onStepChange, accessStatusSlot, onDirtyChange, onDraftChange, hideToolchain = false, existingPipeline }, ref) => {
+  ({ disabled, initialProps, initialDescription, initialKeywords, currentStep = 0, onStepChange, accessStatusSlot, onDirtyChange, onDraftChange, onCheckDraft, checkEnabled = false, hideToolchain = false, existingPipeline }, ref) => {
     const initialStateRef = useRef<FormBuilderState | undefined>(
       initialProps
         ? {
@@ -121,6 +126,12 @@ const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
     const draftName = state.pipelineName.trim();
     const draftUsable = !!draftProject && !projectFieldError(draftProject, state.organization.trim() || null) && !pipelineNameFieldError(state.pipelineName);
     useReportDraftName(onDraftChange, draftUsable ? { project: draftProject, ...(draftName ? { pipelineName: draftName } : {}) } : null);
+    const checkProps = checkEnabled && draftProject ? assembleBuilderPropsForPreview() : null;
+    useReportCheckDraft(onCheckDraft, checkProps ? {
+      props: checkProps,
+      ...(state.description.trim() ? { description: state.description.trim() } : {}),
+      ...(state.keywords.trim() ? { keywords: state.keywords.split(',').map((k) => k.trim()).filter(Boolean) } : {}),
+    } : null);
     const { plugins } = usePlugins();
     // The Official catalog is not in `GET /plugins`: listings (installed
     // or implicit Official) come from the catalog, for artifact-key output dirs.

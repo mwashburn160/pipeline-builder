@@ -14,6 +14,7 @@ import { renderHook, act, render, screen, within } from '@testing-library/react'
 import { useGeneratedProps, GeneratedConfigReview, stageProgress } from '@/components/pipeline/GeneratedConfigReview';
 import type { BuilderProps } from '@/types';
 import type { AnyFn } from './helpers/mock-fn';
+import { IDLE_PIPELINE_CHECK } from '@/hooks/usePipelineCheck';
 
 jest.mock('@/components/pipeline/editors/PluginNameCombobox', () => ({
   __esModule: true,
@@ -63,18 +64,20 @@ describe('useGeneratedProps', () => {
 
 describe('GeneratedConfigReview', () => {
   const props = {
-    generatedProps: generated, previewJson: '{}', disabled: false,
+    generatedProps: generated, draft: generated, previewJson: '{}', disabled: false,
     projectOverride: 'p', setProjectOverride: () => {}, organization: 'acme',
     onPluginChange: () => {}, regenerateHint: 'or regenerate.',
+    connectionArn: '', onConnectionArnChange: () => {}, check: IDLE_PIPELINE_CHECK,
+    incomplete: false, onRegenerate: () => {}, onEditJson: () => {}, onRefine: () => {},
   };
 
-  it('shows the plugin review and "Ready to submit" once generated', () => {
+  it('shows the plugin review, the Check and the settled draft once generated', () => {
     render(<GeneratedConfigReview {...props} generating={false}><p>extra</p></GeneratedConfigReview>);
     expect(screen.getByText('Synth plugin: cdk-synth')).toBeInTheDocument();
-    expect(screen.getByText('Ready to submit')).toBeInTheDocument();
+    expect(screen.getByTestId('pipeline-check')).toBeInTheDocument();
     expect(screen.getByText('extra')).toBeInTheDocument();
-    // The modal's submit buttons are "Create only" / "Create and deploy" — the hint names them.
-    expect(screen.getByText(/Create only/)).toHaveTextContent('Click "Create only" or "Create and deploy" to submit, or regenerate.');
+    // The modal's submit buttons are "Create only" / "Create and deploy" (below the review) — the hint names them.
+    expect(screen.getByText(/Create only/)).toHaveTextContent('Click "Create only" or "Create and deploy" below to submit, or regenerate.');
   });
 
   it('stacks the project and organization fields on a phone', () => {

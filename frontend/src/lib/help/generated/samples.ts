@@ -1,6 +1,6 @@
 // GENERATED FROM docs/samples.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: dbad6614c641fdf0dbb62c640556bec25ca12f34a53ca24e3899ec52eb3e835a
+// SOURCE-SHA256: 5f8a0d4661d3a3372634d8c3492b1e4fa71ec0c280d3b72d3916872286ecc7e3
 // SPDX-License-Identifier: Apache-2.0
 import { FolderGit2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -139,12 +139,12 @@ export const samplesTopic: HelpTopic = {
           "type": "list",
           "items": [
             "Pass your org's UUID as the orgId input when you instantiate.",
-            "Create the matching secret once per account/region:"
+            "Store the matching secret once per account/region (it resolves your org id, checks the token with GitHub, and never echoes it):"
           ]
         },
         {
           "type": "text",
-          "content": "bash aws secretsmanager create-secret \\ --name \"pipeline-builder/<orgId>/github-token\" \\ --secret-string \"ghp_YOUR_TOKEN_HERE\" \\ --region <your-region>"
+          "content": "bash gh auth token | pipeline-manager infra store-github-token --region <your-region>"
         },
         {
           "type": "text",
@@ -157,9 +157,13 @@ export const samplesTopic: HelpTopic = {
         {
           "type": "list",
           "items": [
-            "Simpler — drop the token line from props.synth.source.options and create a bare github-token secret, which is CDK's default lookup.",
+            "Simpler — drop the token line from props.synth.source.options: a GitHub source without a token reads the same per-org pipeline-builder/<orgId>/github-token secret (there is no bare github-token fallback), which DORA lead time reads too.",
             "Recommended — use a CodeStar/CodeConnections source and skip the token entirely."
           ]
+        },
+        {
+          "type": "text",
+          "content": "Per-owner tokens. A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: pipeline-manager infra store-github-token --region <region> --owner <github-owner> writes pipeline-builder/<orgId>/github-token/<owner> (owner lowercased). A token-less GitHub source and DORA lead time use the repository owner's secret when it exists, else the org default pipeline-builder/<orgId>/github-token. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy."
         },
         {
           "type": "text",

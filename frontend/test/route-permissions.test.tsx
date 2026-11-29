@@ -635,7 +635,8 @@ const CONTROLS: Control[] = [
     control: 'New / edit / delete pipeline',
     file: 'pages/dashboard/pipelines.tsx',
     permissions: ['pipelines:write'],
-    routes: ['pipeline POST /pipelines', 'pipeline PUT /pipelines/:id', 'pipeline DELETE /pipelines/:id'],
+    // POST /pipelines/validate is the create modal's automatic Check of the draft.
+    routes: ['pipeline POST /pipelines', 'pipeline POST /pipelines/validate', 'pipeline PUT /pipelines/:id', 'pipeline DELETE /pipelines/:id'],
     behaviour: { mount: page('../pages/dashboard/pipelines'), find: button(/^create pipeline$/i) },
   },
   {
@@ -3235,10 +3236,7 @@ const ROUTE_DISPOSITIONS: Record<string, Disposition> = {
     category: 'no-ui',
     why: 'The Ask agent\'s propose_plugin_from_repo reads a repository analysis here (api/ask-agent/src/services/tools/create.ts), forwarding the caller\'s own bearer with its on-behalf marker — so pipelines:write + ai_generation bind exactly as on the generate routes. AI-free: no model call, no aiCalls slot, persists nothing. No dashboard control calls it; the Git URL tab streams /generate/from-url/stream, which analyzes inline.',
   },
-  'pipeline POST /pipelines/validate': {
-    category: 'no-ui',
-    why: 'The CLI\'s `--dry-run`: validates a pipeline definition (schema, templates, compliance, quota headroom, slot occupancy) and persists nothing. The dashboard wizard validates inline as you type instead of round-tripping, so no dashboard control calls it.',
-  },
+
   // A signed-in person's OWN review of a listing: write, edit, delete, vote
   // helpful, report. `plugins:read` + a human session; the controls are on the
   // public plugin page's Reviews tab (src/components/reviews/ReviewsSection.tsx,

@@ -20,7 +20,7 @@ The end-to-end path from a freshly deployed platform to a working organization w
 - **Steps 5–6 are AWS-only.** Local and Minikube have no CodePipeline to stream events back from.
 - **Set real admin credentials before onboarding anything shared.** The default bootstrap identifier is not a real address.
 - **Issuing a key is step-up gated**, so `store-token` needs your password even when you are already signed in.
-- **Each GitHub-source sample needs a `github-token` secret** per org, or the deploy fails at pipeline-creation time.
+- **Each GitHub-source sample needs the org's `pipeline-builder/<orgId>/github-token` secret** (store it with `pipeline-manager infra store-github-token --region <region>`); the deploy checks it is there before CloudFormation runs. Repositories under several GitHub owners (fine-grained tokens are per owner) can add one per owner with `--owner <github-owner>` (`pipeline-builder/<orgId>/github-token/<owner>`); the deploy uses the owner's secret when it exists, else the default, and an owner secret added later takes effect on the next deploy.
 
 ## Overview
 
@@ -296,8 +296,8 @@ The Lambda authenticates with the `reporting:ingest` service-account key from St
 > source commit timestamps in your AWS account, so the Reports page shows **measured**
 > commit→deploy lead time (the fourth DORA metric). **Why it's a separate opt-in:**
 > deployment frequency, change-failure rate, and MTTR all work without it — only lead
-> time needs it, and it's off by default because it adds an SCM call + a `github-token`
-> secret read on every deploy event (latency/cost). Enable it for orgs on the
+> time needs it, and it's off by default because it adds an SCM call + a
+> `pipeline-builder/<orgId>/github-token` secret read on every deploy event (latency/cost). Enable it for orgs on the
 > **Advanced Reporting** add-on; with it off, lead time simply reports `unknown`. Re-run
 > `setup-events --with-dora` any time to toggle.
 
@@ -352,7 +352,8 @@ and `infra bootstrap` in each allowlisted region, or pass `--bootstrap`) and the
 never-deployed pipeline into its account: the create form's **Create and deploy**
 (its **Deploy with** shows the runner) and a new pipeline's page then offer
 **Deploy to *runner* (*region*)** behind a step-up, with no AWS credentials on
-your machine. No CLI at hand? A runner without deploys shows **Enable deploys in
+your machine. Deploying needs a two-factor session (sign in with a passkey or an
+authenticator app), and you get an inbox notification when the deploy finishes. No CLI at hand? A runner without deploys shows **Enable deploys in
 AWS**, which opens its stack's Update page in the CloudFormation console with
 `EnableDeploy=true` and the checklist to finish first. What a deploy may
 create is limited by the account's CDK bootstrap execution policy. Full detail:
@@ -378,12 +379,22 @@ Five ways in — pick whichever fits ([Developer Guide → Five Ways](developer-
 
 A pipeline created in the dashboard is a config until it is deployed. With a
 deploy-enabled runner (Step 6b) the create flow deploys it for you; otherwise
-deploy it with `pipeline-manager pipeline deploy --id <pipelineId>`.
+deploy it with `pipeline-manager pipeline deploy --id <pipelineId>`. A pipeline
+generated from a Git URL reads the repository through an **AWS CodeConnections
+connection**: create one for your Git provider in the AWS console (Developer
+Tools → Settings → Connections) before you start, and paste its ARN into the
+review's **Source connection**. For a GitHub repository, DORA lead time
+(`setup-events --with-dora`) still reads a GitHub token from
+`pipeline-builder/<orgId>/github-token` in the deploy account — the connection
+does not cover commit lookups ([DORA Metrics](dora-metrics.md#3-turn-on-lead-time-if-you-want-it)).
+The review's automatic **Check** says what would
+refuse the create before you click it ([Developer Guide → AI Prompt](developer-guide.md#2-ai-prompt)).
 - **CDK** construct ([CDK Usage](cdk-usage.md)) or **REST API** ([API Reference](api-reference.md)).
 
 If you provisioned with `--with-all`, the language [Samples](samples.md) are already
-loaded as a starting point — remember each GitHub-source sample needs a `github-token`
-secret ([sample prerequisites](samples.md#2-create-the-github-source-token)).
+loaded as a starting point — remember each GitHub-source sample needs the org's
+`pipeline-builder/<orgId>/github-token` secret (`pipeline-manager infra store-github-token --region <region>`;
+[sample prerequisites](samples.md#2-create-the-github-source-token)).
 
 ---
 

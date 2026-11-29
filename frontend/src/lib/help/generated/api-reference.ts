@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: f93d46a259c59ace525cd32d42309ea8a53a005b68c6278493c55dbc231981c3
+// SOURCE-SHA256: 3f90eb0afae8d002b9b6cbad0cd9d7f8f3cf33919785f85837d9bed9d40fe6c0
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -249,7 +249,7 @@ export const apiReferenceTopic: HelpTopic = {
             [
               "POST",
               "/pipelines",
-              "Create pipeline. organization (top-level and in props) may be omitted: it is always the caller's org identity (GET /pipelines/identity), and a different one is refused with 400 PIPELINE_ORGANIZATION_MISMATCH. The project (its resolved value) must start with a letter or digit, hold only letters, digits, -, _ and ., and be short enough for the derived CodePipeline name (<organization>-<project>-pipeline, at most 100 characters; the stack name is truncated to 128): 400 PIPELINE_NAME_INVALID with details.field and details.maxLength; an explicit pipelineName must be a CodePipeline name. A project whose slot (non-alphanumerics → _, lowercased) holds a pipeline with a different project (spring-boot vs spring_boot) is 409 PIPELINE_PROJECT_COLLISION; ?upsert=true that would change a registered (or runner-deploying) pipeline's names is 409 PIPELINE_IDENTITY_FROZEN. A plugin reference with publisher that isn't installed, is blocked by the org's consumption policy or can't resolve → 400 with the per-step reasons; the plugin contract is checked for listed versions too"
+              "Create pipeline. organization (top-level and in props) may be omitted: it is always the caller's org identity (GET /pipelines/identity), and a different one is refused with 400 PIPELINE_ORGANIZATION_MISMATCH. The project (its resolved value) must start with a letter or digit, hold only letters, digits, -, _ and ., and be short enough for the derived CodePipeline name (<organization>-<project>-pipeline, at most 100 characters; the stack name is truncated to 128): 400 PIPELINE_NAME_INVALID with details.field and details.maxLength; an explicit pipelineName must be a CodePipeline name. A project whose slot (non-alphanumerics → _, lowercased) holds a pipeline with a different project (spring-boot vs spring_boot) is 409 PIPELINE_PROJECT_COLLISION; a slot that already holds a pipeline is 409 PIPELINE_ALREADY_EXISTS (details.pipelineId) unless ?upsert=true; props.synth.source must be deployable — a codestar source needs a valid AWS CodeConnections connectionArn — else 400 PIPELINE_SOURCE_INVALID (details.field; also on update and bulk); ?upsert=true that would change a registered (or runner-deploying) pipeline's names is 409 PIPELINE_IDENTITY_FROZEN. A plugin reference with publisher that isn't installed, is blocked by the org's consumption policy or can't resolve → 400 with the per-step reasons; the plugin contract is checked for listed versions too"
             ],
             [
               "PUT",
@@ -260,6 +260,11 @@ export const apiReferenceTopic: HelpTopic = {
               "DELETE",
               "/pipelines/:id",
               "Delete pipeline"
+            ],
+            [
+              "POST",
+              "/pipelines/validate",
+              "Run every create-time check and write nothing (the CLI's create --dry-run, the console's automatic Check). 200 { valid, problems, warnings, normalized, slot, preview, diff?, deploys, quota? }; each problem/warning has a stage (schema, name, source, template, contract, plugin, compliance, quota). A source that cannot deploy is a source problem (details.code: PIPELINE_SOURCE_INVALID, details.field) reported next to the contract and compliance problems; a token-less github source is a source warning (it reads the deploy account's github-token secret). A taken slot is slot.taken plus a name warning (details.code: PIPELINE_ALREADY_EXISTS, details.pipelineId). Every plugin reference create refuses (not installed, blocked by the consumption policy, an unmet contract, a BuildImage or self-pinned managed step) is a contract problem with create's per-step reasons (details.steps); a reference that resolves to nothing at all — which create allows, since a draft may name a plugin it is about to create — is a plugin problem (details.code: PLUGIN_RESOLUTION_FAILED, details.step, details.plugin, details.version), because the deploy would fail on it, so valid is false"
             ],
             [
               "POST",
@@ -284,17 +289,17 @@ export const apiReferenceTopic: HelpTopic = {
             [
               "POST",
               "/pipelines/generate/from-url",
-              "Analyze Git URL + generate pipeline as one JSON response — no plugin auto-creation; used by the Ask agent's propose_pipeline_from_repo (consumes aiCalls quota)"
+              "Analyze Git URL + generate pipeline as one JSON response — no plugin auto-creation; used by the Ask agent's propose_pipeline_from_repo (consumes aiCalls quota). Same body and source rules as the stream below"
             ],
             [
               "POST",
               "/pipelines/analyze/from-url",
-              "Repository analysis ONLY ({ gitUrl, repoToken? } → { analysis }): no model call, no aiCalls slot, persists nothing (pipelines:write + ai_generation). Used by the Ask agent's propose_plugin_from_repo"
+              "Repository analysis ONLY ({ gitUrl, repoToken?, branch?, subdirectory? } → { analysis }): no model call, no aiCalls slot, persists nothing (pipelines:write + ai_generation). Used by the Ask agent's propose_plugin_from_repo"
             ],
             [
               "POST",
               "/pipelines/generate/from-url/stream",
-              "Analyze Git URL + stream pipeline (consumes aiCalls quota); ends with a missing-plugins PROPOSAL — nothing is created by the stream"
+              "Analyze Git URL + stream pipeline (consumes aiCalls quota); ends with a missing-plugins PROPOSAL — nothing is created by the stream. Body { gitUrl, provider, model, apiKey?, repoToken?, branch?, subdirectory?, runOnPush?, connectionArn? }: the branch is branch, else the URL's /tree/<branch> (GitLab /-/tree/, Bitbucket /src/), else the default branch; the directory is subdirectory ('' = root), else the URL's. The analysis reads that directory's listing and a bounded set of build files (package.json scripts, buildspec.yml, Dockerfile, .gitlab-ci.yml, bitbucket-pipelines.yml, up to 3 .github/workflows/*.yml; at most 8 files, each response capped at 128 KiB and summarized to 6,000 characters), fenced in the prompt as untrusted data and never logged. The analyzed event adds branch, subdirectory, inspected (false for a self-hosted host, answered from the URL alone) and filesRead (paths only). The final props' synth.source is always set by the service to { type: 'codestar', options: { repo, branch, trigger: runOnPush === false ? 'NONE' : 'AUTO', connectionArn? } }. A private or missing repository is the error event with code REPOSITORY_NOT_ACCESSIBLE"
             ],
             [
               "POST",

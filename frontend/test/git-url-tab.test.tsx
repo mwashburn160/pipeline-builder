@@ -91,7 +91,7 @@ describe('GitUrlTab inside the create modal', () => {
     fireEvent.click(generate);
 
     expect(await screen.findByTestId('missing-plugins-proposal')).toBeInTheDocument();
-    expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledWith('https://github.com/acme/web', 'anthropic', 'm1', undefined, undefined);
+    expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledWith('https://github.com/acme/web', 'anthropic', 'm1', { apiKey: undefined, repoToken: undefined });
     expect(screen.getByText('bad name')).toBeInTheDocument();
     expect(apiFn('createMissingPlugins')).not.toHaveBeenCalled();
 
@@ -136,7 +136,7 @@ describe('GitUrlTab inside the create modal', () => {
     const { onSubmit } = renderModal();
     await screen.findByLabelText('Git repository URL');
     fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
-    expect(await screen.findByText('Generate a configuration first using the button below.')).toBeInTheDocument();
+    expect(await screen.findByText('Generate a configuration first using the button above.')).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText('Git repository URL'), { target: { value: 'https://github.com/acme/missing' } });
@@ -222,7 +222,7 @@ describe('GitUrlTab: the organization is the org identity; a generated config wi
     const generate = screen.getByRole('button', { name: /Generate from URL/ });
     await waitFor(() => expect(generate).toBeEnabled());
     fireEvent.click(generate);
-    await screen.findByText('Ready to submit');
+    await screen.findByRole('button', { name: 'Edit JSON' });
     return out;
   };
   const dialog = () => screen.getByRole('dialog', { name: 'Name the pipeline' });
@@ -302,7 +302,7 @@ describe('GitUrlTab: the organization is the org identity; a generated config wi
     ]));
     const ref = createRef<GitUrlTabRef>();
     const view = render(<GitUrlTab ref={ref} initialUrl="https://github.com/acme/web" autoGenerate />);
-    await screen.findByText('Ready to submit');
+    await screen.findByRole('button', { name: 'Edit JSON' });
     let pending!: Promise<unknown>;
     act(() => { pending = ref.current!.getPropsForCreate(); });
     await screen.findByRole('dialog', { name: 'Name the pipeline' });

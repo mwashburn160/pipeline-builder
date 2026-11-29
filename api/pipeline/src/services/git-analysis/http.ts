@@ -30,7 +30,7 @@ export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
  */
 export async function fetchWithTimeout(
   input: string,
-  init: { headers?: Record<string, string> } = {},
+  init: { headers?: Record<string, string>; maxResponseBytes?: number } = {},
 ): Promise<SafeFetchResponse> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= EXTERNAL_HTTP_RETRIES; attempt++) {
@@ -40,7 +40,7 @@ export async function fetchWithTimeout(
         headers: init.headers,
         protocols: ['https:'],
         timeoutMs: EXTERNAL_HTTP_TIMEOUT_MS,
-        maxResponseBytes: MAX_RESPONSE_BYTES,
+        maxResponseBytes: init.maxResponseBytes ?? MAX_RESPONSE_BYTES,
       });
     } catch (err) {
       lastErr = err;

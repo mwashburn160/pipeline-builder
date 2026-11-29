@@ -74,21 +74,20 @@ Secrets Manager can't find the specified secret. (ResourceNotFoundException)
 Each template resolves the secret **per org** via [synth-time templating](templates.md): its declared `orgId` input feeds the source `token` as `secretsmanager:pipeline-builder/{{ pipeline.vars.orgId }}/github-token`, following the naming standard `pipeline-builder/{orgId}/{name}`.
 
 1. **Pass your org's UUID as the `orgId` input** when you instantiate.
-2. **Create the matching secret** once per account/region:
+2. **Store the matching secret** once per account/region (it resolves your org id, checks the token with GitHub, and never echoes it):
 
    ```bash
-   aws secretsmanager create-secret \
-     --name "pipeline-builder/<orgId>/github-token" \
-     --secret-string "ghp_YOUR_TOKEN_HERE" \
-     --region <your-region>
+   gh auth token | pipeline-manager infra store-github-token --region <your-region>
    ```
 
 Use a PAT with `repo` + `admin:repo_hook` scopes (public repos: `public_repo` + `admin:repo_hook`). `<orgId>` must match the `orgId` input you pass.
 
 Two alternatives:
 
-- **Simpler** — drop the `token` line from `props.synth.source.options` and create a bare `github-token` secret, which is CDK's default lookup.
+- **Simpler** — drop the `token` line from `props.synth.source.options`: a GitHub source without a token reads the same per-org `pipeline-builder/<orgId>/github-token` secret (there is no bare `github-token` fallback), which DORA lead time reads too.
 - **Recommended** — use a [CodeStar/CodeConnections](cdk-usage.md#codestar-connection-github-bitbucket-gitlab) source and skip the token entirely.
+
+**Per-owner tokens.** A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: `pipeline-manager infra store-github-token --region <region> --owner <github-owner>` writes `pipeline-builder/<orgId>/github-token/<owner>` (owner lowercased). A token-less GitHub source and DORA lead time use the repository owner's secret when it exists, else the org default `pipeline-builder/<orgId>/github-token`. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy.
 
 ### 3. Instantiate and deploy
 

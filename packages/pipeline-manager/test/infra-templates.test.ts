@@ -131,6 +131,13 @@ describe('events-stack.json ingestion grants', () => {
     expect(resources(grant('logs:FilterLogEvents')!)).toEqual(['arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/*:*']);
   });
 
+  it('(DORA) reads the org default github-token AND the per-owner github-token/<owner> secrets — both ARN shapes', () => {
+    const r = resources(grant('secretsmanager:GetSecretValue')!);
+    // Secrets Manager appends `-<6 random chars>` to the name in the ARN.
+    expect(r).toContain('arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token-*');
+    expect(r).toContain('arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token/*');
+  });
+
   it('reads pipeline tags and (DORA) commits only in this region/account', () => {
     expect(resources(grant('codepipeline:ListTagsForResource')!)).toEqual(['arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:*']);
     expect(resources(grant('codecommit:GetCommit')!)).toEqual(['arn:${AWS::Partition}:codecommit:${AWS::Region}:${AWS::AccountId}:*']);

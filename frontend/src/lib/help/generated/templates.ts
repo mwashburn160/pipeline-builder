@@ -1,6 +1,6 @@
 // GENERATED FROM docs/templates.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: c4a742b208993a773bf3ef1d2d82363e059165664a19e74add87c443008f0ce6
+// SOURCE-SHA256: 88827c454527891b56d57080a7c390d7eaa97087ed6b94f3e87f81c263fc3534
 // SPDX-License-Identifier: Apache-2.0
 import { Braces } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -167,7 +167,11 @@ export const templatesTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "It resolves at synth time to secretsmanager:pipeline-builder/<your-org-id>/github-token, which CodePipeline reads as the OAuth secret reference (only the reference — never the token value — lands in the template). Other source fields (repo, branch, etc.) are not resolved at synth; in a template they are filled in at instantiate (see Golden pipeline templates)."
+          "content": "It resolves at synth time to secretsmanager:pipeline-builder/<your-org-id>/github-token, which CodePipeline reads as the OAuth secret reference (only the reference — never the token value — lands in the template). A source with no token at all reads the same per-org secret, so there is one secret name for the GitHub source and DORA lead time; store it with pipeline-manager infra store-github-token --region <region>."
+        },
+        {
+          "type": "text",
+          "content": "Per-owner tokens. A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: pipeline-manager infra store-github-token --region <region> --owner <github-owner> writes pipeline-builder/<orgId>/github-token/<owner> (owner lowercased). A token-less GitHub source and DORA lead time use the repository owner's secret when it exists, else the org default pipeline-builder/<orgId>/github-token. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy. Other source fields (repo, branch, etc.) are not resolved at synth; in a template they are filled in at instantiate (see Golden pipeline templates)."
         },
         {
           "type": "text",

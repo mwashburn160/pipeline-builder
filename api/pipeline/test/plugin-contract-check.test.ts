@@ -259,6 +259,14 @@ describe('checkPluginContracts violations', () => {
     );
   });
 
+  it('lists a reference that resolves to nothing as UNRESOLVED (not a violation: the save allows it, /validate reports it)', async () => {
+    mockManagedHalf.mockResolvedValue({ plugin: plugin({ name: 'cdk-synth', version: '1.0.0', requiredVars: ['branch'] }) });
+    results = [[plugin({ requiredMetadata: ['replicas'] })], []];
+    const { violations, unresolved } = await checkPluginContracts(props, 'org-a');
+    expect(violations).toEqual([]);
+    expect(unresolved).toEqual([{ path: 'stages[1].steps[1]', step: 'verify/ghost', plugin: 'ghost', version: '' }]);
+  });
+
   it('is empty when every contract is met', async () => {
     mockManagedHalf.mockResolvedValue({ plugin: plugin({ name: 'cdk-synth', requiredVars: ['branch'] }) });
     results = [

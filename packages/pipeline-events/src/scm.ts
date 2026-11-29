@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { githubOwnerProblem, githubTokenSecretName } from '@pipeline-builder/api-core/pipeline-source';
 import { getAuthToken } from './auth.js';
 import { BoundedMap, CACHE_MAX_ENTRIES, fetchWithTimeout, loadSdk, log } from './util.js';
 
@@ -21,7 +22,8 @@ import { BoundedMap, CACHE_MAX_ENTRIES, fetchWithTimeout, loadSdk, log } from '.
 //
 // IAM required by this path (document only — granted on the events stack):
 //   • codecommit:GetCommit            (CodeCommit sources)
-//   • secretsmanager:GetSecretValue on `pipeline-builder/*/github-token` (token SCM sources)
+//   • secretsmanager:GetSecretValue on `pipeline-builder/*/github-token` and
+//     `pipeline-builder/*/github-token/<owner>` (token SCM sources)
 
 type SourceProvider = 'github' | 'bitbucket' | 'codecommit' | 'unknown';
 export interface SourceRef {
@@ -68,62 +70,76 @@ const SCM_FETCH_TIMEOUT_MS = 3000;
 
 // The forwarder is a fleet Lambda: one warm container resolves events for MANY
 // orgs, so the GitHub token MUST be keyed by the event's resolved org (not a single
-// container-global token). Each org's token lives at `<prefix>/<orgId>/github-token`,
-// derived from PLATFORM_SECRET_NAME (`<prefix>/<containerOrg>/platform`).
-// Only a token that was READ is cached for the container's life. A miss (no secret,
-// an empty one, or a GetSecretValue error — throttling, a network blip, an IAM
-// change still propagating) is negative-cached for GITHUB_TOKEN_MISS_TTL_MS only:
-// caching it forever pinned an org to unauthenticated (60 req/h) resolution until
-// the container recycled because of one transient error.
+// container-global token) and by the repository's OWNER: an org may store one
+// token per GitHub owner (`<prefix>/<orgId>/github-token/<owner>`, e.g. a
+// fine-grained token) next to its default (`<prefix>/<orgId>/github-token`) —
+// the owner's is read first, as the synth's deploy-time choice does. The prefix
+// comes from PLATFORM_SECRET_NAME (`<prefix>/<containerOrg>/platform`).
+// Only a token that was READ is cached for the container's life. A miss (neither
+// secret, empty ones, or a GetSecretValue error — throttling, a network blip, an
+// IAM change still propagating) is negative-cached for GITHUB_TOKEN_MISS_TTL_MS
+// only: caching it forever pinned an org to unauthenticated (60 req/h)
+// resolution until the container recycled because of one transient error.
 const githubTokenByOrg = new BoundedMap<string, string>(CACHE_MAX_ENTRIES);
 const githubTokenMissUntil = new BoundedMap<string, number>(CACHE_MAX_ENTRIES);
 export const GITHUB_TOKEN_MISS_TTL_MS = 60_000;
 
 /**
- * Derive a specific org's github-token secret name from PLATFORM_SECRET_NAME
- * (`<prefix>/<containerOrg>/platform`). With an `orgId` we swap the org segment
- * (`<prefix>/<orgId>/github-token`); without one (pipeline carried no OrgId tag) we
- * fall back to the container's own sibling secret. Returns undefined when
- * PLATFORM_SECRET_NAME isn't the expected `.../platform` shape.
+ * The github-token secrets to try for an org and owner, owner's first. The org
+ * is `orgId`, else (the pipeline carried no OrgId tag) the container's own.
+ * Empty when PLATFORM_SECRET_NAME isn't the expected `.../platform` shape.
  */
-function githubTokenSecretName(orgId: string | null): string | undefined {
+function githubTokenSecretNames(orgId: string | null, owner: string | undefined): string[] {
   const name = process.env.PLATFORM_SECRET_NAME;
-  if (!name || !name.endsWith('/platform')) return undefined;
+  if (!name || !name.endsWith('/platform')) return [];
   const base = name.slice(0, -'/platform'.length); // <prefix>/<containerOrg>
-  if (orgId) {
-    const slash = base.lastIndexOf('/');
-    const prefix = slash > 0 ? base.slice(0, slash) : base;
-    return `${prefix}/${orgId}/github-token`;
-  }
-  return `${base}/github-token`;
+  const slash = base.lastIndexOf('/');
+  if (slash <= 0) return [];
+  const prefix = base.slice(0, slash);
+  const org = orgId ?? base.slice(slash + 1);
+  const orgDefault = githubTokenSecretName(org, undefined, prefix);
+  return owner && !githubOwnerProblem(owner)
+    ? [githubTokenSecretName(org, owner, prefix), orgDefault]
+    : [orgDefault];
 }
 
-/** Read (and cache, per org) the org github token; null → unauthenticated best-effort. */
-async function getGitHubToken(orgId: string | null): Promise<string | null> {
-  const key = orgId ?? '';
+/** One secret's raw token, or null (missing, empty, or unreadable — logged by NAME, never by value). */
+async function readTokenSecret(secretName: string, orgId: string | null): Promise<string | null> {
+  try {
+    const client = new SecretsManagerClient({});
+    const res = await client.send(new GetSecretValueCommand({ SecretId: secretName }));
+    // A github-token secret is a RAW token string (not JSON — CDK resolves it via
+    // the default SecretString with no key).
+    return res.SecretString && res.SecretString.length > 0 ? res.SecretString.trim() || null : null;
+  } catch (err) {
+    const error = (err as { name?: string })?.name;
+    if (error !== 'ResourceNotFoundException') log.warn('github-token secret could not be read', { orgId, secretName, error });
+    return null;
+  }
+}
+
+/** Read (and cache, per org + owner) the GitHub token: the owner's, else the org default; null → unauthenticated. */
+async function getGitHubToken(orgId: string | null, owner?: string): Promise<string | null> {
+  const ownerKey = owner?.toLowerCase();
+  const key = `${orgId ?? ''}|${ownerKey ?? ''}`;
   const cached = githubTokenByOrg.get(key);
   if (cached !== undefined) return cached;
   const missUntil = githubTokenMissUntil.get(key);
   if (missUntil !== undefined && Date.now() < missUntil) return null;
   // No `.../platform` PLATFORM_SECRET_NAME: a config fact for the container's life,
   // not a lookup result — nothing to retry.
-  const secretName = githubTokenSecretName(orgId);
-  if (!secretName) return null;
-  let token: string | null;
-  try {
-    const client = new SecretsManagerClient({});
-    const res = await client.send(new GetSecretValueCommand({ SecretId: secretName }));
-    // The github-token secret is a RAW token string (not JSON — CDK resolves it via
-    // the default SecretString with no key).
-    token = res.SecretString && res.SecretString.length > 0 ? res.SecretString.trim() : null;
-  } catch (err) {
-    log.warn('No github-token secret — GitHub commit resolution will be unauthenticated', { orgId, error: (err as { name?: string })?.name });
-    token = null;
+  const names = githubTokenSecretNames(orgId, ownerKey);
+  if (names.length === 0) return null;
+  let token: string | null = null;
+  for (const secretName of names) {
+    token = await readTokenSecret(secretName, orgId);
+    if (token) break;
   }
   if (token) {
     githubTokenByOrg.set(key, token);
     githubTokenMissUntil.delete(key);
   } else {
+    log.warn('No github-token secret (owner or org default) — GitHub commit resolution will be unauthenticated', { orgId, secretNames: names });
     githubTokenMissUntil.set(key, Date.now() + GITHUB_TOKEN_MISS_TTL_MS);
   }
   return token;
@@ -222,7 +238,7 @@ async function resolveCodeCommit(region: string, repositoryName: string, sha: st
 }
 
 async function resolveGitHub(owner: string, repo: string, sha: string, sinceSha: string | undefined, orgId: string | null): Promise<CommitInfo> {
-  const token = await getGitHubToken(orgId);
+  const token = await getGitHubToken(orgId, owner);
   const headers: Record<string, string> = {
     'Accept': 'application/vnd.github+json',
     'User-Agent': 'pipeline-builder-forwarder',

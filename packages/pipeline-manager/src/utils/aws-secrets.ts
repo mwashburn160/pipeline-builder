@@ -32,13 +32,14 @@ function createClient(options: SecretsOptions): SecretsManagerClient {
 /**
  * Create or update a secret in AWS Secrets Manager.
  * Tries create first; if it exists, updates the value and description.
+ * Answers which of the two happened.
  */
 export async function upsertSecret(
   secretName: string,
   secretValue: string,
   description: string,
   options: SecretsOptions,
-): Promise<void> {
+): Promise<'created' | 'updated'> {
   const client = createClient(options);
 
   try {
@@ -48,6 +49,7 @@ export async function upsertSecret(
       SecretString: secretValue,
     }));
     printSuccess('Secret created in Secrets Manager');
+    return 'created';
   } catch (error) {
     // AWS SDK v3 carries the modeled exception type on `error.name`; `message` does
     // NOT reliably contain it, so a message-only check would mis-classify an
@@ -65,9 +67,9 @@ export async function upsertSecret(
         Description: description,
       }));
       printSuccess('Secret updated in Secrets Manager');
-    } else {
-      throw error;
+      return 'updated';
     }
+    throw error;
   }
 }
 

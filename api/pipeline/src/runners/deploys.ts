@@ -30,7 +30,7 @@
 
 import { createLogger, errorMessage, SYSTEM_ACTOR_ID } from '@pipeline-builder/api-core';
 import {
-  DEPLOY_GRANT_PREFIX, DEPLOY_JOB_IMAGE_REPOSITORY, DEPLOY_JOB_PROTOCOL_VERSION, DEPLOY_RESULT_OK, deployFailureOf, deployGrantTtlMs, deployLogHint,
+  DEPLOY_GRANT_PREFIX, DEPLOY_JOB_IMAGE_REPOSITORY, DEPLOY_JOB_PROTOCOL_VERSION, DEPLOY_RESULT_OK, deployFailureOf, deployFailureTitle, deployGrantTtlMs, deployLogHint,
   isTerminalRunRequestStatus, RUNNER_DEPLOY_METRICS, runnerSupportsAction,
   type DeployErrorCode, type DeployRequestDto, type DeployRequestStatus, type DeployStage, type RunDeployClaim, type TerminalRunRequestStatus,
 } from '@pipeline-builder/api-core/pipeline-runners';
@@ -40,7 +40,7 @@ import type { RunnerDeps } from './deps.js';
 import { finishRequest } from './lifecycle.js';
 import { RunnerRouteError } from './routing.js';
 import type { DeployRequestPair, RunnerDeployInsert, RunnerDeployRow, RunRequestRow, RunnerRow } from './store.js';
-import { PENDING_STATUSES, runnerSettings, RUN_REQUEST_TTL_MS, SYSTEM_DEPLOY_STATUS, SYSTEM_UNDEPLOY } from './vocabulary.js';
+import { isSystemRequester, PENDING_STATUSES, runnerSettings, RUN_REQUEST_TTL_MS, SYSTEM_DEPLOY_STATUS, SYSTEM_UNDEPLOY } from './vocabulary.js';
 
 const logger = createLogger('runner-deploys');
 
@@ -210,6 +210,43 @@ export async function onDeployFinished(deps: RunnerDeps, row: RunRequestRow, sta
       durationMs,
       linked,
     },
+  });
+  if (row.action === 'deploy') await notifyDeployRequester(deps, row, status, deploy, errorCode, failure?.failureClass ?? null);
+}
+
+/**
+ * The requester's inbox notice when their deploy reached its terminal status:
+ * deployed (where, and where its runs show) or failed / not delivered /
+ * cancelled (the failure's one-line title from the api-core catalog). Only
+ * for a person's deploy — a system requester has no inbox. Never names an
+ * account id, a grant or a log line; a message-service failure is swallowed.
+ */
+async function notifyDeployRequester(
+  deps: RunnerDeps,
+  row: RunRequestRow,
+  status: TerminalRunRequestStatus,
+  deploy: RunnerDeployRow | null,
+  errorCode: string | undefined,
+  failureClass: Parameters<typeof deployFailureTitle>[1],
+): Promise<void> {
+  if (isSystemRequester(row.requestedBy)) return;
+  const name = deploy?.pipelineName ?? 'your pipeline';
+  const region = deploy?.region;
+  const notice = status === 'deployed'
+    ? {
+      subject: `Pipeline "${name}" is deployed`,
+      content: `The pipeline "${name}" was deployed${region ? ` to ${region}` : ''}. Its runs show on the pipeline's Runs tab in Pipeline Builder.`,
+      priority: 'normal' as const,
+    }
+    : {
+      subject: `Deploying pipeline "${name}" failed`,
+      content: `${deployFailureTitle(errorCode ?? (status === 'cancelled' ? 'DEPLOY_CANCELLED' : status === 'expired' ? 'RUN_REQUEST_EXPIRED' : null), failureClass)} `
+        + 'Open the pipeline in Pipeline Builder for what happened and what to do next.',
+      priority: 'high' as const,
+    };
+  await deps.notify({ recipientOrgId: row.orgId, recipientUserId: row.requestedBy, ...notice }).catch((err: unknown) => {
+    logger.warn('Deploy notification failed', { requestId: row.id, error: errorMessage(err) });
+    return false;
   });
 }
 

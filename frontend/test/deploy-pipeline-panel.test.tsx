@@ -26,7 +26,7 @@ import { ApiError, StepUpRequiredError } from '../src/lib/api/errors';
 import { PIPELINE_RUNNERS_HREF } from '../src/lib/pipeline-runners';
 import { DEPLOY_ERROR_COPY } from '../src/lib/pipeline-deploys';
 import { at } from './helpers/at';
-import { ENABLE_DEPLOY_RECHECK_MS } from '../src/components/pipeline/EnableDeploysInAws';
+import { ENABLE_DEPLOY_RECHECK_LIMIT_MS, ENABLE_DEPLOY_RECHECK_MS } from '../src/components/pipeline/EnableDeploysInAws';
 
 jest.mock('@/components/admin/StepUpModal', () => ({
   __esModule: true,
@@ -45,6 +45,7 @@ const api = {
   getPipelineDeploy: jest.fn<AnyFn>(),
   getLatestPipelineDeploy: jest.fn<AnyFn>(),
   cancelPipelineDeploy: jest.fn<AnyFn>(),
+  getPipelineById: jest.fn<AnyFn>(),
 };
 jest.mock('@/lib/api', () => ({
   __esModule: true,
@@ -75,6 +76,7 @@ beforeEach(() => {
   api.getLatestPipelineDeploy.mockResolvedValue({ success: true, data: null });
   api.getPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'delivering' }) });
   api.startPipelineDeploy.mockResolvedValue(QUEUED);
+  api.getPipelineById.mockResolvedValue({ success: true, data: { pipeline: { id: 'p1', props: { synth: { source: { type: 'codestar', options: { repo: 'acme/web', branch: 'main', trigger: 'AUTO' } } } } } } });
   api.cancelPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'cancelled', errorCode: 'DEPLOY_CANCELLED', failureClass: 'cancelled', retryable: true }) });
 });
 afterEach(() => { jest.useRealTimers(); });
@@ -243,6 +245,49 @@ describe('progress, cancel, failure, resume', () => {
     await act(async () => { await jest.advanceTimersByTimeAsync(2500); });
     expect(await screen.findByText(/Deployed to prod \(us-east-1\)/)).toBeInTheDocument();
     expect(onDeployed).toHaveBeenCalledTimes(1);
+  });
+
+  it('the deployed callout links to the pipeline\'s Runs tab and says how it runs (its source trigger)', async () => {
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getLatestPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'deployed', stage: 'done' }) });
+    const { unmount } = render(<DeployPipelinePanel pipelineId="p1" />);
+    expect(await screen.findByRole('link', { name: /See its runs/ })).toHaveAttribute('href', '/dashboard/pipelines/p1?tab=runs');
+    expect(await screen.findByText(/runs on every push to main/)).toBeInTheDocument();
+    unmount();
+    api.getPipelineById.mockResolvedValue({ success: true, data: { pipeline: { id: 'p1', props: { synth: { source: { type: 'codestar', options: { repo: 'acme/web', trigger: 'NONE' } } } } } } });
+    render(<DeployPipelinePanel pipelineId="p1" />);
+    expect(await screen.findByText(/runs only when you start it/)).toBeInTheDocument();
+  });
+});
+
+describe('the Deployed callout: DORA lead time for a GitHub repository', () => {
+  const deployed = () => {
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getLatestPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'deployed', stage: 'done' }) });
+  };
+  const SECRET = /store a GitHub token at pipeline-builder\/org-42\/github-token in this AWS account/;
+
+  it('a GitHub source (the create flow names the provider of a CodeConnections source) names the org\'s token secret and links the DORA topic', async () => {
+    deployed();
+    api.getPipelineById.mockResolvedValue({ success: true, data: { pipeline: { id: 'p1', orgId: 'org-42', props: { synth: { source: { type: 'codestar', options: { repo: 'acme/web', trigger: 'AUTO' } } } } } } });
+    const { unmount } = render(<DeployPipelinePanel pipelineId="p1" sourceProvider="github" />);
+    expect(await screen.findByText(SECRET)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /DORA metrics/ })).toHaveAttribute('href', '/dashboard/help#topic-dora-metrics');
+    // The command that stores it, for the deploy's region (api-core's GITHUB_TOKEN_STORE_COMMAND).
+    expect(screen.getByText('pipeline-manager infra store-github-token --region us-east-1')).toBeInTheDocument();
+    unmount();
+    // A `github` source type is GitHub whatever the opener knows.
+    api.getPipelineById.mockResolvedValue({ success: true, data: { pipeline: { id: 'p1', orgId: 'org-42', props: { synth: { source: { type: 'github', options: { repo: 'acme/web' } } } } } } });
+    render(<DeployPipelinePanel pipelineId="p1" />);
+    expect(await screen.findByText(SECRET)).toBeInTheDocument();
+  });
+
+  it.each(['gitlab', 'bitbucket'])('is not shown for a %s repository', async (provider) => {
+    deployed();
+    api.getPipelineById.mockResolvedValue({ success: true, data: { pipeline: { id: 'p1', orgId: 'org-42', props: { synth: { source: { type: 'codestar', options: { repo: 'acme/web', trigger: 'AUTO' } } } } } } });
+    render(<DeployPipelinePanel pipelineId="p1" sourceProvider={provider} />);
+    expect(await screen.findByText(/runs on every push/)).toBeInTheDocument();
+    expect(screen.queryByText(/github-token/)).not.toBeInTheDocument();
   });
 });
 
@@ -435,6 +480,25 @@ describe('turning deploys on without the CLI', () => {
     expect(api.getDeployTargets).toHaveBeenCalledTimes(2);
   });
 
+  it('stops re-reading after 30 minutes and offers "Check now" (which reads again and resumes the wait)', async () => {
+    jest.useFakeTimers();
+    api.getDeployTargets.mockResolvedValue(targets([runner({ deployable: false, reason: 'deploy_not_enabled', enableDeploy: ENABLE })]));
+    render(<DeployPipelinePanel pipelineId="p1" />);
+    fireEvent.click(await screen.findByRole('link', { name: /Enable deploys in AWS for prod/ }));
+    for (let t = 0; t < ENABLE_DEPLOY_RECHECK_LIMIT_MS; t += ENABLE_DEPLOY_RECHECK_MS) {
+      await act(async () => { await jest.advanceTimersByTimeAsync(ENABLE_DEPLOY_RECHECK_MS); });
+    }
+    const reads = api.getDeployTargets.mock.calls.length;
+    expect(reads).toBe(1 + ENABLE_DEPLOY_RECHECK_LIMIT_MS / ENABLE_DEPLOY_RECHECK_MS);
+    await act(async () => { await jest.advanceTimersByTimeAsync(ENABLE_DEPLOY_RECHECK_MS * 4); });
+    expect(api.getDeployTargets).toHaveBeenCalledTimes(reads);
+    expect(screen.getByTestId('enable-deploy-stopped')).toHaveTextContent(/stopped checking/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+    expect(api.getDeployTargets).toHaveBeenCalledTimes(reads + 1);
+    await act(async () => { await jest.advanceTimersByTimeAsync(ENABLE_DEPLOY_RECHECK_MS); });
+    expect(api.getDeployTargets).toHaveBeenCalledTimes(reads + 2);
+  });
+
   it('a parent\'s runner with deploys off (no enableDeploy) offers no button', async () => {
     api.getDeployTargets.mockResolvedValue(targets([runner({ isOwn: false, ownerOrgName: 'Acme', deployable: false, reason: 'deploy_not_enabled' })]));
     render(<DeployPipelinePanel pipelineId="p1" />);
@@ -505,5 +569,17 @@ describe('autoStart (Create and deploy)', () => {
     render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} />);
     expect(await screen.findByRole('button', { name: 'Deploy to dr (us-east-1)' })).toBeInTheDocument();
     expect(screen.queryByTestId('stepup-modal')).not.toBeInTheDocument();
+    // Not silently: the person chose prod, so the panel says why it asks again.
+    expect(await screen.findByTestId('deploy-autostart-fallback')).toHaveTextContent('prod can no longer deploy it — choose another.');
+  });
+
+  it('a phase report follows the panel: confirming, then choosing once that step-up is cancelled', async () => {
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    const phases: string[] = [];
+    render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} onPhase={(p) => phases.push(p)} />);
+    fireEvent.click(within(await screen.findByTestId('stepup-modal')).getByText('Cancel step-up'));
+    await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' });
+    expect(phases).toContain('confirming');
+    expect(phases.at(-1)).toBe('choosing');
   });
 });

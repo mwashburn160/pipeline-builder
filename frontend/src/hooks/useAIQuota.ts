@@ -15,6 +15,6 @@ export type AIQuota = OwnQuota;
  * two copies is how one of them ends up failing closed and locking a control the
  * server would have served.
  */
-export function useAIQuota(busy = false): { quota: AIQuota | null; refresh: () => void } {
+export function useAIQuota(busy = false): { quota: AIQuota | null; loaded: boolean; refresh: () => void } {
   return useOwnQuota('aiCalls', busy);
 }

@@ -546,3 +546,52 @@ describe('the command', () => {
     expect(pipeline.helpInformation()).not.toContain('deploy-job');
   });
 });
+
+describe('missingSecretsMessage', () => {
+  it('names the store command for a missing per-org github-token, and store-token for the platform ones', async () => {
+    const { missingSecretsMessage } = await import('../src/commands/deploy-job.js');
+    const gh = missingSecretsMessage(['pipeline-builder/org-1/github-token'], 'eu-west-2');
+    expect(gh).toContain('pipeline-builder/org-1/github-token');
+    expect(gh).toContain('pipeline-manager infra store-github-token --region eu-west-2');
+    const platform = missingSecretsMessage(['pipeline-builder/org-1/platform'], 'eu-west-2');
+    expect(platform).toContain('pipeline-manager infra store-token');
+    expect(platform).not.toContain('store-github-token');
+  });
+});
+
+describe('the GitHub token secret a token-less GitHub source synthesizes with', () => {
+  const githubProps = (options: Record<string, unknown>) => ({ ...PROPS, synth: { source: { type: 'github', options }, plugin: { name: 'cdk-synth' } } });
+  const synthInput = (t: ReturnType<typeof setup>) => (t.deps.synth as jest.Mock).mock.calls[0]![0] as { propsWithIds: Record<string, unknown> };
+
+  it('passes the owner\'s secret to synth when it exists in the account', async () => {
+    const t = setup({
+      fetchPipeline: jest.fn(async () => ({ pipeline: PIPELINE, propsWithIds: githubProps({ repo: 'AcmeCorp/shop' }) })),
+      secretExists: jest.fn(async () => true),
+    });
+    await t.run();
+    expect(t.deps.secretExists).toHaveBeenCalledWith('pipeline-builder/org-1/github-token/acmecorp', 'eu-west-2');
+    expect(synthInput(t).propsWithIds.resolvedGitHubTokenSecret).toBe('pipeline-builder/org-1/github-token/acmecorp');
+  });
+
+  it('falls back to the org default when the owner has no secret', async () => {
+    const t = setup({
+      fetchPipeline: jest.fn(async () => ({ pipeline: PIPELINE, propsWithIds: githubProps({ repo: 'acmecorp/shop' }) })),
+      secretExists: jest.fn(async (n: string) => !n.endsWith('/acmecorp')),
+    });
+    await t.run();
+    expect(synthInput(t).propsWithIds.resolvedGitHubTokenSecret).toBe('pipeline-builder/org-1/github-token');
+  });
+
+  it('chooses nothing for a source with its own token', async () => {
+    const t = setup({ fetchPipeline: jest.fn(async () => ({ pipeline: PIPELINE, propsWithIds: githubProps({ repo: 'acme/shop', token: 'secretsmanager:x' }) })) });
+    await t.run();
+    expect(synthInput(t).propsWithIds).not.toHaveProperty('resolvedGitHubTokenSecret');
+  });
+
+  it('a missing default github-token offers both store commands, the --owner one for the source\'s owner', async () => {
+    const { missingSecretsMessage } = await import('../src/commands/deploy-job.js');
+    const msg = missingSecretsMessage(['pipeline-builder/org-1/github-token'], 'eu-west-2', 'acmecorp');
+    expect(msg).toContain('pipeline-manager infra store-github-token --region eu-west-2');
+    expect(msg).toContain('pipeline-manager infra store-github-token --region eu-west-2 --owner acmecorp');
+  });
+});

@@ -9,15 +9,21 @@ interface PrivateRepoFieldsProps {
   value: string;
   onChange: (token: string) => void;
   disabled?: boolean;
+  /**
+   * The repository answered "private or doesn't exist": the field opens (and
+   * stays open) so the token can be added, with the reason under it.
+   */
+  needsToken?: string | null;
 }
 
 /**
  * "Private repository?" disclosure with the access-token field behind it.
- * The collapse is local state — nothing outside needs to know whether the
- * section is open, only what token was typed.
+ * The collapse is local state, opened from outside only when the analysis
+ * says the repository needs a token (`needsToken`).
  */
-export function PrivateRepoFields({ value, onChange, disabled }: PrivateRepoFieldsProps) {
-  const [open, setOpen] = useState(false);
+export function PrivateRepoFields({ value, onChange, disabled, needsToken }: PrivateRepoFieldsProps) {
+  const [toggled, setOpen] = useState(false);
+  const open = toggled || !!needsToken;
   return (
     <div>
       <button
@@ -41,6 +47,7 @@ export function PrivateRepoFields({ value, onChange, disabled }: PrivateRepoFiel
             className="text-sm"
             disabled={disabled}
           />
+          {needsToken && <p className="text-xs text-warning-strong mt-1">{needsToken}</p>}
         </div>
       )}
     </div>

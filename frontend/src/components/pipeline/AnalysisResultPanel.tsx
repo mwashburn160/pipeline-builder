@@ -54,7 +54,7 @@ export function AnalysisResultPanel({ analysis }: { analysis: RepoAnalysisData }
       heading={
         <>
           <span className="text-sm font-medium text-fg-muted">{analysis.owner}/{analysis.repo}</span>
-          <span className="text-xs text-fg-subtle">({analysis.provider}) · {analysis.defaultBranch}</span>
+          <span className="text-xs text-fg-subtle">({analysis.provider}) · {analysis.branch || analysis.defaultBranch}{analysis.subdirectory ? ` · ${analysis.subdirectory}` : ''}</span>
         </>
       }
     >
@@ -73,6 +73,12 @@ export function AnalysisResultPanel({ analysis }: { analysis: RepoAnalysisData }
         {analysis.hasCdkJson && <Chip tone="orange">AWS CDK</Chip>}
       </div>
       {analysis.description && <p className="text-xs text-fg-muted mt-2">{analysis.description}</p>}
+      {analysis.inspected === false && (
+        <p className="text-xs text-warning-strong mt-2">This host is not inspected: the pipeline was generated from the URL alone. Check its build steps before creating.</p>
+      )}
+      {(analysis.filesRead?.length ?? 0) > 0 && (
+        <p className="text-xs text-fg-subtle mt-2">Read: {analysis.filesRead.join(', ')}</p>
+      )}
     </Panel>
   );
 }

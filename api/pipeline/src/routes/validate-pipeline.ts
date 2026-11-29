@@ -6,6 +6,9 @@ import {
   ErrorCode,
   errorMessage,
   getQuotaServiceAuthHeader,
+  githubOwnerProblem,
+  githubTokenSecretName,
+  githubTokenStoreCommand,
   requirePermission,
   sendBadRequest,
   sendSuccess,
@@ -14,16 +17,16 @@ import {
 } from '@pipeline-builder/api-core';
 import type { QuotaService } from '@pipeline-builder/api-core';
 import { createAuthenticatedWithOrgRoute, withRoute } from '@pipeline-builder/api-server';
-import { describeDeployAttribution, diffStructure, previewStructure } from '@pipeline-builder/pipeline-core';
+import { CoreConstants, describeDeployAttribution, diffStructure, previewStructure } from '@pipeline-builder/pipeline-core';
 import { Router } from 'express';
-import { preparePipelineCreate, validatePipelineWrite } from '../helpers/pipeline-write.js';
+import { pipelineSourceRefusal, preparePipelineCreate, validatePipelineWrite } from '../helpers/pipeline-write.js';
 import { pipelineService } from '../services/pipeline-service.js';
 
 const complianceClient = createComplianceClient();
 
 /** One reason the create would be refused, tagged with the check that refused it. */
 interface ValidationProblem {
-  stage: 'schema' | 'name' | 'template' | 'contract' | 'plugin' | 'compliance' | 'quota';
+  stage: 'schema' | 'name' | 'source' | 'template' | 'contract' | 'plugin' | 'compliance' | 'quota';
   message: string;
   details?: Record<string, unknown>;
 }
@@ -90,8 +93,32 @@ export function createValidatePipelineRoutes(quotaService: QuotaService): Router
       }
       const { project, organization, pipelineName, visibility, props } = prepared;
 
+      // The source — reported NEXT to the other problems (the create refuses it
+      // after them), so a draft missing its connection still shows its contract
+      // and compliance findings in the same pass.
+      const sourceRefusal = pipelineSourceRefusal(body.props);
+      if (sourceRefusal) {
+        problems.push({ stage: 'source', message: sourceRefusal.message, details: { code: sourceRefusal.code, ...sourceRefusal.details } });
+      } else {
+        const github = githubSourceWithoutToken(body.props);
+        if (github) {
+          const prefix = CoreConstants.SECRETS_PATH_PREFIX;
+          const orgDefault = githubTokenSecretName(orgId, undefined, prefix);
+          const perOwner = github.owner
+            ? ` A token for ${github.owner} only (e.g. a fine-grained one) goes in "${githubTokenSecretName(orgId, github.owner, prefix)}" `
+              + `(\`${githubTokenStoreCommand(github.owner)}\`), which the deploy prefers when it exists.`
+            : '';
+          warnings.push({
+            stage: 'source',
+            message: 'This GitHub source has no token, so the deployed pipeline reads the org\'s GitHub token from the Secrets Manager secret '
+              + `"${orgDefault}" in the deploy account, and the deploy checks it is there first. `
+              + `Store it with \`${githubTokenStoreCommand()}\`, or use a codestar (AWS CodeConnections) source instead.${perOwner}`,
+          });
+        }
+      }
+
       // Templates + plugin contracts — the same helper the create path runs.
-      const check = await validatePipelineWrite(body, orgId, req.user?.parentOrganizationId);
+      const check = await validatePipelineWrite(body, orgId, req.user?.parentOrganizationId, undefined, undefined, { checkSource: false });
       const { rejection } = check;
       if (rejection) {
         problems.push({
@@ -100,6 +127,17 @@ export function createValidatePipelineRoutes(quotaService: QuotaService): Router
           ...(rejection.details ? { details: rejection.details } : {}),
         });
       } else {
+        // A reference that resolves to nothing: the save allows it (a draft may
+        // name a plugin it is about to create), but the synth would fail on it at
+        // deploy (PLUGIN_RESOLUTION_FAILED) — so the Check reports it as a problem.
+        for (const u of check.unresolvedPlugins) {
+          problems.push({
+            stage: 'plugin',
+            message: `${u.step} (${u.plugin}${u.version ? `@${u.version}` : ''}): no plugin by that name${u.version ? ' and version' : ''} is available to this organization `
+              + '(not in the org or its parent, and no installed listing), so the deploy would fail resolving it. Create or install it, or change the step.',
+            details: { code: 'PLUGIN_RESOLUTION_FAILED', ...u },
+          });
+        }
         // The plugin warnings the create would carry, as `plugin`-stage warnings.
         for (const w of check.pluginWarnings) {
           warnings.push({ stage: 'plugin', message: `${w.stepKey} (${w.plugin}): ${w.message}`, details: { ...w } });
@@ -158,12 +196,17 @@ export function createValidatePipelineRoutes(quotaService: QuotaService): Router
           diff = diffStructure(previewStructure(current.props as Parameters<typeof previewStructure>[0]), preview);
         }
       }
-      if (slot.taken) {
+      // Said to a person (the console's Check shows it; the CLI prints its own
+      // `--upsert` hint off `slot`), so no query-string instructions here.
+      if (existing) {
         warnings.push({
           stage: 'name',
-          message: slot.deleted
-            ? `A deleted pipeline occupies ${organization}/${project}. Restore or purge it before creating a new one.`
-            : `${organization}/${project} already has a pipeline. Create will return 409 unless you pass ?upsert=true (CLI: --upsert).`,
+          message: existing.deletedAt !== null
+            ? `A deleted pipeline holds the project "${project}". Restore or purge it, or use a different project name.`
+            : req.query.upsert === 'true'
+              ? `A pipeline for the project "${project}" already exists (${existing.pipelineName}): this create overwrites it.`
+              : `A pipeline for the project "${project}" already exists (${existing.pipelineName}). Creating this one is refused: open that pipeline to change it, or use a different project name.`,
+          details: { code: ErrorCode.PIPELINE_ALREADY_EXISTS, pipelineId: existing.id, deleted: existing.deletedAt !== null },
         });
       }
 
@@ -194,4 +237,16 @@ export function createValidatePipelineRoutes(quotaService: QuotaService): Router
   );
 
   return router;
+}
+
+/**
+ * A `github` source with no `token` (the synth then reads the owner's
+ * `pipeline-builder/<orgId>/github-token/<owner>`, else the org default), with
+ * its owner when it is a valid GitHub owner; null for any other source.
+ */
+function githubSourceWithoutToken(props: unknown): { owner?: string } | null {
+  const source = (props as { synth?: { source?: { type?: unknown; options?: { token?: unknown; repo?: unknown } } } } | null)?.synth?.source;
+  if (source?.type !== 'github' || source.options?.token) return null;
+  const owner = typeof source.options?.repo === 'string' ? source.options.repo.split('/')[0] : undefined;
+  return owner && !githubOwnerProblem(owner) ? { owner: owner.toLowerCase() } : {};
 }

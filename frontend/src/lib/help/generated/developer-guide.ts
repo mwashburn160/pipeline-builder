@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-guide.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 0d227e4d62372efe418ef64cee6575eb46a25faf0f3c0a8dacfdd8c62d95c13e
+// SOURCE-SHA256: 847310187204d0108e56c8b590a25e0d766caed7c0af999de4775ac2a0710f12
 // SPDX-License-Identifier: Apache-2.0
 import { Code2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -126,7 +126,22 @@ export const developerGuideTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins."
+          "content": "Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins. GitHub, GitLab and Bitbucket repositories are inspected: the analysis reads the root (or a subdirectory) on the chosen branch and a few build files (package.json scripts, buildspec.yml, Dockerfile, CI workflows) — the review lists which. A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone. A private repository needs an access token under Private repository?; when the repository can't be read, the field opens and says so."
+        },
+        {
+          "type": "text",
+          "content": "Before you create it, the review asks for:"
+        },
+        {
+          "type": "list",
+          "items": [
+            "Source connection — the ARN of an AWS CodeConnections connection to your Git provider (arn:aws:codeconnections:<region>:<account>:connection/<id>). A Git URL draft's source is always a CodeConnections (codestar) source, for every provider, and the pipeline service refuses a codestar source without a valid connection (400 PIPELINE_SOURCE_INVALID). Create one once per account in the AWS console (Developer Tools → Settings → Connections) and finish its handshake.",
+            "Branch, Subdirectory and Run on push (on by default: a run starts on every push to the branch). A /tree/<branch>/<dir> URL fills the first two. Branch and Run on push change the draft in place; a new subdirectory or branch offers Regenerate with these, which reads it."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "A Check runs by itself whenever the draft settles or you edit it (POST /pipelines/validate, nothing is written): it lists what would refuse the create (source, plugin contracts, compliance rules, quota), warnings (including the generator's own), the stages and plugins it builds, and whether the project already has a pipeline (Open it / Use a different project name). Create only and Create and deploy wait while the Check says the create would be refused, or while the draft references plugins your organization doesn't have yet. Edit JSON moves the draft into the Upload tab's editor; Refine changes it by an instruction (one AI call), keeping your source choices. Switching tabs keeps every draft, and closing the dialog with one asks first."
         },
         {
           "type": "text",

@@ -28,8 +28,10 @@ export interface OwnQuota {
  * build surfaces have to fail open the SAME way, and two copies of a fail-open
  * path is how one of them ends up failing closed.
  */
-export function useOwnQuota(type: DisplayedQuotaType, busy = false): { quota: OwnQuota | null; refresh: () => void } {
+export function useOwnQuota(type: DisplayedQuotaType, busy = false): { quota: OwnQuota | null; loaded: boolean; refresh: () => void } {
   const [quota, setQuota] = useState<OwnQuota | null>(null);
+  // The first read settled (answered or failed open): only then does `quota` say anything.
+  const [loaded, setLoaded] = useState(false);
   const unmountedRef = useUnmountedRef();
 
   // Only the newest read may publish: the read from when the surface opened
@@ -46,11 +48,15 @@ export function useOwnQuota(type: DisplayedQuotaType, busy = false): { quota: Ow
         if (stale()) return;
         const summary = q?.quotas?.[type];
         setQuota(summary ? { summary, tier: q?.tier } : null);
+        setLoaded(true);
       } catch {
         // Fail open — see above. That includes dropping an earlier read: a
         // stale "0 left" kept past a failed re-read would go on locking the
         // control on a figure nobody can vouch for any more.
-        if (!stale()) setQuota(null);
+        if (!stale()) {
+          setQuota(null);
+          setLoaded(true);
+        }
       }
     })();
   }, [type, unmountedRef]);
@@ -63,5 +69,5 @@ export function useOwnQuota(type: DisplayedQuotaType, busy = false): { quota: Ow
     wasBusy.current = busy;
   }, [busy, refresh]);
 
-  return { quota, refresh };
+  return { quota, loaded, refresh };
 }

@@ -23,6 +23,8 @@ interface AiStreamRun<TDone> {
    * `error`) are handled by the hook and never forwarded here.
    */
   onEvent?: (event: StreamEvent) => void;
+  /** Optional side-effect on the stream's `error` event (its `code`), besides the error message the hook sets. */
+  onError?: (event: StreamEvent) => void;
   /**
    * Optional cancellation guard. When `.current` is true the loop stops
    * consuming events and the hook skips all terminal setState calls (used when
@@ -49,6 +51,12 @@ export interface UseAiStreamGenerationResult {
   /** Set the preview string directly (e.g. from a tab-specific `onDone`). */
   setPreview: (value: string | null) => void;
   /**
+   * The last run settled WITHOUT a `done` event (it errored, or the provider
+   * produced nothing usable): its partial preview was dropped, and nothing it
+   * streamed may be offered as a result. Reset by the next run.
+   */
+  incomplete: boolean;
+  /**
    * Consume an SSE stream, driving generating/error/preview state. A newer call
    * supersedes the one in flight: the older stream is stopped and nothing it
    * produces afterwards (events, `onDone`, `onSettled`) is applied.
@@ -71,13 +79,14 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [incomplete, setIncomplete] = useState(false);
 
   // The run whose events may still be applied, and its stream (stopped when a
   // newer run replaces it — a double-click on Generate, or a retry).
   const currentRunRef = useRef<{ stream: AsyncGenerator<StreamEvent> } | null>(null);
 
   const generate = async <TDone>(run: AiStreamRun<TDone>): Promise<void> => {
-    const { stream, onDone, onPartial, onEvent, cancelledRef, onSettled } = run;
+    const { stream, onDone, onPartial, onEvent, onError, cancelledRef, onSettled } = run;
     const previous = currentRunRef.current;
     const self = { stream };
     currentRunRef.current = self;
@@ -87,6 +96,8 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
     setError(null);
     setGenerating(true);
     setPreview(null);
+    setIncomplete(false);
+    let finished = false;
 
     try {
       for await (const event of stream) {
@@ -99,11 +110,15 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
             }
             break;
           case 'done':
-            if (event.data) onDone(event.data as TDone);
+            if (event.data) {
+              finished = true;
+              onDone(event.data as TDone);
+            }
             break;
           case 'error':
             // Read like an HTTP failure would: AI turned off, or a busy provider's wait.
             setError(formatAIError(streamEventError(event, 'Generation failed'), 'Generation failed'));
+            onError?.(event);
             break;
           default:
             onEvent?.(event);
@@ -115,10 +130,15 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
       if (!isCancelled()) {
         currentRunRef.current = null;
         setGenerating(false);
+        // A partial is never a result: without `done` the preview is dropped.
+        if (!finished) {
+          setPreview(null);
+          setIncomplete(true);
+        }
         onSettled?.();
       }
     }
   };
 
-  return { generating, error, preview, setError, setPreview, generate };
+  return { generating, error, preview, setError, setPreview, incomplete, generate };
 }

@@ -10,6 +10,7 @@ import type {
 } from '@pipeline-builder/api-core/pipeline-runners';
 import type { PipelineRemediationElection } from '@pipeline-builder/api-core/plugin-scan';
 import type { ApiCore } from '../core';
+import type { PipelineCheckBody, PipelineValidationReport } from '@/types/pipeline-validation';
 import type { PipelineRemediationUpgrades, PipelineRemediationUpgradeView } from '@/types/plugin-remediation';
 import { buildQuery, type ProposedByOptions } from '../util';
 import { ApiError } from '../errors';
@@ -29,6 +30,20 @@ function scorecardHistoryParams(query: ScorecardHistoryQuery): URLSearchParams {
   if (query.tz) params.set('tz', query.tz);
   if (query.weekStart) params.set('weekStart', query.weekStart);
   return params;
+}
+
+/** What a from-URL generation reads and sets beyond the URL (see `/pipelines/generate/from-url/stream`). */
+interface FromUrlStreamOptions {
+  apiKey?: string;
+  repoToken?: string;
+  /** The branch to read and track (absent: the URL's, else the default branch). */
+  branch?: string;
+  /** The directory to read ('' = the root; absent: the URL's). */
+  subdirectory?: string;
+  /** Start a run on every push (default on the server: true). */
+  runOnPush?: boolean;
+  /** A CodeConnections connection ARN already chosen. */
+  connectionArn?: string;
 }
 
 /** A single pipeline spec accepted by the bulk-create endpoint. Mirrors the
@@ -811,11 +826,17 @@ export function pipelinesApi(core: ApiCore) {
      * references plugins) checking-plugins → missing-plugins: the plugins the org
      * lacks, PROPOSED — the stream creates nothing; see {@link createMissingPlugins}.
      */
-    streamPipelineFromUrl: async function*(gitUrl: string, provider: string, model: string, apiKey?: string, repoToken?: string) {
+    streamPipelineFromUrl: async function*(gitUrl: string, provider: string, model: string, opts: FromUrlStreamOptions = {}) {
+      const { apiKey, repoToken, branch, subdirectory, runOnPush, connectionArn } = opts;
       yield* core.streamRequest('/api/pipelines/generate/from-url/stream', {
         gitUrl, provider, model,
         ...(apiKey ? { apiKey } : {}),
         ...(repoToken ? { repoToken } : {}),
+        // The branch / directory the analysis reads (absent: the URL's, else the default branch / root).
+        ...(branch ? { branch } : {}),
+        ...(subdirectory !== undefined ? { subdirectory } : {}),
+        ...(runOnPush !== undefined ? { runOnPush } : {}),
+        ...(connectionArn ? { connectionArn } : {}),
       });
     },
 
@@ -838,10 +859,25 @@ export function pipelinesApi(core: ApiCore) {
      * Yields partial → done events (no repo-analysis / auto-plugin phases —
      * those are exclusive to the from-URL flow).
      */
-    streamPipelineFromPrompt: async function*(prompt: string, provider: string, model: string, apiKey?: string) {
+    streamPipelineFromPrompt: async function*(prompt: string, provider: string, model: string, opts: { apiKey?: string; previousConfig?: BuilderProps } = {}) {
       yield* core.streamRequest('/api/pipelines/generate/stream', {
         prompt, provider, model,
-        ...(apiKey ? { apiKey } : {}),
+        ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
+        // A refinement: the model modifies this config rather than starting over.
+        ...(opts.previousConfig ? { previousConfig: opts.previousConfig } : {}),
+      });
+    },
+
+    /**
+     * Every create-time check for a create body, writing nothing
+     * (`POST /pipelines/validate`): the create modal's automatic Check.
+     * Answers 200 with `valid: false` and the problems rather than a 4xx.
+     */
+    validatePipeline: async (body: PipelineCheckBody, opts?: { signal?: AbortSignal }) => {
+      return core.request<ApiResponse<PipelineValidationReport>>('/api/pipelines/validate', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        signal: opts?.signal,
       });
     },
   };

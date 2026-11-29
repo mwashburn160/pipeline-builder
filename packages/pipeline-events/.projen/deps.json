@@ -16,6 +16,11 @@
       "type": "build"
     },
     {
+      "name": "@pipeline-builder/api-core",
+      "version": "workspace:*",
+      "type": "build"
+    },
+    {
       "name": "@pipeline-builder/pipeline-core",
       "version": "workspace:*",
       "type": "build"

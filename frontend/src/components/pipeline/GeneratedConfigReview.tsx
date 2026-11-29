@@ -11,15 +11,20 @@
  * the identity to what the modal submits.
  */
 
-import { useCallback, useId, useState, type ReactNode } from 'react';
-import { ChevronDown, Plug } from 'lucide-react';
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, FileJson, Plug, Wand2 } from 'lucide-react';
 import { type BuilderProps, type GeneratedPluginRef, asGeneratedStages, asGeneratedSynth } from '@/types';
 import { LoadingSpinner } from '@/components/ui/Loading';
 import { FormField } from '@/components/ui/FormField';
 import { Input } from '@/components/ui/Input';
 import PluginNameCombobox from '@/components/pipeline/editors/PluginNameCombobox';
 import { applyPluginPick, pickName, type PluginPick } from '@/lib/plugin-installs';
-import { formatJSON } from '@/lib/constants';
+import { AI_MAX_PROMPT_LENGTH, formatJSON } from '@/lib/constants';
+import { Button } from '@/components/ui/Button';
+import { ConnectionArnField } from '@/components/pipeline/editors/ConnectionArnField';
+import { PipelineCheckPanel, SlotStatusLine, slotStatusOf } from '@/components/pipeline/PipelineCheckPanel';
+import type { PipelineCheckState } from '@/hooks/usePipelineCheck';
+import { applySourceOverrides, draftSource, type SourceOverrides } from '@/lib/pipeline-source-draft';
 import { projectFieldError } from '@/lib/pipeline-naming';
 
 type PluginChange = (path: string, pluginName: string, pick: PluginPick | null) => void;
@@ -31,6 +36,8 @@ interface GeneratedPropsState {
   projectOverride: string;
   /** The org's pipeline identity (null until loaded: the generated value, which the server set to it, stays). */
   organization: string | null;
+  /** The review's source edits (connection, branch, trigger), applied to what is submitted. */
+  sourceOverrides?: SourceOverrides;
 }
 
 /**
@@ -41,7 +48,7 @@ interface GeneratedPropsState {
  * used (null when it can), which blocks Create.
  */
 export function useGeneratedProps({
-  generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
+  generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization, sourceOverrides,
 }: GeneratedPropsState) {
   const onPluginChange = useCallback<PluginChange>((path, pluginName, pick) => {
     if (!generatedProps) return;
@@ -67,13 +74,14 @@ export function useGeneratedProps({
     setPreviewJson(formatJSON(updated));
   }, [generatedProps, setGeneratedProps, setPreviewJson]);
 
+  const overridesKey = JSON.stringify(sourceOverrides ?? {});
   const withOverrides = useCallback((): BuilderProps | null => (generatedProps
-    ? {
+    ? applySourceOverrides({
       ...generatedProps,
       project: projectOverride.trim() || generatedProps.project,
       organization: organization ?? generatedProps.organization,
-    }
-    : null), [generatedProps, projectOverride, organization]);
+    }, JSON.parse(overridesKey) as SourceOverrides)
+    : null), [generatedProps, projectOverride, organization, overridesKey]);
 
   const project = projectOverride.trim() || generatedProps?.project || '';
   const projectError = generatedProps && project ? projectFieldError(project, organization) : null;
@@ -177,6 +185,8 @@ export function stageProgress(stageCount: number): string {
 
 interface GeneratedConfigReviewProps {
   generatedProps: BuilderProps | null;
+  /** The draft as it will be submitted (overrides applied) — the settled preview and what Edit JSON moves. */
+  draft: BuilderProps | null;
   previewJson: string | null;
   generating: boolean;
   disabled?: boolean;
@@ -185,35 +195,102 @@ interface GeneratedConfigReviewProps {
   /** The org's pipeline identity, shown read-only (null while it loads). */
   organization: string | null;
   onPluginChange: PluginChange;
+  /** The source connection typed in the review ('' = none yet); shown for a codestar source. */
+  connectionArn: string;
+  onConnectionArnChange: (value: string) => void;
+  /** The tab's own source fields (the Git URL tab's Branch, Subdirectory and Run on push). */
+  sourceFields?: ReactNode;
+  /** The automatic Check of this draft (`usePipelineCheck`, run by the modal). */
+  check: PipelineCheckState;
+  /** The generator's own warnings (the `done` event's `validationWarnings`). */
+  generatorWarnings?: readonly string[];
+  /** Problems only the tab knows of (e.g. referenced plugins the org lacks); they block Create. */
+  tabProblems?: readonly string[];
+  /** The last run ended without a result: say so and offer a new run. */
+  incomplete: boolean;
+  onRegenerate: () => void;
+  /** Move the draft into the Upload tab's JSON editor. */
+  onEditJson: () => void;
+  /** Refine the draft by an instruction (`previousConfig` = the draft). */
+  onRefine: (instruction: string) => void;
   /** Rendered between the plugin review and the preview (e.g. plugin status). */
   children?: ReactNode;
   /** The closing hint under the preview, e.g. "…or regenerate with a different URL." */
   regenerateHint: string;
 }
 
-/** Overrides, plugin review and the generated-JSON preview. */
+/** "Refine": an instruction that edits the current draft. */
+function RefineBox({ onRefine, disabled }: { onRefine: (text: string) => void; disabled?: boolean }) {
+  const id = useId();
+  const [text, setText] = useState('');
+  return (
+    <div>
+      <label className="label" htmlFor={id}>Refine</label>
+      <div className="flex gap-2">
+        <Input
+          id={id}
+          type="text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && text.trim()) { onRefine(text); setText(''); } }}
+          placeholder='e.g. "add a lint stage before Test"'
+          className="text-sm"
+          disabled={disabled}
+          maxLength={AI_MAX_PROMPT_LENGTH}
+        />
+        <Button variant="secondary" onClick={() => { onRefine(text); setText(''); }} disabled={disabled || !text.trim()}>
+          <Wand2 className="w-4 h-4 mr-1" />
+          Refine
+        </Button>
+      </div>
+      <p className="text-xs text-fg-subtle mt-1">Changes this draft (uses one AI call). Your source connection, branch and trigger are kept.</p>
+    </div>
+  );
+}
+
+/** Overrides, the source, the plugin review, the Check and the generated-JSON preview. */
 export function GeneratedConfigReview({
-  generatedProps, previewJson, generating, disabled,
+  generatedProps, draft, previewJson, generating, disabled,
   projectOverride, setProjectOverride, organization,
-  onPluginChange, children, regenerateHint,
+  onPluginChange, connectionArn, onConnectionArnChange, sourceFields,
+  check, generatorWarnings = [], tabProblems = [], incomplete, onRegenerate, onEditJson, onRefine,
+  children, regenerateHint,
 }: GeneratedConfigReviewProps) {
   const uid = useId();
+  const projectRef = useRef<HTMLInputElement>(null);
   const locked = disabled || generating;
   const projectError = projectOverride.trim() ? projectFieldError(projectOverride.trim(), organization) ?? undefined : undefined;
+  const slot = slotStatusOf(check.report);
+  const source = draftSource(draft);
+  const project = projectOverride.trim() || draft?.project || '';
+  const useDifferentName = () => { projectRef.current?.focus(); projectRef.current?.select(); };
+  // Settled: the draft as it will be submitted; streaming: the partial as it arrives.
+  const shownJson = generating ? previewJson : (previewJson && draft ? formatJSON(draft) : null);
   return (
     <>
+      {incomplete && !generating && (
+        <div role="alert" className="rounded-xl bg-warning-bg border border-warning-border p-3 flex items-center justify-between gap-3">
+          <p className="text-sm text-warning-strong">Generation didn&apos;t finish, so nothing was kept from it.</p>
+          <Button variant="secondary" onClick={onRegenerate} disabled={disabled}>Regenerate</Button>
+        </div>
+      )}
+
       {generatedProps && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <FormField label="Project" error={projectError}>
-            <Input
-              type="text"
-              value={projectOverride}
-              onChange={(e) => setProjectOverride(e.target.value)}
-              placeholder="Project name"
-              className="text-sm"
-              disabled={locked}
-            />
-          </FormField>
+          <div>
+            <FormField label="Project" error={projectError}>
+              <Input
+                ref={projectRef}
+                type="text"
+                value={projectOverride}
+                onChange={(e) => setProjectOverride(e.target.value)}
+                placeholder="Project name"
+                className="text-sm"
+                disabled={locked}
+              />
+            </FormField>
+            {!generating && slot && <SlotStatusLine slot={slot} project={project} onUseDifferentName={useDifferentName} />}
+          </div>
           <FormField label="Organization" hint="Every pipeline in your organization is named after it; it can't be changed.">
             <Input
               type="text"
@@ -226,6 +303,16 @@ export function GeneratedConfigReview({
         </div>
       )}
 
+      {generatedProps && !generating && (sourceFields || source?.type === 'codestar') && (
+        <div className="rounded-xl border border-default p-4 space-y-3" data-testid="review-source">
+          <p className="text-sm font-medium text-fg-muted">Source</p>
+          {source?.type === 'codestar' && (
+            <ConnectionArnField label="Source connection *" value={connectionArn} onChange={onConnectionArnChange} disabled={locked} />
+          )}
+          {sourceFields}
+        </div>
+      )}
+
       {/* Swap AI-selected plugins before submitting */}
       {generatedProps && !generating && (
         <PluginReviewSection props={generatedProps} onPluginChange={onPluginChange} disabled={locked} />
@@ -233,7 +320,19 @@ export function GeneratedConfigReview({
 
       {children}
 
-      {previewJson && (
+      {generatedProps && !generating && (
+        <PipelineCheckPanel
+          check={check}
+          generatorWarnings={generatorWarnings}
+          tabProblems={tabProblems}
+          project={project}
+          showSlot={false}
+        />
+      )}
+
+      {generatedProps && !generating && <RefineBox onRefine={onRefine} disabled={locked} />}
+
+      {shownJson && (
         <div>
           <div className="flex items-center justify-between mb-2">
             <span className="label" id={`${uid}-generated-config`}>Generated configuration</span>
@@ -242,17 +341,20 @@ export function GeneratedConfigReview({
                 <LoadingSpinner size="sm" /> Streaming...
               </span>
             ) : (
-              <span role="status" className="text-xs text-success font-medium">
-                Ready to submit
-              </span>
+              <Button variant="secondary" size="sm" onClick={onEditJson} disabled={disabled}>
+                <FileJson className="w-4 h-4 mr-1" />
+                Edit JSON
+              </Button>
             )}
           </div>
           <pre aria-labelledby={`${uid}-generated-config`} className="input font-mono text-xs overflow-x-auto max-h-80 overflow-y-auto whitespace-pre">
-            {previewJson}
+            {shownJson}
           </pre>
-          <p className="mt-2 text-xs text-fg-muted">
-            Review the configuration above. Click &quot;Create only&quot; or &quot;Create and deploy&quot; to submit, {regenerateHint}
-          </p>
+          {!generating && (
+            <p className="mt-2 text-xs text-fg-muted">
+              Review the configuration above. Click &quot;Create only&quot; or &quot;Create and deploy&quot; below to submit, {regenerateHint}
+            </p>
+          )}
         </div>
       )}
     </>

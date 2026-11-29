@@ -16,7 +16,7 @@
 
 import type { VulnSeverity } from '@pipeline-builder/api-core';
 
-import { checkPluginContracts, type StepContractViolation } from './plugin-contract-check.js';
+import { checkPluginContracts, type StepContractViolation, type UnresolvedPluginStep } from './plugin-contract-check.js';
 
 /**
  * One note on a step. Vulnerability state NEVER refuses a save (or a synth, a
@@ -40,6 +40,8 @@ export interface PluginSaveCheck {
   /** Steps whose plugin can't resolve or whose contract the pipeline doesn't meet. */
   refusals: StepContractViolation[];
   warnings: PluginWarning[];
+  /** References that resolve to nothing: the save allows them, `/pipelines/validate` reports them. */
+  unresolved: UnresolvedPluginStep[];
 }
 
 /**
@@ -50,9 +52,10 @@ export interface PluginSaveCheck {
  * downgrade what they accepted.
  */
 export async function checkPipelinePlugins(props: unknown, orgId: string, parentOrgId?: string, pipelineId?: string): Promise<PluginSaveCheck> {
-  const { violations, vulnerabilities } = await checkPluginContracts(props, orgId, parentOrgId, pipelineId ? { pipelineId } : {});
+  const { violations, vulnerabilities, unresolved } = await checkPluginContracts(props, orgId, parentOrgId, pipelineId ? { pipelineId } : {});
   return {
     refusals: violations,
+    unresolved,
     warnings: vulnerabilities.flatMap((step) => step.warnings.map((w) => ({
       stepKey: step.step,
       plugin: step.plugin,

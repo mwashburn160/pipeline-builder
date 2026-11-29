@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Create → 409 (the project already has a pipeline) → "Overwrite it".
- *
- * A refused overwrite is reported on the create form's error line. The dialog
- * must close once the overwrite settles, or it sits in front of that error with
- * a button that silently repeats the failure.
+ * Create → 409 PIPELINE_ALREADY_EXISTS (the project already has a pipeline):
+ * the server's reason is shown on the create form, and nothing is overwritten —
+ * the create review's Check says "already exists — Open it / Use a different
+ * project name" instead.
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
@@ -61,19 +60,20 @@ beforeEach(() => {
   mockAuthGuard({ user: { id: 'u1', organizationId: 'org-1' }, can: () => true });
 });
 
-describe('pipelines — overwrite after a slot conflict', () => {
-  it('a refused overwrite closes the dialog so the form\'s error is visible', async () => {
-    createPipeline
-      .mockRejectedValueOnce(new ApiError('Slot taken', 409, 'CONFLICT', { pipelineName: 'web-pipeline' }))
-      .mockRejectedValueOnce(new ApiError('Not the owner of the existing pipeline', 403, 'FORBIDDEN'));
+describe('pipelines — a create into a taken slot', () => {
+  it('shows the server\'s person-facing reason on the form and never overwrites (the review offers Open it / another name)', async () => {
+    createPipeline.mockRejectedValueOnce(new ApiError(
+      'A pipeline for project "web" already exists in this organization (acme-web-pipeline). Open that pipeline to change it, or create this one under a different project name.',
+      409, 'PIPELINE_ALREADY_EXISTS', { pipelineId: 'p-9', pipelineName: 'acme-web-pipeline' },
+    ));
     render(<PipelinesPage />);
     fireEvent.click(at(await screen.findAllByRole('button', { name: /create pipeline/i }), 0));
     fireEvent.click(await screen.findByRole('button', { name: 'stub-submit' }));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Overwrite it' }));
-    await waitFor(() => expect(createPipeline).toHaveBeenLastCalledWith(expect.anything(), { upsert: true }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Overwrite it' })).not.toBeInTheDocument());
-    expect(screen.getByText(/form-error: .*Not the owner/)).toBeInTheDocument();
+    expect(await screen.findByText(/form-error: A pipeline for project "web" already exists/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Overwrite it' })).not.toBeInTheDocument();
+    expect(createPipeline).toHaveBeenCalledTimes(1);
+    expect(createPipeline.mock.calls[0]).toHaveLength(1);
   });
 });
 

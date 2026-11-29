@@ -5,10 +5,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Circle, CircleDot, Rocket, XCircle } from 'lucide-react';
 import { StepUpModal } from '@/components/admin/StepUpModal';
-import { EnableDeploysInAws, useRecheckWhileEnabling } from '@/components/pipeline/EnableDeploysInAws';
+import { NoDeployableRunner } from '@/components/pipeline/NoDeployableRunner';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
-import { CodeBlock } from '@/components/ui/CodeBlock';
 import { FormField } from '@/components/ui/FormField';
 import { LoadingSpinner } from '@/components/ui/Loading';
 import { RetryError } from '@/components/ui/RetryError';
@@ -18,12 +17,14 @@ import { useFetch } from '@/hooks/useFetch';
 import { useDeployRequestTracker } from '@/hooks/useDeployRequestTracker';
 import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
+import { GITHUB_TOKEN_STORE_COMMAND } from '@pipeline-builder/api-core/pipeline-source';
+import { CodeBlock } from '@/components/ui/CodeBlock';
 import type { DeployRequestDto, DeployTargetsDto, QueuedDeployDto } from '@/lib/api/domains/pipelines';
 import { ApiError, MfaRequiredError, stepUpReplayFailed } from '@/lib/api/errors';
 import { formatError } from '@/lib/constants';
 import {
-  DEPLOY_PANEL_ANCHOR, DEPLOY_SETUP_COMMAND, DEPLOY_STATUS_LABEL, DEPLOY_TARGET_REASON_COPY, deployFailureCopy, deployStageSteps,
-  deployTargetLabel, isActiveDeployStatus, logHintGuidance,
+  DEPLOY_PANEL_ANCHOR, DEPLOY_STATUS_LABEL, DEPLOY_TARGET_REASON_COPY, DORA_HELP_HREF, deployedTriggerCopy, deployFailureCopy, deployStageSteps,
+  deployTargetLabel, doraGitHubTokenSecret, isActiveDeployStatus, logHintGuidance, pipelineRunsHref,
 } from '@/lib/pipeline-deploys';
 import { isRunnerError, PIPELINE_RUNNERS_HREF, RUNNERS_UNAVAILABLE_COPY, runnerErrorCopy } from '@/lib/pipeline-runners';
 import { soleEntry } from '@/lib/arrays';
@@ -33,8 +34,44 @@ type TargetRunner = DeployTargetsDto['runners'][number];
 /** What the step-up dialog will send. */
 interface DeployChoice { runnerId: string; region: string; label: string }
 
-/** A runner and region picked before the panel mounted (the create form's "Deploy with"). */
-export interface DeployStartChoice { runnerId: string; region: string }
+/** A runner and region picked before the panel mounted (the create form's "Deploy with"); `label` names it when it can no longer deploy. */
+export interface DeployStartChoice { runnerId: string; region: string; label?: string }
+
+/**
+ * What the panel is doing, for a heading around it: reading the targets;
+ * choosing a runner (nothing started — also when none can deploy); confirming
+ * the step-up; a deploy running; deployed (or already deployed); failed.
+ */
+export type DeployPanelPhase = 'loading' | 'choosing' | 'confirming' | 'deploying' | 'deployed' | 'failed';
+
+/** "It is deployed" plus how it runs (its source trigger, read from the pipeline) and where its runs show. */
+function DeployedCallout({ pipelineId, deploy, sourceProvider }: { pipelineId: string; deploy: DeployRequestDto; sourceProvider?: string }) {
+  const pipeline = useFetch(async () => (await api.getPipelineById(pipelineId)).data?.pipeline ?? null, [pipelineId]);
+  const source = pipeline.data?.props?.synth?.source as { type?: unknown } | undefined;
+  // DORA lead time resolves a GitHub repository's commits with the org's token
+  // secret in the deploy account (pipeline-events' in-account SCM lookup);
+  // without it the lookups go unauthenticated and are rate-limited.
+  const onGitHub = source?.type === 'github' || (source?.type === 'codestar' && sourceProvider === 'github');
+  const orgId = pipeline.data?.orgId;
+  return (
+    <Callout variant="success" title={`Deployed to ${deploy.runnerLabel} (${deploy.region}).`}>
+      <p>
+        The pipeline is deployed and registered: its runs, reports and DORA metrics start from its first execution.
+        {source ? ` ${deployedTriggerCopy(source)}` : ''}
+      </p>
+      <p className="mt-1"><Link href={pipelineRunsHref(pipelineId)} className="action-link">See its runs →</Link></p>
+      {onGitHub && orgId && (
+        <p className="mt-1 text-xs" data-testid="dora-github-token">
+          For DORA lead time, store a GitHub token at {doraGitHubTokenSecret(orgId)} in this AWS account.{' '}
+          <Link href={DORA_HELP_HREF} className="action-link">DORA metrics help</Link>
+        </p>
+      )}
+      {onGitHub && orgId && (
+        <CodeBlock className="mt-1" code={GITHUB_TOKEN_STORE_COMMAND.replace('<region>', deploy.region || '<region>')} language="bash" />
+      )}
+    </Callout>
+  );
+}
 
 /**
  * The sentence a refused deploy write shows: a runner / deploy catalog code
@@ -77,52 +114,6 @@ function StageSteps({ deploy }: { deploy: DeployRequestDto }) {
 }
 
 /**
- * Why no eligible runner can deploy, how to turn deploys on (the AWS console
- * for the caller's own runners, else the setup command), and where runners are
- * managed.
- */
-function NoDeployableRunner({ targets, enabling, onEnableOpened }: {
-  targets: Pick<DeployTargetsDto, 'runners' | 'setupCommand'>;
-  /** "Enable deploys in AWS" was opened (the caller re-reads the targets). */
-  enabling: boolean;
-  onEnableOpened: () => void;
-}) {
-  // The setup command only helps a runner that has deploys off or is outdated
-  // (or when there is none). For e.g. a prefix mismatch, deploys are already on:
-  // offering `--enable-deploy` again sent operators to re-run a setup that
-  // changes nothing — each runner's reason line says what to do instead.
-  const setupHelps = targets.runners.length === 0
-    || targets.runners.some((r) => !r.reason || r.reason === 'deploy_not_enabled' || r.reason === 'update_required');
-  // The caller's own runners with deploys off: turned on in the AWS console, no CLI needed.
-  const enableable = targets.runners.filter((r) => r.enableDeploy);
-  return (
-    <Callout variant="warning" title="No pipeline runner can deploy this pipeline.">
-      {targets.runners.length === 0 ? (
-        <p>Your organization has no pipeline runner that serves this pipeline. A runner in your AWS account deploys pipelines into that account once deploys are enabled on it.</p>
-      ) : (
-        <ul className="list-disc ml-5 space-y-0.5" data-testid="deploy-no-runner-reasons">
-          {targets.runners.map((r) => (
-            <li key={r.id}>
-              <strong>{r.label}</strong>{!r.isOwn && r.ownerOrgName ? ` (shared by ${r.ownerOrgName})` : ''}: {r.reason ? DEPLOY_TARGET_REASON_COPY[r.reason] : 'It cannot deploy this pipeline'}.
-            </li>
-          ))}
-        </ul>
-      )}
-      {enableable.map((r) => (
-        <EnableDeploysInAws key={r.id} className="mt-2" runnerLabel={r.label} link={r.enableDeploy!} waiting={enabling} onOpened={onEnableOpened} />
-      ))}
-      {setupHelps && (
-        <>
-          <p className="mt-2">{enableable.length > 0 ? 'Or turn deploys on' : 'Turn deploys on for a runner'} by re-running its setup in the runner&apos;s AWS account:</p>
-          <CodeBlock code={targets.setupCommand || DEPLOY_SETUP_COMMAND} language="bash" />
-        </>
-      )}
-      <p className="mt-1"><Link href={PIPELINE_RUNNERS_HREF} className="action-link">Manage pipeline runners</Link></p>
-    </Callout>
-  );
-}
-
-/**
  * Deploy a never-deployed pipeline through a pipeline runner: the runner's
  * CodeBuild deploy job deploys it into the runner's AWS account and registers
  * it. Runner states:
@@ -135,8 +126,16 @@ function NoDeployableRunner({ targets, enabling, onEnableOpened }: {
  * code's copy, next steps and where the build log is, with Retry / Change
  * runner when it is retryable. The latest deploy is resumed on mount.
  */
-export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, autoStart, className = '' }: {
+export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, onPhase, autoStart, sourceProvider, className = '' }: {
   pipelineId: string;
+  /**
+   * The Git provider of the pipeline's repository, when the opener knows it (the
+   * create flow's repository analysis): a CodeConnections source's props do not
+   * say which provider it reads. A `github` source type is GitHub regardless.
+   */
+  sourceProvider?: string;
+  /** What the panel is doing now (reported on every change), for the heading around it. */
+  onPhase?: (phase: DeployPanelPhase) => void;
   /** Called once when a deploy followed here finishes deployed. */
   onDeployed?: () => void;
   /** Whether a runner can deploy this pipeline now (reported on every targets read). */
@@ -184,10 +183,6 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, a
   const selected: TargetRunner | null = deployable.find((r) => r.id === runnerId) ?? null;
   const region = selected ? (pickedRegion && selected.regions.includes(pickedRegion) ? pickedRegion : selected.regions[0] ?? null) : null;
 
-  // "Enable deploys in AWS" opened: re-read until a runner can deploy (its next health ping reports deploy:1).
-  const [enabling, setEnabling] = useState(false);
-  useRecheckWhileEnabling(enabling && !!t && deployable.length === 0, targets.refetch);
-
   const canDeploy = !!t && t.available && !t.alreadyDeployed && deployable.length > 0;
   const onDeployabilityRef = useRef(onDeployability);
   useEffect(() => { onDeployabilityRef.current = onDeployability; });
@@ -195,12 +190,17 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, a
 
   // Create and deploy: the one step-up, once the targets (and the latest deploy) are read.
   const autoStarted = useRef(false);
+  // The runner Create and deploy chose that can no longer deploy it (said, not silently swapped).
+  const [autoStartLost, setAutoStartLost] = useState<string | null>(null);
   useEffect(() => {
     if (!autoStart || autoStarted.current || !t || !tracker.resumed || tracker.following) return;
     autoStarted.current = true;
     if (deploy || !t.available || t.alreadyDeployed || t.activeRequestId) return;
     const r = deployable.find((x) => x.id === autoStart.runnerId);
-    if (!r || !r.regions.includes(autoStart.region)) return;
+    if (!r || !r.regions.includes(autoStart.region)) {
+      setAutoStartLost(t.runners.find((x) => x.id === autoStart.runnerId)?.label ?? autoStart.label ?? 'The runner you chose');
+      return;
+    }
     setPicked(r.id);
     setPickedRegion(autoStart.region);
     setConfirm({ runnerId: r.id, region: autoStart.region, label: deployTargetLabel(r, autoStart.region) });
@@ -256,6 +256,16 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, a
 
   const changeRunner = () => { tracker.clear(); setPicked(null); startDeploy.reset(); cancelDeploy.reset(); void targets.refetch(); };
 
+  const phase: DeployPanelPhase = confirm ? 'confirming'
+    : deploy && isActiveDeployStatus(deploy.status) ? 'deploying'
+      : deploy?.status === 'deployed' || (!deploy && t?.alreadyDeployed) ? 'deployed'
+        : deploy ? 'failed'
+          : !t || !tracker.resumed || tracker.following ? 'loading'
+            : 'choosing';
+  const onPhaseRef = useRef(onPhase);
+  useEffect(() => { onPhaseRef.current = onPhase; });
+  useEffect(() => { onPhaseRef.current?.(phase); }, [phase]);
+
   let body: ReactNode;
   if (targets.error && !t) {
     body = <RetryError message={formatError(targets.error, 'Could not load the pipeline runners that can deploy this pipeline')} onRetry={targets.refetch} />;
@@ -282,11 +292,7 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, a
       </div>
     );
   } else if (deploy && deploy.status === 'deployed') {
-    body = (
-      <Callout variant="success" title={`Deployed to ${deploy.runnerLabel} (${deploy.region}).`}>
-        The pipeline is deployed and registered: its runs, reports and DORA metrics start from its first execution.
-      </Callout>
-    );
+    body = <DeployedCallout pipelineId={pipelineId} deploy={deploy} sourceProvider={sourceProvider} />;
   } else if (deploy && (deploy.status === 'failed' || deploy.status === 'expired' || deploy.status === 'cancelled')) {
     const copy = deployFailureCopy(deploy.errorCode, deploy.failureClass);
     const retryable = deploy.retryable || deploy.status === 'cancelled' || deploy.status === 'expired';
@@ -328,12 +334,15 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, a
       </Callout>
     );
   } else if (deployable.length === 0) {
-    body = <NoDeployableRunner targets={t} enabling={enabling} onEnableOpened={() => setEnabling(true)} />;
+    body = <NoDeployableRunner targets={t} onRecheck={targets.refetch} />;
   } else {
     // The button names the runner and region; the dialog also names a sharing org.
     const label = selected && region ? `${selected.label} (${region})` : null;
     body = (
       <div className="space-y-3">
+        {autoStartLost && (
+          <Callout variant="warning"><span data-testid="deploy-autostart-fallback">{autoStartLost} can no longer deploy it — choose another.</span></Callout>
+        )}
         <p className="text-sm text-fg-muted">
           A pipeline runner deploys the pipeline into its own AWS account with that account&apos;s CDK bootstrap roles, then registers it.
         </p>

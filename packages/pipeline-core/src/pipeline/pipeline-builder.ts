@@ -225,6 +225,16 @@ export interface BuilderProps {
   readonly resolvedBootstrap: ResolvedBootstrap;
 
   /**
+   * The Secrets Manager secret a token-less GitHub source authenticates with,
+   * as the runner deploy job chose it: the source owner's
+   * `pipeline-builder/<orgId>/github-token/<owner>` when that secret exists in
+   * the account, else the org default `pipeline-builder/<orgId>/github-token`
+   * (api-core `githubTokenSecretName`). Absent (a local synth) → the org
+   * default. Must be one of this org's GitHub token secrets.
+   */
+  readonly resolvedGitHubTokenSecret?: string;
+
+  /**
    * Platform-sourced registry overrides, applied over the env-loaded `registry`
    * config at synth start. pipeline-manager populates this from the platform URL
    * it deploys against so the CodeBuild image URIs use a pull host AWS CodeBuild
@@ -318,7 +328,7 @@ export class PipelineBuilder extends Construct {
       const pluginLookup = new PluginLookup({ resolvedPlugins: props.resolvedPlugins });
 
       // Create source and build step
-      const sourceBuilder = new SourceBuilder(this, this.config);
+      const sourceBuilder = new SourceBuilder(this, this.config, props.orgId, props.resolvedGitHubTokenSecret);
       const source = sourceBuilder.create(uniqueId);
 
       // Synth-plugin resolution:

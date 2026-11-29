@@ -1,6 +1,6 @@
 // GENERATED FROM docs/pipeline-manager.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: c7d56bd107f57526d3dce27f6acbefb6898de1afaf9de9fe84c57c74705dc921
+// SOURCE-SHA256: 911e24d5b1dbe9093a0bb1144d64b2e4178132cefc69093d326f17b25eb200a8
 // SPDX-License-Identifier: Apache-2.0
 import { Terminal } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -673,6 +673,11 @@ export const cliReferenceTopic: HelpTopic = {
             [
               "auth pat",
               "Create a named access key (pb_pat_…) for CI. Uses the same browser sign-in, and the approval doubles as the step-up the platform requires to create a key — so no password is typed here either. The key is printed once"
+            ],
+            [
+              "infra store-github-token",
+              "Store a GitHub token in Secrets Manager: the org default pipeline-builder/<orgId>/github-token, or with --owner <github-owner> that owner's pipeline-builder/<orgId>/github-token/<owner> (owner lowercased and checked against GitHub's owner grammar; a fine-grained token is issued for one owner). A GitHub source without its own token and DORA lead time read the repository owner's secret when it exists, else the default — the runner deploy chooses and the deployed pipeline references that one secret, so an owner secret added later takes effect on the next deploy. The token comes from stdin (`gh auth token \\",
+              "pipeline-manager infra store-github-token --region us-east-1) or a hidden prompt, never an argument, and is never printed. It resolves your org id from the platform, checks the token with GET https://api.github.com/user (5 s timeout; a 401 stops it, and for a classic token it names missing repo / admin:repo_hook scopes) and, with --owner, that it can see the owner (/orgs/<owner>, else /users/<owner>; it says so when not); --no-verify skips the checks, then creates or updates the raw string secret in --region or each of --regions <csv>, printing the secret name and created/updated per region. The runner deploy job's ACCOUNT_SECRETS_MISSING and POST /pipelines/validate` point at this command"
             ],
             [
               "infra store-token",

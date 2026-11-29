@@ -9,14 +9,20 @@
  *  - several: a dropdown defaulting to the runner the person last deployed
  *    through (the server's answer — their own deploy history, so it follows
  *    them across devices);
- *  - none: "No runner can deploy yet", with Enable deploys in AWS for the
- *    org's own runners that have deploys off (re-read until one can).
+ *  - none: "No runner can deploy yet" — the deploy panel's NoDeployableRunner
+ *    (each runner's reason, Enable deploys in AWS for the org's own runners
+ *    that have deploys off, re-read until one can, and the setup command).
  * A runner with several allowed regions adds a region choice.
+ *
+ * Deploying needs an MFA-grade session (the deploys route requires assurance 2
+ * and a step-up): below it the field says so, links to setting MFA up, reads no
+ * targets and reports no choice — Create and deploy stays disabled, Create only
+ * still works.
  */
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { EnableDeploysInAws, useRecheckWhileEnabling } from '@/components/pipeline/EnableDeploysInAws';
+import { NoDeployableRunner } from '@/components/pipeline/NoDeployableRunner';
 import { Callout } from '@/components/ui/Callout';
 import { FormField } from '@/components/ui/FormField';
 import { LoadingSpinner } from '@/components/ui/Loading';
@@ -24,11 +30,13 @@ import { RetryError } from '@/components/ui/RetryError';
 import { Select } from '@/components/ui/Select';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useFetch } from '@/hooks/useFetch';
+import { useSessionAssurance } from '@/hooks/useSessionAssurance';
 import api from '@/lib/api';
 import { soleEntry } from '@/lib/arrays';
 import { formatError } from '@/lib/constants';
 import { DEPLOY_TARGET_REASON_COPY, deployTargetLabel } from '@/lib/pipeline-deploys';
-import { PIPELINE_RUNNERS_HREF, RUNNERS_UNAVAILABLE_COPY } from '@/lib/pipeline-runners';
+import { RUNNERS_UNAVAILABLE_COPY } from '@/lib/pipeline-runners';
+import { SECURITY_HREF } from '@/lib/security-links';
 
 /** What decides a draft's CodePipeline name: its project, and an explicit pipeline name when it has one. */
 export interface PipelineDraftName {
@@ -67,17 +75,19 @@ export function DeployWithField({ draft, onChange, disabled = false }: {
   onChange: (choice: DeployWithChoice | null) => void;
   disabled?: boolean;
 }) {
+  // The token's own `aal` claim (what the deploys route checks); null until mounted.
+  const aal = useSessionAssurance(null);
+  const mfaReady = aal === 2;
   const settled = useDebounce(draft ? `${draft.project}\u0000${draft.pipelineName ?? ''}` : '', DRAFT_SETTLE_MS);
   const targets = useFetch(async (signal) => {
-    if (!settled) return null;
+    if (!settled || !mfaReady) return null;
     const [project, pipelineName] = settled.split('\u0000');
     const res = await api.getNewPipelineDeployTargets({ project: project!, ...(pipelineName ? { pipelineName } : {}) }, { signal });
     return res?.data ?? null;
-  }, [settled]);
+  }, [settled, mfaReady]);
   const t = targets.data;
   const [picked, setPicked] = useState<string | null>(null);
   const [pickedRegion, setPickedRegion] = useState<string | null>(null);
-  const [enabling, setEnabling] = useState(false);
 
   const deployable = useMemo(() => (t?.runners ?? []).filter((r) => r.deployable), [t]);
   const runnerId = (picked && deployable.some((r) => r.id === picked) ? picked : null)
@@ -85,11 +95,10 @@ export function DeployWithField({ draft, onChange, disabled = false }: {
     ?? (deployable.some((r) => r.id === t?.lastUsedRunnerId) ? t!.lastUsedRunnerId : null);
   const selected = deployable.find((r) => r.id === runnerId) ?? null;
   const region = selected ? (pickedRegion && selected.regions.includes(pickedRegion) ? pickedRegion : selected.regions[0] ?? null) : null;
-  useRecheckWhileEnabling(enabling && !!t && deployable.length === 0, targets.refetch);
 
   // Only a choice for the draft as it is NOW: a name still settling has no answer yet.
   const current = !!draft && settled === `${draft.project}\u0000${draft.pipelineName ?? ''}`;
-  const choiceKey = current && t?.available && selected && region ? `${selected.id}\u0000${region}` : '';
+  const choiceKey = mfaReady && current && t?.available && selected && region ? `${selected.id}\u0000${region}` : '';
   // Reported when the choice (as `choiceKey` spells it) changes.
   const reportChoice = useEffectEvent(() => {
     onChange(choiceKey && selected && region ? { runnerId: selected.id, region, label: deployTargetLabel(selected, region) } : null);
@@ -97,7 +106,16 @@ export function DeployWithField({ draft, onChange, disabled = false }: {
   useEffect(() => { reportChoice(); }, [choiceKey]);
 
   let body;
-  if (!draft) {
+  if (aal === 1) {
+    body = (
+      <Callout variant="warning" title="Deploying needs MFA.">
+        <p>
+          Deploying runs behind a two-factor sign-in. Add a passkey or an authenticator app, then sign in again with it —{' '}
+          <Link href={SECURITY_HREF} className="action-link">set it up</Link>. Create only saves the pipeline meanwhile.
+        </p>
+      </Callout>
+    );
+  } else if (!draft) {
     body = <p className="text-xs text-fg-subtle">Once the configuration has a project, this shows which pipeline runner deploys it.</p>;
   } else if (targets.error && !t) {
     body = <RetryError message={formatError(targets.error, 'Could not check which pipeline runners can deploy it')} onRetry={targets.refetch} />;
@@ -107,23 +125,10 @@ export function DeployWithField({ draft, onChange, disabled = false }: {
     const c = RUNNERS_UNAVAILABLE_COPY[t.unavailableReason ?? 'paused'];
     body = <Callout variant="warning" title={c.title}>{c.body}</Callout>;
   } else if (deployable.length === 0) {
-    const enableable = t.runners.filter((r) => r.enableDeploy);
     body = (
-      <Callout variant="warning" title="No runner can deploy yet.">
-        {t.runners.length === 0 ? (
-          <p>Your organization has no pipeline runner that serves this pipeline. Create only saves it; deploy it from its page once a runner can.</p>
-        ) : (
-          <ul className="list-disc ml-5 space-y-0.5" data-testid="deploy-with-reasons">
-            {t.runners.map((r) => (
-              <li key={r.id}><strong>{r.label}</strong>: {r.reason ? DEPLOY_TARGET_REASON_COPY[r.reason] : 'it cannot deploy this pipeline'}.</li>
-            ))}
-          </ul>
-        )}
-        {enableable.map((r) => (
-          <EnableDeploysInAws key={r.id} className="mt-2" runnerLabel={r.label} link={r.enableDeploy!} waiting={enabling} onOpened={() => setEnabling(true)} />
-        ))}
-        <p className="mt-1"><Link href={PIPELINE_RUNNERS_HREF} className="action-link">Manage pipeline runners</Link></p>
-      </Callout>
+      <NoDeployableRunner targets={t} onRecheck={targets.refetch} title="No runner can deploy yet.">
+        <p className="mt-2">Create only saves it; deploy it from its page once a runner can.</p>
+      </NoDeployableRunner>
     );
   } else {
     body = (

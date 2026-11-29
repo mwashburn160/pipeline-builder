@@ -1,6 +1,6 @@
 // GENERATED FROM docs/cdk-usage.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 3c1a15d33fdeef799aa8a4d0234f3835deac50ef9b7b83b608ca0b292e2f0db8
+// SOURCE-SHA256: 80e58f75f0fa69f5d3730f9bd42a2c2bd70b15ec1fcd695bcf1e2408d098934b
 // SPDX-License-Identifier: Apache-2.0
 import { Boxes } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -38,7 +38,7 @@ export const cdkUsageTopic: HelpTopic = {
             "Fine-grained behaviour layers on through typed props and metadata keys — VPC, IAM roles, secrets, cross-account, scheduling, artifacts.",
             "Three levels of IAM control: the pipeline role, the step's build project role, and the step's action role.",
             "Secrets resolve per org from pipeline-builder/{orgId}/{secretName} and are injected as SECRETS_MANAGER build variables, never baked into an image.",
-            "A CodeStar/CodeConnections source avoids GitHub tokens entirely — the recommended source type.",
+            "A CodeStar/CodeConnections source avoids GitHub tokens entirely — the recommended source type. A GitHub source without a token reads pipeline-builder/{orgId}/github-token (store it with pipeline-manager infra store-github-token --region <region>).",
             "cdk packages are peer dependencies. Only pipeline-manager pins them, and two copies of constructs produce a confusing crash."
           ]
         }
@@ -233,6 +233,14 @@ export const cdkUsageTopic: HelpTopic = {
           "type": "code",
           "content": "synth: {\n  source: {\n    type: 'github',\n    options: {\n      repo: 'my-org/my-app',       // Required: owner/repo\n      branch: 'main',               // Default: 'main'\n      trigger: TriggerType.AUTO,     // AUTO = poll for changes, NONE = manual, SCHEDULE = cron\n    },\n  },\n  plugin: { name: 'cdk-synth' },\n}",
           "language": "typescript"
+        },
+        {
+          "type": "text",
+          "content": "Without a token, a GitHub source authenticates with the org's Secrets Manager secret pipeline-builder/<orgId>/github-token (the PipelineBuilder orgId prop; DORA lead time reads the same secret). Store it once per account/region with pipeline-manager infra store-github-token --region <region> — it reads the token from stdin or a hidden prompt, checks it with GitHub and never echoes it. A synth with no orgId refuses a token-less GitHub source; there is no fallback to CDK's bare github-token secret. The runner deploy job checks the secret is there before CloudFormation runs (ACCOUNT_SECRETS_MISSING, naming this command)."
+        },
+        {
+          "type": "text",
+          "content": "Per-owner tokens. A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: pipeline-manager infra store-github-token --region <region> --owner <github-owner> writes pipeline-builder/<orgId>/github-token/<owner> (owner lowercased). A token-less GitHub source and DORA lead time use the repository owner's secret when it exists, else the org default pipeline-builder/<orgId>/github-token. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy."
         },
         {
           "type": "text",

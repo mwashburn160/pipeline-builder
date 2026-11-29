@@ -39,20 +39,21 @@ jest.mock('@/components/ui/FeatureLock', () => ({ __esModule: true, FeatureLock:
 // The deploy panel has its own suite (deploy-pipeline-panel): here it only has to be mounted for the new pipeline.
 jest.mock('@/components/pipeline/DeployPipelinePanel', () => ({
   __esModule: true,
-  DeployPipelinePanel: ({ pipelineId, onDeployability }: { pipelineId: string; onDeployability?: (v: boolean) => void }) => (
+  DeployPipelinePanel: ({ pipelineId, onDeployability, onDeployed }: { pipelineId: string; onDeployability?: (v: boolean) => void; onDeployed?: () => void }) => (
     <div data-testid="deploy-panel">
       deploy-panel:{pipelineId}
+      <button type="button" onClick={() => onDeployed?.()}>deployed</button>
       <button type="button" onClick={() => onDeployability?.(false)}>no runner can deploy</button>
       <button type="button" onClick={() => onDeployability?.(true)}>a runner can deploy</button>
     </div>
   ),
 }));
 
-const dryRunPipelineCompliance = jest.fn<AnyFn>();
+const validatePipeline = jest.fn<AnyFn>();
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: {
-    dryRunPipelineCompliance: (...a: unknown[]) => dryRunPipelineCompliance(...a),
+    validatePipeline: (...a: unknown[]) => validatePipeline(...a),
     getPipelineIdentity: async () => ({ success: true, data: { organization: 'acme' } }),
   },
 }));
@@ -139,36 +140,35 @@ describe('CreatePipelineModal — Upload path', () => {
   });
 });
 
-describe('CreatePipelineModal — compliance preview', () => {
-  it('shows a pass', async () => {
-    dryRunPipelineCompliance.mockResolvedValue({ success: true, data: { passed: true, blocked: false, rulesEvaluated: 4, rulesSkipped: 0, violations: [], warnings: [], exemptionsApplied: [] } });
+describe('CreatePipelineModal — the automatic Check (Upload)', () => {
+  it('checks the pasted config as the create would send it, and reports a pass', async () => {
+    validatePipeline.mockResolvedValue({ success: true, data: { valid: true, problems: [], warnings: [], slot: { taken: false } } });
     renderModal();
     openUpload();
     paste(PROPS);
-    fireEvent.click(screen.getByRole('button', { name: /Preview Compliance/ }));
-    expect(await screen.findByText('All compliance checks passed.')).toBeInTheDocument();
-    expect(dryRunPipelineCompliance).toHaveBeenCalledWith(PROPS);
+    expect(await screen.findByText('Ready to create')).toBeInTheDocument();
+    expect(validatePipeline).toHaveBeenCalledWith(expect.objectContaining({ project: 'web', props: expect.objectContaining({ project: 'web' }), visibility: 'org' }), expect.anything());
+    expect(screen.queryByRole('button', { name: /Preview Compliance/ })).not.toBeInTheDocument();
   });
 
-  it('shows violations', async () => {
-    dryRunPipelineCompliance.mockResolvedValue({ success: true, data: { passed: false, blocked: true, rulesEvaluated: 4, rulesSkipped: 0, violations: [{ ruleId: 'r', ruleName: 'n', field: 'f', operator: 'eq', expectedValue: '', actualValue: '', severity: 'critical', message: 'Public repos are blocked' }], warnings: [], exemptionsApplied: [] } });
-    renderModal();
+  it('shows the compliance problems and holds Create', async () => {
+    validatePipeline.mockResolvedValue({ success: true, data: { valid: false, problems: [{ stage: 'compliance', message: 'Public repos are blocked' }], warnings: [] } });
+    const { onSubmit } = renderModal();
     openUpload();
     paste(PROPS);
-    fireEvent.click(screen.getByRole('button', { name: /Preview Compliance/ }));
     expect(await screen.findByText('Public repos are blocked')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create only' })).toBeDisabled();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('a refused or failed dry-run reads as a failure, never a pass', async () => {
-    dryRunPipelineCompliance.mockResolvedValueOnce({ success: false, message: 'compliance unavailable' }).mockRejectedValueOnce(new Error('x'));
+  it('a check that cannot run is said, never read as a pass or a refusal', async () => {
+    validatePipeline.mockRejectedValue(new Error('network down'));
     renderModal();
     openUpload();
     paste(PROPS);
-    fireEvent.click(screen.getByRole('button', { name: /Preview Compliance/ }));
-    expect(await screen.findByText('compliance unavailable')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Preview Compliance/ }));
-    expect(await screen.findByText('Failed to run compliance check')).toBeInTheDocument();
-    expect(screen.queryByText('All compliance checks passed.')).not.toBeInTheDocument();
+    expect(await screen.findByText(/The check could not run/)).toBeInTheDocument();
+    expect(screen.queryByText('Ready to create')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create only' })).toBeEnabled();
   });
 });
 
@@ -185,6 +185,13 @@ describe('CreatePipelineModal — next step: deploy it', () => {
     expect(next).toHaveTextContent(/Or deploy it from a machine with AWS credentials/);
     fireEvent.click(screen.getByRole('button', { name: 'a runner can deploy' }));
     expect(next).not.toHaveTextContent('pipeline-manager pipeline deploy');
+  });
+
+  it('tells the opener when the deploy finished, so its list refreshes', async () => {
+    const onDeployed = jest.fn<AnyFn>();
+    renderModal({ createdPipelineId: 'p-new', createSuccess: 'Pipeline created', onDeployed });
+    fireEvent.click(await screen.findByRole('button', { name: 'deployed' }));
+    expect(onDeployed).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -347,7 +354,7 @@ describe('useFormBuilderState reducer → assembly, section by section', () => {
 
   it.each([
     ['s3', 'SET_SYNTH_S3', { bucketName: 'b', objectKey: 'k.zip', trigger: 'SCHEDULE', schedule: 'rate(1 day)' }],
-    ['codestar', 'SET_SYNTH_CODESTAR', { repo: 'acme/web', connectionArn: 'arn:c', branch: 'main', codeBuildCloneOutput: true }],
+    ['codestar', 'SET_SYNTH_CODESTAR', { repo: 'acme/web', connectionArn: 'arn:aws:codeconnections:us-east-1:123456789012:connection/abc-123', branch: 'main', codeBuildCloneOutput: true }],
     ['codecommit', 'SET_SYNTH_CODECOMMIT', { repositoryName: 'web', branch: 'dev' }],
   ] as const)('source %s', (sourceType, action, fields) => {
     const h = ready();

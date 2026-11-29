@@ -855,7 +855,22 @@ export interface RunnerDeployErrorMeta {
   readonly class: DeployFailureClass;
   /** Sending the same pipeline again (Retry / Change runner) can succeed without editing the pipeline. */
   readonly retryable: boolean;
+  /** The failure's headline, one sentence — the dashboard's bold line and the deploy notification's subject. */
+  readonly title: string;
 }
+
+/** A short name per failure class (the dashboard's fallback headline, a notification without a code's own title). */
+export const DEPLOY_FAILURE_CLASS_LABELS: Readonly<Record<DeployFailureClass, string>> = {
+  account_setup: 'Runner account setup',
+  definition: 'Pipeline definition',
+  aws_permission: 'AWS permissions',
+  cloudformation: 'CloudFormation',
+  image: 'Deploy image',
+  platform: 'Platform',
+  timeout: 'Timed out',
+  cancelled: 'Cancelled',
+  unknown: 'Unknown',
+};
 
 /**
  * Every deploy RESULT code: the job's (its result post and exported
@@ -865,45 +880,45 @@ export interface RunnerDeployErrorMeta {
  */
 export const RUNNER_DEPLOY_ERRORS = {
   /** The job's grant exchange was refused (reused, unknown, wrong state). */
-  DEPLOY_GRANT_REJECTED: { class: 'platform', retryable: false },
+  DEPLOY_GRANT_REJECTED: { class: 'platform', retryable: false, title: 'The deploy job\'s one-time credential was refused.' },
   /** The grant expired before the job exchanged it ({@link DEPLOY_GRANT_TTL_MS}): the build queued too long. */
-  DEPLOY_GRANT_EXPIRED: { class: 'platform', retryable: true },
+  DEPLOY_GRANT_EXPIRED: { class: 'platform', retryable: true, title: 'The deploy job started too late to use its credential.' },
   /** The job could not read the pipeline through its session. */
-  PIPELINE_FETCH_FAILED: { class: 'platform', retryable: true },
+  PIPELINE_FETCH_FAILED: { class: 'platform', retryable: true, title: 'The deploy job could not read this pipeline from the platform.' },
   /** A plugin of the pipeline did not resolve (lookup through the session). */
-  PLUGIN_RESOLUTION_FAILED: { class: 'definition', retryable: false },
+  PLUGIN_RESOLUTION_FAILED: { class: 'definition', retryable: false, title: 'A plugin this pipeline uses could not be resolved.' },
   /** The synthesized pipeline / stack names or region are not the ones the request named. */
-  DEPLOY_TARGET_MISMATCH: { class: 'definition', retryable: false },
+  DEPLOY_TARGET_MISMATCH: { class: 'definition', retryable: false, title: 'The synthesized pipeline is not the one this deploy named.' },
   /** A stack of that name exists and is not this pipeline's (tagged for another pipeline, or untagged). */
-  STACK_OWNED_BY_OTHER_PIPELINE: { class: 'definition', retryable: false },
+  STACK_OWNED_BY_OTHER_PIPELINE: { class: 'definition', retryable: false, title: 'A stack with this pipeline\'s name already belongs to something else.' },
   /** The target region has no CDK bootstrap (`pipeline-manager bootstrap --region <r>`). */
-  CDK_NOT_BOOTSTRAPPED: { class: 'account_setup', retryable: true },
+  CDK_NOT_BOOTSTRAPPED: { class: 'account_setup', retryable: true, title: 'The target region has no CDK bootstrap.' },
   /** The region's CDK bootstrap is older than the toolchain needs. */
-  CDK_BOOTSTRAP_OUTDATED: { class: 'account_setup', retryable: true },
+  CDK_BOOTSTRAP_OUTDATED: { class: 'account_setup', retryable: true, title: 'The target region\'s CDK bootstrap is too old for this pipeline.' },
   /** Secrets the pipeline needs are not in the account's Secrets Manager. */
-  ACCOUNT_SECRETS_MISSING: { class: 'account_setup', retryable: true },
+  ACCOUNT_SECRETS_MISSING: { class: 'account_setup', retryable: true, title: 'Secrets this pipeline needs are not in the runner\'s AWS account.' },
   /** A bootstrap role refused an AWS call (or the permissions boundary did). */
-  DEPLOY_PERMISSION_DENIED: { class: 'aws_permission', retryable: true },
+  DEPLOY_PERMISSION_DENIED: { class: 'aws_permission', retryable: true, title: 'AWS refused an action the deploy needed.' },
   /** `cdk deploy` failed in CloudFormation. */
-  CFN_DEPLOY_FAILED: { class: 'cloudformation', retryable: true },
+  CFN_DEPLOY_FAILED: { class: 'cloudformation', retryable: true, title: 'CloudFormation could not deploy the pipeline\'s stack.' },
   /** Deleting this pipeline's stack (cleaning a failed first deploy, or an undeploy) did not reach DELETE_COMPLETE. */
-  STACK_DELETE_FAILED: { class: 'cloudformation', retryable: true },
+  STACK_DELETE_FAILED: { class: 'cloudformation', retryable: true, title: 'This pipeline\'s old stack could not be deleted.' },
   /** CodeBuild could not pull the cdk-synth image (registry credential or host). */
-  DEPLOY_IMAGE_PULL_FAILED: { class: 'image', retryable: true },
+  DEPLOY_IMAGE_PULL_FAILED: { class: 'image', retryable: true, title: 'The runner\'s deploy project could not pull the deploy image.' },
   /** The image's deploy-job protocol is not the claim's ({@link DEPLOY_JOB_PROTOCOL_VERSION}). */
-  DEPLOY_JOB_PROTOCOL_MISMATCH: { class: 'image', retryable: false },
+  DEPLOY_JOB_PROTOCOL_MISMATCH: { class: 'image', retryable: false, title: 'The deploy image speaks a different deploy protocol than the platform.' },
   /**
    * The synthesized stack has Docker image assets: the deploy build is never
    * privileged (no such mode exists on the runner), so a retry fails the same
    * way. A runtime guard — the stacks this product synthesizes carry none.
    */
-  DEPLOY_NEEDS_PRIVILEGED: { class: 'image', retryable: false },
+  DEPLOY_NEEDS_PRIVILEGED: { class: 'image', retryable: false, title: 'This pipeline\'s stack carries a Docker image asset, which a runner cannot deploy.' },
   /** Past RUNNER_DEPLOY_DEADLINE_MINUTES, or CodeBuild's own timeout. */
-  DEPLOY_TIMED_OUT: { class: 'timeout', retryable: true },
+  DEPLOY_TIMED_OUT: { class: 'timeout', retryable: true, title: 'The deploy did not finish in time.' },
   /** A person cancelled it. */
-  DEPLOY_CANCELLED: { class: 'cancelled', retryable: true },
+  DEPLOY_CANCELLED: { class: 'cancelled', retryable: true, title: 'The deploy was cancelled.' },
   /** Anything else inside the job. */
-  DEPLOY_JOB_ERROR: { class: 'unknown', retryable: true },
+  DEPLOY_JOB_ERROR: { class: 'unknown', retryable: true, title: 'The deploy job failed.' },
 } as const satisfies Record<string, RunnerDeployErrorMeta>;
 
 export type RunnerDeployErrorCode = keyof typeof RUNNER_DEPLOY_ERRORS;
@@ -945,6 +960,20 @@ export function deployFailureOf(code: string | null | undefined): { failureClass
   if (ACCOUNT_SETUP_RUNNER_CODES.includes(code)) return { failureClass: 'account_setup', retryable: true };
   if (isRunnerErrorCode(code)) return { failureClass: 'platform', retryable: true };
   return { failureClass: 'unknown', retryable: true };
+}
+
+/** The title of a deploy that was never delivered (RUN_REQUEST_EXPIRED). */
+export const DEPLOY_EXPIRED_TITLE = 'The deploy was not delivered to the pipeline runner within 10 minutes, so it expired.';
+
+/**
+ * A failed deploy's one-line headline: the deploy result code's own title; an
+ * expiry's; else the failure class's label; else a plain "failed". The
+ * dashboard refines runner catalog codes with the runner banner's copy.
+ */
+export function deployFailureTitle(code: string | null | undefined, failureClass: DeployFailureClass | null | undefined): string {
+  if (isRunnerDeployErrorCode(code)) return RUNNER_DEPLOY_ERRORS[code].title;
+  if (code === 'RUN_REQUEST_EXPIRED') return DEPLOY_EXPIRED_TITLE;
+  return failureClass ? `The deploy failed (${DEPLOY_FAILURE_CLASS_LABELS[failureClass].toLowerCase()}).` : 'The deploy failed.';
 }
 
 /** Why a grant exchange was refused (`details.reason` of 401 DEPLOY_GRANT_INVALID; the rejections metric's `reason` label). */

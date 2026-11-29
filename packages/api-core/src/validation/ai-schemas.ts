@@ -6,6 +6,7 @@ import { VisibilitySchema } from './common-schemas.js';
 import { PLUGIN_NAME_PATTERN, PLUGIN_VERSION_PATTERN } from './plugin-spec-schema.js';
 import { apiCoreConfig } from '../config.js';
 import { BUILD_CLASSES, BUILD_SIZES } from '../types/build-catalog.js';
+import { CONNECTION_ARN_MESSAGE, gitBranchProblem, isConnectionArn, subdirectoryProblem } from '../types/pipeline-source.js';
 
 const MAX_PROMPT_LENGTH = apiCoreConfig.limits.maxPromptLength;
 
@@ -114,6 +115,28 @@ export const PluginDeployGeneratedSchema = z.object({
   buildSize: z.enum(BUILD_SIZES).optional(),
 });
 
+// Repository target (branch / subdirectory)
+
+/** The branch a from-URL analysis reads and the generated source tracks (overrides the URL's own ref). */
+const GitBranchSchema = z.string().superRefine((v, ctx) => {
+  const problem = gitBranchProblem(v);
+  if (problem) ctx.addIssue({ code: 'custom', message: problem });
+});
+
+/** The repository directory a from-URL analysis reads ('' = the root; overrides the URL's own directory). */
+const SubdirectorySchema = z.string().superRefine((v, ctx) => {
+  const problem = subdirectoryProblem(v);
+  if (problem) ctx.addIssue({ code: 'custom', message: problem });
+});
+
+/** Which branch and directory of the repository an analysis reads. */
+const RepositoryTargetShape = {
+  /** Branch to read; absent → the URL's `/tree/<branch>`, else the default branch. */
+  branch: GitBranchSchema.optional(),
+  /** Directory to read; absent → the URL's directory, else the root. */
+  subdirectory: SubdirectorySchema.optional(),
+};
+
 // AI Generate From URL Request
 
 /**
@@ -135,6 +158,14 @@ export const AIGenerateFromUrlBodySchema = z.object({
 
   /** Optional authentication token for accessing private repositories. */
   repoToken: z.string().min(1).optional(),
+
+  ...RepositoryTargetShape,
+
+  /** Start a run on every push to the branch (the source's trigger AUTO); default true. */
+  runOnPush: z.boolean().optional(),
+
+  /** The AWS CodeConnections connection the generated source uses, when already chosen. */
+  connectionArn: z.string().refine(isConnectionArn, CONNECTION_ARN_MESSAGE).optional(),
 });
 
 // Repository Analysis Request
@@ -150,4 +181,6 @@ export const AnalyzeFromUrlBodySchema = z.object({
 
   /** Optional authentication token for accessing private repositories. */
   repoToken: z.string().min(1).optional(),
+
+  ...RepositoryTargetShape,
 });

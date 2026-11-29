@@ -1,6 +1,5 @@
 import { useImperativeHandle, forwardRef, useId, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { GitBranch, Loader } from 'lucide-react';
-import type { BuilderProps } from '@/types';
 import { LoadingSpinner } from '@/components/ui/Loading';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -20,6 +19,12 @@ import { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
 import { routesViaAskAgent } from '@/lib/ai-constants';
 import { PipelineNamesModal, repoNameFromGitUrl } from '@/components/pipeline/PipelineNamesModal';
 import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
+import { IDLE_PIPELINE_CHECK, useReportCheckDraft, type CheckDraft, type PipelineCheckState } from '@/hooks/usePipelineCheck';
+import { gitBranchProblem, subdirectoryProblem } from '@pipeline-builder/api-core/pipeline-source';
+import { FormField } from '@/components/ui/FormField';
+import { Switch } from '@/components/ui/Switch';
+import { formatJSON } from '@/lib/constants';
+import { asGeneratedStages, asGeneratedSynth, type BuilderProps } from '@/types';
 
 /** Methods exposed to the parent modal via ref. */
 export interface GitUrlTabRef {
@@ -50,12 +55,24 @@ interface GitUrlTabProps {
   autoGenerate?: boolean;
   /** The generated draft's name (project, pipeline name) as it settles — null while there is none usable. */
   onDraftChange?: (draft: PipelineDraftName | null) => void;
+  /** The draft the modal's Check validates (null while there is none, or it is streaming). */
+  onCheckDraft?: (draft: CheckDraft | null) => void;
+  /** The modal's Check of this tab's draft (idle outside the modal). */
+  check?: PipelineCheckState;
+  /** Whether the tab holds a draft the discard prompt must protect. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Move the draft (wrapper JSON) into the Upload tab's editor. */
+  onEditJson?: (json: string) => void;
+  /** The analyzed repository's Git provider (null before an analysis). */
+  onGitProviderChange?: (provider: string | null) => void;
 }
 
 const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
-  ({ disabled, initialUrl, autoGenerate, onDraftChange }, ref) => {
+  ({ disabled, initialUrl, autoGenerate, onDraftChange, onCheckDraft, check = IDLE_PIPELINE_CHECK, onDirtyChange, onEditJson, onGitProviderChange }, ref) => {
     const uid = useId();
     const { can } = useAuthGuard();
+    // Whether an automatic start may run (set below once the quota is read).
+    const [autoGenerateAllowed, setAutoGenerateAllowed] = useState(false);
     const { organization } = usePipelineIdentity();
     // The "Name the pipeline" prompt on Create, while it is open (its initial project).
     const [namesPrompt, setNamesPrompt] = useState<{ initialProject: string } | null>(null);
@@ -82,25 +99,58 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       projectOverride, setProjectOverride,
       ai, generating, error, setError,
       previewJson, setPreviewJson,
-      generate: handleGenerate,
-    } = useRepoAnalysis({ initialUrl, autoGenerate });
+      incomplete, validationWarnings, repoNotAccessible,
+      target, updateTarget,
+      generate: runGenerate,
+      refine,
+    } = useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed });
     // Read on open and after each generation — "N AI calls left" before the click.
-    const { quota } = useAIQuota(generating);
+    const { quota, loaded: quotaLoaded } = useAIQuota(generating);
     const keySource = aiKeySource(ai);
     const quotaBlocked = aiQuotaBlocked(quota?.summary, keySource);
+    // An automatic start waits for the quota read, and never spends a used-up quota.
+    const gateOpen = quotaLoaded && !quotaBlocked;
+    useEffect(() => { setAutoGenerateAllowed(gateOpen); }, [gateOpen]);
+    const handleGenerate = () => { void runGenerate(); };
 
     const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
+      sourceOverrides: { connectionArn: target.connectionArn, branch: target.branch, runOnPush: target.runOnPush },
     });
-    useReportDraftName(onDraftChange, draftNameOf(generating ? null : withOverrides(), projectError));
+    const draft = generating ? null : withOverrides();
+    useReportDraftName(onDraftChange, draftNameOf(draft, projectError));
+
+    // Referenced plugins the org lacks (the stream's proposal) and the draft
+    // still uses: the create would build a pipeline whose steps cannot resolve.
+    const stillMissing = missingPlugins ? missingNamesIn(draft, [...missingPlugins.proposed, ...missingPlugins.refused.map((r) => r.name)]) : [];
+    const tabProblems = stillMissing.map((name) => `The plugin "${name}" doesn't exist in your organization yet — create its placeholder above, or pick another plugin in Review Plugins.`);
+    useReportCheckDraft(onCheckDraft, draft ? { props: draft, description: generatedDescription || undefined, generatorWarnings: validationWarnings, tabProblems } : null);
+    useEffect(() => { onDirtyChange?.(!!generatedProps || generating); }, [generatedProps, generating, onDirtyChange]);
+    const analyzedProvider = analysis?.provider ?? null;
+    useEffect(() => { onGitProviderChange?.(analyzedProvider); }, [analyzedProvider, onGitProviderChange]);
+
+    const branchProblem = target.branch.trim() ? gitBranchProblem(target.branch.trim()) : null;
+    const subdirProblem = subdirectoryProblem(target.subdirectory.trim());
+    const analyzedTarget = analysis ? { branch: analysis.branch ?? analysis.defaultBranch, subdirectory: analysis.subdirectory ?? '' } : null;
+    const targetChanged = !!analyzedTarget && (target.subdirectory.trim() !== analyzedTarget.subdirectory || (!!target.branch.trim() && target.branch.trim() !== analyzedTarget.branch));
+    const regenerateWithTarget = () => { void runGenerate(target); };
+    const editJson = () => {
+      const current = withOverrides();
+      if (!current) return;
+      onEditJson?.(formatJSON({
+        ...(generatedDescription ? { description: generatedDescription } : {}),
+        ...(generatedKeywords ? { keywords: generatedKeywords.split(',').map((k) => k.trim()).filter(Boolean) } : {}),
+        props: current,
+      }));
+    };
 
     // What became of each generated draft (the AI usage report's acceptance
     // rate). A draft is OFFERED when a generation settles with one — edits made
     // after that (plugin swaps, overrides) are what `edited_accepted` compares.
     const draftOutcome = useAiDraftOutcome();
     const generationSettled = useEffectEvent(() => {
-      const draft = withOverrides();
-      if (draft) draftOutcome.offered(routesViaAskAgent(ai.selectedProvider) ? 'agent' : 'pipeline-generate', draft, draftId);
+      const offered = withOverrides();
+      if (offered) draftOutcome.offered(routesViaAskAgent(ai.selectedProvider) ? 'agent' : 'pipeline-generate', offered, draftId);
     });
     useEffect(() => {
       if (!generating) generationSettled();
@@ -109,7 +159,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
     useImperativeHandle(ref, () => ({
       getProps: async (): Promise<BuilderProps | null> => {
         const props = withOverrides();
-        if (!props) setError('Generate a configuration first using the button below.');
+        if (!props) setError('Generate a configuration first using the button above.');
         return props;
       },
       getDescription: () => generatedDescription,
@@ -118,7 +168,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       getPropsForCreate: async (): Promise<BuilderProps | null> => {
         const props = withOverrides();
         if (!props) {
-          setError('Generate a configuration first using the button below.');
+          setError('Generate a configuration first using the button above.');
           return null;
         }
         const project = props.project?.trim() ?? '';
@@ -165,7 +215,8 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
             disabled={disabled || generating}
           />
           <p className="text-xs text-fg-subtle mt-1">
-            Supports GitHub, GitLab, Bitbucket, and self-hosted Git URLs.
+            GitHub, GitLab and Bitbucket repositories are inspected (a <code>/tree/&lt;branch&gt;/&lt;dir&gt;</code> URL picks the branch and directory).
+            A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone, and deploying it needs an AWS CodeConnections connection for that host (GitHub Enterprise Server or GitLab self-managed).
           </p>
         </div>
 
@@ -173,6 +224,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           value={repoToken}
           onChange={setRepoToken}
           disabled={disabled || generating}
+          needsToken={repoNotAccessible ? 'Add a token that can read the repository, then Generate again.' : null}
         />
 
         <AiProviderModelPicker ai={ai} disabled={disabled || generating} />
@@ -212,6 +264,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
 
         <GeneratedConfigReview
           generatedProps={generatedProps}
+          draft={draft}
           previewJson={previewJson}
           generating={generating}
           disabled={disabled}
@@ -219,6 +272,41 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           setProjectOverride={setProjectOverride}
           organization={organization}
           onPluginChange={onPluginChange}
+          connectionArn={target.connectionArn}
+          onConnectionArnChange={(connectionArn) => updateTarget({ connectionArn })}
+          sourceFields={(
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <FormField label="Branch" error={branchProblem ?? undefined}>
+                  <Input type="text" value={target.branch} onChange={(e) => updateTarget({ branch: e.target.value })} placeholder={analysis?.defaultBranch ?? 'main'} className="text-sm" disabled={disabled || generating} />
+                </FormField>
+                <FormField label="Subdirectory" error={subdirProblem ?? undefined} hint="Leave empty for the repository root.">
+                  <Input type="text" value={target.subdirectory} onChange={(e) => updateTarget({ subdirectory: e.target.value })} placeholder="services/api" className="text-sm" disabled={disabled || generating} />
+                </FormField>
+              </div>
+              <div className="flex items-center gap-3">
+                <Switch id={`${uid}-run-on-push`} checked={target.runOnPush} onChange={(runOnPush) => updateTarget({ runOnPush })} aria-label="Run on push" disabled={disabled || generating} />
+                <label htmlFor={`${uid}-run-on-push`} className="text-sm text-fg-muted">
+                  Run on push {target.runOnPush ? '— a run starts on every push to the branch' : '— runs start only when you start them'}
+                </label>
+              </div>
+              {targetChanged && (
+                <div className="flex items-center justify-between gap-3 rounded-lg bg-info-bg border border-info-border p-3">
+                  <p className="text-xs text-info-strong">The build steps were generated for {analyzedTarget!.subdirectory ? `"${analyzedTarget!.subdirectory}"` : 'the repository root'} on {analyzedTarget!.branch}. Regenerate to read the new branch / directory.</p>
+                  <Button variant="secondary" size="sm" onClick={regenerateWithTarget} disabled={disabled || generating || !!branchProblem || !!subdirProblem || quotaBlocked}>
+                    Regenerate with these
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+          check={check}
+          generatorWarnings={validationWarnings}
+          tabProblems={tabProblems}
+          incomplete={incomplete}
+          onRegenerate={handleGenerate}
+          onEditJson={editJson}
+          onRefine={(instruction) => { const current = withOverrides(); if (current) void refine(instruction, current); }}
           regenerateHint="or regenerate with a different URL."
         >
           {checkingPlugins && (
@@ -253,6 +341,18 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
     );
   },
 );
+
+/** Which of `names` the draft's synth or stage steps still reference. */
+function missingNamesIn(props: BuilderProps | null, names: readonly string[]): string[] {
+  if (!props || names.length === 0) return [];
+  const used = new Set<string>();
+  const synth = props.synth ? asGeneratedSynth(props.synth) : null;
+  if (synth?.plugin?.name) used.add(synth.plugin.name);
+  for (const stage of asGeneratedStages(props.stages)) {
+    for (const step of stage.steps ?? []) if (step.plugin?.name) used.add(step.plugin.name);
+  }
+  return [...new Set(names)].filter((n) => used.has(n));
+}
 
 GitUrlTab.displayName = 'GitUrlTab';
 export default GitUrlTab;

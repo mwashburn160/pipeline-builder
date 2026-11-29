@@ -28,6 +28,8 @@ import { pluginWarningsToast } from '@/lib/pipeline-security';
 import { revealStyle } from '@/components/ui/RevealOnView';
 import { usableRunnerCount } from '@/lib/pipeline-runners';
 
+import type { CreatePipelineTab } from '@/components/pipeline/CreatePipelineModal';
+
 // The create wizard is large and only mounts once opened.
 const CreatePipelineModal = dynamic(() => import('@/components/pipeline/CreatePipelineModal'), { ssr: false });
 
@@ -63,6 +65,7 @@ export default function DashboardPage() {
   const [gitUrl, setGitUrl] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [modalGitUrl, setModalGitUrl] = useState<string | undefined>();
+  const [modalTab, setModalTab] = useState<CreatePipelineTab>('ai');
   const [createLoading, setCreateLoading] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSuccess, setCreateSuccess] = useState<string | null>(null);
@@ -233,6 +236,7 @@ export default function DashboardPage() {
 
   const handleGenerateFromUrl = () => {
     if (!canCreatePipeline || !gitUrl.trim()) return;
+    setModalTab('ai');
     setModalGitUrl(gitUrl.trim());
     setCreateError(null);
     setCreateSuccess(null);
@@ -264,8 +268,9 @@ export default function DashboardPage() {
     }
   };
 
-  const openModalTab = () => {
+  const openModalTab = (tab: CreatePipelineTab) => {
     if (!canCreatePipeline) return;
+    setModalTab(tab);
     setModalGitUrl(undefined);
     setCreateError(null);
     setCreateSuccess(null);
@@ -320,10 +325,10 @@ export default function DashboardPage() {
                 </Button>
               </div>
               <div className="mt-2 flex items-center gap-3 text-xs text-fg-muted">
-                <button onClick={openModalTab} disabled={!canCreatePipeline} title={createBlockedReason} className="action-link-muted underline disabled:no-underline disabled:opacity-50 disabled:cursor-not-allowed">
+                <button onClick={() => openModalTab('upload')} disabled={!canCreatePipeline} title={createBlockedReason} className="action-link-muted underline disabled:no-underline disabled:opacity-50 disabled:cursor-not-allowed">
                   <Upload className="w-3 h-3 inline mr-0.5" /> Upload config
                 </button>
-                <button onClick={openModalTab} disabled={!canCreatePipeline} title={createBlockedReason} className="action-link-muted underline disabled:no-underline disabled:opacity-50 disabled:cursor-not-allowed">
+                <button onClick={() => openModalTab('form')} disabled={!canCreatePipeline} title={createBlockedReason} className="action-link-muted underline disabled:no-underline disabled:opacity-50 disabled:cursor-not-allowed">
                   <Wand2 className="w-3 h-3 inline mr-0.5" /> Create manually
                 </button>
                 <Link href="/dashboard/templates" className="action-link-muted underline">
@@ -477,6 +482,9 @@ export default function DashboardPage() {
         createdPipelineId={createdPipelineId}
         canPublish={can('pipelines:publish')}
         initialGitUrl={modalGitUrl}
+        initialTab={modalTab}
+        // A deploy that finished changes what this page shows (pipelines, runs).
+        onDeployed={() => { invalidate.pipelines(); fetchData(); }}
       />
       )}
     </DashboardLayout>

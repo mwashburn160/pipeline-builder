@@ -166,6 +166,10 @@
         "types": "./lib/types/pipeline-naming.d.ts",
         "default": "./lib/types/pipeline-naming.js"
       },
+      "./pipeline-source": {
+        "types": "./lib/types/pipeline-source.d.ts",
+        "default": "./lib/types/pipeline-source.js"
+      },
       "./s3": {
         "types": "./lib/services/s3-client.d.ts",
         "default": "./lib/services/s3-client.js"
@@ -220,6 +224,9 @@
       ],
       "pipeline-naming": [
         "lib/types/pipeline-naming.d.ts"
+      ],
+      "pipeline-source": [
+        "lib/types/pipeline-source.d.ts"
       ]
     }
   },
@@ -388,6 +395,10 @@
     "./pipeline-naming": {
       "types": "./lib/types/pipeline-naming.d.ts",
       "default": "./lib/types/pipeline-naming.js"
+    },
+    "./pipeline-source": {
+      "types": "./lib/types/pipeline-source.d.ts",
+      "default": "./lib/types/pipeline-source.js"
     },
     "./testing": {
       "types": "./lib/testing/index.d.ts",

@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import {
   cdkBootstrapCommand, MIN_CDK_BOOTSTRAP_VERSION, registryPullCredentialCommand, type EnableDeployLinkDto,
@@ -20,13 +20,38 @@ import { usePolling } from '@/hooks/usePolling';
 export const ENABLE_DEPLOY_RECHECK_MS = 30_000;
 
 /**
+ * How long a panel keeps re-reading before it stops and offers "Check now": a
+ * stack update that has not reported deploys in 30 minutes failed or was never
+ * made, and polling forever kept a forgotten tab reading every 30 s.
+ */
+export const ENABLE_DEPLOY_RECHECK_LIMIT_MS = 30 * 60_000;
+
+/**
  * Re-read `refetch` every {@link ENABLE_DEPLOY_RECHECK_MS} while `waiting`
  * (someone opened the console to turn deploys on and the runner has not
- * reported them yet). The caller stops it by passing `waiting: false` once the
- * runner lists `deploy:1`.
+ * reported them yet), for at most {@link ENABLE_DEPLOY_RECHECK_LIMIT_MS}. The
+ * caller stops it by passing `waiting: false` once the runner lists `deploy:1`.
+ * `stopped` is true once the wait timed out; `checkNow` reads at once and
+ * starts another wait.
  */
-export function useRecheckWhileEnabling(waiting: boolean, refetch: () => unknown): void {
-  usePolling(refetch, ENABLE_DEPLOY_RECHECK_MS, { enabled: waiting, immediate: false });
+export function useRecheckWhileEnabling(waiting: boolean, refetch: () => unknown): { stopped: boolean; checkNow: () => void } {
+  // Each wait is a round; `stoppedRound` is the round that timed out.
+  const [round, setRound] = useState(0);
+  const [stoppedRound, setStoppedRound] = useState<number | null>(null);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setStoppedRound(round), ENABLE_DEPLOY_RECHECK_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, round]);
+  const stopped = waiting && stoppedRound === round;
+  usePolling(refetch, ENABLE_DEPLOY_RECHECK_MS, { enabled: waiting && !stopped, immediate: false });
+  return {
+    stopped,
+    checkNow: () => {
+      void refetch();
+      setRound((r) => r + 1);
+    },
+  };
 }
 
 /**
@@ -39,11 +64,15 @@ export function useRecheckWhileEnabling(waiting: boolean, refetch: () => unknown
  * a console that does not prefill them. `onOpened` starts the caller's
  * re-read (the runner reports `deploy:1` on its next health ping).
  */
-export function EnableDeploysInAws({ runnerLabel, link, waiting, onOpened, className = '' }: {
+export function EnableDeploysInAws({ runnerLabel, link, waiting, stopped = false, onCheckNow, onOpened, className = '' }: {
   runnerLabel: string;
   link: EnableDeployLinkDto;
   /** The console was opened and the runner has not reported deploys yet. */
   waiting: boolean;
+  /** The wait timed out ({@link ENABLE_DEPLOY_RECHECK_LIMIT_MS}): the re-reads stopped. */
+  stopped?: boolean;
+  /** Read again now (and wait again) — offered once `stopped`. */
+  onCheckNow?: () => void;
   onOpened: () => void;
   className?: string;
 }) {
@@ -86,9 +115,15 @@ export function EnableDeploysInAws({ runnerLabel, link, waiting, onOpened, class
             </ul>
           </li>
         </ol>
-        {waiting && (
+        {waiting && !stopped && (
           <p className="text-fg-muted" role="status" data-testid="enable-deploy-waiting">
             Waiting for {runnerLabel} to report deploys enabled: it does on its next health check, about a minute after the stack update finishes.
+          </p>
+        )}
+        {waiting && stopped && (
+          <p className="text-fg-muted" role="status" data-testid="enable-deploy-stopped">
+            Stopped checking after 30 minutes: {runnerLabel} has not reported deploys enabled. Check the stack update finished in CloudFormation, then{' '}
+            <button type="button" className="action-link" onClick={onCheckNow}>Check now</button>.
           </p>
         )}
       </div>

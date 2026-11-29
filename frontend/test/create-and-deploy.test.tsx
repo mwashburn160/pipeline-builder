@@ -31,6 +31,8 @@ jest.mock('@/components/pipeline/PromptGenerateTab', () => {
   const { forwardRef } = jest.requireActual<typeof import('react')>('react');
   return { __esModule: true, default: forwardRef(() => <div>prompt-tab</div>) };
 });
+// An MFA-grade session: below it "Deploy with" offers no runner (deploy-with-field.test.tsx).
+jest.mock('@/hooks/useSessionAssurance', () => ({ __esModule: true, useSessionAssurance: () => 2 }));
 const panelProps: Array<Record<string, unknown>> = [];
 jest.mock('@/components/pipeline/DeployPipelinePanel', () => ({
   __esModule: true,

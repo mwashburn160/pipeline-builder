@@ -1,17 +1,13 @@
 import { useState, useRef, useEffect, useEffectEvent } from 'react';
-import { Plus, ChevronLeft, ChevronRight, Rocket, ShieldCheck } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Rocket } from 'lucide-react';
 import { useFeatureGate } from '@/hooks/useFeatureGate';
 import { FeatureLock } from '@/components/ui/FeatureLock';
 import type { BuilderProps, Visibility } from '@/types';
-import type { ComplianceCheckResult } from '@/types/compliance';
-import { ruleSeverityLabel } from '@/lib/compliance-styles';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { VisibilitySelect, visibilityHint } from '@/components/ui/VisibilitySelect';
 import { TabBar, type TabBarItem } from '@/components/ui/TabBar';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { SuccessAlert } from '@/components/ui/SuccessAlert';
-import api from '@/lib/api';
 import { LoadingSpinner } from '@/components/ui/Loading';
 import { Modal } from '@/components/ui/Modal';
 import GitUrlTab, { GitUrlTabRef } from './GitUrlTab';
@@ -25,6 +21,11 @@ import { DeployWithField, type DeployWithChoice, type PipelineDraftName } from '
 import { useBuilderWizard } from '@/hooks/useBuilderWizard';
 import { useIsDirty } from '@/hooks/useIsDirty';
 import { useMutation } from '@/hooks/useMutation';
+import { usePipelineCheck, type CheckDraft } from '@/hooks/usePipelineCheck';
+import { checkBlocksCreate, PipelineCheckPanel } from './PipelineCheckPanel';
+
+/** The four create modes (tabs). */
+export type CreatePipelineTab = 'ai' | 'prompt' | 'upload' | 'form';
 
 /** Props for {@link CreatePipelineModal}. */
 interface CreatePipelineModalProps {
@@ -52,6 +53,10 @@ interface CreatePipelineModalProps {
    * review's "Deploy with" chose.
    */
   createdPipelineId?: string | null;
+  /** The tab it opens on (default: Git URL) — the dashboard's "Upload config" / "Create manually". */
+  initialTab?: CreatePipelineTab;
+  /** The created pipeline's deploy reached `deployed` (the opener refreshes its list). */
+  onDeployed?: () => void;
 }
 
 /**
@@ -71,9 +76,16 @@ interface CreatePipelineModalProps {
  */
 export default function CreatePipelineModal({
   isOpen, onClose, onSubmit,
-  createLoading, createError, createSuccess, canPublish, initialGitUrl, createdPipelineId,
+  createLoading, createError, createSuccess, canPublish, initialGitUrl, createdPipelineId, initialTab = 'ai', onDeployed,
 }: CreatePipelineModalProps) {
-  const [activeTab, setActiveTab] = useState<'upload' | 'form' | 'ai' | 'prompt'>('ai');
+  const [activeTab, setActiveTabState] = useState<CreatePipelineTab>(initialTab);
+  // Tabs mount on their first visit and then stay mounted (hidden), so a
+  // draft survives a switch away and back; an unvisited tab costs nothing.
+  const [visited, setVisited] = useState<ReadonlySet<CreatePipelineTab>>(() => new Set([initialTab]));
+  const setActiveTab = (tab: CreatePipelineTab) => {
+    setActiveTabState(tab);
+    setVisited((prev) => (prev.has(tab) ? prev : new Set([...prev, tab])));
+  };
   // AI generation is a paid feature. The two AI tabs (Git URL, From prompt) hit a
   // server-side `requireFeature('ai_generation')` gate — pre-gate them with an
   // upsell so an unentitled org sees why, instead of a 403 dead-end on submit.
@@ -83,25 +95,39 @@ export default function CreatePipelineModal({
   // a team asset); `private` stays an explicit opt-in personal draft.
   const [visibility, setVisibility] = useState<Visibility>('org');
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [complianceResult, setComplianceResult] = useState<ComplianceCheckResult | null>(null);
-  const [complianceLoading, setComplianceLoading] = useState(false);
+  // Each tab's current draft (what the Check validates) and whether it holds unsaved work.
+  const [checkDrafts, setCheckDrafts] = useState<Partial<Record<CreatePipelineTab, CheckDraft | null>>>({});
+  const [tabDirty, setTabDirty] = useState<Partial<Record<CreatePipelineTab, boolean>>>({});
+  const reportCheckDraft = (tab: CreatePipelineTab) => (d: CheckDraft | null) => setCheckDrafts((prev) => ({ ...prev, [tab]: d }));
+  // The Git URL draft's provider, and the one the last create was made from
+  // (the deploy step's DORA hint: a CodeConnections source does not name it).
+  const [gitProvider, setGitProvider] = useState<string | null>(null);
+  const [createdProvider, setCreatedProvider] = useState<string | null>(null);
+  // Edit JSON's draft, handed to the Upload tab once it is mounted.
+  const [pendingJson, setPendingJson] = useState<string | null>(null);
+  useEffect(() => {
+    if (pendingJson === null || !uploadRef.current) return;
+    uploadRef.current.loadJson(pendingJson);
+    setPendingJson(null);
+    // `visited`: the Upload tab mounts (and attaches its ref) on its first visit.
+  }, [pendingJson, visited]);
+  const reportDirty = (tab: CreatePipelineTab) => (dirty: boolean) => setTabDirty((prev) => (prev[tab] === dirty ? prev : { ...prev, [tab]: dirty }));
 
   const uploadRef = useRef<UploadConfigTabRef>(null);
   const formRef = useRef<FormBuilderTabRef>(null);
   const { currentStep, setCurrentStep, next: handleNext, prev: handlePrevious, reset: resetWizard, scrollRef, preview } = useBuilderWizard(formRef);
   // The builder owns the bulk of the form, so it reports its own edits; the
   // fields this modal owns are compared here. Together they gate the discard prompt.
-  const [formDirty, setFormDirty] = useState(false);
   const ownFieldsDirty = useIsDirty({ visibility });
   const aiRef = useRef<GitUrlTabRef>(null);
   const promptRef = useRef<PromptGenerateTabRef>(null);
   // "Deploy with": each tab's draft name, the runner it resolved to, and what the last submit asked for.
-  const [drafts, setDrafts] = useState<Partial<Record<'upload' | 'form' | 'ai' | 'prompt', PipelineDraftName | null>>>({});
+  const [drafts, setDrafts] = useState<Partial<Record<CreatePipelineTab, PipelineDraftName | null>>>({});
   const [deployChoice, setDeployChoice] = useState<DeployWithChoice | null>(null);
   const [deployIntent, setDeployIntent] = useState<DeployWithChoice | null>(null);
   // Which button started the in-flight submit (its spinner), while `submitM` is pending.
   const [submitIntent, setSubmitIntent] = useState<'create' | 'deploy' | null>(null);
-  const reportDraft = (tab: 'upload' | 'form' | 'ai' | 'prompt') => (d: PipelineDraftName | null) => setDrafts((prev) => (prev[tab] === d ? prev : { ...prev, [tab]: d }));
+  const reportDraft = (tab: CreatePipelineTab) => (d: PipelineDraftName | null) => setDrafts((prev) => (prev[tab] === d ? prev : { ...prev, [tab]: d }));
 
   // Reset wizard/preview/compliance state whenever the modal (re)opens. The
   // component is rendered unconditionally and only gated by `if (!isOpen)`, so
@@ -109,14 +135,32 @@ export default function CreatePipelineModal({
   // compliance state while the child tabs remount empty (stepper desync).
   useEffect(() => {
     if (isOpen) {
-      setActiveTab('ai');
+      setActiveTabState(initialTab);
+      setVisited(new Set([initialTab]));
       setVisibility('org');
       resetWizard();
       setPreviewError(null);
-      setComplianceResult(null);
       setDeployIntent(null);
     }
-  }, [isOpen, resetWizard]);
+  }, [isOpen, resetWizard, initialTab]);
+
+  // The automatic Check: the active tab's draft (the wizard's on its last step),
+  // as the create would send it.
+  const isLastWizardStep = currentStep === WIZARD_STEPS.length - 1;
+  const checkDraft = activeTab === 'form' && !isLastWizardStep ? null : (checkDrafts[activeTab] ?? null);
+  const check = usePipelineCheck(checkDraft ? {
+    project: checkDraft.props.project ?? '',
+    props: checkDraft.props as unknown as Record<string, unknown>,
+    ...(checkDraft.description ? { description: checkDraft.description } : {}),
+    ...(checkDraft.keywords && checkDraft.keywords.length > 0 ? { keywords: checkDraft.keywords } : {}),
+    visibility,
+  } : null);
+  // A refused create (e.g. the slot was taken meanwhile): check again, so the
+  // review shows why with what to do.
+  const recheckAfterRefusal = useEffectEvent(() => check.recheck());
+  useEffect(() => {
+    if (createError) recheckAfterRefusal();
+  }, [createError]);
 
   // A create that succeeded from an AI tab ACCEPTED that tab's draft (the AI
   // usage report's acceptance rate). Read on the success transition only.
@@ -135,6 +179,7 @@ export default function CreatePipelineModal({
     fn: async (intent: 'create' | 'deploy', choice: DeployWithChoice | null, create: () => Promise<void>) => {
       setDeployIntent(choice);
       setSubmitIntent(intent);
+      setCreatedProvider(activeTab === 'ai' ? gitProvider : null);
       try {
         await create();
       } finally {
@@ -216,44 +261,22 @@ export default function CreatePipelineModal({
     await onSubmit(props, visibility, desc || undefined, keywordsArray.length > 0 ? keywordsArray : undefined);
   };
 
-  const handleComplianceCheck = async () => {
-    setComplianceLoading(true);
-    setComplianceResult(null);
-    try {
-      const props = await resolveProps();
-      if (!props) return;
-      const res = await api.dryRunPipelineCompliance(props);
-      if (res.success && res.data) {
-        setComplianceResult(res.data);
-      } else {
-        // Synthesize a failure ComplianceCheckResult from the envelope so the
-        // user sees the same display path as a real violation. Falls back
-        // through error/message and finally a generic copy.
-        const envelope = res as { error?: string; message?: string };
-        const message = envelope.error ?? envelope.message ?? 'Compliance check failed';
-        setComplianceResult({
-          passed: false, blocked: false, rulesEvaluated: 0, rulesSkipped: 0,
-          violations: [{ ruleId: 'error', ruleName: 'Compliance check', field: '', operator: '', expectedValue: '', actualValue: '', severity: 'error', message }],
-          warnings: [], exemptionsApplied: [],
-        });
-      }
-    } catch {
-      setComplianceResult({
-        passed: false, blocked: false, rulesEvaluated: 0, rulesSkipped: 0,
-        violations: [{ ruleId: 'error', ruleName: 'Compliance check', field: '', operator: '', expectedValue: '', actualValue: '', severity: 'error', message: 'Failed to run compliance check' }],
-        warnings: [], exemptionsApplied: [],
-      });
-    } finally {
-      setComplianceLoading(false);
-    }
+  /** Edit JSON from an AI tab: the draft moves into the Upload tab's editor. */
+  const editJson = (json: string) => {
+    setPendingJson(json);
+    setActiveTab('upload');
   };
 
   // AI tab selected without the entitlement — show the upsell, block submit/preview
   // (they would 403 server-side), and skip the AI tab's generation calls.
   const aiGated = (activeTab === 'ai' || activeTab === 'prompt') && !aiEnabled;
-  const isSubmitDisabled = createLoading || submitM.pending || aiGated;
+  // Create waits while the Check says the create would be refused (a check
+  // still running, or one that could not run, does not hold it: the create
+  // itself re-runs every check).
+  const checkBlocks = !!checkDraft && checkBlocksCreate(check, checkDraft.tabProblems);
+  const isSubmitDisabled = createLoading || submitM.pending || aiGated || checkBlocks;
   const isWizardTab = activeTab === 'form';
-  const isLastStep = currentStep === WIZARD_STEPS.length - 1;
+  const isLastStep = isLastWizardStep;
   // The review is where the deploy target is resolved: every direct-submit tab, the wizard's last step.
   const showDeployWith = !aiGated && (!isWizardTab || isLastStep);
   const draft = drafts[activeTab] ?? null;
@@ -284,7 +307,7 @@ export default function CreatePipelineModal({
       <TabBar
         items={tabItems}
         activeId={activeTab}
-        onSelect={(id) => setActiveTab(id as 'upload' | 'form' | 'ai' | 'prompt')}
+        onSelect={(id) => setActiveTab(id as CreatePipelineTab)}
         className="!mb-0"
       />
     </div>
@@ -292,7 +315,7 @@ export default function CreatePipelineModal({
 
   const jsonPreview = <JsonPreviewPanel preview={preview} />;
 
-  const footer = (
+  const footer = (requestClose: () => void) => (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -302,20 +325,12 @@ export default function CreatePipelineModal({
         >
           Preview JSON
         </Button>
-        <Button
-          variant="secondary"
-          onClick={handleComplianceCheck}
-          disabled={createLoading || complianceLoading || aiGated}
-        >
-          {complianceLoading ? <LoadingSpinner size="sm" className="mr-1" /> : <ShieldCheck className="w-4 h-4 mr-1" />}
-          Preview Compliance
-        </Button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <Button
           variant="secondary"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={createLoading}
         >
           Cancel
@@ -346,7 +361,7 @@ export default function CreatePipelineModal({
             <Button
               onClick={() => { void handleSubmit('deploy'); }}
               disabled={isSubmitDisabled || !deployChoice}
-              title={deployChoice ? `Create it, then deploy it to ${deployChoice.label}` : 'Choose a pipeline runner under "Deploy with" first'}
+              title={checkBlocks ? 'Fix the problems the Check found first' : deployChoice ? `Create it, then deploy it to ${deployChoice.label}` : 'Choose a pipeline runner under "Deploy with" first'}
             >
               {submitIntent === 'deploy' ? <LoadingSpinner size="sm" className="mr-2" /> : <Rocket className="w-4 h-4 mr-2" />}
               Create and deploy
@@ -371,7 +386,7 @@ export default function CreatePipelineModal({
         )}
       >
         <SuccessAlert message={createSuccess} className="mb-4" />
-        <DeployNextStep pipelineId={createdPipelineId} autoStart={deployIntent ?? undefined} />
+        <DeployNextStep pipelineId={createdPipelineId} autoStart={deployIntent ?? undefined} onDeployed={onDeployed} sourceProvider={createdProvider ?? undefined} />
       </Modal>
     );
   }
@@ -386,35 +401,72 @@ export default function CreatePipelineModal({
       subHeader={tabs}
       preFooter={jsonPreview}
       footer={footer}
-      dirty={formDirty || ownFieldsDirty}
+      // Any tab's draft — every tab stays mounted, so a draft on a hidden tab counts.
+      dirty={Object.values(tabDirty).some(Boolean) || ownFieldsDirty}
     >
       <ErrorAlert message={createError ?? submitM.error} className="mb-4" />
       <SuccessAlert message={createSuccess} className="mb-4" />
 
 
-      {aiGated ? (
-        <div className="space-y-2">
-          <FeatureLock flag="ai_generation" />
-          <p className="text-sm text-fg-muted">
-            Or use the <span className="font-medium">Upload</span> or <span className="font-medium">Wizard</span> tabs to build a pipeline without AI.
-          </p>
-        </div>
-      ) : activeTab === 'upload' ? (
-        <UploadConfigTab ref={uploadRef} disabled={createLoading} onDraftChange={reportDraft('upload')} />
-      ) : activeTab === 'ai' ? (
-        <GitUrlTab ref={aiRef} disabled={createLoading} initialUrl={initialGitUrl} autoGenerate={!!initialGitUrl} onDraftChange={reportDraft('ai')} />
-      ) : activeTab === 'prompt' ? (
-        <PromptGenerateTab ref={promptRef} disabled={createLoading} onDraftChange={reportDraft('prompt')} />
-      ) : (
+      {/* Every tab stays mounted (hidden when not active), so a paid AI draft
+          survives a switch to another tab and back. */}
+      {visited.has('ai') && <div hidden={activeTab !== 'ai'}>
+        {aiEnabled ? (
+          <GitUrlTab
+            ref={aiRef}
+            disabled={createLoading}
+            initialUrl={initialGitUrl}
+            autoGenerate={!!initialGitUrl}
+            onDraftChange={reportDraft('ai')}
+            onCheckDraft={reportCheckDraft('ai')}
+            onDirtyChange={reportDirty('ai')}
+            onEditJson={editJson}
+            onGitProviderChange={setGitProvider}
+            check={check}
+          />
+        ) : <AiLocked />}
+      </div>}
+      {visited.has('prompt') && <div hidden={activeTab !== 'prompt'}>
+        {aiEnabled ? (
+          <PromptGenerateTab
+            ref={promptRef}
+            disabled={createLoading}
+            onDraftChange={reportDraft('prompt')}
+            onCheckDraft={reportCheckDraft('prompt')}
+            onDirtyChange={reportDirty('prompt')}
+            onEditJson={editJson}
+            check={check}
+          />
+        ) : <AiLocked />}
+      </div>}
+      {visited.has('upload') && <div hidden={activeTab !== 'upload'}>
+        <UploadConfigTab
+          ref={uploadRef}
+          disabled={createLoading}
+          onDraftChange={reportDraft('upload')}
+          onCheckDraft={reportCheckDraft('upload')}
+          onDirtyChange={reportDirty('upload')}
+        />
+      </div>}
+      {visited.has('form') && <div hidden={activeTab !== 'form'}>
         <FormBuilderTab
           ref={formRef}
-          onDirtyChange={setFormDirty}
+          onDirtyChange={reportDirty('form')}
           onDraftChange={reportDraft('form')}
+          onCheckDraft={reportCheckDraft('form')}
+          checkEnabled={isLastStep}
           disabled={createLoading}
           currentStep={currentStep}
           onStepChange={setCurrentStep}
           accessStatusSlot={accessSlot}
         />
+      </div>}
+
+      {/* The AI tabs show the Check in their review; Upload and the wizard's last step here. */}
+      {(activeTab === 'upload' || (activeTab === 'form' && isLastStep)) && checkDraft && (
+        <div className="mt-4">
+          <PipelineCheckPanel check={check} project={checkDraft.props.project ?? ''} />
+        </div>
       )}
 
       {/* The wizard renders the picker inside its own step; every other create
@@ -430,32 +482,18 @@ export default function CreatePipelineModal({
         </div>
       )}
 
-      {complianceResult && (
-        <div className={`mt-4 rounded-xl border p-4 ${complianceResult.passed ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800' : complianceResult.blocked ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800' : 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800'}`}>
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4" />
-              <span className="text-sm font-medium">Compliance check ({complianceResult.rulesEvaluated} rules evaluated)</span>
-            </div>
-            <button onClick={() => setComplianceResult(null)} className="text-xs text-fg-subtle hover:text-fg">Dismiss</button>
-          </div>
-          {complianceResult.passed && complianceResult.warnings.length === 0 && (
-            <p className="text-sm text-success">All compliance checks passed.</p>
-          )}
-          {complianceResult.violations.map((v, i) => (
-            <div key={`v-${i}`} className="flex items-start gap-2 mt-1">
-              <Badge color="red">{ruleSeverityLabel(v.severity) ?? 'Violation'}</Badge>
-              <span className="text-sm text-fg-muted">{v.message}</span>
-            </div>
-          ))}
-          {complianceResult.warnings.map((w, i) => (
-            <div key={`w-${i}`} className="flex items-start gap-2 mt-1">
-              <Badge color="yellow">Warn</Badge>
-              <span className="text-sm text-fg-muted">{w.message}</span>
-            </div>
-          ))}
-        </div>
-      )}
     </Modal>
+  );
+}
+
+/** The AI tabs without the `ai_generation` entitlement: the upsell, and the tabs that need no AI. */
+function AiLocked() {
+  return (
+    <div className="space-y-2">
+      <FeatureLock flag="ai_generation" />
+      <p className="text-sm text-fg-muted">
+        Or use the <span className="font-medium">Upload</span> or <span className="font-medium">Wizard</span> tabs to build a pipeline without AI.
+      </p>
+    </div>
   );
 }

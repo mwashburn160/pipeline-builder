@@ -78,16 +78,38 @@ function secretName(ref: unknown): string | undefined {
   return undefined;
 }
 
+/** The secret id inside a `{{resolve:secretsmanager:<id>:SecretString:…}}` dynamic reference, else undefined. */
+function dynamicReferenceSecret(ref: unknown): string | undefined {
+  if (typeof ref !== 'string') return undefined;
+  const m = /^\{\{resolve:secretsmanager:(.+?):SecretString:/.exec(ref);
+  if (!m) return undefined;
+  // An ARN's secret name carries Secrets Manager's 6-character random suffix.
+  const arn = /:secretsmanager:[^:]*:[^:]*:secret:(.+)$/.exec(m[1]!);
+  return arn ? arn[1]!.replace(/-[A-Za-z0-9]{6}$/, '') : m[1];
+}
+
 /**
- * Every Secrets Manager name the template's CodeBuild projects read: their
- * SECRETS_MANAGER env vars, registry credentials and the PLATFORM_SECRET_NAME
- * the synth reads itself. Only `pipeline-builder/…` names — the platform's
- * naming (the deploy role may describe nothing else). Sorted, de-duplicated.
+ * Every Secrets Manager name the template reads at deploy or run time: the
+ * CodeBuild projects' SECRETS_MANAGER env vars, registry credentials and the
+ * PLATFORM_SECRET_NAME the synth reads itself, and a CodePipeline GitHub source
+ * action's `OAuthToken` (the GitHub token secret the deploy chose for a
+ * token-less GitHub source: the owner's `…/github-token/<owner>`, else the org
+ * default `…/github-token`) — so a missing one is reported before
+ * CloudFormation. Only `pipeline-builder/…` names — the platform's naming (the
+ * deploy role may describe nothing else). Sorted, de-duplicated.
  */
 export function templateSecretNames(template: Record<string, unknown>): string[] {
   const out = new Set<string>();
   const resources = (template.Resources ?? {}) as Record<string, { Type?: string; Properties?: Record<string, any> }>;
   for (const r of Object.values(resources)) {
+    if (r.Type === 'AWS::CodePipeline::Pipeline') {
+      const stages = (r.Properties?.Stages ?? []) as Array<{ Actions?: Array<{ Configuration?: { OAuthToken?: unknown } }> }>;
+      for (const action of stages.flatMap((st) => st.Actions ?? [])) {
+        const n = dynamicReferenceSecret(action.Configuration?.OAuthToken);
+        if (n?.startsWith('pipeline-builder/')) out.add(n);
+      }
+      continue;
+    }
     if (r.Type !== 'AWS::CodeBuild::Project') continue;
     const env = r.Properties?.Environment as { RegistryCredential?: { Credential?: unknown }; EnvironmentVariables?: Array<{ Name?: string; Type?: string; Value?: unknown }> } | undefined;
     const add = (ref: unknown) => { const n = secretName(ref); if (n?.startsWith('pipeline-builder/')) out.add(n); };

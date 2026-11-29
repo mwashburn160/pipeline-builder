@@ -284,7 +284,7 @@ describe('PromptGenerateTab — a draft without a project', () => {
     fireEvent.change(await screen.findByLabelText('Describe your pipeline'), { target: { value: 'a node pipeline' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /Generate from prompt/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /Generate from prompt/ }));
-    await screen.findByText('Ready to submit');
+    await screen.findByRole('button', { name: 'Edit JSON' });
     let got: unknown = 'unset';
     await act(async () => { got = await ref.current!.getProps(); });
     expect(got).toBeNull();

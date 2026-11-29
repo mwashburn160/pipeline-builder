@@ -35,15 +35,15 @@ GitHub (acmecorp/my-web-app)
 
 ### GitHub Personal Access Token
 
-CDK's `CodePipelineSource.gitHub()` requires a GitHub PAT stored in AWS Secrets Manager. Create the secret:
+A GitHub source without an explicit `token` reads your org's GitHub PAT from the Secrets Manager secret `pipeline-builder/<orgId>/github-token` (the same secret DORA lead time reads). Store it once per account/region:
 
 ```bash
-aws secretsmanager create-secret --name github-token --secret-string "ghp_YOUR_TOKEN_HERE"
+gh auth token | pipeline-manager infra store-github-token --region <your-region>
 ```
 
-The GitHub PAT needs these scopes: **repo** and **admin:repo_hook**.
+The command resolves your org id, checks the token with GitHub (it names missing scopes) and never echoes it. The GitHub PAT needs these scopes: **repo** and **admin:repo_hook**. A synth without an org id refuses a token-less GitHub source — there is no bare `github-token` fallback.
 
-CDK automatically looks for a secret named `github-token` when no explicit token is provided.
+**Per-owner tokens.** A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: `pipeline-manager infra store-github-token --region <region> --owner <github-owner>` writes `pipeline-builder/<orgId>/github-token/<owner>` (owner lowercased). A token-less GitHub source and DORA lead time use the repository owner's secret when it exists, else the org default `pipeline-builder/<orgId>/github-token`. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy.
 
 ## Usage
 

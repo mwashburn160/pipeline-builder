@@ -9,6 +9,8 @@ import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import { routesViaAskAgent } from '@/lib/ai-constants';
 import { streamAgentDraft } from '@/lib/ask-agent-draft';
+import { browseUrl } from '@/lib/pipeline-source-draft';
+import { refineStream } from '@/lib/refine-draft';
 import { formatJSON } from '@/lib/constants';
 import { useUnmountedRef } from '../useUnmountedRef';
 import type { AIServedByInfo, AIUsageInfo } from '@/components/ui/AIServedBy';
@@ -26,6 +28,14 @@ export interface RepoAnalysisData {
   hasDockerfile: boolean;
   hasCdkJson: boolean;
   description: string;
+  /** The branch the analysis read (and the generated source tracks). */
+  branch: string;
+  /** The directory it read ('' = the repository root). */
+  subdirectory: string;
+  /** False for a host that is not inspected (self-hosted): generated from the URL alone. */
+  inspected: boolean;
+  /** The build / CI files whose contents the generator was given (paths only). */
+  filesRead: string[];
 }
 
 /**
@@ -54,7 +64,24 @@ export interface UseRepoAnalysisOptions {
   initialUrl?: string;
   /** If true, auto-starts generation once providers have loaded. */
   autoGenerate?: boolean;
+  /**
+   * Whether an automatic start may happen now: false until the AI quota has
+   * been read, and while it is used up — an automatic generation must never
+   * be what spends (or is refused for) the last AI call.
+   */
+  autoGenerateAllowed?: boolean;
 }
+
+/** What the review chose for the generated source, re-sent on a regeneration. */
+export interface RepoTargetChoice {
+  branch: string;
+  subdirectory: string;
+  runOnPush: boolean;
+  connectionArn: string;
+}
+
+/** Error code the from-URL stream answers a private or missing repository with. */
+const REPOSITORY_NOT_ACCESSIBLE = 'REPOSITORY_NOT_ACCESSIBLE';
 
 /**
  * Everything behind "generate a pipeline from a Git URL": the form inputs, the
@@ -64,7 +91,7 @@ export interface UseRepoAnalysisOptions {
  * This was thirteen `useState`s inline in `GitUrlTab`, which made the component
  * a 571-line mix of a long-running async protocol and its own markup.
  */
-export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOptions) {
+export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed = true }: UseRepoAnalysisOptions) {
   const [gitUrl, setGitUrl] = useState(initialUrl || '');
   const [repoToken, setRepoToken] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
@@ -78,11 +105,17 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
   const [pluginStatus, setPluginStatus] = useState<PluginCreationStatus | null>(null);
   const [served, setServed] = useState<{ servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string } | null>(null);
   const [projectOverride, setProjectOverride] = useState('');
+  const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
+  // The provider said 401/403/404: the token field is opened and says why.
+  const [repoNotAccessible, setRepoNotAccessible] = useState(false);
+  // The review's choices for the source (patched client-side; re-sent on a regeneration).
+  const [target, setTarget] = useState<RepoTargetChoice>({ branch: '', subdirectory: '', runOnPush: true, connectionArn: '' });
+  const updateTarget = useCallback((patch: Partial<RepoTargetChoice>) => setTarget((t) => ({ ...t, ...patch })), []);
 
   // The Git URL form checks the Ask agent's model is answering before making it
   // the default; when it is not, the local provider is selected instead.
   const ai = useAIProviders(() => api.getAIProviders(), { askAgent: true });
-  const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, generate } = useAiStreamGeneration();
+  const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, generate } = useAiStreamGeneration();
 
   // Set on unmount (e.g. the create modal closes or the user switches tab
   // mid-generation) so the async SSE loop stops consuming events + stops
@@ -100,7 +133,12 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
     setAnalysis(null);
   }, [setError]);
 
-  const runGenerate = useCallback(async () => {
+  /**
+   * Analyze + generate. `choice` (a "Regenerate with these" from the review)
+   * names the branch / directory to read and the trigger / connection the
+   * source gets; without it the URL's own branch and directory are read.
+   */
+  const runGenerate = useCallback(async (choice?: RepoTargetChoice) => {
     if (!gitUrl.trim()) {
       setError('Please enter a Git repository URL.');
       return;
@@ -121,17 +159,28 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
     setPluginStatus(null);
     setServed(null);
     setProjectOverride('');
+    setValidationWarnings([]);
+    setRepoNotAccessible(false);
+    if (!choice) setTarget((t) => ({ ...t, branch: '', subdirectory: '' }));
 
     const keyToUse = ai.customApiKey.trim() || undefined;
     const tokenToUse = repoToken.trim() || undefined;
+    const arn = choice?.connectionArn.trim() || undefined;
 
-    await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string }>({
+    await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string; validationWarnings?: string[] }>({
       // Via the Ask agent the repo is analyzed by its propose_pipeline_from_repo
       // tool (the adapter re-emits the analysis as `analyzed`); it drafts only.
+      // Its tool forwards only the URL, so a chosen branch / directory rides in
+      // the browse URL the pipeline service parses back out.
       // Neither path creates plugins: the direct one PROPOSES the missing ones.
       stream: routesViaAskAgent(ai.selectedProvider)
-        ? streamAgentDraft('pipeline-from-repo', gitUrl.trim(), ai.selectedModel, { repoToken: tokenToUse })
-        : api.streamPipelineFromUrl(gitUrl.trim(), ai.selectedProvider, ai.selectedModel, keyToUse, tokenToUse),
+        ? streamAgentDraft('pipeline-from-repo', choice ? browseUrl(gitUrl, choice.branch, choice.subdirectory) : gitUrl.trim(), ai.selectedModel, { repoToken: tokenToUse })
+        : api.streamPipelineFromUrl(gitUrl.trim(), ai.selectedProvider, ai.selectedModel, {
+          apiKey: keyToUse,
+          repoToken: tokenToUse,
+          ...(choice ? { branch: choice.branch.trim() || undefined, subdirectory: choice.subdirectory.trim(), runOnPush: choice.runOnPush } : {}),
+          ...(arn ? { connectionArn: arn } : {}),
+        }),
       cancelledRef,
       onPartial: (data) => {
         const d = data as Record<string, unknown>;
@@ -143,8 +192,12 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
         setGeneratedDescription(data.description || '');
         setGeneratedKeywords(Array.isArray(data.keywords) ? data.keywords.join(', ') : '');
         setProjectOverride(data.props.project || '');
+        setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
         // The draft id rides with the served info: the tab reports the draft's outcome under it.
         setServed({ servedBy: data.servedBy, usage: data.usage, ...(data.draftId ? { draftId: data.draftId } : {}) });
+      },
+      onError: (event) => {
+        if (event.code === REPOSITORY_NOT_ACCESSIBLE) setRepoNotAccessible(true);
       },
       onEvent: (event) => {
         switch (event.type) {
@@ -154,7 +207,10 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
           case 'analyzed':
             setAnalyzing(false);
             if (event.data) {
-              setAnalysis(event.data as RepoAnalysisData);
+              const a = event.data as RepoAnalysisData;
+              setAnalysis(a);
+              // The review starts from what was analyzed.
+              setTarget((t) => ({ ...t, branch: a.branch ?? a.defaultBranch ?? '', subdirectory: a.subdirectory ?? '' }));
             }
             break;
           case 'checking-plugins':
@@ -169,6 +225,28 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
       onSettled: () => setAnalyzing(false),
     });
   }, [gitUrl, repoToken, ai.selectedProvider, ai.selectedModel, ai.customApiKey, generate, setError, setPreviewJson, cancelledRef]);
+
+  /**
+   * Refine the draft: the instruction plus the current draft as
+   * `previousConfig` (see `refineStream`). The review's source choices are
+   * kept — they are re-applied to whatever comes back.
+   */
+  const refine = useCallback(async (instruction: string, current: BuilderProps) => {
+    if (!instruction.trim() || !ai.selectedProvider || !ai.selectedModel) return;
+    await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; validationWarnings?: string[] }>({
+      stream: refineStream(ai, instruction.trim(), current),
+      cancelledRef,
+      onDone: (data) => {
+        setGeneratedProps(data.props);
+        setPreviewJson(formatJSON(data.props));
+        if (data.description) setGeneratedDescription(data.description);
+        if (Array.isArray(data.keywords)) setGeneratedKeywords(data.keywords.join(', '));
+        if (data.props.project) setProjectOverride(data.props.project);
+        setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
+        setServed({ servedBy: data.servedBy, usage: data.usage });
+      },
+    });
+  }, [ai, generate, cancelledRef, setPreviewJson]);
 
   /**
    * Create the placeholder plugins the user confirmed — only those names, and
@@ -207,12 +285,13 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
       ai.selectedProvider &&
       ai.selectedModel &&
       !ai.loading &&
+      autoGenerateAllowed &&
       !autoGenAttemptedRef.current
     ) {
       autoGenAttemptedRef.current = true;
       void runGenerate();
     }
-  }, [autoGenerate, initialUrl, ai.loading, ai.selectedProvider, ai.selectedModel, runGenerate]);
+  }, [autoGenerate, autoGenerateAllowed, initialUrl, ai.loading, ai.selectedProvider, ai.selectedModel, runGenerate]);
 
   return {
     gitUrl, setGitUrl: changeGitUrl,
@@ -237,6 +316,11 @@ export function useRepoAnalysis({ initialUrl, autoGenerate }: UseRepoAnalysisOpt
     error,
     setError,
     previewJson, setPreviewJson,
+    incomplete,
+    validationWarnings,
+    repoNotAccessible,
+    target, updateTarget,
     generate: runGenerate,
+    refine,
   };
 }

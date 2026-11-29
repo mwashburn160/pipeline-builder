@@ -35,6 +35,32 @@ export interface ParsedGitUrl {
   repo: string;
   /** Detected Git hosting provider. */
   provider: GitProvider;
+  /**
+   * The ref a browse URL named (`/tree/<ref>/…`, GitLab `/-/tree/<ref>/…`,
+   * Bitbucket `/src/<ref>/…`) — its FIRST path segment, so a branch with a `/`
+   * needs the explicit `branch` field. Undefined for a plain repository URL.
+   */
+  ref?: string;
+  /** The directory a browse URL pointed into (after the ref), '' when none. */
+  subpath?: string;
+}
+
+/** Which branch and directory of a repository an analysis reads. */
+export interface AnalysisTarget {
+  /** The access token for a private repository (never logged). */
+  token?: string;
+  /** The branch to read; when absent, the URL's ref, else the default branch. */
+  branch?: string;
+  /** The directory to analyze ('' = the root); when absent, the URL's subpath. */
+  subdirectory?: string;
+}
+
+/** A file whose (bounded, summarized) contents were read for the prompt. */
+export interface RepoFile {
+  /** Repository-relative path (e.g. `services/api/package.json`). */
+  path: string;
+  /** The summarized, capped contents — repository-owner text: untrusted DATA. */
+  content: string;
 }
 
 /** Aggregated repository analysis result. */
@@ -49,13 +75,21 @@ export interface RepoAnalysis {
   provider: GitProvider;
   /** Default branch name (e.g. "main", "master"). */
   defaultBranch: string;
+  /** The branch the analysis read (and the generated source tracks). */
+  branch: string;
+  /** The directory the analysis read ('' = the repository root). */
+  subdirectory: string;
+  /** False when the host is not a supported provider: answered from the URL alone. */
+  inspected: boolean;
+  /** The CI/build files whose contents were read, summarized and capped. */
+  files: RepoFile[];
   /** Repository description. */
   description: string;
   /** Repository topics/tags. */
   topics: string[];
   /** Languages detected (e.g. { "TypeScript": 60, "JavaScript": 30 }). */
   languages: Record<string, number>;
-  /** Notable files found in the repository root. */
+  /** Notable entries of the analyzed directory (the subdirectory, else the root). */
   detectedFiles: string[];
   /** Inferred project type (e.g. "nodejs", "python", "go"). */
   projectType: string;
@@ -194,10 +228,14 @@ export function buildAnalysis(
   parsed: ParsedGitUrl,
   raw: {
     defaultBranch: string;
+    branch: string;
+    subdirectory: string;
     description: string;
     topics: string[];
     languages: Record<string, number>;
     detectedFiles: string[];
+    files: RepoFile[];
+    inspected?: boolean;
   },
 ): RepoAnalysis {
   return {
@@ -206,6 +244,10 @@ export function buildAnalysis(
     host: parsed.host,
     provider: parsed.provider,
     defaultBranch: raw.defaultBranch,
+    branch: raw.branch,
+    subdirectory: raw.subdirectory,
+    inspected: raw.inspected ?? true,
+    files: raw.files,
     description: raw.description,
     topics: raw.topics,
     languages: raw.languages,
@@ -216,4 +258,74 @@ export function buildAnalysis(
     packageManager: inferPackageManager(raw.detectedFiles),
     frameworks: inferFrameworks(raw.detectedFiles),
   };
+}
+
+// Errors
+
+/**
+ * The provider answered 401 / 403 / 404 for the repository itself: it is
+ * private (no token, or one that cannot read it) or does not exist — the two
+ * are indistinguishable by design on every provider. The routes answer it as
+ * REPOSITORY_NOT_ACCESSIBLE so the console can open the token field.
+ */
+export class RepositoryNotAccessibleError extends Error {
+  constructor(readonly withToken: boolean) {
+    super(withToken
+      ? 'The repository wasn\'t found, or the access token can\'t read it — check the URL and the token\'s access.'
+      : 'This repository is private or doesn\'t exist — add an access token and Generate again.');
+    this.name = 'RepositoryNotAccessibleError';
+  }
+}
+
+/** Throw for a failed repository-metadata read: {@link RepositoryNotAccessibleError} for 401/403/404. */
+export function assertRepoReadable(res: { ok: boolean; status: number; statusText: string }, providerName: string, token: string | undefined): void {
+  if (res.ok) return;
+  if (res.status === 401 || res.status === 403 || res.status === 404) throw new RepositoryNotAccessibleError(!!token);
+  throw new Error(`${providerName} API error: ${res.status} ${res.statusText}`);
+}
+
+/** The branch and directory an analysis reads: explicit target, else the URL's, else the default branch / root. */
+export function resolveTarget(parsed: ParsedGitUrl, target: AnalysisTarget, defaultBranch: string): { branch: string; subdirectory: string } {
+  return {
+    branch: target.branch || parsed.ref || defaultBranch,
+    subdirectory: target.subdirectory ?? parsed.subpath ?? '',
+  };
+}
+
+// Generated source
+
+/** What the from-URL generation's source tracks (the review's Branch / Run on push / Source connection). */
+export interface RepositorySourceChoice {
+  /** `owner/repo` (a GitLab group path kept whole). */
+  repo: string;
+  branch: string;
+  /** Start a run on every push (CodeConnections trigger on push) — default true. */
+  runOnPush: boolean;
+  /** A validated CodeConnections ARN, when the caller already chose one. */
+  connectionArn?: string;
+}
+
+/**
+ * Set a generated config's `synth.source` to the repository's CodeConnections
+ * source — for EVERY provider, whatever the model wrote. A `github` source would
+ * need the org's `pipeline-builder/<orgId>/github-token` secret stored in the
+ * deploy account first (`pipeline-manager infra store-github-token`), and the model has no
+ * way to know the connection; the review step supplies the connection, and the
+ * pipeline service refuses a codestar source without one (PIPELINE_SOURCE_INVALID).
+ * Mutates `props`.
+ */
+export function applyRepositorySource(props: Record<string, unknown>, choice: RepositorySourceChoice): void {
+  const synth = (props.synth && typeof props.synth === 'object' && !Array.isArray(props.synth))
+    ? props.synth as Record<string, unknown>
+    : {};
+  synth.source = {
+    type: 'codestar',
+    options: {
+      repo: choice.repo,
+      branch: choice.branch,
+      trigger: choice.runOnPush ? 'AUTO' : 'NONE',
+      ...(choice.connectionArn ? { connectionArn: choice.connectionArn } : {}),
+    },
+  };
+  props.synth = synth;
 }

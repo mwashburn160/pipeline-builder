@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { FormBuilderState } from './form-types';
+import { CONNECTION_ARN_MESSAGE, isConnectionArn } from '@pipeline-builder/api-core/pipeline-source';
 import { pipelineNameFieldError, projectFieldError } from '@/lib/pipeline-naming';
 
 /**
@@ -33,6 +34,8 @@ export function validateFormState(state: FormBuilderState): Record<string, strin
     case 'codestar':
       if (!state.synth.codestar.repo.trim()) errors['synth.codestar.repo'] = 'Repository is required';
       if (!state.synth.codestar.connectionArn.trim()) errors['synth.codestar.connectionArn'] = 'Connection ARN is required';
+      // The service's rule (PIPELINE_SOURCE_INVALID); a template's `{{ vars.* }}` is baked at instantiate.
+      else if (!state.synth.codestar.connectionArn.includes('{{') && !isConnectionArn(state.synth.codestar.connectionArn)) errors['synth.codestar.connectionArn'] = CONNECTION_ARN_MESSAGE;
       break;
     case 'codecommit':
       if (!state.synth.codecommit.repositoryName.trim()) errors['synth.codecommit.repositoryName'] = 'Repository name is required';

@@ -18,7 +18,10 @@ import {
   AIGenerateBodySchema,
   AIGenerateFromUrlBodySchema,
   AnalyzeFromUrlBodySchema,
+  ErrorCode,
+  gitBranchProblem,
   requirePermission,
+  subdirectoryProblem,
 } from '@pipeline-builder/api-core';
 import type { QuotaService, SseStream } from '@pipeline-builder/api-core';
 import { createAuthenticatedWithOrgRoute, extendRequestTimeout, withRoute, rateLimitByOrg, withAiCallReservation } from '@pipeline-builder/api-server';
@@ -37,6 +40,7 @@ import {
   type StreamingGenerationResult,
 } from '../services/ai-generation-service.js';
 import { createPlaceholderPlugins, planMissingPlugins } from '../services/auto-plugin-service.js';
+import { applyRepositorySource, RepositoryNotAccessibleError, type AnalysisTarget, type ParsedGitUrl, type RepoAnalysis } from '../services/git-analysis/analysis-core.js';
 import { parseGitUrl, analyzeRepository, buildEnhancedPrompt } from '../services/git-analysis-service.js';
 import { getFilteredPlugins } from '../services/plugin-catalog.js';
 
@@ -55,12 +59,17 @@ const ConfirmPlaceholderPluginsSchema = z.object({
  * The client-facing summary of a repository analysis — what the from-URL routes
  * return (streamed as the `analyzed` event, or inline in the JSON response).
  */
-function summarizeAnalysis(analysis: Awaited<ReturnType<typeof analyzeRepository>>) {
+function summarizeAnalysis(analysis: RepoAnalysis) {
   return {
     owner: analysis.owner,
     repo: analysis.repo,
     provider: analysis.provider,
     defaultBranch: analysis.defaultBranch,
+    branch: analysis.branch,
+    subdirectory: analysis.subdirectory,
+    inspected: analysis.inspected,
+    // Which files' contents the prompt was given — paths only, never the contents.
+    filesRead: analysis.files.map((f) => f.path),
     projectType: analysis.projectType,
     languages: analysis.languages,
     frameworks: analysis.frameworks,
@@ -72,6 +81,44 @@ function summarizeAnalysis(analysis: Awaited<ReturnType<typeof analyzeRepository
 }
 
 type ExpressResponse = import('express').Response;
+
+/**
+ * What a from-URL request analyzes: the body's branch / subdirectory (already
+ * validated by the schema), else the URL's browse ref / directory — checked here
+ * with the same rules, since they come straight from a request-supplied URL and
+ * reach provider API paths and the prompt. A string is the 400 to answer.
+ */
+function analysisTargetOf(parsed: ParsedGitUrl, body: { repoToken?: string; branch?: string; subdirectory?: string }): AnalysisTarget | string {
+  if (body.branch === undefined && parsed.ref !== undefined) {
+    const problem = gitBranchProblem(parsed.ref);
+    if (problem) return `The URL's branch: ${problem}`;
+  }
+  if (body.subdirectory === undefined && parsed.subpath) {
+    const problem = subdirectoryProblem(parsed.subpath);
+    if (problem) return `The URL's directory: ${problem}`;
+  }
+  return {
+    ...(body.repoToken ? { token: body.repoToken } : {}),
+    ...(body.branch !== undefined ? { branch: body.branch } : {}),
+    ...(body.subdirectory !== undefined ? { subdirectory: body.subdirectory } : {}),
+  };
+}
+
+/** The client-facing answer to a failed analysis: REPOSITORY_NOT_ACCESSIBLE for a private / missing repository. */
+function analysisFailure(error: unknown): { message: string; code?: string } {
+  if (error instanceof RepositoryNotAccessibleError) return { message: error.message, code: ErrorCode.REPOSITORY_NOT_ACCESSIBLE };
+  return { message: `Repository analysis failed: ${errorMessage(error)}` };
+}
+
+/** The generated config's source: the analyzed repository's CodeConnections source (see applyRepositorySource). */
+function repositorySourceOf(analysis: RepoAnalysis, body: { runOnPush?: boolean; connectionArn?: string }) {
+  return (props: Record<string, unknown>) => applyRepositorySource(props, {
+    repo: `${analysis.owner}/${analysis.repo}`,
+    branch: analysis.branch,
+    runOnPush: body.runOnPush ?? true,
+    ...(body.connectionArn ? { connectionArn: body.connectionArn } : {}),
+  });
+}
 
 /** Stream partial objects from an AI generation result. */
 async function streamPartials(stream: AsyncIterable<unknown>, sse: SseStream, requestId: string): Promise<void> {
@@ -98,6 +145,7 @@ async function streamGeneration(
   sse: SseStream,
   requestId: string,
   caller: DraftCaller,
+  finalize?: (props: Record<string, unknown>) => void,
 ): Promise<{ completed: false } | { completed: true; props: Record<string, unknown> | null; usage: GenerationUsage }> {
   await streamPartials(result.partialOutputStream, sse, requestId);
   if (sse.aborted()) return { completed: false };
@@ -105,6 +153,7 @@ async function streamGeneration(
   const final = await result.final;
   const usage = await result.usage;
   if (!final) return { completed: true, props: null, usage };
+  finalize?.(final.props);
   const draftId = await issueDraftId(caller);
 
   sse.send({
@@ -165,7 +214,7 @@ function onGenerationError(run: GenerationRun, requestId: string, logMessage: st
 }
 
 /** Plugin selection for a repo-analysis prompt. */
-function pluginsForAnalysis(orgId: string, analysis: Awaited<ReturnType<typeof analyzeRepository>>) {
+function pluginsForAnalysis(orgId: string, analysis: RepoAnalysis) {
   return getFilteredPlugins(orgId, {
     languages: Object.keys(analysis.languages),
     frameworks: analysis.frameworks,
@@ -342,12 +391,14 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
       if (!validation.ok) {
         return sendBadRequest(res, validation.error);
       }
-      const { gitUrl, repoToken, ...modelRequest } = validation.value;
+      const { gitUrl, repoToken, branch, subdirectory, runOnPush, connectionArn, ...modelRequest } = validation.value;
 
       const parsed = parseGitUrl(gitUrl);
       if (!parsed) {
         return sendBadRequest(res, 'Invalid Git URL format. Supported: HTTPS, SSH, git@ formats.');
       }
+      const target = analysisTargetOf(parsed, { repoToken, branch, subdirectory });
+      if (typeof target === 'string') return sendBadRequest(res, target, ErrorCode.VALIDATION_ERROR);
       const run = newRun(req, 'from-url', orgId, userId, 0, ctx.log);
       const signal = clientAbortSignal(res);
 
@@ -366,14 +417,14 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
 
         let analysis;
         try {
-          analysis = await analyzeRepository(parsed, repoToken);
+          analysis = await analyzeRepository(parsed, target);
         } catch (analyzeError) {
-          const msg = errorMessage(analyzeError);
-          logger.warn('Repository analysis failed', { requestId: ctx.requestId, error: msg });
+          logger.warn('Repository analysis failed', { requestId: ctx.requestId, error: errorMessage(analyzeError) });
           // Failed before any LLM call — give the slot back.
           slot.refund();
           run.fail({ analysisFailed: true });
-          sendBadRequest(res, `Repository analysis failed: ${msg}`);
+          const failure = analysisFailure(analyzeError);
+          sendBadRequest(res, failure.message, failure.code ?? ErrorCode.VALIDATION_ERROR);
           return;
         }
 
@@ -382,6 +433,7 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
         const organization = await pipelineOrganizationOf(orgId);
         const result = await run.run(modelRequest, (selection) =>
           generatePipelineConfig({ prompt, plugins, orgId, organization }, { selection, signal, onProviderResponse: run.markResponded }));
+        repositorySourceOf(analysis, { runOnPush, connectionArn })(result.props);
 
         run.succeed(result.usage, { gitProvider: parsed.provider, stageCount: stageCount(result.props) });
         ctx.log('COMPLETED', 'AI pipeline generation from URL completed (JSON)', { pluginCount: plugins.length, servedBy: result.servedBy, tokens: result.usage.totalTokens });
@@ -420,20 +472,22 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
       if (!validation.ok) {
         return sendBadRequest(res, validation.error);
       }
-      const { gitUrl, repoToken } = validation.value;
+      const { gitUrl, repoToken, branch, subdirectory } = validation.value;
       const parsed = parseGitUrl(gitUrl);
       if (!parsed) {
         return sendBadRequest(res, 'Invalid Git URL format. Supported: HTTPS, SSH, git@ formats.');
       }
+      const target = analysisTargetOf(parsed, { repoToken, branch, subdirectory });
+      if (typeof target === 'string') return sendBadRequest(res, target, ErrorCode.VALIDATION_ERROR);
       try {
-        const analysis = await analyzeRepository(parsed, repoToken);
+        const analysis = await analyzeRepository(parsed, target);
         // Never the raw `gitUrl` — it may embed credentials.
         ctx.log('COMPLETED', 'Repository analyzed', { host: parsed.host, owner: parsed.owner, repo: parsed.repo, gitProvider: parsed.provider });
         return sendSuccess(res, 200, { analysis: summarizeAnalysis(analysis) });
       } catch (analyzeError) {
-        const msg = errorMessage(analyzeError);
-        logger.warn('Repository analysis failed', { requestId: ctx.requestId, error: msg });
-        return sendBadRequest(res, `Repository analysis failed: ${msg}`);
+        logger.warn('Repository analysis failed', { requestId: ctx.requestId, error: errorMessage(analyzeError) });
+        const failure = analysisFailure(analyzeError);
+        return sendBadRequest(res, failure.message, failure.code ?? ErrorCode.VALIDATION_ERROR);
       }
     }),
   );
@@ -464,12 +518,14 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
       if (!validation.ok) {
         return sendBadRequest(res, validation.error);
       }
-      const { gitUrl, repoToken, ...modelRequest } = validation.value;
+      const { gitUrl, repoToken, branch, subdirectory, runOnPush, connectionArn, ...modelRequest } = validation.value;
 
       const parsed = parseGitUrl(gitUrl);
       if (!parsed) {
         return sendBadRequest(res, 'Invalid Git URL format. Supported: HTTPS, SSH, git@ formats.');
       }
+      const target = analysisTargetOf(parsed, { repoToken, branch, subdirectory });
+      if (typeof target === 'string') return sendBadRequest(res, target, ErrorCode.VALIDATION_ERROR);
       const run = newRun(req, 'from-url-stream', orgId, userId, 0, ctx.log);
 
       await withAiCallReservation({ quotaService, orgId, res, logWarn: ctx.log.bind(null, 'WARN'), req, feature: 'pipeline-generate', resolve: () => run.resolve(modelRequest) }, async (slot) => {
@@ -492,14 +548,14 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
 
         let analysis;
         try {
-          analysis = await analyzeRepository(parsed, repoToken);
+          analysis = await analyzeRepository(parsed, target);
         } catch (analyzeError) {
-          const msg = errorMessage(analyzeError);
-          logger.warn('Repository analysis failed', { requestId: ctx.requestId, error: msg });
+          logger.warn('Repository analysis failed', { requestId: ctx.requestId, error: errorMessage(analyzeError) });
           // Repo analysis failed before any LLM call — roll back the slot.
           slot.refund();
           run.fail({ analysisFailed: true });
-          sse.send({ type: 'error', message: `Repository analysis failed: ${msg}` });
+          const failure = analysisFailure(analyzeError);
+          sse.send({ type: 'error', message: failure.message, ...(failure.code ? { code: failure.code } : {}) });
           res.end();
           return;
         }
@@ -518,7 +574,7 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
         const prompt = buildEnhancedPrompt(analysis);
         const organization = await pipelineOrganizationOf(orgId);
         const outcome = await run.run(modelRequest, (selection) =>
-          streamGeneration(streamPipelineConfig({ prompt, plugins, orgId, organization }, { selection, signal: sse.signal, onProviderResponse: run.markResponded }), sse, ctx.requestId, { orgId, userId }));
+          streamGeneration(streamPipelineConfig({ prompt, plugins, orgId, organization }, { selection, signal: sse.signal, onProviderResponse: run.markResponded }), sse, ctx.requestId, { orgId, userId }, repositorySourceOf(analysis, { runOnPush, connectionArn })));
 
         if (outcome.completed) {
           // Step 3: report the plugins the config references but the org lacks.

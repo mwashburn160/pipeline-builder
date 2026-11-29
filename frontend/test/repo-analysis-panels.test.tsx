@@ -18,7 +18,7 @@ import type { RepoAnalysisData, PluginCreationStatus, MissingPluginProposal } fr
 import { at } from './helpers/at';
 
 const analysis: RepoAnalysisData = {
-  owner: 'acme', repo: 'widgets', provider: 'github', defaultBranch: 'main',
+  owner: 'acme', repo: 'widgets', provider: 'github', defaultBranch: 'main', branch: 'main', subdirectory: '', inspected: true, filesRead: [],
   projectType: 'node', languages: { TypeScript: 82, CSS: 10, HTML: 8 },
   frameworks: ['next'], packageManager: 'pnpm',
   hasDockerfile: true, hasCdkJson: false, description: 'A thing.',

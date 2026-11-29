@@ -32,7 +32,7 @@ const { UniqueId } = await import('../src/core/id-generator.js');
  * Build a source via SourceBuilder, wire it into a minimal CodePipeline, and
  * return the synthesized CloudFormation Template for assertion.
  */
-function synthSource(source: BuilderProps['synth']['source'], extra?: Partial<BuilderProps>): Template {
+function synthSource(source: BuilderProps['synth']['source'], extra?: Partial<BuilderProps>, orgId: string | null = 'org-abc-123', tokenSecret?: string): Template {
   const stack = new Stack(new App(), 'SourceTestStack', {
     env: { account: '123456789012', region: 'us-east-1' },
   });
@@ -43,7 +43,7 @@ function synthSource(source: BuilderProps['synth']['source'], extra?: Partial<Bu
     synth: { source, plugin: { name: 'cdk-synth' } },
   } as BuilderProps);
 
-  const builder = new SourceBuilder(stack, config);
+  const builder = new SourceBuilder(stack, config, orgId ?? undefined, tokenSecret);
   const uid = new UniqueId({ organization: 'acme', project: 'checkout' });
   const cpSource = builder.create(uid);
 
@@ -192,17 +192,33 @@ describe('SourceBuilder', () => {
         expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('PLAINTEXT'));
       });
 
-      it('falls back to the CDK default github-token secret reference when no token is provided', () => {
+      it('defaults to the org\'s pipeline-builder/<orgId>/github-token secret when no token is provided', () => {
         const template = synthSource({
           type: 'github',
           options: { repo: 'acme/checkout' },
         });
 
-        // No explicit token → CDK's own default, which is itself a Secrets Manager
-        // reference (`github-token`), never an embedded plaintext value.
+        // No explicit token → the per-org secret (the one DORA lead time reads
+        // too), never CDK's bare `github-token` and never plaintext.
         const json = JSON.stringify(template.toJSON());
-        expect(json).toContain('{{resolve:secretsmanager:github-token:SecretString:::}}');
+        expect(json).toContain('{{resolve:secretsmanager:pipeline-builder/org-abc-123/github-token:SecretString:::}}');
+        expect(json).not.toContain('{{resolve:secretsmanager:github-token:');
         expect(json).not.toContain(RAW_TOKEN);
+      });
+
+      it('uses the GitHub token secret the deploy chose (the owner\'s) when it is given', () => {
+        const json = JSON.stringify(synthSource({ type: 'github', options: { repo: 'Acme/checkout' } }, undefined, 'org-abc-123', 'pipeline-builder/org-abc-123/github-token/acme').toJSON());
+        expect(json).toContain('{{resolve:secretsmanager:pipeline-builder/org-abc-123/github-token/acme:SecretString:::}}');
+      });
+
+      it('refuses a chosen token secret that is not this org\'s GitHub token', () => {
+        expect(() => synthSource({ type: 'github', options: { repo: 'acme/checkout' } }, undefined, 'org-abc-123', 'pipeline-builder/other-org/github-token'))
+          .toThrow(/not this org's GitHub token secret/);
+      });
+
+      it('refuses a token-less GitHub source when the synth has no org id', () => {
+        expect(() => synthSource({ type: 'github', options: { repo: 'acme/checkout' } }, undefined, null))
+          .toThrow(/A GitHub source needs a token or a CodeConnections connection/);
       });
     });
   });
@@ -285,7 +301,7 @@ describe('SourceBuilder', () => {
       } as BuilderProps);
       // Force an unsupported source type past the type system.
       (config as unknown as { source: unknown }).source = { type: 'svn', options: {} };
-      const builder = new SourceBuilder(stack, config);
+      const builder = new SourceBuilder(stack, config, 'org-abc-123');
       const uid = new UniqueId({ organization: 'o', project: 'p' });
 
       expect(() => builder.create(uid)).toThrow('Unsupported source type: svn');

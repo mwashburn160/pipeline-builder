@@ -322,13 +322,15 @@ function UnhealthyBanner({ runner, readOnly, locked, onTest }: { runner: Pipelin
  *  pending) its controls. Every write goes through `onWrite`, i.e. the panel's
  *  one step-up dialog. */
 function OwnRunnerCard({
-  runner, readOnly, locked, saving, testResult: result, renameLabel, onRenameLabel, takenLabels, enabling, onEnableOpened, onWrite,
+  runner, readOnly, locked, saving, testResult: result, renameLabel, onRenameLabel, takenLabels, enabling, recheck, onEnableOpened, onWrite,
 }: {
   runner: PipelineRunner;
   /** The labels of the org's OTHER non-revoked runners (a rename must not reuse one). */
   takenLabels: readonly string[];
   /** "Enable deploys in AWS" was opened for it and it has not reported deploys yet. */
   enabling: boolean;
+  /** The panel's re-read of the runners while waiting: timed out, and "Check now". */
+  recheck: { stopped: boolean; checkNow: () => void };
   onEnableOpened: () => void;
   readOnly: boolean;
   /** Read-only, or a write in flight. */
@@ -422,7 +424,7 @@ function OwnRunnerCard({
       {runner.enableDeploy && !readOnly && (
         <div className="mt-3 border-t border-default pt-3">
           <p className="text-xs text-fg-muted mb-2">Deploys are off on this runner: pipelines can&apos;t be deployed through it from the dashboard yet.</p>
-          <EnableDeploysInAws runnerLabel={runner.label} link={runner.enableDeploy} waiting={enabling} onOpened={onEnableOpened} />
+          <EnableDeploysInAws runnerLabel={runner.label} link={runner.enableDeploy} waiting={enabling} stopped={recheck.stopped} onCheckNow={recheck.checkNow} onOpened={onEnableOpened} />
         </div>
       )}
 
@@ -492,7 +494,7 @@ export function PipelineRunnersSettings({ orgId, readOnly = false, parentOrgName
   // Runners "Enable deploys in AWS" was opened for: re-read until each reports deploy:1.
   const [enabling, setEnabling] = useState<ReadonlySet<string>>(() => new Set());
   const waitingForDeploys = (dto?.own ?? []).some((r) => enabling.has(r.id) && !deploysEnabled(r));
-  useRecheckWhileEnabling(waitingForDeploys, read.refetch);
+  const recheck = useRecheckWhileEnabling(waitingForDeploys, read.refetch);
   const [installOpen, setInstallOpen] = useState<boolean | null>(null);
   // Whether the write in flight is a key write (its error copy differs).
   const keyWriteInFlight = useRef(false);
@@ -618,6 +620,7 @@ export function PipelineRunnersSettings({ orgId, readOnly = false, parentOrgName
               onRenameLabel={(label) => setRenaming(label === null ? null : { id: runner.id, label })}
               takenLabels={dto.own.filter((r) => r.id !== runner.id && r.status !== 'revoked').map((r) => r.label)}
               enabling={enabling.has(runner.id) && !deploysEnabled(runner)}
+              recheck={recheck}
               onEnableOpened={() => setEnabling((prev) => new Set(prev).add(runner.id))}
               onWrite={openPending}
             />

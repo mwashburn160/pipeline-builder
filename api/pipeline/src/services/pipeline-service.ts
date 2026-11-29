@@ -481,17 +481,18 @@ export class PipelineService extends CrudService<
         // is indistinguishable from a create that made something new: the route
         // returned 201 either way, so a second `create` for the same slot replaced
         // a live pipeline's props and reported success. Overwriting is now opt-in
-        // (`?upsert=true`, or PUT against the id below).
+        // (`?upsert=true`, or PUT against the pipeline's id).
         //
         // `project`/`organization` here are NORMALIZED (lowercased, non-alphanumerics
         // to `_`), which is how `My-App` and `my_app` reach the same slot — so the
         // details echo the normalized pair that actually collided, not what was sent.
         if (opts.upsert !== true) {
+          // Said to a person (the console shows it as is): what is wrong and what
+          // to do. The CLI adds its own `--upsert` hint off the 409.
           throw new ConflictError(
-            `A pipeline already exists for project "${project}" in organization "${organization}". `
-            + 'Retry with `?upsert=true` to overwrite it, or update it directly with '
-            + `PUT /pipelines/${existing.id}.`,
-            ErrorCode.CONFLICT,
+            `A pipeline for project "${project}" already exists in this organization (${existing.pipelineName}). `
+            + 'Open that pipeline to change it, or create this one under a different project name.',
+            ErrorCode.PIPELINE_ALREADY_EXISTS,
             {
               pipelineId: existing.id,
               pipelineName: existing.pipelineName,

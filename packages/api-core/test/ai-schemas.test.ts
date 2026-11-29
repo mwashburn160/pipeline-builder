@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from '@jest/globals';
 
-import { AIGenerateBodySchema, PluginDeployGeneratedSchema } from '../src/validation/ai-schemas.js';
+import { AIGenerateBodySchema, AIGenerateFromUrlBodySchema, AnalyzeFromUrlBodySchema, PluginDeployGeneratedSchema } from '../src/validation/ai-schemas.js';
 
 describe('AIGenerateBodySchema', () => {
   const validBody = {
@@ -136,5 +136,23 @@ describe('PluginDeployGeneratedSchema', () => {
       installCommands: ['pip install -r requirements.txt'],
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe('from-URL bodies: branch, subdirectory, runOnPush, connectionArn', () => {
+  const base = { gitUrl: 'https://github.com/acme/app', provider: 'anthropic', model: 'm' };
+  const ARN = 'arn:aws:codeconnections:us-east-1:123456789012:connection/abc-123';
+
+  it('accepts a safe branch, a relative subdirectory, runOnPush and a connection ARN', () => {
+    const parsed = AIGenerateFromUrlBodySchema.parse({ ...base, branch: 'release/1.2', subdirectory: 'services/api', runOnPush: false, connectionArn: ARN });
+    expect(parsed).toEqual(expect.objectContaining({ branch: 'release/1.2', subdirectory: 'services/api', runOnPush: false, connectionArn: ARN }));
+    expect(AnalyzeFromUrlBodySchema.parse({ gitUrl: base.gitUrl, branch: 'main', subdirectory: '' })).toEqual(expect.objectContaining({ branch: 'main', subdirectory: '' }));
+  });
+
+  it('refuses a traversal subdirectory, an unsafe branch and a non-connection ARN', () => {
+    expect(AIGenerateFromUrlBodySchema.safeParse({ ...base, subdirectory: '../etc' }).success).toBe(false);
+    expect(AIGenerateFromUrlBodySchema.safeParse({ ...base, branch: 'a..b' }).success).toBe(false);
+    expect(AIGenerateFromUrlBodySchema.safeParse({ ...base, connectionArn: 'arn:aws:iam::123456789012:role/x' }).success).toBe(false);
+    expect(AnalyzeFromUrlBodySchema.safeParse({ gitUrl: base.gitUrl, subdirectory: '/abs' }).success).toBe(false);
   });
 });

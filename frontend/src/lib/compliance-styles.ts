@@ -31,11 +31,6 @@ export const SEVERITY_CONFIG: Record<RuleSeverity, { label: string; icon: typeof
 /** Every rule severity, most severe first (a filter's order; an editor reverses it) — api-core's ladder, reversed. */
 export const RULE_SEVERITY_IDS: readonly RuleSeverity[] = [...RULE_SEVERITIES].reverse();
 
-/** The label for a severity off the wire, or null for one this build doesn't know. */
-export function ruleSeverityLabel(severity: string): string | null {
-  return Object.hasOwn(SEVERITY_CONFIG, severity) ? SEVERITY_CONFIG[severity as RuleSeverity].label : null;
-}
-
 /** What a rule evaluates. */
 export const RULE_TARGET_LABELS: Record<RuleTarget, string> = {
   plugin: 'Plugin',

@@ -1297,9 +1297,12 @@ describe('pipeline-events handler', () => {
         },
       }]));
 
-      const ghSecretCall = mockSend.mock.calls.find((c: any[]) => String(c[0]?.SecretId ?? '').includes('github-token'));
-      expect(ghSecretCall).toBeDefined();
-      expect((ghSecretCall![0] as { SecretId: string }).SecretId).toBe('pipeline-builder/org-xyz/github-token');
+      // The resolved org's secrets, the repository owner's first, then the org default.
+      const ghSecretIds = mockSend.mock.calls
+        .map((c: any[]) => String(c[0]?.SecretId ?? ''))
+        .filter((id) => id.includes('github-token'));
+      expect(ghSecretIds[0]).toBe('pipeline-builder/org-xyz/github-token/acme');
+      expect(ghSecretIds.every((id) => id.startsWith('pipeline-builder/org-xyz/'))).toBe(true);
     });
   });
 

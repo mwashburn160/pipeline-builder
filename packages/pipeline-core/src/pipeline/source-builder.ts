@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createLogger } from '@pipeline-builder/api-core';
+import { createLogger, githubTokenSecretName } from '@pipeline-builder/api-core';
 import { SecretValue } from 'aws-cdk-lib';
 import { Repository } from 'aws-cdk-lib/aws-codecommit';
 import { CodeCommitTrigger, GitHubTrigger, S3Trigger } from 'aws-cdk-lib/aws-codepipeline-actions';
@@ -10,6 +10,7 @@ import { CodePipelineSource } from 'aws-cdk-lib/pipelines';
 import { Construct } from 'constructs';
 import type { PipelineConfiguration } from './pipeline-configuration.js';
 import type { GitHubOptions, SourceType } from './source-types.js';
+import { CoreConstants } from '../config/app-config.js';
 import { UniqueId } from '../core/id-generator.js';
 import { unwrapSecret } from '../core/pipeline-helpers.js';
 import { TriggerType } from '../core/pipeline-types.js';
@@ -43,9 +44,17 @@ const SECRETS_MANAGER_REF_PREFIX = 'secretsmanager:';
  * ```
  */
 export class SourceBuilder {
+  /**
+   * @param orgId - The pipeline's org id: a GitHub source without a `token`
+   *   reads that org's `pipeline-builder/<orgId>/github-token` secret.
+   * @param tokenSecret - The GitHub token secret the deploy job chose (the
+   *   owner's, else the default); absent → the org default.
+   */
   constructor(
     private readonly scope: Construct,
     private readonly config: PipelineConfiguration,
+    private readonly orgId?: string,
+    private readonly tokenSecret?: string,
   ) {}
 
   /**
@@ -102,7 +111,9 @@ export class SourceBuilder {
    * Resolve the GitHub authentication token into a {@link SecretValue} without
    * leaking the token value into the synthesized template.
    *
-   * - `undefined` token → no authentication (CDK default).
+   * - `undefined` token → the org's `pipeline-builder/<orgId>/github-token`
+   *   secret (never CDK's bare `github-token` default); no org id is a synth
+   *   error.
    * - A `SecretValue` → passed through (already a reference, never plaintext).
    * - A Secrets Manager ARN or `secretsmanager:<name>` string → resolved via
    *   `SecretValue.secretsManager`, so only the reference lands in the template.
@@ -111,9 +122,23 @@ export class SourceBuilder {
    *   `allowPlainTextToken` is explicitly set is it embedded via
    *   `SecretValue.unsafePlainText`, and a loud warning is emitted.
    */
-  private resolveGitHubAuthentication(options: GitHubOptions): SecretValue | undefined {
+  private resolveGitHubAuthentication(options: GitHubOptions): SecretValue {
     let token = options.token;
-    if (token === undefined) return undefined;
+    if (token === undefined) {
+      if (!this.orgId) {
+        throw new Error(
+          'A GitHub source needs a token or a CodeConnections connection: without `token` it reads the org\'s '
+          + `Secrets Manager secret ${githubTokenSecretName('<orgId>', undefined, CoreConstants.SECRETS_PATH_PREFIX)}, and this synth has no org id. `
+          + 'Synthesize with the pipeline\'s org (orgId), set `token` to a Secrets Manager reference, or use a codestar source.',
+        );
+      }
+      const orgDefault = githubTokenSecretName(this.orgId, undefined, CoreConstants.SECRETS_PATH_PREFIX);
+      const chosen = this.tokenSecret ?? orgDefault;
+      if (chosen !== orgDefault && !chosen.startsWith(`${orgDefault}/`)) {
+        throw new Error(`The GitHub token secret "${chosen}" is not this org's GitHub token secret (${orgDefault} or ${orgDefault}/<owner>).`);
+      }
+      return SecretValue.secretsManager(chosen);
+    }
 
     // A SecretValue is already a reference (e.g. Secrets Manager) — never plaintext.
     if (typeof token !== 'string') return token;

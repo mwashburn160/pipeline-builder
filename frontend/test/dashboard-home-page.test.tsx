@@ -112,6 +112,16 @@ describe('dashboard home — member', () => {
     await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalled());
   });
 
+  it('"Upload config" opens on the Upload tab and "Create manually" on the Wizard', async () => {
+    render(<DashboardPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Upload config/ }));
+    expect(await screen.findByRole('tab', { name: 'Upload' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('Pipeline Props (JSON)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Create manually/ }));
+    expect(await screen.findByRole('tab', { name: 'Wizard' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('Upload config → Create sends the pipeline and refreshes the home', async () => {
     render(<DashboardPage />);
     fireEvent.click(await screen.findByRole('button', { name: /Upload config/ }));

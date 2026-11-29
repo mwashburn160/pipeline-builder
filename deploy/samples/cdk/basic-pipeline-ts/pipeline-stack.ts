@@ -18,6 +18,10 @@ export class BasicPipelineStack extends Stack {
     const pipelineProps: BuilderProps = {
       project: 'my-web-app',
       organization: 'AcmeCorp',
+      // Your platform org id: per-org secrets resolve from it — the token-less
+      // GitHub source below reads pipeline-builder/<orgId>/github-token
+      // (store it with `pipeline-manager infra store-github-token --region <region>`).
+      orgId: 'acmecorp-tenant-001',
 
       // Global metadata applied to all steps
       global: {

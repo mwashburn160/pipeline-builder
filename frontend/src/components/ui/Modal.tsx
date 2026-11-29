@@ -24,8 +24,12 @@ interface ModalProps {
    */
   tall?: boolean;
   children: ReactNode;
-  /** Content rendered in a sticky footer area below the main content */
-  footer?: ReactNode;
+  /**
+   * Content rendered in a sticky footer area below the main content. A
+   * function receives the guarded close (it asks first while `dirty`), for a
+   * footer Cancel that must not bypass the discard prompt.
+   */
+  footer?: ReactNode | ((requestClose: () => void) => ReactNode);
   /** Content rendered between the header and the scrollable body (e.g. tabs) */
   subHeader?: ReactNode;
   /** Content rendered between the scrollable body and the footer (e.g. JSON preview) */
@@ -188,7 +192,7 @@ export function Modal({
         {/* Footer */}
         {footer && (
           <div className="border-t border-default px-4 sm:px-6 py-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] bg-surface-muted sm:rounded-b-2xl shrink-0">
-            {footer}
+            {typeof footer === 'function' ? footer(requestClose) : footer}
           </div>
         )}
       </div>

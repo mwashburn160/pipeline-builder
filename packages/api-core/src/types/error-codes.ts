@@ -275,6 +275,16 @@ export enum ErrorCode {
    *  pipeline's different project (`spring-boot` vs `spring_boot`;
    *  `details.existingProject`). */
   PIPELINE_PROJECT_COLLISION = 'PIPELINE_PROJECT_COLLISION',
+  /** A create's (project, organization) slot already holds a pipeline
+   *  (`details.pipelineId`, `details.pipelineName`, `details.normalized`). */
+  PIPELINE_ALREADY_EXISTS = 'PIPELINE_ALREADY_EXISTS',
+  /** A pipeline write's `synth.source` is missing or unusable — e.g. a
+   *  `codestar` source without a valid CodeConnections `connectionArn`
+   *  (`details.field`). */
+  PIPELINE_SOURCE_INVALID = 'PIPELINE_SOURCE_INVALID',
+  /** The Git provider answered 401/403/404 for a repository: it is private
+   *  (no token, or one that cannot read it) or does not exist. */
+  REPOSITORY_NOT_ACCESSIBLE = 'REPOSITORY_NOT_ACCESSIBLE',
   /** Plugin security fixes are turned off on this deployment by its operator
    *  (`PLUGIN_REMEDIATION_ENABLED=false`). */
   PLUGIN_REMEDIATION_DISABLED = 'PLUGIN_REMEDIATION_DISABLED',
@@ -418,6 +428,9 @@ export const ErrorCodeStatus: Record<ErrorCode, number> = {
   [ErrorCode.PIPELINE_PROJECT_IMMUTABLE]: 400,
   [ErrorCode.PIPELINE_IDENTITY_FROZEN]: 409,
   [ErrorCode.PIPELINE_PROJECT_COLLISION]: 409,
+  [ErrorCode.PIPELINE_ALREADY_EXISTS]: 409,
+  [ErrorCode.PIPELINE_SOURCE_INVALID]: 400,
+  [ErrorCode.REPOSITORY_NOT_ACCESSIBLE]: 400,
   [ErrorCode.PLUGIN_REMEDIATION_DISABLED]: 503,
   [ErrorCode.PLUGIN_NAME_LOCKED]: 409,
   [ErrorCode.IMAGE_SCAN_UNAVAILABLE]: 422,

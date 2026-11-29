@@ -1,6 +1,6 @@
 // GENERATED FROM docs/dora-metrics.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 7427826d837d822a11181d7cf9ef3732c07b9f0d70f6a12c8aed2fd5b96a46fe
+// SOURCE-SHA256: 10357374e5564a340dfa5b9ec01f222c0ce468eb60cfc92988bb9f26bfe91f8c
 // SPDX-License-Identifier: Apache-2.0
 import { Gauge } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -107,11 +107,19 @@ export const doraMetricsTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Commit-timestamp resolution makes SCM calls and reads the org's github-token secret in your AWS account, so it is off by default and gated on the Lambda's DORA_ENABLED env var. It is only worthwhile for orgs holding the advanced_reporting add-on; re-run to toggle after a later purchase."
+          "content": "Commit-timestamp resolution makes SCM calls and reads the org's pipeline-builder/<orgId>/github-token secret in your AWS account (store it with pipeline-manager infra store-github-token --region <region>), so it is off by default and gated on the Lambda's DORA_ENABLED env var. It is only worthwhile for orgs holding the advanced_reporting add-on; re-run to toggle after a later purchase."
         },
         {
           "type": "text",
           "content": "With it off, standard reporting still works and DORA lead time reports unknown."
+        },
+        {
+          "type": "text",
+          "content": "GitHub repositories need the token even on a CodeConnections source. A pipeline generated from a Git URL reads its repository through an AWS CodeConnections (codestar) source, which needs no token to build. Lead time is different: the events forwarder resolves a GitHub repository's commits through the GitHub REST API, authenticated with the Secrets Manager secret pipeline-builder/<orgId>/github-token in the AWS account it runs in; without that secret the lookups go unauthenticated (rate-limited, and nothing for a private repository). So for a GitHub repository, store a GitHub token there (pipeline-manager infra store-github-token --region <region>) — the dashboard's Deployed confirmation says so, with your organization's id filled in. GitLab and Bitbucket repositories don't use it."
+        },
+        {
+          "type": "text",
+          "content": "Per-owner tokens. A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: pipeline-manager infra store-github-token --region <region> --owner <github-owner> writes pipeline-builder/<orgId>/github-token/<owner> (owner lowercased). A token-less GitHub source and DORA lead time use the repository owner's secret when it exists, else the org default pipeline-builder/<orgId>/github-token. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy."
         },
         {
           "type": "text",
@@ -288,7 +296,7 @@ export const doraMetricsTopic: HelpTopic = {
             [
               "no_token",
               "No SCM token for the source",
-              "Store a github-token secret in the AWS account the events forwarder runs in"
+              "Store the org's pipeline-builder/<orgId>/github-token secret in the AWS account the events forwarder runs in: pipeline-manager infra store-github-token --region <region>"
             ],
             [
               "rate_limited",

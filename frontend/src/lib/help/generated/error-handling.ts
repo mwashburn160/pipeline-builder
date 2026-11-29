@@ -1,6 +1,6 @@
 // GENERATED FROM docs/error-handling.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: dc975bfdbd9fe63853e41d0c2f06c6f186866989a63a4d534f6ef03389b308d0
+// SOURCE-SHA256: 9adfbd87cb861d44423eca44f56a35bf0ad185659b15321bde9ee0808a12dc56
 // SPDX-License-Identifier: Apache-2.0
 import { TriangleAlert } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -199,6 +199,21 @@ export const errorHandlingTopic: HelpTopic = {
               "PIPELINE_PROJECT_COLLISION",
               "409",
               "A create's project maps to the same slot as an existing pipeline's different project (spring-boot vs spring_boot). details.existingProject"
+            ],
+            [
+              "PIPELINE_ALREADY_EXISTS",
+              "409",
+              "A create (without ?upsert=true) into a slot that already holds a pipeline. The message is written for a person (open that pipeline, or use another project name); details.pipelineId, details.pipelineName, details.normalized ({ project, organization }). POST /pipelines/validate reports the same as a name-stage warning carrying details.code and details.pipelineId"
+            ],
+            [
+              "PIPELINE_SOURCE_INVALID",
+              "400",
+              "A create, update or bulk write whose props.synth.source cannot deploy: missing, an unknown type, missing the option its type needs (repo, bucketName, repositoryName), an unknown trigger, or a codestar source without a valid AWS CodeConnections connectionArn (arn:aws:codeconnections:<region>:<account>:connection/<id>, or the legacy codestar-connections form). details.field names the path. POST /pipelines/validate reports it as a source-stage problem next to the other problems"
+            ],
+            [
+              "REPOSITORY_NOT_ACCESSIBLE",
+              "400",
+              "A from-URL generation or analysis (/pipelines/generate/from-url[/stream], /pipelines/analyze/from-url) where the Git provider answered 401, 403 or 404 for the repository: it is private (no token, or a token that cannot read it) or does not exist. On the stream it is the error event's code"
             ],
             [
               "ORG_SLUG_IMMUTABLE",

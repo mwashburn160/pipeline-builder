@@ -22,6 +22,9 @@ import { apiCoreMock } from './helpers/mock-api-core.js';
 // The org identity (its platform lookup and the mismatch rule are covered in
 // pipeline-naming-pglite.test.ts): the identity here is `o`.
 const mockIdentity = 'o';
+/** A deployable source (the write path refuses a pipeline without one). */
+const TEST_SOURCE = { type: 'codestar', options: { repo: 'acme/app', branch: 'main', connectionArn: 'arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-aaaa-bbbb-cccc-111122223333' } };
+
 jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
   pipelineOrganizationOf: async () => mockIdentity,
   organizationMismatch: () => null,
@@ -198,7 +201,7 @@ describe('bulk delete/update — per-row visibility (real ladder)', () => {
 });
 
 describe('bulk create — quota', () => {
-  const item = (n: number) => ({ project: `p${n}`, organization: 'o', props: {} });
+  const item = (n: number) => ({ project: `p${n}`, organization: 'o', props: { synth: { source: TEST_SOURCE } } });
   // The per-item body: `data` on a 201/207, the error envelope's `details` on
   // the all-failed 422.
   const payload = (r: any) => r.json.mock.calls[0][0].data ?? r.json.mock.calls[0][0].details;
@@ -296,8 +299,8 @@ describe('bulk create — the plugin security fixes election', () => {
     mockElectionRefusal.mockImplementation(async (election: string) => (election === 'apply' ? 'Your organization does not allow pipelines to choose Apply' : null));
     const r = mkRes();
     const pipelines = [
-      { project: 'p1', organization: 'o', props: {}, remediationUpgrades: 'apply' },
-      { project: 'p2', organization: 'o', props: {}, remediationUpgrades: 'off' },
+      { project: 'p1', organization: 'o', props: { synth: { source: TEST_SOURCE } }, remediationUpgrades: 'apply' },
+      { project: 'p2', organization: 'o', props: { synth: { source: TEST_SOURCE } }, remediationUpgrades: 'off' },
     ];
     await getHandler('post', '/bulk/create')(req({ pipelines }), r);
     expect(r.status).toHaveBeenCalledWith(207);

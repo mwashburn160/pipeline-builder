@@ -13,6 +13,9 @@ import { apiCoreMock } from './helpers/mock-api-core.js';
 // The org identity (its platform lookup and the mismatch rule are covered in
 // pipeline-naming-pglite.test.ts): the identity here is `o`.
 const mockIdentity = 'o';
+/** A deployable source (the write path refuses a pipeline without one). */
+const TEST_SOURCE = { type: 'codestar', options: { repo: 'acme/app', branch: 'main', connectionArn: 'arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-aaaa-bbbb-cccc-111122223333' } };
+
 jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
   pipelineOrganizationOf: async () => mockIdentity,
   organizationMismatch: () => null,
@@ -288,14 +291,14 @@ describe('PUT /pipelines/bulk/update — compliance re-check (shared with single
         : { blocked: false, violations: [] }
     ));
 
-    await handler(mockReq({ ids: [ID1, ID2], data: { props: { new: true } } }), mockRes());
+    await handler(mockReq({ ids: [ID1, ID2], data: { props: { new: true, synth: { source: TEST_SOURCE } } } }), mockRes());
 
     // Each row evaluated AS IT WILL BE (new props over its existing state), as an update.
     expect(mockValidatePipeline).toHaveBeenCalledTimes(2);
     expect(mockValidatePipeline).toHaveBeenCalledWith(
       'test-org',
       // The row's own name rides into the shared props (the synth names the pipeline from props).
-      expect.objectContaining({ project: 'p', organization: 'o', props: { new: true, organization: 'o', pipelineName: `n-${ID1}` }, visibility: 'org' }),
+      expect.objectContaining({ project: 'p', organization: 'o', props: { new: true, synth: { source: TEST_SOURCE }, organization: 'o', pipelineName: `n-${ID1}` }, visibility: 'org' }),
       expect.any(String), ID1, `n-${ID1}`, 'update',
     );
     expect(mockUpdate).toHaveBeenCalledTimes(1);
@@ -420,7 +423,7 @@ describe('bulk routes — catalog metadata parity with single create/update', ()
 
   it('bulk create persists catalog metadata and makes the creator the owner', async () => {
     await getHandler('post', '/bulk/create')(mockReq({
-      pipelines: [{ project: 'p', organization: 'o', props: {}, ...catalog, ownerId: 'someone-else', ownerType: 'team' }],
+      pipelines: [{ project: 'p', organization: 'o', props: { synth: { source: TEST_SOURCE } }, ...catalog, ownerId: 'someone-else', ownerType: 'team' }],
     }), mockRes());
 
     expect(mockCreateAsDefault).toHaveBeenCalledTimes(1);

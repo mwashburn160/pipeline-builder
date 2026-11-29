@@ -10,10 +10,13 @@
 
 // Mocks  must be defined before imports
 
-import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import type { AnyFn } from '@pipeline-builder/api-core/testing';
 import { stubModule } from '@pipeline-builder/api-core/testing';
 import { apiCoreMock } from './helpers/mock-api-core.js';
+
+/** A deployable source (the write path refuses a pipeline without one). */
+const TEST_SOURCE = { type: 'codestar', options: { repo: 'acme/app', branch: 'main', connectionArn: 'arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-aaaa-bbbb-cccc-111122223333' } };
 
 // The org identity (its platform lookup and the mismatch rule are covered in
 // pipeline-naming-pglite.test.ts): every create here is under `my-org`.
@@ -43,10 +46,12 @@ const mockSendQuotaReserveDenied = jest.fn((res: any, _t: string, r: any) => {
 
 // Plugin-contract check — resolves plugins through the DB; stubbed here
 // and driven per test. The real formatter is exercised in plugin-contract-check.test.ts.
+/** References that resolve to nothing (create allows them; /validate reports them). */
+let mockUnresolved: unknown[] = [];
 const mockFindContractViolations = jest.fn<(...args: any[]) => Promise<any[]>>().mockResolvedValue([]);
 const mockRecordPipelineResolution = jest.fn(async (..._args: unknown[]) => undefined);
 jest.unstable_mockModule('../src/helpers/plugin-contract-check.js', () => ({
-  checkPluginContracts: async (...args: unknown[]) => ({ violations: await mockFindContractViolations(...args.slice(0, 3)), vulnerabilities: [] }),
+  checkPluginContracts: async (...args: unknown[]) => ({ violations: await mockFindContractViolations(...args.slice(0, 3)), vulnerabilities: [], unresolved: mockUnresolved }),
   formatContractViolations: (v: unknown[]) => `Pipeline does not meet the contract of ${v.length} plugin step(s)`,
   recordPipelineResolution: (...args: unknown[]) => mockRecordPipelineResolution(...args),
 }));
@@ -97,7 +102,7 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
     if (!req.body || !req.body.project) {
       return { ok: false, error: 'project is required' };
     }
-    return { ok: true, value: { props: {}, ...req.body } };
+    return { ok: true, value: { props: { synth: { source: TEST_SOURCE } }, ...req.body } };
   }),
   PipelineCreateSchema: {},
   incrementQuota: jest.fn<AnyFn>(),
@@ -351,7 +356,7 @@ describe('POST /pipelines (create)', () => {
 
   it('returns 400 PIPELINE_NAME_INVALID for a project the derived names cannot carry, before reserving quota', async () => {
     const res = mockRes();
-    await handler(mockReq({ body: { project: '!!!', props: {} } }), res);
+    await handler(mockReq({ body: { project: '!!!', props: { synth: { source: TEST_SOURCE } } } }), res);
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PIPELINE_NAME_INVALID', field: 'project' }));
     expect(mockReserveQuota).not.toHaveBeenCalled();
@@ -360,7 +365,7 @@ describe('POST /pipelines (create)', () => {
 
   it('stores the caller\'s org identity as the organization, whatever the body omits', async () => {
     mockCreateAsDefault.mockResolvedValue({ id: 'uuid-1', visibility: 'org' });
-    await handler(mockReq({ body: { project: 'my-project', props: {} } }), mockRes());
+    await handler(mockReq({ body: { project: 'my-project', props: { synth: { source: TEST_SOURCE } } } }), mockRes());
     expect(mockCreateAsDefault.mock.calls[0]![0]).toMatchObject({ organization: 'my-org', props: { organization: 'my-org' } });
   });
 
@@ -607,7 +612,7 @@ describe('POST /pipelines (create)', () => {
 
 describe('POST /pipelines — the plugin security fixes election (remediationUpgrades)', () => {
   const handler = getHandler('post', '/');
-  const props = { synth: { plugin: { name: 'cdk-synth' } } };
+  const props = { synth: { source: TEST_SOURCE, plugin: { name: 'cdk-synth' } } };
 
   beforeEach(() => { jest.clearAllMocks(); insertedResult = true; mockFindOneBySlot.mockResolvedValue(null); mockElectionRefusal.mockResolvedValue(null); });
 
@@ -663,5 +668,46 @@ describe('POST /pipelines — the plugin security fixes election (remediationUpg
     // create's collision check, never again for an election).
     expect(mockFindOneBySlot).toHaveBeenCalledTimes(1);
     expect(mockElectionRefusal).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /pipelines (create) — the source must be deployable', () => {
+  const handler = getHandler('post', '/');
+  beforeEach(() => { jest.clearAllMocks(); insertedResult = true; });
+
+  it('refuses a create with no synth.source (400 PIPELINE_SOURCE_INVALID), before reserving quota', async () => {
+    const res = mockRes();
+    await handler(mockReq({ body: { project: 'my-project', props: { synth: { plugin: { name: 'cdk-synth' } } } } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PIPELINE_SOURCE_INVALID', field: 'synth.source' }));
+    expect(mockReserveQuota).not.toHaveBeenCalled();
+    expect(mockCreateAsDefault).not.toHaveBeenCalled();
+  });
+
+  it('refuses a codestar source without a CodeConnections connectionArn, naming the field', async () => {
+    const props = { synth: { source: { type: 'codestar', options: { repo: 'acme/app', branch: 'main' } }, plugin: { name: 'cdk-synth' } } };
+    const res = mockRes();
+    await handler(mockReq({ body: { project: 'my-project', props } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'PIPELINE_SOURCE_INVALID',
+      field: 'synth.source.options.connectionArn',
+      message: expect.stringContaining('source connection'),
+    }));
+    expect(mockCreateAsDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /pipelines (create) — an unresolvable plugin reference', () => {
+  const handler = getHandler('post', '/');
+  beforeEach(() => { jest.clearAllMocks(); insertedResult = true; });
+  afterEach(() => { mockUnresolved = []; });
+
+  it('is still created (behaviour unchanged): only /pipelines/validate reports it', async () => {
+    mockUnresolved = [{ path: 'stages[0].steps[0]', step: 'build/ghost', plugin: 'ghost', version: '' }];
+    mockCreateAsDefault.mockResolvedValue({ id: 'uuid-1', visibility: 'org' });
+    const res = mockRes();
+    await handler(mockReq(), res);
+    expect(res.status).toHaveBeenCalledWith(201);
   });
 });

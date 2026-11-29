@@ -105,7 +105,7 @@ describe('validateFormState', () => {
       const state = validState();
       state.synth.sourceType = 'codestar';
       state.synth.codestar.repo = '';
-      state.synth.codestar.connectionArn = 'arn:aws:codestar:us-east-1:123:connection/abc';
+      state.synth.codestar.connectionArn = 'arn:aws:codestar-connections:us-east-1:123456789012:connection/abc';
       const errors = validateFormState(state);
       expect(errors['synth.codestar.repo']).toBe('Repository is required');
     });
@@ -117,6 +117,16 @@ describe('validateFormState', () => {
       state.synth.codestar.connectionArn = '';
       const errors = validateFormState(state);
       expect(errors['synth.codestar.connectionArn']).toBe('Connection ARN is required');
+    });
+
+    it('refuses a connection ARN that is not a CodeConnections connection, as the service does', () => {
+      const state = validState();
+      state.synth.sourceType = 'codestar';
+      state.synth.codestar.repo = 'acme/web';
+      state.synth.codestar.connectionArn = 'arn:aws:iam::123456789012:role/x';
+      expect(validateFormState(state)['synth.codestar.connectionArn']).toMatch(/source connection/);
+      state.synth.codestar.connectionArn = 'arn:aws:codeconnections:us-east-1:123456789012:connection/abc-123';
+      expect(validateFormState(state)['synth.codestar.connectionArn']).toBeUndefined();
     });
   });
 

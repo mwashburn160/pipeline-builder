@@ -425,10 +425,25 @@ function toViolation(path: string, step: string, plugin: ResolvedContractPlugin,
 }
 
 /**
+ * A step whose reference resolves to NOTHING (no org / parent row, no listing,
+ * or a filter the lookup rejects). Not a save refusal — a draft may reference a
+ * plugin it is about to create (the from-URL flow's confirmed placeholders) —
+ * but `POST /pipelines/validate` reports it as a problem: the synth would fail
+ * on it (PLUGIN_RESOLUTION_FAILED at deploy).
+ */
+export interface UnresolvedPluginStep {
+  path: string;
+  step: string;
+  plugin: string;
+  version: string;
+}
+
+/**
  * The save-time check in full: the violations that refuse the save (400) — an
  * unmet contract, or a reference that can't resolve (not installed, blocked by
  * policy, …) — and every resolved step's vulnerability grade, which never does
- * (plugin-save-check flattens them into the save response's `pluginWarnings`).
+ * (plugin-save-check flattens them into the save response's `pluginWarnings`),
+ * and the references that resolve to nothing ({@link UnresolvedPluginStep}).
  * Each distinct lookup filter is resolved once; an invalid filter (which the
  * plugin lookup would reject) is skipped. Pass the pipeline's id on an UPDATE so
  * its risk acceptances downgrade what they accepted.
@@ -438,9 +453,9 @@ export async function checkPluginContracts(
   orgId: string,
   parentOrgId?: string,
   opts: { pipelineId?: string } = {},
-): Promise<{ violations: StepContractViolation[]; vulnerabilities: StepVulnWarnings[] }> {
+): Promise<{ violations: StepContractViolation[]; vulnerabilities: StepVulnWarnings[]; unresolved: UnresolvedPluginStep[] }> {
   const steps = collectPluginSteps(props);
-  if (steps.length === 0) return { violations: [], vulnerabilities: [] };
+  if (steps.length === 0) return { violations: [], vulnerabilities: [], unresolved: [] };
   const scope = pipelineContractScope((props ?? {}) as ContractScopeProps);
   const releasePin = toolchainReleasePin(props);
 
@@ -459,6 +474,7 @@ export async function checkPluginContracts(
   };
 
   const violations: StepContractViolation[] = [];
+  const unresolved: UnresolvedPluginStep[] = [];
   const resolvedSteps: Array<{ path: string; step: string; plugin: ResolvedContractPlugin }> = [];
   for (const step of steps) {
     const stepVersion = typeof step.filter?.version === 'string' ? step.filter.version : '';
@@ -472,7 +488,15 @@ export async function checkPluginContracts(
       continue;
     }
     const resolution = await resolve(pluginLookupFilter(step));
-    if (!resolution) continue;
+    if (!resolution) {
+      unresolved.push({
+        path: step.path,
+        step: step.label,
+        plugin: step.publisher ? `${step.publisher}/${step.name}` : step.name,
+        version: typeof step.filter?.version === 'string' ? step.filter.version : '',
+      });
+      continue;
+    }
     if ('refusal' in resolution) {
       const { code, reason, message } = resolution.refusal;
       violations.push({
@@ -495,7 +519,7 @@ export async function checkPluginContracts(
     if (issues.length > 0) violations.push(toViolation(step.path, step.label, resolution.plugin, issues));
   }
   const vulnerabilities = await gradeSteps(resolvedSteps, orgId, parentOrgId, opts.pipelineId);
-  return { violations, vulnerabilities };
+  return { violations, vulnerabilities, unresolved };
 }
 
 /** One-line-per-step summary for the 400 message. */

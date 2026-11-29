@@ -58,9 +58,13 @@ Deploy attribution lives in synth-time tags, so an already-deployed pipeline con
 pipeline-manager infra setup-events --scoped-ingest --with-dora
 ```
 
-Commit-timestamp resolution makes SCM calls and reads the org's `github-token` secret **in your AWS account**, so it is **off by default** and gated on the Lambda's `DORA_ENABLED` env var. It is only worthwhile for orgs holding the `advanced_reporting` add-on; re-run to toggle after a later purchase.
+Commit-timestamp resolution makes SCM calls and reads the org's `pipeline-builder/<orgId>/github-token` secret **in your AWS account** (store it with `pipeline-manager infra store-github-token --region <region>`), so it is **off by default** and gated on the Lambda's `DORA_ENABLED` env var. It is only worthwhile for orgs holding the `advanced_reporting` add-on; re-run to toggle after a later purchase.
 
 With it off, **standard reporting still works** and DORA lead time reports `unknown`.
+
+**GitHub repositories need the token even on a CodeConnections source.** A pipeline generated from a Git URL reads its repository through an AWS CodeConnections (`codestar`) source, which needs no token to *build*. Lead time is different: the events forwarder resolves a GitHub repository's commits through the GitHub REST API, authenticated with the Secrets Manager secret `pipeline-builder/<orgId>/github-token` in the AWS account it runs in; without that secret the lookups go unauthenticated (rate-limited, and nothing for a private repository). So for a GitHub repository, store a GitHub token there (`pipeline-manager infra store-github-token --region <region>`) — the dashboard's **Deployed** confirmation says so, with your organization's id filled in. GitLab and Bitbucket repositories don't use it.
+
+**Per-owner tokens.** A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: `pipeline-manager infra store-github-token --region <region> --owner <github-owner>` writes `pipeline-builder/<orgId>/github-token/<owner>` (owner lowercased). A token-less GitHub source and DORA lead time use the repository owner's secret when it exists, else the org default `pipeline-builder/<orgId>/github-token`. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy.
 
 ### 4. Wire your incident tooling
 
@@ -135,7 +139,7 @@ When the forwarder cannot resolve a deploy's commit range it records **why**, on
 
 | Reason | Means | Fix |
 |---|---|---|
-| `no_token` | No SCM token for the source | Store a `github-token` secret in the AWS account the events forwarder runs in |
+| `no_token` | No SCM token for the source | Store the org's `pipeline-builder/<orgId>/github-token` secret in the AWS account the events forwarder runs in: `pipeline-manager infra store-github-token --region <region>` |
 | `rate_limited` | The provider rate-limited the commit-range walk | Recovers on its own; a token with a higher rate limit stops it recurring |
 | `unsupported_source` | The source type has no commit-range API | Lead time cannot be measured for it; use a GitHub source |
 | `no_commit_data` | No commit data was reported at all | Turn on commit resolution: `pipeline-manager infra setup-events --scoped-ingest --with-dora` |

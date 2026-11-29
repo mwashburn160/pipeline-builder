@@ -119,7 +119,8 @@ describe('deploy stages, build states, failure classes', () => {
 
 describe('deploy job error codes', () => {
   it('gives every code its class and retryability, as the approved design lists them', () => {
-    expect(RUNNER_DEPLOY_ERRORS).toEqual({
+    const classes = Object.fromEntries(Object.entries(RUNNER_DEPLOY_ERRORS).map(([code, m]) => [code, { class: m.class, retryable: m.retryable }]));
+    expect(classes).toEqual({
       DEPLOY_GRANT_REJECTED: { class: 'platform', retryable: false },
       DEPLOY_GRANT_EXPIRED: { class: 'platform', retryable: true },
       PIPELINE_FETCH_FAILED: { class: 'platform', retryable: true },
@@ -352,5 +353,23 @@ describe('deploy metrics and audit actions', () => {
 
   it('stays dependency-free (exports only, still no runtime imports)', () => {
     expect(typeof catalog.runnerDeployPath).toBe('function');
+  });
+});
+
+describe('deploy failure titles (one copy for the dashboard and the deploy notification)', () => {
+  it('every deploy result code carries a one-line title, and every failure class a label', () => {
+    for (const code of catalog.RUNNER_DEPLOY_ERROR_CODES) {
+      expect(catalog.RUNNER_DEPLOY_ERRORS[code].title).toMatch(/^[A-Z].+\.$/);
+    }
+    for (const cls of catalog.DEPLOY_FAILURE_CLASSES) {
+      expect(catalog.DEPLOY_FAILURE_CLASS_LABELS[cls]).toMatch(/^[A-Z]/);
+    }
+  });
+
+  it('deployFailureTitle: the code\'s own title, the expiry, else the class label, else a plain failure', () => {
+    expect(catalog.deployFailureTitle('CDK_NOT_BOOTSTRAPPED', 'account_setup')).toBe(catalog.RUNNER_DEPLOY_ERRORS.CDK_NOT_BOOTSTRAPPED.title);
+    expect(catalog.deployFailureTitle('RUN_REQUEST_EXPIRED', 'platform')).toMatch(/not delivered/);
+    expect(catalog.deployFailureTitle('RUNNER_REFUSED', 'account_setup')).toBe('The deploy failed (runner account setup).');
+    expect(catalog.deployFailureTitle(null, null)).toBe('The deploy failed.');
   });
 });

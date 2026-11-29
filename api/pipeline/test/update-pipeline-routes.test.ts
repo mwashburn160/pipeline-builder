@@ -19,6 +19,9 @@ import { apiCoreMock } from './helpers/mock-api-core.js';
 // The org identity (its platform lookup and the mismatch rule are covered in
 // pipeline-naming-pglite.test.ts): the identity here is `o`.
 const mockIdentity = 'o';
+/** A deployable source (the write path refuses a pipeline without one). */
+const TEST_SOURCE = { type: 'codestar', options: { repo: 'acme/app', branch: 'main', connectionArn: 'arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-aaaa-bbbb-cccc-111122223333' } };
+
 jest.unstable_mockModule('../src/helpers/pipeline-organization.js', () => ({
   pipelineOrganizationOf: async () => mockIdentity,
   organizationMismatch: () => null,
@@ -285,7 +288,7 @@ describe('PUT /pipelines/:id (update)', () => {
   });
 
   it('an unchanged toolchain.release pin is not re-checked for eligibility (the stored row is compared)', async () => {
-    const props = { synth: { plugin: { name: 'cdk-synth' } }, toolchain: { release: '1.2.0' } };
+    const props = { synth: { source: TEST_SOURCE, plugin: { name: 'cdk-synth' } }, toolchain: { release: '1.2.0' } };
     mockFindById.mockResolvedValue({ id: 'pipeline-uuid-1', orgId: 'org-1', props });
     mockFindContractViolations.mockResolvedValueOnce([
       { path: 'stages[0].steps[0]', step: 'deploy/helm', plugin: 'helm', version: '1.0.0', missing: ['metadata.namespace'], invalid: [] },
@@ -303,7 +306,7 @@ describe('PUT /pipelines/:id (update)', () => {
     mockFindContractViolations.mockResolvedValueOnce([
       { path: 'stages[0].steps[0]', step: 'deploy/helm', plugin: 'helm', version: '1.0.0', missing: ['metadata.namespace'], invalid: [] },
     ]);
-    const props = { synth: { plugin: { name: 'cdk-synth' } } };
+    const props = { synth: { source: TEST_SOURCE, plugin: { name: 'cdk-synth' } } };
     const res = mockRes();
     await handler(mockReq({ body: { props } }), res);
 
@@ -320,14 +323,14 @@ describe('PUT /pipelines/:id (update)', () => {
     mockFindById.mockResolvedValue(existingPipeline);
     mockUpdate.mockResolvedValue(existingPipeline);
     const res = mockRes();
-    await handler(mockReq({ body: { props: { synth: { plugin: { name: 'cdk-synth' } } } } }), res);
+    await handler(mockReq({ body: { props: { synth: { source: TEST_SOURCE, plugin: { name: 'cdk-synth' } } } } }), res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0].data).toEqual(expect.objectContaining({ pluginWarnings: [warning] }));
     // The pipeline's id goes to the save check, so its active risk acceptances apply.
     expect(mockPluginWarnings.mock.calls[0]![3]).toBe(mockReq().params.id);
 
     const quiet = mockRes();
-    await handler(mockReq({ body: { props: { synth: { plugin: { name: 'cdk-synth' } } } } }), quiet);
+    await handler(mockReq({ body: { props: { synth: { source: TEST_SOURCE, plugin: { name: 'cdk-synth' } } } } }), quiet);
     expect(quiet.json.mock.calls[0][0].data).not.toHaveProperty('pluginWarnings');
   });
 
@@ -363,7 +366,7 @@ describe('PUT /pipelines/:id (update)', () => {
   it('refuses props naming another project with 400 PIPELINE_PROJECT_IMMUTABLE', async () => {
     mockFindById.mockResolvedValue(existingPipeline);
     const res = mockRes();
-    await handler(mockReq({ body: { props: { project: 'other', synth: { plugin: { name: 'cdk-synth' } } } } }), res);
+    await handler(mockReq({ body: { props: { project: 'other', synth: { source: TEST_SOURCE, plugin: { name: 'cdk-synth' } } } } }), res);
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PIPELINE_PROJECT_IMMUTABLE' }));
     expect(mockUpdate).not.toHaveBeenCalled();

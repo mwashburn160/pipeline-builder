@@ -1394,6 +1394,9 @@ importers:
       '@jest/globals':
         specifier: 30.5.2
         version: 30.5.2(supports-color@8.1.1)
+      '@pipeline-builder/api-core':
+        specifier: workspace:*
+        version: link:../api-core
       '@pipeline-builder/pipeline-core':
         specifier: workspace:*
         version: link:../pipeline-core

@@ -1,0 +1,74 @@
+// Copyright 2026 Pipeline Builder Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * DeployWithField on its own (the create review's "Deploy with"):
+ *  - a session below assurance 2 cannot deploy (the deploys route requires
+ *    MFA + step-up): it says so, links to setting MFA up, reads no targets,
+ *    and reports no choice — so Create and deploy stays disabled;
+ *  - no deployable runner: the same NoDeployableRunner the deploy panel shows,
+ *    setup command included.
+ * Its runner choice with the modal is pinned in create-and-deploy.test.tsx.
+ */
+
+import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import type { AnyFn } from './helpers/mock-fn';
+import { render, screen, waitFor } from '@testing-library/react';
+import { DEPLOY_SETUP_COMMAND } from '@pipeline-builder/api-core/pipeline-runners';
+import { SECURITY_HREF } from '../src/lib/security-links';
+
+let aal: 1 | 2 | null = 2;
+jest.mock('@/hooks/useSessionAssurance', () => ({
+  __esModule: true,
+  useSessionAssurance: () => aal,
+}));
+const api = { getNewPipelineDeployTargets: jest.fn<AnyFn>() };
+jest.mock('@/lib/api', () => ({
+  __esModule: true,
+  default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (api as Record<string, AnyFn>)[k]?.(...a) }),
+}));
+
+import { DeployWithField } from '../src/components/pipeline/DeployWithField';
+
+const runner = (over: Record<string, unknown> = {}) => ({
+  id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, ...over,
+});
+const targets = (runners: unknown[]) => ({
+  success: true,
+  data: { available: true, unavailableReason: null, runners, autoRunnerId: null, lastUsedRunnerId: null, setupCommand: DEPLOY_SETUP_COMMAND, pipelineName: 'acme-web-pipeline' },
+});
+
+beforeEach(() => {
+  aal = 2;
+  api.getNewPipelineDeployTargets.mockReset();
+});
+
+describe('DeployWithField', () => {
+  it('below assurance 2: "Deploying needs MFA — set it up", no targets read, no choice reported', async () => {
+    aal = 1;
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()]));
+    const onChange = jest.fn<AnyFn>();
+    render(<DeployWithField draft={{ project: 'web' }} onChange={onChange} />);
+    expect(await screen.findByText(/Deploying needs MFA/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /set it up/i })).toHaveAttribute('href', SECURITY_HREF);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(api.getNewPipelineDeployTargets).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ runnerId: expect.anything() }));
+  });
+
+  it('an MFA session chooses the runner as before', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()]));
+    const onChange = jest.fn<AnyFn>();
+    render(<DeployWithField draft={{ project: 'web' }} onChange={onChange} />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ runnerId: 'r1', region: 'us-east-1' })));
+    expect(screen.queryByText(/Deploying needs MFA/)).not.toBeInTheDocument();
+  });
+
+  it('no deployable runner: the deploy panel\'s explanation, with the setup command', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([]));
+    render(<DeployWithField draft={{ project: 'web' }} onChange={jest.fn<AnyFn>()} />);
+    expect(await screen.findByText('No runner can deploy yet.')).toBeInTheDocument();
+    expect(screen.getByText(DEPLOY_SETUP_COMMAND)).toBeInTheDocument();
+    expect(screen.getByText(/Create only saves it/)).toBeInTheDocument();
+  });
+});

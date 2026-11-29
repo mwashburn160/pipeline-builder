@@ -27,13 +27,11 @@ following the house naming standard `pipeline-builder/{orgId}/{name}`.
 instantiate, and it lands in the generated pipeline's `props.vars.orgId`. Nothing
 in the template body needs editing.
 
-**Create the token secret** at the matching path, once per account/region:
+**Store the token secret** at the matching path, once per account/region — the command resolves your org id, checks the token with GitHub and writes `pipeline-builder/<orgId>/github-token` (it never echoes the token):
 
 ```bash
-aws secretsmanager create-secret \
-  --name "pipeline-builder/<orgId>/github-token" \
-  --secret-string "ghp_YOUR_TOKEN_HERE" \
-  --region <your-region>
+gh auth token | pipeline-manager infra store-github-token --region <your-region>
+# or run it without a pipe to type the token at a hidden prompt
 ```
 
 Use a GitHub personal access token with `repo` + `admin:repo_hook` scopes (for a
@@ -41,12 +39,15 @@ public repo, `public_repo` + `admin:repo_hook` is sufficient). `<orgId>` must ma
 the `orgId` input you pass at instantiate time — at synth the token resolves to
 `secretsmanager:pipeline-builder/<orgId>/github-token`.
 
-> **Simpler alternative:** drop the `token` line from `props.synth.source.options`
-> and instead create a bare secret named `github-token` — CDK's default lookup.
+> **Simpler alternative:** drop the `token` line from `props.synth.source.options`:
+> a GitHub source without a token reads the same per-org `pipeline-builder/<orgId>/github-token`
+> secret (there is no bare `github-token` fallback). DORA lead time reads that secret too.
 > **Recommended alternative:** use a **CodeStar / CodeConnections** source
 > (`"type": "codestar"` with a `connectionArn`) — see
 > [docs/cdk-usage.md](../../../../docs/cdk-usage.md) — which avoids storing a PAT
 > entirely.
+
+**Per-owner tokens.** A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: `pipeline-manager infra store-github-token --region <region> --owner <github-owner>` writes `pipeline-builder/<orgId>/github-token/<owner>` (owner lowercased). With the `token` line dropped, the GitHub source uses — and DORA lead time always uses — the repository owner's secret when it exists, else the org default `pipeline-builder/<orgId>/github-token`. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy.
 
 ## Using This Template
 

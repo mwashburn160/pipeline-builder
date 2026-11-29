@@ -12,7 +12,8 @@
  */
 
 import {
-  ACTIVE_DEPLOY_STATUSES, DEPLOY_SETUP_COMMAND, DEPLOY_STAGES, isRunnerDeployErrorCode, isRunnerErrorCode,
+  ACTIVE_DEPLOY_STATUSES, DEPLOY_EXPIRED_TITLE, DEPLOY_FAILURE_CLASS_LABELS, DEPLOY_SETUP_COMMAND, DEPLOY_STAGES, deployFailureTitle,
+  isRunnerDeployErrorCode, isRunnerErrorCode, RUNNER_DEPLOY_ERRORS,
   type ActiveDeployStatus, type DeployFailureClass, type DeployLogHint, type DeployRequestStatus, type DeployStage,
   type DeployTargetReason, type RunnerDeployErrorCode,
   type StackRetainedReason,
@@ -38,129 +39,129 @@ export interface DeployFailureCopy {
   link: RunnerErrorLink;
 }
 
-/** Copy per deploy RESULT code (the job's and the platform's own). */
+/** Copy per deploy RESULT code (the job's and the platform's own); the title is the api-core catalog's, the deploy notification's subject line too. */
 export const DEPLOY_ERROR_COPY = {
   DEPLOY_GRANT_REJECTED: {
-    title: 'The deploy job\'s one-time credential was refused.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_GRANT_REJECTED.title,
     body: 'The job presented a grant that was already used, unknown, or for a deploy no longer running. Platform operators are alerted when a grant is reused.',
     nextSteps: ['Start the deploy again: a new deploy gets a new grant.', 'If it happens again, tell your platform operator — a reused grant can mean someone replayed the job\'s credential.'],
     link: null,
   },
   DEPLOY_GRANT_EXPIRED: {
-    title: 'The deploy job started too late to use its credential.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_GRANT_EXPIRED.title,
     body: 'Its build waited in the runner\'s CodeBuild queue longer than the grant lives (the queue timeout plus a margin), so nothing was deployed.',
     nextSteps: ['Retry the deploy.', 'If builds queue for long in that account, wait for them to finish or raise the runner\'s DeployConcurrency.'],
     link: 'runners',
   },
   PIPELINE_FETCH_FAILED: {
-    title: 'The deploy job could not read this pipeline from the platform.',
+    title: RUNNER_DEPLOY_ERRORS.PIPELINE_FETCH_FAILED.title,
     body: 'The build reached the platform but its read of the pipeline failed. Nothing was deployed.',
     nextSteps: ['Retry the deploy.', 'If it keeps failing, check that the runner\'s account can reach the platform\'s URL.'],
     link: null,
   },
   PLUGIN_RESOLUTION_FAILED: {
-    title: 'A plugin this pipeline uses could not be resolved.',
+    title: RUNNER_DEPLOY_ERRORS.PLUGIN_RESOLUTION_FAILED.title,
     body: 'The deploy job looked up each of the pipeline\'s plugins and one is not available to this organization (removed, renamed, or not shared with it).',
     nextSteps: ['Edit the pipeline to use an available plugin version, then deploy again.'],
     link: null,
   },
   DEPLOY_TARGET_MISMATCH: {
-    title: 'The synthesized pipeline is not the one this deploy named.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_TARGET_MISMATCH.title,
     body: 'Its pipeline name, stack name or region differs from the deploy request, so the job refused to deploy it.',
     nextSteps: ['Check the pipeline\'s name and region settings, then deploy again.'],
     link: null,
   },
   STACK_OWNED_BY_OTHER_PIPELINE: {
-    title: 'A stack with this pipeline\'s name already belongs to something else.',
+    title: RUNNER_DEPLOY_ERRORS.STACK_OWNED_BY_OTHER_PIPELINE.title,
     body: 'The runner\'s account has a CloudFormation stack of that name tagged for another pipeline (or not tagged at all). The job never deletes or overwrites it.',
     nextSteps: ['Rename this pipeline, or remove the other stack in CloudFormation if it is no longer used, then deploy again.'],
     link: null,
   },
   CDK_NOT_BOOTSTRAPPED: {
-    title: 'The target region has no CDK bootstrap.',
+    title: RUNNER_DEPLOY_ERRORS.CDK_NOT_BOOTSTRAPPED.title,
     body: 'Deploys run through the account\'s CDK bootstrap roles, and that region has none. The deploy job never bootstraps an account itself.',
     nextSteps: [`Run ${BOOTSTRAP_COMMAND} (add --qualifier <q> if the account uses a non-default qualifier) with credentials for the runner's AWS account, or re-run setup-runner with --bootstrap, then retry.`],
     link: null,
   },
   CDK_BOOTSTRAP_OUTDATED: {
-    title: 'The target region\'s CDK bootstrap is too old for this pipeline.',
+    title: RUNNER_DEPLOY_ERRORS.CDK_BOOTSTRAP_OUTDATED.title,
     body: 'The bootstrap in that region is older than CDK bootstrap version 21, which deploys through a runner need.',
     nextSteps: [`Run ${BOOTSTRAP_COMMAND} again (add --qualifier <q> if the account uses a non-default qualifier) to update it, then retry.`],
     link: null,
   },
   ACCOUNT_SECRETS_MISSING: {
-    title: 'Secrets this pipeline needs are not in the runner\'s AWS account.',
+    title: RUNNER_DEPLOY_ERRORS.ACCOUNT_SECRETS_MISSING.title,
     body: 'The pipeline reads secrets under pipeline-builder/ in Secrets Manager, and at least one is missing in the target region.',
     nextSteps: ['Store the missing secrets with pipeline-manager infra store-token (or in Secrets Manager), then retry.'],
     link: null,
   },
   DEPLOY_PERMISSION_DENIED: {
-    title: 'AWS refused an action the deploy needed.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_PERMISSION_DENIED.title,
     body: 'A CDK bootstrap role (or the runner\'s permissions boundary) did not allow a call the deploy made. The bootstrap execution policy is what limits a deploy.',
     nextSteps: ['Read the build\'s log for the refused action, widen the bootstrap execution policy or the boundary if the pipeline really needs it, then retry.'],
     link: null,
   },
   CFN_DEPLOY_FAILED: {
-    title: 'CloudFormation could not deploy the pipeline\'s stack.',
+    title: RUNNER_DEPLOY_ERRORS.CFN_DEPLOY_FAILED.title,
     body: 'The deploy reached CloudFormation and a resource failed. A failed first deploy is cleaned up automatically on the next attempt.',
     nextSteps: ['Open the stack\'s events in CloudFormation (or the build\'s log) for the failed resource, fix the cause, then retry.'],
     link: null,
   },
   STACK_DELETE_FAILED: {
-    title: 'This pipeline\'s old stack could not be deleted.',
+    title: RUNNER_DEPLOY_ERRORS.STACK_DELETE_FAILED.title,
     body: 'Before deploying again the job deletes a stack left by a failed first deploy, and that delete did not complete.',
     nextSteps: ['Open the stack in CloudFormation, resolve what blocks its deletion (a retained resource, a non-empty bucket), then retry.'],
     link: null,
   },
   DEPLOY_IMAGE_PULL_FAILED: {
-    title: 'The runner\'s deploy project could not pull the deploy image.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_IMAGE_PULL_FAILED.title,
     body: 'CodeBuild could not pull the pipeline\'s cdk-synth image from the platform registry.',
     nextSteps: [`Store the registry credential with ${REGISTRY_TOKEN_COMMAND} in the runner's account and region, then retry.`],
     link: 'runners',
   },
   DEPLOY_JOB_PROTOCOL_MISMATCH: {
-    title: 'The deploy image speaks a different deploy protocol than the platform.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_JOB_PROTOCOL_MISMATCH.title,
     body: 'The pipeline\'s toolchain release ships a deploy job the platform cannot drive.',
     nextSteps: ['Upgrade the pipeline\'s toolchain to the current release, then deploy again.'],
     link: null,
   },
   DEPLOY_NEEDS_PRIVILEGED: {
-    title: 'This pipeline\'s stack carries a Docker image asset, which a runner cannot deploy.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_NEEDS_PRIVILEGED.title,
     body: 'The runner\'s deploy build runs unprivileged (no Docker daemon). Pipelines built by Pipeline Builder never contain Docker image assets, so the job checked the synthesized assembly and stopped before deploying anything.',
     nextSteps: ['Deploy this pipeline with pipeline-manager pipeline deploy --id <pipelineId> from a machine with Docker and AWS credentials for the account.'],
     link: null,
   },
   DEPLOY_TIMED_OUT: {
-    title: 'The deploy did not finish in time.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_TIMED_OUT.title,
     body: 'It ran past its deadline (or CodeBuild\'s own timeout), so the platform stopped it.',
     nextSteps: ['Check the build\'s log for where it stalled, then retry. A long deploy may need a higher DeployTimeoutMinutes on the runner.'],
     link: null,
   },
   DEPLOY_CANCELLED: {
-    title: 'The deploy was cancelled.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_CANCELLED.title,
     body: 'Someone cancelled it before it finished. A stack a cancelled first deploy left behind is cleaned up on the next attempt.',
     nextSteps: ['Deploy again when you are ready.'],
     link: null,
   },
   DEPLOY_JOB_ERROR: {
-    title: 'The deploy job failed.',
+    title: RUNNER_DEPLOY_ERRORS.DEPLOY_JOB_ERROR.title,
     body: 'Something inside the job failed that it could not classify.',
     nextSteps: ['Read the build\'s log in the runner\'s AWS account, then retry.'],
     link: null,
   },
 } satisfies Record<RunnerDeployErrorCode, DeployFailureCopy>;
 
-/** A short name and the general next step per failure class (the fallback, and the step under a runner code). */
+/** A short name (api-core's, which the deploy notification reads too) and the general next step per failure class (the fallback, and the step under a runner code). */
 export const DEPLOY_FAILURE_CLASS_COPY: Readonly<Record<DeployFailureClass, { label: string; nextStep: string }>> = {
-  account_setup: { label: 'Runner account setup', nextStep: 'Fix the setup in the runner\'s AWS account, then retry.' },
-  definition: { label: 'Pipeline definition', nextStep: 'Edit the pipeline to fix its definition, then deploy again.' },
-  aws_permission: { label: 'AWS permissions', nextStep: 'Check the CDK bootstrap roles and the runner\'s permissions boundary, then retry.' },
-  cloudformation: { label: 'CloudFormation', nextStep: 'Open the stack\'s events in CloudFormation for the failed resource, then retry.' },
-  image: { label: 'Deploy image', nextStep: 'Check the runner\'s deploy project can pull the platform\'s cdk-synth image, then retry.' },
-  platform: { label: 'Platform', nextStep: 'Retry the deploy; if it keeps failing, tell your platform operator.' },
-  timeout: { label: 'Timed out', nextStep: 'Check the build\'s log for where it stalled, then retry.' },
-  cancelled: { label: 'Cancelled', nextStep: 'Deploy again when you are ready.' },
-  unknown: { label: 'Unknown', nextStep: 'Read the build\'s log in the runner\'s AWS account, then retry.' },
+  account_setup: { label: DEPLOY_FAILURE_CLASS_LABELS.account_setup, nextStep: 'Fix the setup in the runner\'s AWS account, then retry.' },
+  definition: { label: DEPLOY_FAILURE_CLASS_LABELS.definition, nextStep: 'Edit the pipeline to fix its definition, then deploy again.' },
+  aws_permission: { label: DEPLOY_FAILURE_CLASS_LABELS.aws_permission, nextStep: 'Check the CDK bootstrap roles and the runner\'s permissions boundary, then retry.' },
+  cloudformation: { label: DEPLOY_FAILURE_CLASS_LABELS.cloudformation, nextStep: 'Open the stack\'s events in CloudFormation for the failed resource, then retry.' },
+  image: { label: DEPLOY_FAILURE_CLASS_LABELS.image, nextStep: 'Check the runner\'s deploy project can pull the platform\'s cdk-synth image, then retry.' },
+  platform: { label: DEPLOY_FAILURE_CLASS_LABELS.platform, nextStep: 'Retry the deploy; if it keeps failing, tell your platform operator.' },
+  timeout: { label: DEPLOY_FAILURE_CLASS_LABELS.timeout, nextStep: 'Check the build\'s log for where it stalled, then retry.' },
+  cancelled: { label: DEPLOY_FAILURE_CLASS_LABELS.cancelled, nextStep: 'Deploy again when you are ready.' },
+  unknown: { label: DEPLOY_FAILURE_CLASS_LABELS.unknown, nextStep: 'Read the build\'s log in the runner\'s AWS account, then retry.' },
 };
 
 /** What each stage of the deploy job reads as. */
@@ -199,6 +200,40 @@ export const DEPLOY_TARGET_REASON_COPY: Readonly<Record<DeployTargetReason, stri
   region: 'None of its allowed regions can be used for this pipeline',
 };
 
+/** The pipeline page's Runs tab: where a deployed pipeline's runs show. */
+export function pipelineRunsHref(pipelineId: string): string {
+  return `/dashboard/pipelines/${encodeURIComponent(pipelineId)}?tab=runs`;
+}
+
+/** The DORA metrics help topic. */
+export const DORA_HELP_HREF = '/dashboard/help#topic-dora-metrics';
+
+/**
+ * The Secrets Manager secret DORA lead time reads a GitHub repository's commits
+ * with, in the deploy account (pipeline-events `scm.ts`: `<prefix>/<orgId>/github-token`
+ * beside the platform secret, `pipeline-builder/…` by default).
+ */
+export function doraGitHubTokenSecret(orgId: string): string {
+  return `pipeline-builder/${orgId}/github-token`;
+}
+
+/**
+ * How a deployed pipeline runs, from its `synth.source`: on every push (AUTO on
+ * a Git source), when its S3 object changes, on its schedule, or only when
+ * someone starts it (NONE, the default).
+ */
+export function deployedTriggerCopy(source: unknown): string {
+  const s = (source ?? {}) as { type?: unknown; options?: { trigger?: unknown; branch?: unknown } };
+  const trigger = s.options?.trigger;
+  if (trigger === 'AUTO') {
+    if (s.type === 's3') return 'It runs whenever its source object in S3 changes.';
+    const branch = typeof s.options?.branch === 'string' && s.options.branch ? s.options.branch : 'main';
+    return `It runs on every push to ${branch}.`;
+  }
+  if (trigger === 'SCHEDULE') return 'It runs on its schedule.';
+  return 'It runs only when you start it — use Run pipeline on its page.';
+}
+
 const ACTIVE: ReadonlySet<string> = new Set(ACTIVE_DEPLOY_STATUSES);
 
 /** queued | delivering | deploying: the pipeline's active deploy (Cancel is offered). */
@@ -221,7 +256,7 @@ export function deployFailureCopy(code: string | null | undefined, failureClass:
   const cls = failureClass ? DEPLOY_FAILURE_CLASS_COPY[failureClass] : null;
   if (code && (isRunnerErrorCode(code) || code === 'RUN_REQUEST_EXPIRED')) {
     const c = code === 'RUN_REQUEST_EXPIRED'
-      ? { title: 'The deploy was not delivered to the pipeline runner within 10 minutes, so it expired.', body: 'Nothing was deployed. The runner may be down or unreachable.', link: 'runners' as const }
+      ? { title: DEPLOY_EXPIRED_TITLE, body: 'Nothing was deployed. The runner may be down or unreachable.', link: 'runners' as const }
       : runnerErrorCopy(code);
     return { title: c.title, body: c.body, nextSteps: [cls?.nextStep ?? 'Fix it, then retry.'], link: c.link };
   }
@@ -229,7 +264,7 @@ export function deployFailureCopy(code: string | null | undefined, failureClass:
     return { title: 'The deploy failed.', body: `It ended with ${code}.`, nextSteps: [cls?.nextStep ?? DEPLOY_FAILURE_CLASS_COPY.unknown.nextStep], link: null };
   }
   return {
-    title: cls ? `The deploy failed (${cls.label.toLowerCase()}).` : 'The deploy failed.',
+    title: deployFailureTitle(null, failureClass),
     body: 'It gave no reason.',
     nextSteps: [cls?.nextStep ?? DEPLOY_FAILURE_CLASS_COPY.unknown.nextStep],
     link: null,

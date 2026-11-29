@@ -1,4 +1,4 @@
-import { useState, useImperativeHandle, forwardRef, useId } from 'react';
+import { useEffect, useState, useImperativeHandle, forwardRef, useId } from 'react';
 import { Sparkles } from 'lucide-react';
 import type { BuilderProps } from '@/types';
 import { LoadingSpinner } from '@/components/ui/Loading';
@@ -21,6 +21,8 @@ import { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
 import { draftNameOf, GeneratedConfigReview, GenerationProgress, stageProgress, useGeneratedProps } from '@/components/pipeline/GeneratedConfigReview';
 import { useReportDraftName, type PipelineDraftName } from '@/components/pipeline/DeployWithField';
 import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
+import { IDLE_PIPELINE_CHECK, useReportCheckDraft, type CheckDraft, type PipelineCheckState } from '@/hooks/usePipelineCheck';
+import { refineStream } from '@/lib/refine-draft';
 
 /**
  * Methods exposed to the parent modal via ref. Intentionally identical to
@@ -45,6 +47,14 @@ interface PromptGenerateTabProps {
   disabled?: boolean;
   /** The generated draft's name (project, pipeline name) as it settles — null while there is none usable. */
   onDraftChange?: (draft: PipelineDraftName | null) => void;
+  /** The draft the modal's Check validates (null while there is none, or it is streaming). */
+  onCheckDraft?: (draft: CheckDraft | null) => void;
+  /** The modal's Check of this tab's draft (idle outside the modal). */
+  check?: PipelineCheckState;
+  /** Whether the tab holds a draft the discard prompt must protect. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Move the draft (wrapper JSON) into the Upload tab's editor. */
+  onEditJson?: (json: string) => void;
 }
 
 /**
@@ -54,7 +64,7 @@ interface PromptGenerateTabProps {
  * but drives the prompt endpoint instead of repo analysis.
  */
 const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProps>(
-  ({ disabled, onDraftChange }, ref) => {
+  ({ disabled, onDraftChange, onCheckDraft, check = IDLE_PIPELINE_CHECK, onDirtyChange, onEditJson }, ref) => {
     const uid = useId();
     const [prompt, setPrompt] = useState('');
     const [generatedProps, setGeneratedProps] = useState<BuilderProps | null>(null);
@@ -64,9 +74,12 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     const [projectOverride, setProjectOverride] = useState('');
     const { organization } = usePipelineIdentity();
     const [servedBy, setServedBy] = useState<{ servedBy?: AIServedByInfo; usage?: AIUsageInfo } | null>(null);
+    const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
+    // The review's Source connection, for a codestar draft.
+    const [connectionArn, setConnectionArn] = useState('');
 
     const ai = useAIProviders(() => api.getAIProviders(), { askAgent: true });
-    const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, generate } = useAiStreamGeneration();
+    const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, generate } = useAiStreamGeneration();
     // Read on open and after each generation — "N AI calls left" before the click.
     const { quota } = useAIQuota(generating);
     const keySource = aiKeySource(ai);
@@ -74,8 +87,21 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
 
     const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
+      sourceOverrides: { connectionArn },
     });
-    useReportDraftName(onDraftChange, draftNameOf(generating ? null : withOverrides(), projectError));
+    const draft = generating ? null : withOverrides();
+    useReportDraftName(onDraftChange, draftNameOf(draft, projectError));
+    useReportCheckDraft(onCheckDraft, draft ? { props: draft, description: generatedDescription || undefined, generatorWarnings: validationWarnings } : null);
+    useEffect(() => { onDirtyChange?.(!!generatedProps || generating || !!prompt.trim()); }, [generatedProps, generating, prompt, onDirtyChange]);
+    const editJson = () => {
+      const current = withOverrides();
+      if (!current) return;
+      onEditJson?.(formatJSON({
+        ...(generatedDescription ? { description: generatedDescription } : {}),
+        ...(generatedKeywords ? { keywords: generatedKeywords.split(',').map((k) => k.trim()).filter(Boolean) } : {}),
+        props: current,
+      }));
+    };
     // What became of each generated draft (the AI usage report's acceptance rate).
     const draftOutcome = useAiDraftOutcome();
 
@@ -124,13 +150,14 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
       setGeneratedKeywords('');
       setProjectOverride('');
       setServedBy(null);
+      setValidationWarnings([]);
 
       const keyToUse = ai.customApiKey.trim() || undefined;
 
-      await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string }>({
+      await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string; validationWarnings?: string[] }>({
         stream: routesViaAskAgent(ai.selectedProvider)
           ? streamAgentDraft('pipeline', prompt.trim(), ai.selectedModel)
-          : api.streamPipelineFromPrompt(prompt.trim(), ai.selectedProvider, ai.selectedModel, keyToUse),
+          : api.streamPipelineFromPrompt(prompt.trim(), ai.selectedProvider, ai.selectedModel, { apiKey: keyToUse }),
         cancelledRef,
         onPartial: (data) => {
           const d = data as Record<string, unknown>;
@@ -143,7 +170,27 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
           setGeneratedKeywords(Array.isArray(data.keywords) ? data.keywords.join(', ') : '');
           setProjectOverride(data.props.project || '');
           setServedBy({ servedBy: data.servedBy, usage: data.usage });
+          setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
           draftOutcome.offered(routesViaAskAgent(ai.selectedProvider) ? 'agent' : 'pipeline-generate', data.props, data.draftId);
+        },
+      });
+    };
+
+    /** Refine the draft (previousConfig = the draft); the Source connection is kept. */
+    const handleRefine = async (instruction: string) => {
+      const current = withOverrides();
+      if (!current || !instruction.trim()) return;
+      await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; validationWarnings?: string[] }>({
+        stream: refineStream(ai, instruction.trim(), current),
+        cancelledRef,
+        onDone: (data) => {
+          setGeneratedProps(data.props);
+          setPreviewJson(formatJSON(data.props));
+          if (data.description) setGeneratedDescription(data.description);
+          if (Array.isArray(data.keywords)) setGeneratedKeywords(data.keywords.join(', '));
+          if (data.props.project) setProjectOverride(data.props.project);
+          setServedBy({ servedBy: data.servedBy, usage: data.usage });
+          setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
         },
       });
     };
@@ -207,6 +254,7 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
 
         <GeneratedConfigReview
           generatedProps={generatedProps}
+          draft={draft}
           previewJson={previewJson}
           generating={generating}
           disabled={disabled}
@@ -214,6 +262,14 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
           setProjectOverride={setProjectOverride}
           organization={organization}
           onPluginChange={onPluginChange}
+          connectionArn={connectionArn}
+          onConnectionArnChange={setConnectionArn}
+          check={check}
+          generatorWarnings={validationWarnings}
+          incomplete={incomplete}
+          onRegenerate={() => { void handleGenerate(); }}
+          onEditJson={editJson}
+          onRefine={(instruction) => { void handleRefine(instruction); }}
           regenerateHint="or refine your prompt and regenerate."
         />
         {generatedProps && <AIServedBy servedBy={servedBy?.servedBy} usage={servedBy?.usage} />}

@@ -23,7 +23,7 @@ npm install @pipeline-builder/pipeline-core
 - **Fine-grained behaviour layers on through typed props and [metadata keys](metadata-keys.md)** — VPC, IAM roles, secrets, cross-account, scheduling, artifacts.
 - **Three levels of IAM control**: the pipeline role, the step's build project role, and the step's action role.
 - **Secrets resolve per org** from `pipeline-builder/{orgId}/{secretName}` and are injected as `SECRETS_MANAGER` build variables, never baked into an image.
-- **A CodeStar/CodeConnections source avoids GitHub tokens entirely** — the recommended source type.
+- **A CodeStar/CodeConnections source avoids GitHub tokens entirely** — the recommended source type. A GitHub source without a `token` reads `pipeline-builder/{orgId}/github-token` (store it with `pipeline-manager infra store-github-token --region <region>`).
 - **`cdk` packages are peer dependencies.** Only `pipeline-manager` pins them, and two copies of `constructs` produce a confusing crash.
 
 ## Overview
@@ -129,6 +129,10 @@ synth: {
   plugin: { name: 'cdk-synth' },
 }
 ```
+
+Without a `token`, a GitHub source authenticates with the org's Secrets Manager secret `pipeline-builder/<orgId>/github-token` (the PipelineBuilder `orgId` prop; DORA lead time reads the same secret). Store it once per account/region with `pipeline-manager infra store-github-token --region <region>` — it reads the token from stdin or a hidden prompt, checks it with GitHub and never echoes it. A synth with no `orgId` refuses a token-less GitHub source; there is no fallback to CDK's bare `github-token` secret. The runner deploy job checks the secret is there before CloudFormation runs (`ACCOUNT_SECRETS_MISSING`, naming this command).
+
+**Per-owner tokens.** A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: `pipeline-manager infra store-github-token --region <region> --owner <github-owner>` writes `pipeline-builder/<orgId>/github-token/<owner>` (owner lowercased). A token-less GitHub source and DORA lead time use the repository owner's secret when it exists, else the org default `pipeline-builder/<orgId>/github-token`. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy.
 
 ### CodeStar Connection (GitHub, Bitbucket, GitLab)
 

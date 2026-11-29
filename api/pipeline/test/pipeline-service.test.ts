@@ -293,6 +293,14 @@ describe('PipelineService', () => {
         });
     });
 
+    it('answers a taken slot with PIPELINE_ALREADY_EXISTS in words a person can act on — no ?upsert / PUT instructions', async () => {
+      mockExistingRows = [{ id: 'existing-1', pipelineName: 'acme-proj-pipeline', visibility: 'org', createdBy: 'user-1', deletedAt: null }];
+      const err = await service.createAsDefaultReportInserted(data, 'user-1', 'proj', 'org', member).catch((e: unknown) => e) as { code?: string; message: string };
+      expect(err.code).toBe('PIPELINE_ALREADY_EXISTS');
+      expect(err.message).toContain('already exists');
+      expect(err.message).not.toMatch(/upsert|PUT \//);
+    });
+
     it('still inserts into a FREE slot without upsert', async () => {
       mockExistingRows = [];
       const result = await service.createAsDefaultReportInserted(data, 'user-1', 'proj', 'org', member);

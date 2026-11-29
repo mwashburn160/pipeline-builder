@@ -159,9 +159,31 @@ describe('templateSecretNames', () => {
     expect(templateSecretNames(template)).toEqual(['pipeline-builder/org-1/platform', 'pipeline-builder/org-1/registry-push', 'pipeline-builder/org-1/sonar']);
   });
 
+  it('the GitHub source action\'s OAuthToken secret (a dynamic reference), when it is a pipeline-builder/… name', () => {
+    const pipeline = (token: unknown) => ({
+      Resources: {
+        Pipe: {
+          Type: 'AWS::CodePipeline::Pipeline',
+          Properties: {
+            Stages: [
+              { Name: 'Source', Actions: [{ Name: 'GitHub', ActionTypeId: { Provider: 'GitHub' }, Configuration: { Owner: 'acme', Repo: 'app', OAuthToken: token } }] },
+              { Name: 'Build', Actions: [{ Name: 'Synth', Configuration: { ProjectName: 'p' } }] },
+            ],
+          },
+        },
+      },
+    });
+    expect(templateSecretNames(pipeline('{{resolve:secretsmanager:pipeline-builder/org-1/github-token:SecretString:::}}'))).toEqual(['pipeline-builder/org-1/github-token']);
+    expect(templateSecretNames(pipeline('{{resolve:secretsmanager:arn:aws:secretsmanager:us-east-1:123456789012:secret:pipeline-builder/org-1/github-token-AbCdEf:SecretString:::}}'))).toEqual(['pipeline-builder/org-1/github-token']);
+    // Not the platform's naming (the deploy role may describe nothing else).
+    expect(templateSecretNames(pipeline('{{resolve:secretsmanager:github-token:SecretString:::}}'))).toEqual([]);
+  });
+
   it('a real synthesized pipeline needs its org\'s registry pull credential', async () => {
     const { outdir, stackName } = await synthesize(SHAPES['synth only']!);
     const stack = assemblyStack(outdir, stackName)!;
     expect(templateSecretNames(stack.template)).toContain('pipeline-builder/org-1/registry-push');
+    // Its token-less GitHub source reads the org's github-token: the precheck names it.
+    expect(templateSecretNames(stack.template)).toContain('pipeline-builder/org-1/github-token');
   });
 });

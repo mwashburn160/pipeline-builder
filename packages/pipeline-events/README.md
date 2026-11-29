@@ -109,7 +109,7 @@ The execution role (granted on the events stack — `pipeline-manager/src/templa
 |---|---|---|
 | `codepipeline:ListTagsForResource` | the pipelines | Tag resolution. An `AccessDenied` here is logged as an error and **fails the batch**, so a missing grant is visible rather than silent. |
 | `secretsmanager:GetSecretValue` | `pipeline-builder/*/platform-*` | Platform JWT (auth). |
-| `secretsmanager:GetSecretValue` | `pipeline-builder/*/github-token-*` | GitHub/Bitbucket commit resolution (Phase 4). Best-effort: absent/denied ⇒ unauthenticated fallback. |
+| `secretsmanager:GetSecretValue` | `pipeline-builder/*/github-token-*`, `pipeline-builder/*/github-token/*` | GitHub/Bitbucket commit resolution (Phase 4): the repository owner's `github-token/<owner>` first, then the org default `github-token`. Best-effort: neither present/readable ⇒ unauthenticated fallback. |
 | `codecommit:GetCommit` | the CodeCommit source repositories | CodeCommit commit resolution (Phase 4). Best-effort. |
 | `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` | the main queue | SQS trigger + DLQ depth check. |
 | `sqs:GetQueueAttributes`, `sqs:ListMessageMoveTasks`, `sqs:StartMessageMoveTask` | the **dead-letter queue** | Self-healing redrive (Phase 3). |

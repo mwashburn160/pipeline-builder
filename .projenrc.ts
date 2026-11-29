@@ -631,7 +631,9 @@ publishToNpm(apiCore);
 // (the cross-account runner contract: error codes + metadata, statuses, actions,
 // outcomes, the signed-request claims — also inlined into the runner Lambda) and
 // `./pipeline-naming` (the limits a pipeline's project and names must fit, which
-// the create form validates as it is typed) are
+// the create form validates as it is typed) and `./pipeline-source` (what a
+// pipeline's synth.source must be to deploy — the create review checks its
+// "Source connection" with the same rule the service refuses writes by) are
 // dependency-free and imported by the BROWSER — the frontend
 // consumes them directly instead of keeping hand-maintained mirrors. `./testing` is the test-helper entry (src/testing):
 // never part of the root barrel, and dropped from the packed package below so
@@ -661,6 +663,7 @@ setPublicSurface(apiCore, {
   './wire-vocabulary': entry('lib/types/wire-vocabulary'),
   './pipeline-runners': entry('lib/types/pipeline-runners'),
   './pipeline-naming': entry('lib/types/pipeline-naming'),
+  './pipeline-source': entry('lib/types/pipeline-source'),
   './testing': entry('lib/testing/index'),
   './s3': entry('lib/services/s3-client'),
   // The env readers (envInt/envBool/envStr) as a LEAF: utils/env.ts has no
@@ -688,6 +691,7 @@ apiCore.package.addField('typesVersions', {
     'wire-vocabulary': ['lib/types/wire-vocabulary.d.ts'],
     'pipeline-runners': ['lib/types/pipeline-runners.d.ts'],
     'pipeline-naming': ['lib/types/pipeline-naming.d.ts'],
+    'pipeline-source': ['lib/types/pipeline-source.d.ts'],
   },
 });
 // Test helpers are workspace-only: `pnpm deploy --prod` (every service image)
@@ -879,6 +883,9 @@ const pipelineEvents = new PackageProject({
     // Bundled into lib/index.js (never a runtime dependency): the shared
     // platform-credential handling.
     `@pipeline-builder/pipeline-core@${pkg.pipelineCore}`,
+    // Bundled too: the dependency-free `./pipeline-source` subpath names the
+    // org's GitHub token secrets (default and per owner) exactly as the synth does.
+    `@pipeline-builder/api-core@${pkg.apiCore}`,
     'esbuild@0.28.2',
   ],
 });
@@ -1372,6 +1379,7 @@ if (frontend.jest) {
     '^@pipeline-builder/api-core/wire-vocabulary$': '<rootDir>/../packages/api-core/src/types/wire-vocabulary.ts',
     '^@pipeline-builder/api-core/pipeline-runners$': '<rootDir>/../packages/api-core/src/types/pipeline-runners.ts',
     '^@pipeline-builder/api-core/pipeline-naming$': '<rootDir>/../packages/api-core/src/types/pipeline-naming.ts',
+    '^@pipeline-builder/api-core/pipeline-source$': '<rootDir>/../packages/api-core/src/types/pipeline-source.ts',
     // plugin-scan.ts is the one mapped subpath with RELATIVE imports — its two
     // dependency-free leaves, written with the `.js` extension the compiled lib
     // needs. Mapped to source, those specifiers name files that do not exist

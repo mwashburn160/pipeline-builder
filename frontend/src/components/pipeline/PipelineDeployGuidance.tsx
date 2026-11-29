@@ -12,7 +12,7 @@ import { identityMismatchText } from '@/lib/pipeline-identity-mismatch';
 import type { RegistryIdentityMismatch } from '@/lib/api/domains/pipelines';
 import { PanelLoading } from '@/components/ui/Loading';
 import { DEPLOY_PANEL_ANCHOR } from '@/lib/pipeline-deploys';
-import type { DeployStartChoice } from './DeployPipelinePanel';
+import type { DeployPanelPhase, DeployStartChoice } from './DeployPipelinePanel';
 
 // Loaded on first render, as its own chunk.
 const DeployPipelinePanel = dynamic(() => import('./DeployPipelinePanel').then((mod) => mod.DeployPipelinePanel), { loading: PanelLoading });
@@ -120,21 +120,36 @@ export function PipelineRegistrationBanner({ pipelineId, registered, hasEvents, 
  * pipeline registers when it finishes (a failure keeps the saved pipeline,
  * with Retry / Change runner).
  */
-export function DeployNextStep({ pipelineId, autoStart, className = '' }: { pipelineId: string; autoStart?: DeployStartChoice; className?: string }) {
+export function DeployNextStep({ pipelineId, autoStart, onDeployed, sourceProvider, className = '' }: {
+  pipelineId: string;
+  /** The repository's Git provider, when the create flow analyzed it (see DeployPipelinePanel). */
+  sourceProvider?: string;
+  autoStart?: DeployStartChoice;
+  /** Called once when the deploy followed here finishes deployed (e.g. the dashboard refreshes). */
+  onDeployed?: () => void;
+  className?: string;
+}) {
   // Unknown until the panel has read the targets: the CLI alternative shows only when none can deploy.
   const [runnerCanDeploy, setRunnerCanDeploy] = useState<boolean | null>(null);
+  // The panel's real phase: the heading follows it, so a cancelled Create-and-deploy step-up does not keep saying "Deploying it".
+  const [phase, setPhase] = useState<DeployPanelPhase>('loading');
+  const deploying = phase === 'confirming' || phase === 'deploying' || (phase === 'loading' && !!autoStart);
+  const heading = phase === 'deployed' ? 'Deployed' : phase === 'failed' ? 'The deploy failed' : deploying ? 'Deploying it' : 'Next step: deploy it';
+  const lead = phase === 'deployed'
+    ? 'The pipeline is saved and deployed.'
+    : phase === 'failed'
+      ? 'The pipeline stays saved — retry the deploy or pick another runner here, or later from its page.'
+      : deploying
+        ? 'The pipeline is saved. Confirm it\'s you to start the deploy; it registers for reporting once it finishes. If the deploy fails, the pipeline stays saved — retry it or pick another runner here, or later from its page.'
+        : 'The pipeline is saved but not deployed: nothing runs, and its runs, reports and DORA metrics stay empty until it is.';
   return (
-    <section aria-label={autoStart ? 'Deploying it' : 'Next step: deploy'} className={['rounded-xl border border-default p-4 space-y-3 min-w-0', className].filter(Boolean).join(' ')}>
+    <section aria-label={heading === 'Next step: deploy it' ? 'Next step: deploy' : heading} className={['rounded-xl border border-default p-4 space-y-3 min-w-0', className].filter(Boolean).join(' ')}>
       <div className="flex items-center gap-2">
         <Rocket className="w-4 h-4 text-fg-muted" aria-hidden="true" />
-        <h3 className="text-sm font-semibold text-fg">{autoStart ? 'Deploying it' : 'Next step: deploy it'}</h3>
+        <h3 className="text-sm font-semibold text-fg">{heading}</h3>
       </div>
-      <p className="text-sm text-fg-muted">
-        {autoStart
-          ? 'The pipeline is saved. Confirm it\'s you to start the deploy; it registers for reporting once it finishes. If the deploy fails, the pipeline stays saved — retry it or pick another runner here, or later from its page.'
-          : 'The pipeline is saved but not deployed: nothing runs, and its runs, reports and DORA metrics stay empty until it is.'}
-      </p>
-      <DeployPipelinePanel pipelineId={pipelineId} autoStart={autoStart} onDeployability={setRunnerCanDeploy} />
+      <p className="text-sm text-fg-muted">{lead}</p>
+      <DeployPipelinePanel pipelineId={pipelineId} autoStart={autoStart} onDeployed={onDeployed} onDeployability={setRunnerCanDeploy} onPhase={setPhase} sourceProvider={sourceProvider} />
       {runnerCanDeploy === false && (
         <>
           <p className="text-sm text-fg-muted">Or deploy it from a machine with AWS credentials for the target account:</p>

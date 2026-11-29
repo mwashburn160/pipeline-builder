@@ -515,6 +515,50 @@ describe('the sweep\'s deploy_status poll', () => {
     expect(deps.counterAdds).toContainEqual([RUNNER_DEPLOY_METRICS.failuresByClass, { class: 'account_setup' }, 1]);
   });
 
+  it('tells the requester\'s inbox when the deploy finishes: deployed (where to see runs) or failed (the failure\'s title); never account data', async () => {
+    const r = deployable();
+    const deps = withRunners(r);
+    await accepted(deps, r);
+    deps.clock.t += 600_000;
+    deps.fetchMock.mockResolvedValueOnce(reply(200, { outcome: 'deploy_status', buildState: 'succeeded', stage: 'done', resultCode: 'OK' }) as never);
+    await pollDeploys(deps, deps.clock.t);
+    expect(deps.notified).toEqual([expect.objectContaining({
+      recipientOrgId: ORG,
+      recipientUserId: 'user-1',
+      subject: 'Pipeline "acme-shop-pipeline" is deployed',
+      content: expect.stringContaining('us-east-1'),
+      priority: 'normal',
+    })]);
+    expect(JSON.stringify(deps.notified)).toMatch(/Runs tab/);
+
+    const f = deployable();
+    const failing = withRunners(f);
+    await accepted(failing, f);
+    failing.clock.t += 31_000;
+    failing.fetchMock.mockResolvedValueOnce(reply(200, { outcome: 'deploy_status', buildState: 'failed', stage: 'prechecking', resultCode: 'CDK_NOT_BOOTSTRAPPED' }) as never);
+    await pollDeploys(failing, failing.clock.t);
+    expect(failing.notified).toEqual([expect.objectContaining({
+      recipientOrgId: ORG,
+      recipientUserId: 'user-1',
+      subject: 'Deploying pipeline "acme-shop-pipeline" failed',
+      content: expect.stringContaining('The target region has no CDK bootstrap.'),
+      priority: 'high',
+    })]);
+    expect(JSON.stringify(failing.notified)).not.toMatch(/\d{12}/);
+  });
+
+  it('a notify failure never fails the terminal bookkeeping; a system-requested deploy notifies nobody', async () => {
+    const r = deployable();
+    const deps = withRunners(r);
+    deps.notify = async () => { throw new Error('message service down'); };
+    const requestId = await accepted(deps, r);
+    deps.fetchMock.mockResolvedValueOnce(reply(200, { outcome: 'deploy_status', buildState: 'succeeded', stage: 'done', resultCode: 'OK' }) as never);
+    deps.clock.t += 31_000;
+    await pollDeploys(deps, deps.clock.t);
+    expect(deps.store.requests.get(requestId)).toMatchObject({ status: 'deployed' });
+    expect(deps.audits).toContainEqual(expect.objectContaining({ action: 'pipeline.deploy.complete' }));
+  });
+
   it('past the deadline: deploy_cancel (StopBuild) is sent and the deploy fails DEPLOY_TIMED_OUT; the overdue gauge is published', async () => {
     const r = deployable();
     const deps = withRunners(r);

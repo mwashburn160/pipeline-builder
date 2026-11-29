@@ -359,6 +359,10 @@ const MOCK_ANALYSIS = {
   host: 'github.com',
   provider: 'github',
   defaultBranch: 'main',
+  branch: 'main',
+  subdirectory: '',
+  inspected: true,
+  files: [],
   description: 'A test application',
   topics: ['nodejs', 'typescript'],
   languages: { TypeScript: 70, JavaScript: 30 },
@@ -529,7 +533,7 @@ describe('POST /generate/from-url/stream', () => {
 
     // Verify service calls
     expect(mockParseGitUrl).toHaveBeenCalledWith('https://github.com/test/app');
-    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, undefined);
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, {});
     expect(mockBuildEnhancedPrompt).toHaveBeenCalledWith(MOCK_ANALYSIS);
     expect(mockResolveOrgModelSelection).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'test-org', provider: 'anthropic', model: 'claude-sonnet-5' }));
     expect(mockStreamPipelineConfig).toHaveBeenCalledWith(
@@ -924,7 +928,7 @@ describe('POST /generate/from-url/stream', () => {
     const res = mockSseRes();
     await handler(req, res);
 
-    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, 'ghp_secret123');
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 'ghp_secret123' });
   });
 
   // apiKey passed to streamPipelineConfig
@@ -1030,6 +1034,10 @@ describe('POST /generate/from-url/stream', () => {
       repo: 'app',
       provider: 'github',
       defaultBranch: 'main',
+      branch: 'main',
+      subdirectory: '',
+      inspected: true,
+      filesRead: [],
       projectType: 'nodejs',
       languages: { TypeScript: 70, JavaScript: 30 },
       frameworks: [],
@@ -1039,10 +1047,11 @@ describe('POST /generate/from-url/stream', () => {
       description: 'A test application',
     });
 
-    // Should NOT include internal fields like detectedFiles, topics, host
+    // Should NOT include internal fields like detectedFiles, topics, host, file contents
     expect(analyzedEvent.data.detectedFiles).toBeUndefined();
     expect(analyzedEvent.data.topics).toBeUndefined();
     expect(analyzedEvent.data.host).toBeUndefined();
+    expect(analyzedEvent.data.files).toBeUndefined();
   });
 
   // req.on('close') is registered for abort detection
@@ -1268,7 +1277,7 @@ describe('POST /generate/from-url (JSON)', () => {
     const res = mockSseRes();
     await handler(mockReq({ body: {} }), res);
 
-    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, 'ghp_secret');
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 'ghp_secret' });
     expect(mockGeneratePipelineConfig).toHaveBeenCalledWith(
       expect.objectContaining({ prompt: 'Generated prompt for test/app', orgId: 'test-org' }),
       expect.objectContaining({ selection: SELECTION }),
@@ -1314,7 +1323,7 @@ describe('POST /generate/from-url (JSON)', () => {
     const res = mockSseRes();
     await handler(mockReq({ body: {} }), res);
 
-    expect(mockSendBadRequest).toHaveBeenCalledWith(res, 'Repository analysis failed: Repository not found');
+    expect(mockSendBadRequest).toHaveBeenCalledWith(res, 'Repository analysis failed: Repository not found', 'VALIDATION_ERROR');
     expect(mockDecrementQuota).toHaveBeenCalledTimes(1);
     expect(mockGeneratePipelineConfig).not.toHaveBeenCalled();
     expect(auditRows()[0]).toEqual(expect.objectContaining({ outcome: 'failure', details: expect.objectContaining({ analysisFailed: true }) }));
@@ -1433,7 +1442,7 @@ describe('POST /analyze/from-url (analysis only)', () => {
   it('returns the analysis summary — no model resolved, no aiCalls reserved, nothing generated', async () => {
     const res = mockSseRes();
     await handler(mockReq({ body: {} }), res);
-    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, 'ghp_secret');
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 'ghp_secret' });
     expect(mockResolveOrgModelSelection).not.toHaveBeenCalled();
     expect(mockReserveQuota).not.toHaveBeenCalled();
     expect(mockGeneratePipelineConfig).not.toHaveBeenCalled();
@@ -1447,7 +1456,7 @@ describe('POST /analyze/from-url (analysis only)', () => {
     expect(mockSendBadRequest).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('Invalid Git URL'));
     mockAnalyzeRepository.mockRejectedValueOnce(new Error('404 repo'));
     await handler(mockReq({ body: {} }), mockSseRes());
-    expect(mockSendBadRequest).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('Repository analysis failed'));
+    expect(mockSendBadRequest).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('Repository analysis failed'), 'VALIDATION_ERROR');
     expect(mockReserveQuota).not.toHaveBeenCalled();
   });
 
@@ -1501,5 +1510,82 @@ describe('AI route deadline', () => {
       const handles = layerFor(path).route.stack.map((l: any) => l.handle);
       expect(deadlineLayers.some((d) => handles.includes(d.handle))).toBe(false);
     }
+  });
+});
+
+describe('from-URL generation: branch, subdirectory, the repository source and a private repository', () => {
+  const streamHandler = getHandler('post', '/generate/from-url/stream');
+  const jsonHandler = getHandler('post', '/generate/from-url');
+  const ARN = 'arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-aaaa-bbbb-cccc-111122223333';
+  const ANALYZED = { ...MOCK_ANALYSIS, branch: 'develop', subdirectory: 'services/api', inspected: true, files: [{ path: 'services/api/package.json', content: '{"scripts":{}}' }] };
+  const body = (extra: Record<string, unknown> = {}) => ({ gitUrl: 'https://github.com/test/app', provider: 'anthropic', model: 'claude-sonnet-5', ...extra });
+  const doneProps = (res: any) => (parseSseEvents(res.chunks).find((e: any) => e.type === 'done') as any).data.props;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParseGitUrl.mockReturnValue(VALID_PARSED_URL);
+    mockAnalyzeRepository.mockResolvedValue(ANALYZED);
+    mockBuildEnhancedPrompt.mockReturnValue('prompt');
+    mockStreamPipelineConfig.mockImplementation(() => createMockStreamResult([], MOCK_FINAL_OUTPUT));
+  });
+
+  it('analyzes the requested branch and subdirectory', async () => {
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ branch: 'develop', subdirectory: 'services/api', repoToken: 't' }) });
+    await streamHandler(mockReq(), mockSseRes());
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 't', branch: 'develop', subdirectory: 'services/api' });
+  });
+
+  it('the done props carry the repository\'s codestar source on the analyzed branch, run on push by default', async () => {
+    mockValidateBody.mockReturnValue({ ok: true, value: body() });
+    const res = mockSseRes();
+    await streamHandler(mockReq(), res);
+    expect(doneProps(res).synth.source).toEqual({ type: 'codestar', options: { repo: 'test/app', branch: 'develop', trigger: 'AUTO' } });
+  });
+
+  it('honours Run on push off and a chosen connection', async () => {
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ runOnPush: false, connectionArn: ARN }) });
+    const res = mockSseRes();
+    await streamHandler(mockReq(), res);
+    expect(doneProps(res).synth.source).toEqual({ type: 'codestar', options: { repo: 'test/app', branch: 'develop', trigger: 'NONE', connectionArn: ARN } });
+  });
+
+  it('the analyzed event reports the branch, directory, inspection and which files were read — never their contents', async () => {
+    mockValidateBody.mockReturnValue({ ok: true, value: body() });
+    const res = mockSseRes();
+    await streamHandler(mockReq(), res);
+    const analyzed = parseSseEvents(res.chunks).find((e: any) => e.type === 'analyzed') as any;
+    expect(analyzed.data).toEqual(expect.objectContaining({ branch: 'develop', subdirectory: 'services/api', inspected: true, filesRead: ['services/api/package.json'] }));
+    expect(JSON.stringify(analyzed)).not.toContain('scripts');
+  });
+
+  it('answers a private / missing repository with REPOSITORY_NOT_ACCESSIBLE (stream and JSON), refunding the slot', async () => {
+    const { RepositoryNotAccessibleError } = await import('../src/services/git-analysis/analysis-core.js');
+    mockValidateBody.mockReturnValue({ ok: true, value: body() });
+    mockAnalyzeRepository.mockRejectedValue(new RepositoryNotAccessibleError(false));
+    const res = mockSseRes();
+    await streamHandler(mockReq(), res);
+    expect(parseSseEvents(res.chunks)).toContainEqual({ type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: expect.stringContaining('private or doesn') });
+
+    const jsonRes = mockSseRes();
+    await jsonHandler(mockReq(), jsonRes);
+    expect(mockSendBadRequest).toHaveBeenCalledWith(jsonRes, expect.stringContaining('private or doesn'), 'REPOSITORY_NOT_ACCESSIBLE');
+    expect(mockGeneratePipelineConfig).not.toHaveBeenCalled();
+  });
+
+  it('400s a browse URL whose branch is not a safe branch name, before reserving anything', async () => {
+    mockValidateBody.mockReturnValue({ ok: true, value: body() });
+    mockParseGitUrl.mockReturnValue({ ...VALID_PARSED_URL, ref: 'a..b', subpath: '' });
+    const res = mockSseRes();
+    await streamHandler(mockReq(), res);
+    expect(mockSendBadRequest).toHaveBeenCalledWith(res, expect.stringContaining('branch'), 'VALIDATION_ERROR');
+    expect(mockReserveQuota).not.toHaveBeenCalled();
+  });
+
+  it('the JSON route sets the same source on its props', async () => {
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ connectionArn: ARN }) });
+    mockGeneratePipelineConfig.mockResolvedValue({ props: { project: 'app', synth: { source: { type: 'github', options: { repo: 'x/y' } } } }, usage: USAGE, servedBy: { provider: 'anthropic', model: 'm' }, promptVersion: 'p' });
+    await jsonHandler(mockReq(), mockSseRes());
+    const data = mockSendSuccess.mock.calls[0][2] as { props: { synth: { source: unknown } } };
+    expect(data.props.synth.source).toEqual({ type: 'codestar', options: { repo: 'test/app', branch: 'develop', trigger: 'AUTO', connectionArn: ARN } });
   });
 });

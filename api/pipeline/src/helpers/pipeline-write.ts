@@ -19,6 +19,7 @@ import {
   pipelineNameError,
   projectNameError,
   pickRuleAttributes,
+  pipelineSourceProblem,
   resolveVisibility,
   userHasPermission,
   type PipelineCreateSchema,
@@ -33,7 +34,7 @@ import type { Request } from 'express';
 import type { z } from 'zod';
 import { organizationMismatch, pipelineOrganizationOf } from './pipeline-organization.js';
 import { validatePipelineTemplates } from './pipeline-template-validator.js';
-import { formatContractViolations, recordPipelineResolution } from './plugin-contract-check.js';
+import { formatContractViolations, recordPipelineResolution, type UnresolvedPluginStep } from './plugin-contract-check.js';
 import { checkPipelinePlugins, type PluginWarning } from './plugin-save-check.js';
 import { electionRefusal } from './remediation-settings.js';
 import { checkToolchainPin } from './toolchain-pin-check.js';
@@ -55,8 +56,8 @@ export interface PipelineWriteRejection {
 
 /** The pre-write verdict: a refusal, or none plus the plugin warnings the save carries. */
 export type PipelineWriteCheck =
-  | { rejection: PipelineWriteRejection; pluginWarnings?: undefined }
-  | { rejection: null; pluginWarnings: PluginWarning[] };
+  | { rejection: PipelineWriteRejection; pluginWarnings?: undefined; unresolvedPlugins?: undefined }
+  | { rejection: null; pluginWarnings: PluginWarning[]; unresolvedPlugins: UnresolvedPluginStep[] };
 
 /**
  * Template validation (all errors in the body, batched) plus plugin contracts:
@@ -74,6 +75,12 @@ export type PipelineWriteCheck =
  * name an eligible release when it CHANGES against the stored pipeline (loaded
  * by `pipelineId` unless the caller passes `stored`). A create, or a bulk update
  * of a shared payload (no single stored row), compares against nothing.
+ *
+ * The SOURCE is checked last ({@link pipelineSourceRefusal}): a pipeline with no
+ * `synth.source`, or a codestar one without a CodeConnections `connectionArn`,
+ * is refused here rather than failing in the deploy job's synth. `POST
+ * /pipelines/validate` passes `checkSource: false` and reports the source next to
+ * the other problems instead of stopping at it.
  */
 export async function validatePipelineWrite(
   body: PipelineCreateBody | PipelineUpdateBody,
@@ -81,6 +88,7 @@ export async function validatePipelineWrite(
   parentOrgId: string | undefined,
   pipelineId?: string,
   stored?: { props?: unknown } | null,
+  opts: { checkSource?: boolean } = {},
 ): Promise<PipelineWriteCheck> {
   try {
     validatePipelineTemplates(body);
@@ -88,14 +96,14 @@ export async function validatePipelineWrite(
     return { rejection: { status: 400, code: ErrorCode.TEMPLATE_VALIDATION_FAILED, message: errorMessage(err) } };
   }
 
-  if (body.props === undefined) return { rejection: null, pluginWarnings: [] };
+  if (body.props === undefined) return { rejection: null, pluginWarnings: [], unresolvedPlugins: [] };
   // The stored row matters only when the new props pin a release (did it change?).
   const storedProps = stored !== undefined || !toolchainReleasePin(body.props)
     ? stored?.props
     : pipelineId ? (await pipelineService.findById(pipelineId, orgId))?.props : undefined;
   const pin = await checkToolchainPin(body.props, orgId, storedProps);
   if (pin) return { rejection: pin };
-  const { refusals, warnings } = await checkPipelinePlugins(body.props, orgId, parentOrgId, pipelineId);
+  const { refusals, warnings, unresolved } = await checkPipelinePlugins(body.props, orgId, parentOrgId, pipelineId);
   if (refusals.length > 0) {
     return {
       rejection: {
@@ -106,7 +114,20 @@ export async function validatePipelineWrite(
       },
     };
   }
-  return { rejection: null, pluginWarnings: warnings };
+  if (opts.checkSource !== false) {
+    const source = pipelineSourceRefusal(body.props);
+    if (source) return { rejection: source };
+  }
+  return { rejection: null, pluginWarnings: warnings, unresolvedPlugins: unresolved };
+}
+
+/** 400 PIPELINE_SOURCE_INVALID when `props.synth.source` cannot deploy (api-core `pipelineSourceProblem`), else null. */
+export function pipelineSourceRefusal(props: unknown): PipelineWriteRejection | null {
+  const synth = (props as { synth?: { source?: unknown } } | null | undefined)?.synth;
+  const problem = pipelineSourceProblem(synth?.source);
+  return problem
+    ? { status: 400, code: ErrorCode.PIPELINE_SOURCE_INVALID, message: problem.message, details: { field: problem.field } }
+    : null;
 }
 
 /** `{ pluginWarnings }` for a success response — omitted when there are none. */

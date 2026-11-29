@@ -35,6 +35,7 @@ import { securityReport } from './commands/security-report.js';
 import { setupEvents } from './commands/setup-events.js';
 import { setupRunner } from './commands/setup-runner.js';
 import { status } from './commands/status.js';
+import { storeGithubToken } from './commands/store-github-token.js';
 import { storeToken } from './commands/store-token.js';
 import { synth } from './commands/synth.js';
 import { testPlugin } from './commands/test-plugin.js';
@@ -280,6 +281,7 @@ function registerTaskNamespaces(): void {
   redriveEvents(infra); // infra redrive-events — manual DLQ → queue redrive fallback
   setupRunner(infra); // infra setup-runner — cross-account pipeline runner (signed pushes to its Function URL)
   storeToken(infra); // infra store-token — service-account key in Secrets Manager for CDK
+  storeGithubToken(infra); // infra store-github-token — the org's GitHub token as pipeline-builder/<orgId>/github-token
   provision(infra); // infra provision — AI-assisted deploy/teardown of the platform
 
   // runner — the org's pipeline runners (install one with infra setup-runner: one per AWS account per org)
