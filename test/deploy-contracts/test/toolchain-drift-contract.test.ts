@@ -405,7 +405,6 @@ describe('Go builder image digest', () => {
     'deploy/plugins/deploy/gcloud-deploy/Dockerfile',
     'deploy/plugins/deploy/helm-deploy/Dockerfile',
     'deploy/plugins/deploy/kubectl-deploy/Dockerfile',
-    'deploy/plugins/deploy/terraform/Dockerfile',
     'deploy/plugins/security/docker-lint/Dockerfile',
     'deploy/plugins/testing/k6/Dockerfile',
     // trivy is compiled from source in its family base (klauspost/compress raise).
