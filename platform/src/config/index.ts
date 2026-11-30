@@ -1,24 +1,13 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { envInt, envStr, PLAN_TIERS, type PlanTier, type PlanTierLimits, VALID_TIERS, QUOTA_RESET_DAYS } from '@pipeline-builder/api-core';
+import { envBool, envFloat, envInt, envList, envOneOf, envStr, PLAN_TIERS, type PlanTier, type PlanTierLimits, VALID_TIERS, QUOTA_RESET_DAYS } from '@pipeline-builder/api-core';
 import { assertWebAuthnConfig, resolveWebAuthnConfig } from './webauthn-validate.js';
 
 const isDev = (process.env.NODE_ENV || 'development') === 'development';
 
 /** Default platform URL used as fallback for PLATFORM_BASE_URL, CORS, OAuth callbacks, and service URLs. */
 const DEFAULT_PLATFORM_URL = 'https://localhost:8443';
-
-/**
- * Require an environment variable in production, allow a dev-only fallback.
- * @internal
- */
-/**
- * Per-tier quota reset period, overridable via `PLAN_TIER_<TIER>_RESET_PERIOD`
- * (a single duration string applied to every quota type). Defaults: `3days`
- * for developer/pro, `30days` for team/enterprise.
- * @internal
- */
 
 /**
  * Per-tier rate-limit multipliers on `rateLimit.max`, as DATA: the code default
@@ -42,19 +31,17 @@ const LIMITER_TIER_MULTIPLIERS: Record<PlanTier, number> = {
  * {@link LIMITER_TIER_MULTIPLIERS} with `LIMITER_MULT_<TIER>` applied, keyed off
  * `VALID_TIERS` so a new tier needs no second edit here.
  *
- * A value `parseFloat` cannot read AT ALL now falls back to the tier's code
- * default. It used to yield `NaN`, which the one consumer absorbed with `|| 1` —
- * so a typo in `LIMITER_MULT_ENTERPRISE` silently demoted an enterprise org to
- * the unauthenticated baseline instead of being ignored. Everything `parseFloat`
- * does read is still honoured as the number it is, including `0` (the consumer's
- * `|| 1` floors that at the baseline) and a trailing-garbage `10abc` → 10.
+ * Read through api-core's `envFloat` (floor 0), the one number parser in the
+ * fleet: a malformed `LIMITER_MULT_ENTERPRISE=10abc` or a negative value is
+ * recorded and refuses the boot (startServer's `assertEnvValid`) instead of
+ * silently running some other multiplier. `0` is honoured as written; the
+ * consumer's `|| 1` floors it at the baseline.
  */
 function tierMultipliers(): Record<PlanTier, number> {
-  return Object.fromEntries(VALID_TIERS.map((tier) => {
-    const raw = process.env[`LIMITER_MULT_${tier.toUpperCase()}`];
-    const n = raw === undefined || raw === '' ? NaN : parseFloat(raw);
-    return [tier, Number.isFinite(n) ? n : LIMITER_TIER_MULTIPLIERS[tier]];
-  })) as Record<PlanTier, number>;
+  return Object.fromEntries(VALID_TIERS.map((tier) => [
+    tier,
+    envFloat(`LIMITER_MULT_${tier.toUpperCase()}`, LIMITER_TIER_MULTIPLIERS[tier], { min: 0 }),
+  ])) as Record<PlanTier, number>;
 }
 
 /**
@@ -83,10 +70,8 @@ function requireEncryptionKey(): string {
 /** Object-lock mode for exported chain heads. `none` = the target has no
  *  object-lock support (the export still runs, just without WORM retention). */
 function auditHeadLockMode(): 'COMPLIANCE' | 'GOVERNANCE' | 'none' {
-  const raw = (process.env.AUDIT_HEAD_EXPORT_LOCK_MODE || 'COMPLIANCE').toUpperCase();
-  if (raw === 'COMPLIANCE' || raw === 'GOVERNANCE') return raw;
-  if (raw === 'NONE') return 'none';
-  throw new Error('AUDIT_HEAD_EXPORT_LOCK_MODE must be COMPLIANCE, GOVERNANCE or none');
+  // Case-insensitive; anything else is recorded and refuses the boot.
+  return envOneOf('AUDIT_HEAD_EXPORT_LOCK_MODE', ['COMPLIANCE', 'GOVERNANCE', 'none'] as const, 'COMPLIANCE');
 }
 
 /**
@@ -116,7 +101,7 @@ export const config = {
   //
   // The local targets have no such switch (their consoles are always served,
   // ungated), so `true` is the right answer there as well as the AWS default.
-  adminConsolesEnabled: process.env.ADMIN_CONSOLES_ENABLED !== 'false',
+  adminConsolesEnabled: envBool('ADMIN_CONSOLES_ENABLED', true),
 
   // Which assistant surface the dashboard offers: the Ask agent (default) or
   // help topics alone. Served by the public /config endpoint, because the
@@ -129,10 +114,9 @@ export const config = {
   // ASK_SCHEDULE_* on the ask-agent service, and the panel falls back to help topics on
   // its own via GET /ask-agent/availability.
   //
-  // Anything other than the two known values reads as the default rather than
-  // failing a boot over a UI preference; the deploy-contract test keeps every
-  // target's .env.example to a valid one, which is where a typo actually shows.
-  askUiMode: process.env.ASK_UI_MODE === 'help-topics' ? 'help-topics' as const : 'ask-agent' as const,
+  // Case-insensitive; any other value falls back to the Ask agent and is
+  // recorded, so the boot refuses it like every other mistyped setting.
+  askUiMode: envOneOf('ASK_UI_MODE', ['ask-agent', 'help-topics'] as const, 'ask-agent'),
 
   // The CLI the onboarding step tells a new org to install, and where to read
   // about it. Served by the public /config endpoint for the same reason as
@@ -165,10 +149,8 @@ export const config = {
   },
 
   cors: {
-    credentials: process.env.CORS_CREDENTIALS !== 'false',
-    origin: process.env.CORS_ORIGIN
-      ? process.env.CORS_ORIGIN.split(',').map(o => o.trim())
-      : [process.env.PLATFORM_FRONTEND_URL || DEFAULT_PLATFORM_URL],
+    credentials: envBool('CORS_CREDENTIALS', true),
+    origin: envList('CORS_ORIGIN', [process.env.PLATFORM_FRONTEND_URL || DEFAULT_PLATFORM_URL]),
   },
 
   rateLimit: {
@@ -226,11 +208,15 @@ export const config = {
        * Prefer a KMS ALIAS over an ARN — an alias carries no AWS account id.
        */
       signing: {
-        mode: (process.env.TOKEN_SIGNING_MODE || 'local') === 'kms' ? 'kms' as const : 'local' as const,
+        mode: envOneOf('TOKEN_SIGNING_MODE', ['local', 'kms'] as const, 'local'),
         keyFile: process.env.TOKEN_SIGNING_KEY_FILE || undefined,
         previousKeyFile: process.env.TOKEN_SIGNING_KEY_PREVIOUS_FILE || undefined,
         kmsKeyId: process.env.TOKEN_SIGNING_KMS_KEY_ID || undefined,
         kmsPreviousKeyId: process.env.TOKEN_SIGNING_KMS_KEY_PREVIOUS_ID || undefined,
+        /** KMS endpoint override (VPC interface endpoint / local stand-in) — the
+         *  same fleet-wide variable api-core's secret-encryption client reads.
+         *  Region comes from the SDK's own chain (`AWS_REGION`). */
+        kmsEndpoint: process.env.AWS_KMS_ENDPOINT || undefined,
       },
       // Short access-token TTL (15 min). The frontend silently refreshes off the
       // token's expiry (see frontend/src/lib/api/core.ts), so a short lifetime is
@@ -284,8 +270,8 @@ export const config = {
      * end and are not idle-timed.
      */
     session: {
-      maxAgeDays: Math.max(1, envInt('SESSION_MAX_AGE_DAYS', 30)),
-      idleTimeoutMinutes: Math.max(5, envInt('SESSION_IDLE_TIMEOUT_MINUTES', 15)),
+      maxAgeDays: envInt('SESSION_MAX_AGE_DAYS', 30, { min: 1 }),
+      idleTimeoutMinutes: envInt('SESSION_IDLE_TIMEOUT_MINUTES', 15, { min: 5 }),
     },
     /**
      * Email-verification token lifetime (ms). 24 h default; tokens are
@@ -299,6 +285,13 @@ export const config = {
      * sitting in a mailbox is an account takeover waiting for whoever reads it.
      */
     passwordResetTokenTtlMs: envInt('AUTH_PASSWORD_RESET_TOKEN_TTL_MS', 3600000),
+    /**
+     * Lifetime of the forced-password-change handle a sign-in returns instead of
+     * a session when the account must change its password
+     * (services/password-change-challenge.ts). Long enough to think of a new
+     * password; short enough that a captured handle is worthless.
+     */
+    passwordChangeChallengeTtlMs: envInt('PASSWORD_CHANGE_CHALLENGE_TTL_MS', 600_000, { min: 60_000 }), // 10 min
     /**
      * TTL (seconds) for a published session-revocation entry (Redis key
      * `authrev:tv:<userId>`). This is a CEILING/floor: the effective TTL used at
@@ -374,6 +367,9 @@ export const config = {
         })(),
         fetchTimeoutMs: envInt('FIDO_MDS_FETCH_TIMEOUT_MS', 10_000),
         refreshMs: envInt('FIDO_MDS_REFRESH_MS', 86_400_000), // 24 h
+        /** After a FAILED load, loads are not retried for this long — an
+         *  unreachable MDS costs one timeout per window, not one per request. */
+        retryAfterFailureMs: envInt('FIDO_MDS_RETRY_AFTER_FAILURE_MS', 300_000, { min: 1000 }), // 5 min
       },
     },
 
@@ -394,7 +390,7 @@ export const config = {
      * during an HIBP outage would strand a locked-out person entirely.
      */
     passwordBreachCheck: {
-      mode: (process.env.PASSWORD_BREACH_CHECK || 'hibp').trim().toLowerCase() === 'off' ? 'off' as const : 'hibp' as const,
+      mode: envOneOf('PASSWORD_BREACH_CHECK', ['hibp', 'off'] as const, 'hibp'),
       rangeUrl: process.env.PASSWORD_BREACH_CHECK_URL || 'https://api.pwnedpasswords.com/range/',
       timeoutMs: envInt('PASSWORD_BREACH_CHECK_TIMEOUT_MS', 2_000),
     },
@@ -472,13 +468,17 @@ export const config = {
     maxPoolSize: envInt('MONGO_MAX_POOL', 20),
     minPoolSize: envInt('MONGO_MIN_POOL', 2),
     serverSelectionTimeoutMs: envInt('MONGO_SERVER_SELECTION_MS', 5000),
+    // Boot-time connect retry: capped exponential backoff instead of a crash
+    // loop while Mongo comes up (index.ts `initDependencies`).
+    connectRetryBaseMs: envInt('MONGO_CONNECT_RETRY_BASE_MS', 1000, { min: 100 }),
+    connectRetryMaxMs: envInt('MONGO_CONNECT_RETRY_MAX_MS', 10_000, { min: 100 }),
   },
 
   email: {
-    enabled: process.env.EMAIL_ENABLED === 'true',
+    enabled: envBool('EMAIL_ENABLED', false),
     from: process.env.EMAIL_FROM || 'noreply@example.com',
     fromName: process.env.EMAIL_FROM_NAME || 'Platform',
-    provider: (process.env.EMAIL_PROVIDER || 'smtp') as 'smtp' | 'ses',
+    provider: envOneOf('EMAIL_PROVIDER', ['smtp', 'ses'] as const, 'smtp'),
     /**
      * Upper bound on one send, per transport phase. Sends are awaited INLINE on
      * request paths (forgot-password, verification email, internal notify), and
@@ -491,7 +491,7 @@ export const config = {
     smtp: {
       host: process.env.SMTP_HOST || 'localhost',
       port: envInt('SMTP_PORT', 587),
-      secure: process.env.SMTP_SECURE === 'true',
+      secure: envBool('SMTP_SECURE', false),
       user: process.env.SMTP_USER || '',
       pass: process.env.SMTP_PASS || '',
     },
@@ -516,6 +516,9 @@ export const config = {
     // `expired`. The capacity/roster queries already exclude stale rows at read
     // time, so this sweep is durability/hygiene — default hourly.
     sweepIntervalMs: envInt('INVITATION_SWEEP_INTERVAL_MS', 3600000),
+    // Invitations the reaper expires per pass — bounds the per-row audit
+    // fan-out; a backlog drains over successive sweeps.
+    reapBatchSize: envInt('INVITATION_REAP_BATCH_SIZE', 500, { min: 1 }),
   },
 
   organization: {
@@ -541,6 +544,12 @@ export const config = {
     // is slower in kind than the other cascade calls — a correct purge of a
     // large namespace must not fail on the shared 5s budget.
     registryCascadeHttpTimeoutMs: envInt('ORG_CASCADE_REGISTRY_HTTP_TIMEOUT_MS', 120_000),
+    // Audit events the purge archives per bulkWrite (bounds peak memory so a
+    // tenant at the retention ceiling cannot OOM the pod mid-purge), and the
+    // hard cap on audit events one org export artifact carries (it materializes
+    // as one JSON object, so it truncates newest-first and says so).
+    purgeAuditArchiveBatchSize: envInt('ORG_PURGE_AUDIT_ARCHIVE_BATCH_SIZE', 1000, { min: 1 }),
+    exportAuditCap: envInt('ORG_EXPORT_AUDIT_CAP', 50_000, { min: 1 }),
     // The durable cascade outbox (services/cascade-outbox.ts): every downstream
     // leg of an org purge / user erasure, delivered by one leader-locked
     // dispatcher with exponential backoff until a 2xx or the attempt ceiling.
@@ -559,11 +568,27 @@ export const config = {
     // and how long since the last successful DNS check before a domain is re-checked.
     domainReverifyIntervalMs: envInt('DOMAIN_REVERIFY_INTERVAL_MS', 24 * 60 * 60 * 1000),
     domainReverifyStaleMs: envInt('DOMAIN_REVERIFY_STALE_MS', 7 * 24 * 60 * 60 * 1000),
+    // Most service accounts one org may hold (services/service-account-service.ts).
+    // Bounds the blast radius of a compromised admin session and the per-org
+    // listing cost; reported to the console as `maxAccounts`.
+    maxServiceAccounts: envInt('ORG_MAX_SERVICE_ACCOUNTS', 50, { min: 1 }),
+    // The post-change per-org KMS verification (services/kms-config-verify.ts):
+    // sweep cadence, orgs checked per pass (oldest due first; a backlog drains
+    // over passes), and the claim lease — a claimer that dies leaves a marker
+    // that comes due again after it.
+    kmsVerify: {
+      intervalMs: envInt('KMS_VERIFY_INTERVAL_MS', 60_000, { min: 1000 }),
+      batchSize: envInt('KMS_VERIFY_BATCH_SIZE', 50, { min: 1 }),
+      leaseMs: envInt('KMS_VERIFY_LEASE_MS', 5 * 60_000, { min: 10_000 }),
+    },
   },
 
   oauth: {
     /** Base URL for OAuth callback redirects (e.g. https://yourdomain.com) */
     callbackBaseUrl: process.env.OAUTH_CALLBACK_BASE_URL || process.env.PLATFORM_FRONTEND_URL || DEFAULT_PLATFORM_URL,
+    /** How long any one call to an OAuth provider (token exchange, user info)
+     *  may take — headers AND body — before it is abandoned as a provider failure. */
+    providerFetchTimeoutMs: envInt('OAUTH_PROVIDER_FETCH_TIMEOUT_MS', 10_000, { min: 1000 }),
     stateTtlMs: envInt('OAUTH_STATE_TTL_MS', 600000), // 10 min
     cleanupIntervalMs: envInt('OAUTH_CLEANUP_INTERVAL_MS', 60000), // 1 min
     /** Cap on the in-memory pending-state fallback shared by the social OAuth
@@ -770,11 +795,16 @@ export const config = {
     serviceHost: process.env.IMAGE_REGISTRY_SERVICE_HOST || 'image-registry',
     servicePort: envInt('IMAGE_REGISTRY_SERVICE_PORT', 3000),
   },
-  // Reached by ONE caller: the cascade outbox's org-purge leg
-  // (`POST /pipelines/internal/orgs/:orgId/purge`).
+  // Reached by the cascade outbox's org-purge leg
+  // (`POST /pipelines/internal/orgs/:orgId/purge`) and the runner-key re-encryption.
   pipeline: {
     serviceHost: process.env.PIPELINE_SERVICE_HOST || 'pipeline',
     servicePort: envInt('PIPELINE_SERVICE_PORT', 3000),
+    // The runner-signing-key re-encryption call after a secret-key or per-org
+    // KMS change (services/runner-key-reencrypt.ts): it rewrites every
+    // non-retired key row, one transaction each, so it gets far more than the
+    // shared 5s budget.
+    runnerKeyReencryptTimeoutMs: envInt('RUNNER_KEY_REENCRYPT_TIMEOUT_MS', 120_000, { min: 1000 }),
   },
   // Reached by the cascade outbox's org-purge and user-erasure legs
   // (`/internal/plugins/orgs/:orgId/purge`, `/internal/plugins/users/:userId/erase`).

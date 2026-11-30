@@ -29,7 +29,7 @@ import { billingServiceAuth, createBillingEvent, isVersionConflict, recordReacti
 import { syncEntitlements } from '../helpers/entitlement-sync.js';
 import { purgeOrgBilling } from '../helpers/org-purge.js';
 import { buildSubscriptionResponse } from '../helpers/subscription-response.js';
-import { MANAGEABLE_SUBSCRIPTION_STATUSES } from '../helpers/subscription-status.js';
+import { MANAGEABLE_SUBSCRIPTION_STATUSES, isManageableStatus } from '../helpers/subscription-status.js';
 import { supportFloorAgreementView } from '../helpers/support-floor-agreement.js';
 import { BillingEvent } from '../models/billing-event.js';
 import { Plan } from '../models/plan.js';
@@ -57,11 +57,6 @@ const MAX_NEGOTIATED_FLOOR_SEATS = 10_000_000;
  * `developer` with add-ons cleared (see subscription-lifecycle + stripe-webhook).
  */
 const BASELINE_TIER = 'developer' as const;
-
-/** Whether a subscription status is entitlement-worthy (paid tier enforced). */
-function isEntitledStatus(status: string): boolean {
-  return (MANAGEABLE_SUBSCRIPTION_STATUSES as readonly string[]).includes(status);
-}
 
 /** Project a BillingEvent lean doc → API response. Shared by the admin
  *  `/admin/events` list and the caller-scoped `/events` list so the two can't
@@ -295,7 +290,7 @@ export function createAdminSubscriptionRoutes(): Router {
       // a not-newer push — so a plan-block sync of the new tier would win and the
       // downgrade would be discarded. Let the status block's sync be the only one.
       const statusEntersTerminal = !!(status && status !== prevStatus
-        && isEntitledStatus(prevStatus) && !isEntitledStatus(status));
+        && isManageableStatus(prevStatus) && !isManageableStatus(status));
 
       // Push the effective `{planId}_{interval}` price to the payment provider
       // BEFORE mutating / saving the doc — mirroring the user-facing
@@ -377,8 +372,8 @@ export function createAdminSubscriptionRoutes(): Router {
         // the same tier math as the normal cancel/reactivate paths — otherwise
         // the quota/platform stores keep enforcing the stale tier and the drift
         // reconciler silently re-syncs it back up, masking the admin's intent.
-        const wasEntitled = isEntitledStatus(prevStatus);
-        const nowEntitled = isEntitledStatus(status);
+        const wasEntitled = isManageableStatus(prevStatus);
+        const nowEntitled = isManageableStatus(status);
 
         // Crossing DOWN into a terminal status downgrades local + quota/platform
         // entitlements to baseline but INTENTIONALLY does NOT call

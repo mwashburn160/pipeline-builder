@@ -22,6 +22,7 @@ import {
   type AiKeySource,
 } from '@pipeline-builder/api-core';
 import type { LanguageModel } from 'ai';
+import { aiCoreConfig } from './config.js';
 
 // Provider Registry
 
@@ -55,14 +56,14 @@ const PROVIDER_FACTORIES: Record<string, (key?: string) => (modelId: string) => 
   // The endpoint is deployment-defined via OPENAI_COMPATIBLE_BASE_URL; local servers
   // usually ignore the key, so a placeholder is sent when none is configured.
   [OPENAI_COMPATIBLE_PROVIDER_ID]: (key) => {
-    const baseURL = process.env.OPENAI_COMPATIBLE_BASE_URL;
+    const baseURL = aiCoreConfig.openAiCompatibleBaseUrl;
     if (!baseURL) {
       throw new Error('OPENAI_COMPATIBLE_BASE_URL is not set; cannot build the local (OpenAI-compatible) provider.');
     }
     const provider = createOpenAICompatible({
       name: OPENAI_COMPATIBLE_PROVIDER_ID,
       baseURL,
-      apiKey: key ?? process.env.OPENAI_COMPATIBLE_API_KEY ?? 'not-needed',
+      apiKey: key || aiCoreConfig.openAiCompatibleApiKey || 'not-needed',
       // Send the JSON Schema (`response_format: json_schema`) for Output.object /
       // generateObject, so the server constrains decoding to it. Without this the
       // SDK sends bare `json_object` and a small self-hosted model must follow a
@@ -104,7 +105,7 @@ function awsCredentialSourceConfigured(): boolean {
     || process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI
     || process.env.AWS_WEB_IDENTITY_TOKEN_FILE
     || process.env.AWS_PROFILE
-    || process.env.BEDROCK_ENABLED === 'true'
+    || aiCoreConfig.bedrockEnabled
   );
 }
 
@@ -151,7 +152,7 @@ function initRegistry(): void {
   if (compat) {
     registry.set(compat.id, {
       info: compat,
-      createModel: PROVIDER_FACTORIES[OPENAI_COMPATIBLE_PROVIDER_ID](process.env.OPENAI_COMPATIBLE_API_KEY),
+      createModel: PROVIDER_FACTORIES[OPENAI_COMPATIBLE_PROVIDER_ID](aiCoreConfig.openAiCompatibleApiKey || undefined),
     });
   }
 }

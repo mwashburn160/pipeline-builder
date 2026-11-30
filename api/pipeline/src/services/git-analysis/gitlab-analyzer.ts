@@ -5,7 +5,7 @@ import { CoreConstants } from '@pipeline-builder/pipeline-core';
 import { assertRepoReadable, buildAnalysis, resolveTarget } from './analysis-core.js';
 import type { AnalysisTarget, ParsedGitUrl, RepoAnalysis } from './analysis-core.js';
 import { fetchWithTimeout } from './http.js';
-import { filesToRead, MAX_FILE_RESPONSE_BYTES, readRepoFiles, requireTarget, WORKFLOWS_DIR, type DirEntry } from './repo-files.js';
+import { MAX_FILE_RESPONSE_BYTES, readRepoContents, type DirEntry } from './repo-files.js';
 
 const GITLAB_API_BASE_URL = CoreConstants.GITLAB_API_BASE_URL;
 
@@ -59,18 +59,12 @@ export async function analyzeGitLabRepo(parsed: ParsedGitUrl, target: AnalysisTa
       .map((t) => ({ name: t.name, type: t.type === 'blob' ? 'file' as const : 'dir' as const }));
   };
 
-  const { rootEntries, dirEntries } = requireTarget(await list(''), subdirectory ? await list(subdirectory) : undefined, { branch, defaultBranch, subdirectory });
-  const hasGithubDir = rootEntries.some((e) => e.type === 'dir' && e.name === '.github');
-  const workflowEntries = hasGithubDir ? (await list(WORKFLOWS_DIR) ?? []) : [];
-
-  // The raw-file endpoint takes the whole path as ONE encoded segment.
-  const files = await readRepoFiles(filesToRead({ subdirectory, dirEntries, rootEntries, workflowEntries }), async (path) => {
+  /** A file's text; null when it cannot be read. The raw-file endpoint takes the whole path as ONE encoded segment. */
+  const read = async (path: string): Promise<string | null> => {
     const res = await fetchWithTimeout(`${projectBase}/repository/files/${encodeURIComponent(path)}/raw?ref=${ref}`, { headers, maxResponseBytes: MAX_FILE_RESPONSE_BYTES });
     return res.ok ? res.text() : null;
-  });
-
-  const detectedFiles = dirEntries.map((t) => t.name);
-  if (workflowEntries.length > 0) detectedFiles.push(WORKFLOWS_DIR);
+  };
+  const { detectedFiles, files } = await readRepoContents({ branch, defaultBranch, subdirectory, list, read });
 
   return buildAnalysis(parsed, {
     defaultBranch,

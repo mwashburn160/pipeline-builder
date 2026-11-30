@@ -1,14 +1,10 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { config } from '@/lib/config';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useReportPanelHealth } from './useObservabilityHealth';
 import { usePolling } from './usePolling';
-
-/** Default refresh cadence (the Logs page's search + histogram). Every
- *  request spends one `apiCalls`, so an open tab refreshes once a minute, not
- *  every 30s — a second-by-second tail isn't what this view is for. */
-const REFRESH_INTERVAL_MS = 60_000;
 
 interface State<T> {
   data: T | null;
@@ -27,7 +23,9 @@ interface State<T> {
 export function useObservabilityResource<T>(
   fetcher: (signal: AbortSignal) => Promise<T | undefined>,
   cacheKey: string,
-  intervalMs: number = REFRESH_INTERVAL_MS,
+  // Every request spends one `apiCalls`; a second-by-second tail isn't what
+  // these views are for.
+  intervalMs: number = config.observabilityRefreshMs,
 ) {
   const [state, setState] = useState<State<T>>({ data: null, loading: true, error: null });
   const abortRef = useRef<AbortController | null>(null);

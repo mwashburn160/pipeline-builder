@@ -285,6 +285,21 @@ describe('a run: deprecate, then yank after the notice period', () => {
     expect(out.collected.find((c: any) => c.name === 'lint' && c.version === '1.1.0')).toMatchObject({ outcome: 'held', rule: 'install_pinned' });
     expect(out.collected.find((c: any) => c.name === 'lint' && c.version === '1.2.0')).toMatchObject({ outcome: 'collected' });
   });
+
+  it('REGRESSION: a held row at the head of the queue does not starve the batch — the next free one is collected', async () => {
+    await runRetentionPass({ dryRun: false, now: T0 });
+    await runRetentionPass({ dryRun: false, now: new Date(T0.getTime() + 31 * DAY) });
+    await raw.query('DELETE FROM plugins WHERE deleted_at IS NOT NULL');
+    // lint@1.1.0 is the OLDEST retirement, and an install pins it (held indefinitely).
+    await raw.query("UPDATE plugin_retirements SET yanked_at = $1 WHERE plugin_name = 'lint' AND version = '1.1.0'", [new Date(T0.getTime() - DAY)]);
+    await raw.query("UPDATE plugin_installs SET pinned_version = '1.1.0', resolved_version = '1.1.0' WHERE org_id = $1", [A]);
+    process.env.PLUGIN_RETENTION_BATCH = '1';
+
+    const out = await runRetentionPass({ dryRun: false, now: new Date(T0.getTime() + 32 * DAY) });
+
+    expect(out.collected.find((c: any) => c.name === 'lint' && c.version === '1.1.0')).toMatchObject({ outcome: 'held', rule: 'install_pinned' });
+    expect(out.collected.filter((c: any) => c.outcome === 'collected')).toHaveLength(1);
+  });
 });
 
 describe('protected from automatic removal', () => {

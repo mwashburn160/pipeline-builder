@@ -51,21 +51,14 @@ export function useToast(): ToastContextValue {
 // Styles
 // ---------------------------------------------------------------------------
 
-const icons: Record<ToastType, typeof CheckCircle> = {
-  success: CheckCircle,
-  error: XCircle,
-  warning: AlertTriangle,
-  info: Info,
-};
-
-// One `--pb-*` status triple per severity (background / border / foreground),
-// so the stack re-resolves with the theme rather than pairing a light class
-// with a `dark:` one.
-const typeStyles: Record<ToastType, string> = {
-  success: 'bg-success-bg border-success-border text-success-strong',
-  error: 'bg-danger-bg border-danger-border text-danger-strong',
-  warning: 'bg-warning-bg border-warning-border text-warning-strong',
-  info: 'bg-info-bg border-info-border text-info-strong',
+// One icon and one `--pb-*` status triple per severity (background / border /
+// foreground), so the stack re-resolves with the theme rather than pairing a
+// light class with a `dark:` one.
+const TOAST_VIEW: Record<ToastType, { Icon: typeof CheckCircle; className: string }> = {
+  success: { Icon: CheckCircle, className: 'bg-success-bg border-success-border text-success-strong' },
+  error: { Icon: XCircle, className: 'bg-danger-bg border-danger-border text-danger-strong' },
+  warning: { Icon: AlertTriangle, className: 'bg-warning-bg border-warning-border text-warning-strong' },
+  info: { Icon: Info, className: 'bg-info-bg border-info-border text-info-strong' },
 };
 
 let nextId = 0;
@@ -248,14 +241,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           </div>
         )}
         {visible.map((t) => {
-          const Icon = icons[t.type];
+          const { Icon } = TOAST_VIEW[t.type];
           const urgent = t.type === 'error';
           return (
             <div
               key={t.id}
               role={urgent ? 'alert' : 'status'}
               aria-live={urgent ? 'assertive' : 'polite'}
-              className={`toast-item flex items-start gap-3 px-4 py-3 rounded-xl border shadow-lg backdrop-blur-sm ${typeStyles[t.type]}`}
+              className={`toast-item flex items-start gap-3 px-4 py-3 rounded-xl border shadow-lg backdrop-blur-sm ${TOAST_VIEW[t.type].className}`}
             >
               <Icon className="w-5 h-5 flex-shrink-0 mt-0.5" aria-hidden />
               <p className="text-sm font-medium flex-1">{t.message}</p>

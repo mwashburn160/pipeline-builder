@@ -21,6 +21,7 @@ Complete reference for every environment variable across the Pipeline Builder se
 - **Per-tier overrides follow a pattern**: `PLAN_TIER_<TIER>_<LIMIT>`, `BILLING_PLAN_<TIER>_MONTHLY`, `JWT_EXPIRES_IN_*`.
 - **Secrets belong in a sealed secret or SSM**, not in a ConfigMap. The k8s targets build `app-env` from the whole `.env`, so anything you put there is mounted.
 - **Some values must match something outside the app** — `EMAIL_FROM` against the SES IAM condition, `SES_REGION` against the identity's region.
+- **A malformed or out-of-range value refuses to start, it is never silently replaced by the default.** The api services check every variable at startup and exit naming each bad one; the CLI, the Lambdas and the CDK app refuse immediately; the frontend fails `next build` for a bad `NEXT_PUBLIC_*` value and checks its server-side values when the server starts. Booleans accept `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off` (any case); an unset or blank variable takes its default.
 
 ## Overview
 
@@ -75,6 +76,8 @@ Use the [Table of Contents](#table-of-contents) below to jump to a section.
 - [Admin consoles](#admin-consoles-infrastructure) -- pgAdmin, Mongo Express credentials, and the gateway switch
 - [Pagination & Limits](#pagination--limits) -- API response limits
 - [AI Providers](#ai-providers-optional) -- API keys for AI-powered generation
+- [Frontend](#frontend) -- Build-time and runtime frontend settings
+- [CLI (pipeline-manager)](#cli-pipeline-manager) -- Environment the CLI reads
 
 ---
 
@@ -82,16 +85,16 @@ Use the [Table of Contents](#table-of-contents) below to jump to a section.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PLATFORM_BASE_URL` | `https://localhost:8443` | API gateway URL |
+| `PLATFORM_BASE_URL` | `https://localhost:8443` | API gateway URL. Must be an absolute `http(s)` URL (a trailing `/` is trimmed); anything else refuses startup |
 | `PLATFORM_FRONTEND_URL` | `https://localhost:8443` | Frontend URL (email links, OAuth redirects) |
 | `DEPLOY_TARGET` | `local` | Deployment target (`aws-ec2`, `aws-eks`, `local`, `docker`, `minikube`). Served by the platform `/config` endpoint at runtime (the frontend is one shared prebuilt image, so this is NOT a `NEXT_PUBLIC_*` build-time inline); the onboarding CLI-setup step shows the AWS-only `store-token`/`setup-events` section only on the AWS targets |
 | `PORT` | `3000` | Service listen port |
 | `TRUST_PROXY` | `1` | Reverse-proxy hops Express trusts for `req.ip`. `1` on every target: nginx is the only hop a service sees, and it OVERWRITES `X-Forwarded-For` with the client address (on AWS that address comes from nginx `real_ip`, which trusts `X-Forwarded-For` only from the load balancer CIDRs the setup script derives — `PB_TRUSTED_PROXY_CIDRS`). |
-| `LOG_LEVEL` | `info` | `error`, `warn`, `info`, `debug` |
-| `LOG_FORMAT` | `json` | `json` (structured) or `text` (human-readable) |
+| `LOG_LEVEL` | `info` | `error`, `warn`, `info`, `http`, `verbose`, `debug` or `silly`. Any other value refuses startup |
+| `LOG_FORMAT` | `json` | `json` (structured) or `text` (human-readable). Any other value refuses startup |
 | `SERVICE_NAME` | `api` | Service name in logs |
 | `CORS_CREDENTIALS` | `true` | Allow credentials in CORS requests |
-| `CORS_ORIGIN` | — | CORS allowed origins (optional) |
+| `CORS_ORIGIN` | `PLATFORM_BASE_URL` | CORS allowed origins (optional), comma-separated; unset or blank allows `PLATFORM_BASE_URL`; a trailing `/` on each is trimmed. Set but listing no origin (for example only commas) refuses startup |
 
 ---
 
@@ -119,9 +122,10 @@ Use the [Table of Contents](#table-of-contents) below to jump to a section.
 | `AUTH_COOKIE_SECURE` | `true` | `Secure` on the refresh cookie. Every shipped target terminates TLS in front of the gateway and browsers accept `Secure` on `http://localhost`, so leave this on. Set `false` **only** for a plain-http deployment on a non-localhost hostname, where the browser would otherwise drop the cookie and no session could refresh. |
 | `AUTH_LOGIN_BINDING_COOKIE_PATH` | `/api` | `Path` on the short-lived login-binding cookie. It must stay a prefix of the routes that finish a login — widen it only if the platform is mounted somewhere other than `/api`, because a path the browser does not send the cookie back on fails the binding check and the login cannot complete |
 | `PASSWORD_MIN_LENGTH` | `8` | Platform minimum password length — the floor every org's own minimum sits on (an org can raise it for its members, up to 128; see [Org password policy](authentication.md#org-password-policy)) |
-| `PASSWORD_BREACH_CHECK` | `hibp` | Breached-password check at registration, password change and admin reset. `hibp` queries the Have I Been Pwned "Pwned Passwords" range API with only the first 5 hex characters of the password's SHA-1 (k-anonymity, padded responses); `off` disables it (air-gapped installs). **Fail-open**: a timeout or error lets the password through and is metered as `platform_password_breach_checks_total{outcome="unavailable"}` |
+| `PASSWORD_BREACH_CHECK` | `hibp` | Breached-password check at registration, password change and admin reset. `hibp` queries the Have I Been Pwned "Pwned Passwords" range API with only the first 5 hex characters of the password's SHA-1 (k-anonymity, padded responses); `off` disables it (air-gapped installs). Any other value (any case) refuses startup. **Fail-open**: a timeout or error lets the password through and is metered as `platform_password_breach_checks_total{outcome="unavailable"}` |
 | `PASSWORD_BREACH_CHECK_URL` | `https://api.pwnedpasswords.com/range/` | Range API base (the 5-char prefix is appended). Point at an internal mirror to keep the check without public egress |
 | `PASSWORD_BREACH_CHECK_TIMEOUT_MS` | `2000` | Per-check timeout; past it the check fails open |
+| `PASSWORD_CHANGE_CHALLENGE_TTL_MS` | `600000` | Lifetime (ms, at least 60000) of the forced-password-change handle a sign-in returns when the account must change its password before it gets a session. Platform |
 | `LOGIN_ACCOUNT_LIMITER_MAX` | `10` | Per-**account** failed password sign-ins allowed per window on `POST /auth/login` (keyed on a SHA-256 of the normalized identifier; successful sign-ins are not counted). The per-IP limit is `AUTH_LIMITER_*` |
 | `LOGIN_ACCOUNT_LIMITER_WINDOW_MS` | `900000` | Per-account sign-in throttle window (15 min) |
 | `LOGIN_ACCOUNT_LOCKOUT_MAX_FAILURES` | `LOGIN_ACCOUNT_LIMITER_MAX` | Durable (Mongo-backed) per-account password lockout: failed passwords for a real account within the window before password sign-in is locked. The backstop for the Redis bucket above, which fails open on a store error. Keep it ≥ the bucket's max so the bucket trips first while Redis is healthy |
@@ -141,7 +145,7 @@ holds a key that can mint one.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TOKEN_SIGNING_MODE` | `local` | `local` reads a PEM from disk; `kms` keeps the private key inside AWS KMS (asymmetric `ECC_NIST_P256`, `SIGN_VERIFY`). Platform only. |
+| `TOKEN_SIGNING_MODE` | `local` | `local` reads a PEM from disk; `kms` keeps the private key inside AWS KMS (asymmetric `ECC_NIST_P256`, `SIGN_VERIFY`). Platform only. Case-insensitive; any other value refuses startup. |
 | `TOKEN_SIGNING_KEY_FILE` | — | **Required in `local` mode.** Path to the EC P-256 private key (PKCS#8 PEM), generated by `deploy/bin/token-signing-keys.sh` and mounted from the `token-signing-key` Kubernetes Secret. Platform refuses to start if it cannot be read. |
 | `TOKEN_SIGNING_KEY_PREVIOUS_FILE` | — | Rotation: the RETIRING key. It is PUBLISHED in the JWKS (so tokens it signed keep verifying) but never signs anything new. Clear it once every token signed with the old `kid` has expired — including refresh tokens, which live `REFRESH_TOKEN_EXPIRES_IN`. |
 | `TOKEN_SIGNING_KMS_KEY_ID` | — | **Required in `kms` mode.** The KMS key, **by alias** (`alias/pipeline-builder-token-signing`) — an ARN embeds the AWS account id and must not be used. Platform needs `kms:Sign` + `kms:GetPublicKey`. |
@@ -160,9 +164,13 @@ AI provider keys and IdP client secrets are encrypted at rest. `SECRET_ENCRYPTIO
 | `SECRET_ENCRYPTION_PER_ORG_KMS` | `false` | When `true`, each org's secrets are wrapped under its own KMS CMK (see `Organization.kmsConfig`, written through the step-up-gated `/admin/orgs/:orgId/kms-config`). Orgs without an entry fall through to the **base** master — which is the KMS-wrapped one when `SECRET_ENCRYPTION_KMS_KEY_ID` is set, and the plaintext `SECRET_ENCRYPTION_KEY` otherwise. The two modes are independent and compose. Recommended for SOC2 / compliance deploys. Every per-org CMK must be tagged `pipeline-builder:secret-encryption=true`, or its `kms:Decrypt` is denied. |
 | `SECRET_ENCRYPTION_KMS_KEY_ID` | — | (Single-master KMS mode) The CMK that wraps the shared master, as `alias/<name>` or a key UUID — **never an ARN**, which embeds the AWS account id. Setting this *and* `_CIPHERTEXT` switches the master off `SECRET_ENCRYPTION_KEY`: the service unwraps it with one `kms:Decrypt` at boot, so no plaintext master is in the environment. The CMK must be tagged `pipeline-builder:secret-encryption=true` — that tag is what the deploy's `kms:Decrypt` grant is scoped to. |
 | `SECRET_ENCRYPTION_KMS_CIPHERTEXT` | — | (Single-master KMS mode) Base64 KMS-wrapped 32-byte master: `aws kms encrypt --key-id <id> --plaintext <base64-master> --output text --query CiphertextBlob`. Required alongside `_KEY_ID`; setting one without the other aborts the deploy. |
-| `AWS_KMS_ENDPOINT` | (AWS default) | Override the KMS endpoint the secret-encryption client calls — for a VPC interface endpoint, or a local KMS stand-in in development. Unset uses the SDK's regional endpoint |
+| `AWS_KMS_ENDPOINT` | (AWS default) | Override the KMS endpoint the secret-encryption client and platform's KMS token signer (`TOKEN_SIGNING_MODE=kms`) call — for a VPC interface endpoint, or a local KMS stand-in in development. Unset uses the SDK's regional endpoint |
 | `SECRET_ENCRYPTION_KMS_CIPHERTEXT_PREVIOUS` | — | Rotation: **decrypt-only** fallback holding the OUTGOING wrapped master. The KMS counterpart of `SECRET_ENCRYPTION_KEY_PREVIOUS`; clear it once `reencrypt-secrets` reports 0 failures. |
 | `SECRET_ENCRYPTION_KMS_KEY_ID_PREVIOUS` | `SECRET_ENCRYPTION_KMS_KEY_ID` | Rotation: the CMK that wraps `_CIPHERTEXT_PREVIOUS`, when the KEY changed and not just the master. Defaults to the current CMK. |
+| `KMS_VERIFY_INTERVAL_MS` | `60000` | How often (ms, at least 1000) the platform sweep that checks each org's own KMS configuration runs (`SECRET_ENCRYPTION_PER_ORG_KMS`). Leader-locked |
+| `KMS_VERIFY_BATCH_SIZE` | `50` | Orgs checked per KMS verification pass (at least 1) |
+| `KMS_VERIFY_LEASE_MS` | `300000` | How long (ms, at least 10000) a claimed KMS check is held before it comes due again, so a crashed pass never loses an org |
+| `RUNNER_KEY_REENCRYPT_TIMEOUT_MS` | `120000` | Timeout (ms, at least 1000) for platform's call asking the pipeline service to re-encrypt an org's runner signing keys after its KMS configuration changes |
 
 ### Audit tamper evidence
 
@@ -179,13 +187,15 @@ AI provider keys and IdP client secrets are encrypted at rest. `SECRET_ENCRYPTIO
 | `AUDIT_HEAD_EXPORT_LOCK_MODE` | `COMPLIANCE` | `COMPLIANCE`, `GOVERNANCE` or `none` (only for storage without Object Lock). |
 | `AUDIT_HEAD_EXPORT_RETENTION_DAYS` | `400` | Retention stamped on each exported head. |
 | `AUDIT_HEAD_EXPORT_INTERVAL_MS` | `300000` | Export period (min 10000). |
-| `AUDIT_SPOOL_DRAIN_INTERVAL_MS` | `30000` | How often platform drains the durable Redis audit spool into Mongo. |
+| `AUDIT_SPOOL_DRAIN_INTERVAL_MS` | `30000` | How often every service drains its durable Redis audit spool to the audit store (platform writes Mongo; the others forward to platform). |
+| `AUDIT_SPOOL_MAX_DEPTH` | `10000` | Most audit events one service keeps spooled while the audit store is unreachable; past it the OLDEST are dropped (and counted). Every service |
+| `AUDIT_SPOOL_STALE_OWNER_MS` | `600000` | Heartbeat age (ms) after which another replica reclaims a spooled batch whose drainer died mid-flush. Every service |
 
 ### Multi-team RLS context
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RLS_CONTEXT_MODE` | `warn` | Behavior when `withTenantTx` is called outside any tenant scope. `warn` logs a stack-traced warning, `strict` throws, `silent` is no-op (tests / migration only). Recommended production rollout: `warn` for ≥7 days, then flip to `strict` after the logs show zero spurious warnings. |
+| `RLS_CONTEXT_MODE` | `warn` | Behavior when `withTenantTx` is called outside any tenant scope. `warn` logs a stack-traced warning, `strict` throws, `silent` is no-op (tests / migration only). Any other value refuses startup. Recommended production rollout: `warn` for ≥7 days, then flip to `strict` after the logs show zero spurious warnings. |
 
 ### Multi-team alert webhook relay
 
@@ -193,7 +203,7 @@ Read by **ops-center**, which serves the relay (`POST /observability/alert-webho
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ALERT_WEBHOOK_INSTANCES` | — | JSON array of `{ id, token, previousToken?, allowedOrgIds? }` entries. `previousToken` is the rotation overlap: while non-empty, either bearer is accepted. **Required** to enable the relay; unset / empty returns 503 at the webhook endpoint. Each Alertmanager sends `X-Alertmanager-Instance: <id>` + `Authorization: Bearer <token>`. `allowedOrgIds` restricts which orgs that instance can relay alerts for. |
+| `ALERT_WEBHOOK_INSTANCES` | — | JSON array of `{ id, token, previousToken?, allowedOrgIds? }` entries. `previousToken` is the rotation overlap: while non-empty, either bearer is accepted. **Required** to enable the relay; unset / empty returns 503 at the webhook endpoint. Each Alertmanager sends `X-Alertmanager-Instance: <id>` + `Authorization: Bearer <token>`. `allowedOrgIds` restricts which orgs that instance can relay alerts for. Malformed JSON, or any entry missing `id`/`token`, refuses startup. |
 | `ALERT_WEBHOOK_INSTANCE_TOKEN` | — | Deploy input: the bundled Alertmanager's relay token. Setup generates it, builds ops-center's `ALERT_WEBHOOK_INSTANCES` entry (id `alertmanager`) from it (`k8s/ops-center.yaml` / the compose `ops-center` service), and mounts it for Alertmanager. |
 | `ONCALL_DEADMAN_URL` | — | The dead-man switch: platform POSTs here on an interval, and its **absence** is the alert. Unset means no dead-man coverage. Separate from `ONCALL_EVENTS_URL` because PagerDuty has no native heartbeat — theirs is an Event Orchestration pattern, documented as AIOps-powered — so this may point at that orchestration endpoint, a purpose-built dead-man service, or an uptime monitor. This is the one piece of on-call deliberately built rather than bought: a dead-man switch is a clock, not a telecom problem. Deliberately **not** leader-locked — the beat is per-process, so silence means every replica stopped, where leader-locking would report the leader's health and make a Redis outage look like a total outage. |
 | `ONCALL_DEADMAN_INTERVAL_MS` | `60000` | Beat interval. The external service's expected window should be comfortably larger — a single missed beat during a deploy must not page. |
@@ -272,6 +282,8 @@ deployment. The redirect URI to register in each provider's console is
 | `SAML_REQUEST_TTL_MS` | `600000` | How long an unanswered SAML `AuthnRequest` stays valid — i.e. how long a person has to finish signing in at their IdP |
 | `SAML_ASSERTION_REPLAY_TTL_MS` | `600000` | Floor on how long a **spent** assertion id is remembered for replay refusal. The real window is the assertion's own `NotOnOrAfter` when that is longer (capped at 12 h) |
 | `SAML_HANDOFF_TTL_MS` | `120000` | Lifetime of the one-time handoff the SAML ACS hands the browser — the few seconds it takes to follow one redirect |
+| `OAUTH_PROVIDER_FETCH_TIMEOUT_MS` | `10000` | Timeout (ms, at least 1000) for one call to an OAuth provider (token exchange or user info). Platform |
+| `SAML_METADATA_FETCH_TIMEOUT_MS` | `5000` | Timeout (ms, at least 500) for fetching an org's SAML IdP metadata URL during SSO self-setup. Platform |
 
 ### Device authorization (CLI sign-in)
 
@@ -323,7 +335,8 @@ default origin is its scheme + host + port. Nothing below needs to be set.
 | `WEBAUTHN_MAX_PENDING_CEREMONIES` | `1000` | Cap on the in-memory ceremony fallback, used only when no Redis is configured |
 | `FIDO_MDS_BLOB_PATH` | — | Path to a downloaded FIDO Metadata Service (MDS3) blob JWT. Consulted only for orgs with an approved-authenticator (AAGUID) allowlist; wins over `FIDO_MDS_URL` (the air-gapped option). Its signature chain is verified against the FIDO root before any statement is trusted |
 | `FIDO_MDS_URL` | `https://mds.fidoalliance.org/` | Where to fetch the MDS blob when no path is set; `off` disables fetching. With no metadata loaded, passkey registrations into an allowlisted org are **refused** (fail closed) |
-| `FIDO_MDS_FETCH_TIMEOUT_MS` | `10000` | Blob fetch timeout. After a failed load, loads are not retried for 5 minutes (a stale snapshot, if any, keeps serving) |
+| `FIDO_MDS_FETCH_TIMEOUT_MS` | `10000` | Blob fetch timeout. After a failed load, loads are not retried for `FIDO_MDS_RETRY_AFTER_FAILURE_MS` (a stale snapshot, if any, keeps serving) |
+| `FIDO_MDS_RETRY_AFTER_FAILURE_MS` | `300000` | After a failed metadata load, how long (ms, at least 1000) before loading is tried again (5 min) |
 | `FIDO_MDS_REFRESH_MS` | `86400000` | How long a loaded blob is cached before it is re-read (24 h) |
 
 The browser also needs `publickey-credentials-get` / `publickey-credentials-create`
@@ -414,8 +427,9 @@ owning user, so the master-key rotation notes above apply to them too.
 | `DATABASE` | `pipeline_builder` | Database name for services |
 | `DB_CLOSE_TIMEOUT_MS` | `5000` | Pool close timeout on shutdown (ms) |
 | `DB_STATEMENT_TIMEOUT_MS` | `30000` | Per-transaction `statement_timeout` set with the RLS context; a runaway query is cancelled instead of pinning a pooled connection |
-| `DB_SSL` | — | `true`/`1` forces TLS to Postgres on, `false`/`0` off. Unset → Postgres' `PGSSLMODE` (`disable` = off), else ON in production and OFF elsewhere |
-| `DB_SSL_REJECT_UNAUTHORIZED` | `false` | With TLS on, verify the server certificate. Set `true` once the RDS CA bundle is mounted; the channel is encrypted either way |
+| `DB_SSL` | — | `true`/`1`/`yes` forces TLS to Postgres on, `false`/`0`/`no` off; anything else refuses startup. Unset → `PGSSLMODE`, else ON in production and OFF elsewhere |
+| `PGSSLMODE` | — | Used when `DB_SSL` is unset: `disable` (TLS off), `allow`, `prefer`, `require` (TLS on, certificate not checked), `verify-ca` or `verify-full` (TLS on and the server certificate IS verified, as if `DB_SSL_REJECT_UNAUTHORIZED=true`). Any other value refuses startup |
+| `DB_SSL_REJECT_UNAUTHORIZED` | `false` | With TLS on, verify the server certificate (`true`/`false`, `1`/`0`, `yes`/`no`; anything else refuses startup). Set `true` once the RDS CA bundle is mounted; the channel is encrypted either way. `PGSSLMODE=verify-ca`/`verify-full` turns verification on too |
 | `SOFT_DELETE_RETENTION_DAYS` | `30` | How long a soft-deleted pipeline/plugin/template stays restorable before the purge sweep hard-deletes it. The sweep keeps a pipeline that is still registered as deployed, or has a deploy through a runner in flight, until it is purged by hand (so its stack is never orphaned) |
 | `SOFT_DELETE_PURGE_ENABLED` | `true` | Run the soft-delete purge sweep. `false` keeps tombstones indefinitely |
 | `SOFT_DELETE_PURGE_INTERVAL_HOURS` | `6` | Interval between purge sweeps (min 1) |
@@ -465,12 +479,12 @@ reachable through the pooler.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `IMAGE_REGISTRY_HOST` | `registry` | Registry hostname |
-| `IMAGE_REGISTRY_PORT` | `5000` | Registry port |
+| `IMAGE_REGISTRY_PORT` | `5000` | Registry port (1–65535; anything else refuses startup) |
 | `IMAGE_REGISTRY_USER` | `admin` | Registry username |
 | `IMAGE_REGISTRY_TOKEN` | — | Registry password/token |
 | `REGISTRY_SBOM_MAX_BYTES` | `268435456` (256 MiB) | Ceiling on a signing request's SBOM, in **bytes**. A plugin that installs a **vendored SDK** produces a far larger SPDX document than a normal image — `gar-push` and `gcloud-deploy` install `google-cloud-cli`, whose bundled Python tree broke a previous hard-coded 32 MB and failed the build with a bare `HTTP 413` carrying no reason. The body is now **streamed** to the file cosign attests from and never parsed into an object, so this is a **disk** bound rather than a memory one; it stays because an unbounded stream is a disk-exhaustion lever on a pod that also holds build scratch. Enforced on the bytes as they ARRIVE, not on `Content-Length`, which the sender controls. Past the ceiling the request is drained and refused with a message naming this variable — the remainder of one upload is wasted deliberately, because destroying the socket mid-stream means the 413 never reaches the build log. The plugin service logs and meters each SBOM's size (`plugin_sbom_bytes`), so this can be set from measurement rather than guesswork |
 | `IMAGE_REGISTRY_PULL_HOST` | host of `PLATFORM_BASE_URL`, else `IMAGE_REGISTRY_HOST` | Registry host CodeBuild pulls plugin images from (must be publicly resolvable) |
-| `IMAGE_REGISTRY_PULL_PORT` | port of `PLATFORM_BASE_URL`, else `IMAGE_REGISTRY_PORT` | Registry port for those pulls |
+| `IMAGE_REGISTRY_PULL_PORT` | port of `PLATFORM_BASE_URL`, else `IMAGE_REGISTRY_PORT` | Registry port for those pulls (1–65535; anything else refuses startup) |
 | `DOCKER_NETWORK` | — | Docker network the plugin build containers join (docker-compose targets) |
 | `REGISTRY_TOKEN_RATE_LIMIT_MAX` | `60` | image-registry `/token`: requests per window per (source IP, username) |
 | `REGISTRY_TOKEN_RATE_LIMIT_IP_MAX` | `300` | image-registry `/token`: requests per window per source IP across all usernames (stops password spraying) |
@@ -488,9 +502,14 @@ reachable through the pooler.
 | `REGISTRY_STORAGE_SNAPSHOT_LOCK_TTL_MS` | `120000` | Snapshot leader-lock TTL (ms): the crash-recovery window — the lock is heartbeated while a run is in progress |
 | `REGISTRY_STORAGE_SCAN_CONCURRENCY` | `8` (clamped 1–64) | Registry calls a storage scan keeps in flight (tag lists, manifest fetches, blob HEADs). Bounds each phase of the on-demand rollups and breakdowns, and the WHOLE storage snapshot run (several orgs are scanned at once under one shared cap). Raise it when snapshot runs are slow and the registry has headroom; results do not depend on it |
 | `REGISTRY_PUBLICATION_CACHE_TTL_MS` | `60000` | Cache (ms) of the `public/*` repository → billed-org publication-record rollup used for storage attribution and the push gate |
+| `REGISTRY_PUBLICATION_LOCK_TTL_MS` | `60000` | TTL (ms, at least 1000) of the lock that serialises publishing into one `public/*` repository |
+| `REGISTRY_PARENT_PUBLIC_CACHE_TTL_MS` | `60000` | Cache (ms) of a parent org's public plugins, read when a team pulls one |
+| `REGISTRY_PARENT_PUBLIC_FAILURE_TTL_MS` | `10000` | How long (ms) a FAILED parent public-plugin read is cached before it is retried |
+| `REGISTRY_PARENT_PUBLIC_CACHE_MAX_ENTRIES` | `1000` | Most entries in that cache (oldest dropped first) |
+| `REGISTRY_STORAGE_SNAPSHOT_MERGE_ATTEMPTS` | `5` | Conditional-write retries (1–50) when a storage snapshot merges into the stored per-org readings |
 | `PUBLIC_VERIFY_CACHE_TTL_MS` | `60000` | Per-pod cache (ms) of POSITIVE signature/trust-tier verification results for public plugin images. A resign/yank/GC (or `POST …/verify-cache/invalidate`) clears the pod it runs on; this TTL bounds how long another replica can serve stale annotations |
 | `REGISTRY_HTTP_SECRET` | — | k8s targets: the registry replicas' shared upload-session signing secret (a chunked push must survive landing on another replica or a rollout). Generated by `gen-env-secrets.sh`; lives only in `registry-token-secret`, never `app-secrets`. |
-| `IMAGE_REGISTRY_HTTP` | `true` | Plugin builds talk to the in-cluster registry over plain HTTP. Set `false` only if the registry is exposed via a TLS-terminating proxy with a publicly trusted cert. |
+| `IMAGE_REGISTRY_HTTP` | `true` | Plugin builds talk to the in-cluster registry over plain HTTP. Set `false` only if the registry is exposed via a TLS-terminating proxy with a publicly trusted cert. Not a boolean refuses startup. |
 | `IMAGE_REGISTRY_TOKEN_REALM` | `${PLATFORM_BASE_URL}/image-registry/token` | Bearer-token realm the plugin keys its registry credential under. **Must match the registry's `REGISTRY_AUTH_TOKEN_REALM`** (e.g. `http://image-registry:3000/token` in-cluster) — when the registry redirects a push to a different host than the push target, the plugin only sends Basic auth if it has a credential keyed under that realm host. Set on every target's plugin so pushes don't 401 / `insufficient_scope`. |
 
 ### Registry garbage collection
@@ -501,12 +520,13 @@ That sweep (like every other manifest delete) removes REFERENCES only. The bytes
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `REGISTRY_GC_ENABLED` | `false` | Run the scheduled, destructive GC sweep. One replica sweeps per window (leader lock — see `REGISTRY_GC_LOCK_TTL_MS` under [Scaling & multi-replica](#scaling--multi-replica-optional)) |
+| `REGISTRY_GC_ENABLED` | `false` | Run the scheduled, destructive GC sweep (a non-boolean value refuses startup). One replica sweeps per window (leader lock — see `REGISTRY_GC_LOCK_TTL_MS` under [Scaling & multi-replica](#scaling--multi-replica-optional)) |
 | `REGISTRY_GC_INTERVAL_HOURS` | `24` | Hours between full sweeps |
 | `REGISTRY_GC_MAX_AGE_DAYS` | `30` | Manifests older than this many days are pruned |
-| `REGISTRY_GC_PROTECTED_TAGS` | `latest,stable,main,master,release,prod,production,edge` | Comma-separated "floating" tag names (case-insensitive) whose digest the GC sweep never prunes, however old its build. Setting it REPLACES the default list. The structural protections (a digest with more than one tag, a live index's child, any digest a plugin row or pipeline references, cosign `.sig`/`.att` companions of a kept image) always apply |
+| `REGISTRY_GC_PROTECTED_TAGS` | `latest,stable,main,master,release,prod,production,edge` | Comma-separated "floating" tag names (case-insensitive) whose digest the GC sweep never prunes, however old its build. Setting it REPLACES the default list (entries are trimmed; blank entries ignored). The structural protections (a digest with more than one tag, a live index's child, any digest a plugin row or pipeline references, cosign `.sig`/`.att` companions of a kept image) always apply |
 | `REGISTRY_TOKEN_ISSUER` / `REGISTRY_TOKEN_SERVICE` | `platform` / `pipeline-image-registry` | The `iss` and `service`/`aud` the registry's bearer tokens are minted with and validated against. **Both sides must agree** — the registry rejects a token whose `service` is not its own, so changing one without the other locks every push and pull out |
 | `REGISTRY_GC_STARTUP_DELAY_MS` | `300000` | Delay (ms, 5 min) before the first sweep after boot, so the registry settles first (`0` = sweep immediately) |
+| `REGISTRY_QUARANTINE_GC_INTERVAL_MS` | `21600000` | Cadence (ms, 60000–86400000) of the sweep that removes expired quarantine images (6 h) |
 
 ### Plugin-image signing (cosign) — image-registry signs, plugin verifies
 
@@ -525,7 +545,7 @@ signature — see [Plugin-signing key](runbooks/secret-rotation.md#plugin-signin
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PLUGIN_SIGNING_MODE` | `local` | `local` signs with a PEM from disk; `kms` keeps the private key inside AWS KMS (asymmetric `ECC_NIST_P256`, `SIGN_VERIFY`). |
+| `PLUGIN_SIGNING_MODE` | `local` | `local` signs with a PEM from disk; `kms` keeps the private key inside AWS KMS (asymmetric `ECC_NIST_P256`, `SIGN_VERIFY`). Case-insensitive; any other value refuses startup, and `kms` refuses without `PLUGIN_SIGNING_KMS_KEY_ID` (an `alias/` or key id). |
 | `PLUGIN_SIGNING_KEY_FILE` | `/etc/pipeline-builder/plugin-signing/plugin-signing.key` | `local` mode: the EC P-256 private key (PKCS#8 PEM), mounted from the `plugin-signing-key` Kubernetes Secret (image-registry only). Imported into cosign's own format once per process, under a random in-memory password. |
 | `PLUGIN_SIGNING_KMS_KEY_ID` | — | **Required in `kms` mode.** The KMS key, **by alias** (`alias/pipeline-builder-plugin-signing`) — an ARN embeds the AWS account id and is refused. image-registry's role (not plugin's) needs `kms:Sign` + `kms:GetPublicKey`. |
 | `PLUGIN_SIGNING_TIMEOUT_MS` | `120000` | Upper bound on one cosign invocation (`sign` / `attest`). |
@@ -557,40 +577,52 @@ there is no docker daemon, no privileged build sidecar, and no strategy switch.
 | `PLUGIN_UPLOAD_TIMEOUT_MS` | `900000` | Upload HTTP timeout (15 min) — overrides the 25 s default request timeout for the upload route. Kept equal to nginx's upload-route proxy timeouts and the loader's `UPLOAD_TIMEOUT_SECONDS` (see [Plugin Upload Timeout Chain](#plugin-upload-timeout-chain)) |
 | `PLUGIN_UPLOAD_DIR` | `/opt/pipeline/pipeline-data/plugins-data` | Where an uploaded plugin archive is staged before it goes to object storage and is extracted. Each upload is removed in a `finally`, so this needs room for concurrent uploads, not for the catalog |
 | `PLUGIN_MAX_UPLOAD_MB` | `4096` | Max plugin ZIP upload size in MB (supports prebuilt image.tar) |
+| `PLUGIN_CRANE_TIMEOUT_MS` | `30000` | Timeout (ms, at least 1000) of one `crane` registry call (base-image reads) |
+| `PLUGIN_STORAGE_RECLAIM_TIMEOUT_MS` | `60000` | Timeout (ms, at least 1000) of the image-registry storage-breakdown and reclaim calls the plugin service makes |
 | `GRYPE_DB_CACHE_DIR` | `$TMPDIR/grype-db` (deploys set `/var/cache/grype`) | grype's vulnerability DB for the build-time scan and the nightly rescan. Every deploy mounts a volume here — the plugin container's root filesystem is read-only. **eks / ec2 / minikube:** a per-pod 12 Gi `emptyDir`, refreshed in-process. (eks used one shared EFS copy written by a CronJob until 2026-11-25; grype reads the whole DB on every run, and those reads exhausted the bursting file system's credits.) **compose:** the `grype-db` named volume. The DB is ~3.3 GiB installed, and a refresh over an existing copy peaks around 7.3 GiB on disk |
-| `PLUGIN_GRYPE_DB_AUTO_UPDATE` | `true` | Refresh the vulnerability DB (at most every `PLUGIN_GRYPE_DB_UPDATE_INTERVAL_MS` before a build scan, and always before the nightly rescan). `false` = an operator maintains the DB (air-gapped installs) |
+| `PLUGIN_GRYPE_DB_AUTO_UPDATE` | `true` | Refresh the vulnerability DB (at most every `PLUGIN_GRYPE_DB_UPDATE_INTERVAL_MS` before a build scan, and always before the nightly rescan). `false`/`0`/`no`/`off` = an operator maintains the DB (air-gapped installs); an unrecognised value refuses startup |
 | `PLUGIN_GRYPE_DB_UPDATE_INTERVAL_MS` | `3600000` | Minimum time between DB refreshes before a build scan (1 h) |
 | `PLUGIN_GRYPE_DB_UPDATE_TIMEOUT_MS` | `600000` | Bound on one DB refresh (10 min) |
+| `PLUGIN_GRYPE_DB_STATUS_TIMEOUT_MS` | `30000` | Timeout (ms, at least 1000) of the fallback `grype db status` call used to read the DB age |
 | `PLUGIN_VULN_SCAN_TIMEOUT_MS` | `300000` | Bound on one `grype` scan of an image's SBOM (5 min) |
 | `PLUGIN_GRYPE_DB_CACHE_LIMIT_BYTES` | unset | The `grype-db` volume's size limit, in bytes. Published as `plugin_vuln_db_cache_limit_bytes` next to the measured `plugin_vuln_db_cache_bytes`, so the `PluginVulnDbCacheNearLimit` alert can fire before the kubelet evicts the pod. Keep equal to the `emptyDir` `sizeLimit` (eks, ec2 and minikube set 12 Gi). Unset = no limit gauge, so the alert stays silent |
-| `PLUGIN_RESCAN_ENABLED` | `true` | Nightly vulnerability rescan of every non-deleted image plugin's (active or not) signed SBOM (leader-locked, one pod per pass). `false` switches it off |
+| `PLUGIN_RESCAN_ENABLED` | `true` | Nightly vulnerability rescan of every non-deleted image plugin's (active or not) signed SBOM (leader-locked, one pod per pass). `false`/`0`/`no`/`off` switches it off; an unrecognised value refuses startup |
 | `PLUGIN_RESCAN_INTERVAL_MS` | `86400000` | Time between completed rescan passes (24 h); pods tick hourly and run a pass only when this has elapsed |
 | `PLUGIN_RESCAN_LOCK_TTL_MS` | `120000` | Rescan leader-lock crash-recovery window (the shared leader-lock default) |
 | `PLUGIN_RESCAN_STARTUP_DELAY_MS` | `120000` | Delay before the first rescan tick after boot |
+| `PLUGIN_RESCAN_PAGE_SIZE` | `100` | Plugin versions read per page of the nightly rescan (1–1000) |
 | `PLUGIN_VULN_MAX_FINDINGS` | `0` | The platform vulnerability floor: a build whose image has MORE **fixable** findings (grype reports a fixed version) at or above `PLUGIN_VULN_FAIL_ON` (default Critical) fails permanently with `PLUGIN_VULN_GATE` (the message lists the CVEs and their fixed versions) — every build path (upload, prebuilt, AI deploy, bulk, catalog loader) and the anonymous-submission quarantine gates. The nightly rescan **flags** a stored version that exceeds it. `-1` disables the floor and the flag, for plugin builds and for managed toolchain releases alike (promotion, canary rollout and canary serving apply the same rule). Org compliance rules can still be stricter |
-| `PLUGIN_VULN_FAIL_ON` | `critical` | The severity the floor gates on — the plugin service's grype `--fail-on`. `critical`: only Critical findings count against `PLUGIN_VULN_MAX_FINDINGS`; `high`: Critical AND High do (fixable, or KEV-listed under `PLUGIN_VULN_GATE_KEV`). Medium/Low are counted but never itemized, so they cannot be gated. Any other value means `high`, so a typo tightens the gate rather than loosening it. Also applies to the ecosystem listing gate (`ECOSYSTEM_VULN_GATE_MAX_FINDINGS`) and is recorded on a rescan flag |
+| `PLUGIN_VULN_FAIL_ON` | `critical` | The severity the floor gates on — the plugin service's grype `--fail-on`. `critical`: only Critical findings count against `PLUGIN_VULN_MAX_FINDINGS`; `high`: Critical AND High do (fixable, or KEV-listed under `PLUGIN_VULN_GATE_KEV`). Medium/Low are counted but never itemized, so they cannot be gated. Any other value refuses startup, so a typo can never loosen the gate. Also applies to the ecosystem listing gate (`ECOSYSTEM_VULN_GATE_MAX_FINDINGS`) and is recorded on a rescan flag |
 | `PLUGIN_VULN_GATE_KEV` | `true` | A Critical that CISA lists as **known exploited** (KEV, from grype's `knownExploited`) counts against `PLUGIN_VULN_MAX_FINDINGS` even when it has **no fix**, at build and on rescan. Only an advisory-id `PLUGIN_VULN_WAIVERS` target exempts one — a package-name target never does. `false`: KEV findings gate like any other Critical (fixable only) |
 | `PLUGIN_VULN_WAIVERS` | unset | Operator exemptions from the floor: `;`-separated entries `<plugin>[@<version>]:<YYYY-MM-DD>:<target>[,<target>…]`. A target is a package name (`chromium`) or an advisory id (`GO-2026-6612`), matched case-insensitively against a **gated** finding's package or id. **System org only** — plugin names are unique per (name, version, orgId), not globally, so matching on the name alone would let any tenant inherit an exemption by naming their plugin the same. `*` as the plugin is fleet-wide, for one advisory that every bundler of a toolchain inherits; it takes **advisory ids only** (a package name under `*` is rejected, since it would waive that package in every present and future plugin) and cannot pin a version. An entry with no `@version` covers every version, including ones nobody has looked at — pin it unless the judgement really is version-independent. The date is an inclusive UTC expiry, after which the entry simply stops applying and the plugin fails again; that lapse is the intended prompt to revisit it. A malformed entry is **dropped, never treated as a wildcard**, so a typo leaves the gate blocking. A KEV-listed finding is exempted by an advisory-id target only (see `PLUGIN_VULN_GATE_KEV`). What was waived stays visible — audited `plugin.vuln.waived` and itemized in the build message, not removed from the count silently. `plugin_vuln_waivers_invalid`, `plugin_vuln_waiver_unmatched` and `plugin_vuln_waiver_days_remaining` back `PluginVulnWaiverInvalid`, `PluginVulnWaiverUnmatched` and `PluginVulnWaiverExpiringSoon` |
 | `PLUGIN_VULN_DB_MAX_AGE_HOURS` | `36` | Oldest vulnerability DB a scan is trusted from, whoever refreshes it (`PLUGIN_GRYPE_DB_AUTO_UPDATE` true or false). Past it the nightly rescan **refuses to run** (`plugin_vuln_rescan_runs_total{outcome="stale_db"}`, no `scannedAt` stamped) and build scans stream a warning with the DB's age. The DB build time is exported as `plugin_vuln_db_built_timestamp_seconds` and recorded in every `scan_summary` and build audit record; `PluginVulnDbStale` alerts at 36 h |
 | `PLUGIN_VULN_VEX_DIR` | unset | A directory of operator **OpenVEX** documents (`*.json`) mounted into the plugin container. Each is passed to grype as `--vex`, so a `not_affected` statement suppresses that finding in build scans and rescans alike. An unreadable directory is logged and scanned without VEX (VEX only ever suppresses). `plugin_vuln_vex_documents` counts what was loaded |
 | `PLUGIN_ALLOW_UNSCANNED` | `false` | Operator escape hatch. By default a build whose image could not be vulnerability-scanned is retried (BullMQ attempts/backoff) and, on its last attempt, fails with `IMAGE_SCAN_UNAVAILABLE` — nothing is persisted and the quota slot is released. `true` persists the version **unscanned** instead (audited `plugin.scan.skipped`; the UI shows "Unscanned") |
 | `PLUGIN_RESOLUTION_REFRESH_MAX` | `500` | Pipelines the plugin service re-resolves per publish / yank / unyank / delete / new default, when a declared range now resolves to a different version (`pipeline_plugin_resolution` + the declared exposures). Oldest computation first; the rest refresh on their next trigger or save. Plugin service |
-| `PLUGIN_RISK_ACCEPTANCE_MAX_DAYS` | `90` | The longest a pipeline's risk acceptance of a plugin version's findings (`POST /plugins/pipelines/:id/exposures/:exposureId/triage`, `action: accept`) may run; 1–365. Plugin service |
+| `PLUGIN_RISK_ACCEPTANCE_MAX_DAYS` | `90` | The longest a pipeline's risk acceptance of a plugin version's findings (`POST /plugins/pipelines/:id/exposures/:exposureId/triage`, `action: accept`) may run; 1–365 (a value outside is clamped and reported at startup). Plugin service |
 | `PLUGIN_SCAN_STALE_HOURS` | `72` | A resolved version whose last scan (build, or the nightly rescan's `scan_summary.scannedAt`) is older than this resolves with a `SCAN_STALE` lookup warning — its clean result predates findings published since. Never a refusal. Keep it above the rescan interval so one missed pass does not mark the catalog stale; plugin service |
+| `PLUGIN_SECURITY_WEBHOOK_TIMEOUT_MS` | `10000` | Delivery timeout (ms, 1000–60000) of an org's plugin security webhook. Plugin service |
 | `PLUGIN_KEPT_SETUP_IMAGE_TTL_DAYS` | `30` | How long a gate-refused image from the **setup** catalog load (an upload with `setupLoad=true` from the system org) is kept, signed, for promotion (`POST /plugins/kept-setup-images/:id/promote`). The rescan scheduler's hourly tick discards expired ones from the registry (`plugin_kept_setup_image_sweep_total{reason,outcome}`) — so not while `PLUGIN_RESCAN_ENABLED=false`; see [Plugin Publishing](plugin-publishing.md#scan-gates) |
 | `PLUGIN_RETENTION_ENABLED` | `false` | Run the daily superseded-version retention pass over **system-org** plugins (leader-locked, one pod per pass). Off, the daily pass never runs; the dry run (`GET /plugins/retention/plan`) still answers, so the selection can be reviewed before it is switched on. See [Deploy Operations](deploy-operations.md#plugin-version-retention). Plugin service |
 | `PLUGIN_RETENTION_KEEP` | `3` | Versions kept per **live major** of each system plugin. The newest version of every live major is always kept, whatever this is set to, and so is anything pinned, installed, referenced by a pipeline or template, the default, or paused. Only versions that are not yanked, deprecated or deleted count toward it; prereleases never do. Plugin service |
 | `PLUGIN_RETENTION_NOTICE_DAYS` | `30` | Days a retirable version stays **deprecated** (still resolving, with a warning) before the pass yanks and soft-deletes it. The rules are re-checked at the yank, so a version a pipeline picked up during the notice is kept and un-deprecated. Plugin service |
 | `PLUGIN_RETENTION_BATCH` | `50` | Most versions one pass acts on (deprecate and yank together); the rest wait for the next day. Plugin service |
-| `PLUGIN_RETENTION_MAX_FRACTION` | `0.5` | Safety limit: at most this fraction of one plugin's live versions (at least one) is newly deprecated per pass, oldest first; the rest are deferred to the next pass. A selection bug can therefore only deprecate part of a plugin, which is reversible, and nothing is yanked before the notice period. Plugin service |
-| `PLUGIN_AUTO_TIDY_ENABLED` | `true` | Run the daily **automatic plugin version tidying** job over tenant orgs (leader-locked, one pod per day). Each org picks its own mode under Settings → Organization → Pipelines → Plugin security (`pluginRetention.autoTidy`: off, notify — the default, a weekly digest only — or on: deactivate a stale unused version 7 days after its warning, soft-delete it 30 days later). Only `false` (any case) stops the job for every org; any other value leaves it on. The per-org preview (`GET /plugins/tidy/preview`) answers either way. See [Plugin publishing](plugin-publishing.md#automatic-tidying). Plugin service |
-| `PLUGIN_REMEDIATION_ENABLED` | `true` | The operator switch for nightly CVE remediation ([Plugin Publishing](plugin-publishing.md#automatic-remediation)). **Only the literal `false`** (trimmed, any case) turns it off; any other value, a typo included, leaves it on. Off: nothing is queued, built, published or rolled out and no remediation notice is sent; `GET /plugins/remediations` and `/plugins/remediation-settings` answer `enabled: false` and the dashboard says the operator turned it off. Org remediation settings stay editable, and source retention and Delete plugin are unaffected. Plugin and pipeline services (pipeline's Stage 3 rollout worker does nothing while it is off) |
-| `PLUGIN_REMEDIATION_SEVERITIES` | `critical` | Which findings with a fixed version remediation targets: a comma list of `critical` and/or `high` (case and spaces ignored). **KEV-listed findings are always targeted**, whatever this says; one with no fix goes to the owner request. An unknown entry, or no valid entry, falls back to `critical` with one warning in the plugin log, so a typo is never silent. Set `critical,high` to target High findings too. Waived and VEX-covered findings are never targeted. Plugin service |
+| `PLUGIN_RETENTION_MAX_FRACTION` | `0.5` | Safety limit: at most this fraction of one plugin's live versions (at least one) is newly deprecated per pass, oldest first; the rest are deferred to the next pass. A selection bug can therefore only deprecate part of a plugin, which is reversible, and nothing is yanked before the notice period. Must be in (0, 1]; anything else refuses startup. Plugin service |
+| `PLUGIN_AUTO_TIDY_ENABLED` | `true` | Run the daily **automatic plugin version tidying** job over tenant orgs (leader-locked, one pod per day). Each org picks its own mode under Settings → Organization → Pipelines → Plugin security (`pluginRetention.autoTidy`: off, notify — the default, a weekly digest only — or on: deactivate a stale unused version 7 days after its warning, soft-delete it 30 days later). `false`/`0`/`no`/`off` (any case) stops the job for every org; an unrecognised value refuses startup. The per-org preview (`GET /plugins/tidy/preview`) answers either way. See [Plugin publishing](plugin-publishing.md#automatic-tidying). Plugin service |
+| `PLUGIN_REMEDIATION_ENABLED` | `true` | The operator switch for nightly CVE remediation ([Plugin Publishing](plugin-publishing.md#automatic-remediation)). A boolean: `false`/`0`/`no`/`off` (any case) turns it off; an unrecognised value, a typo included, refuses startup. Off: nothing is queued, built, published or rolled out and no remediation notice is sent; `GET /plugins/remediations` and `/plugins/remediation-settings` answer `enabled: false` and the dashboard says the operator turned it off. Org remediation settings stay editable, and source retention and Delete plugin are unaffected. Plugin and pipeline services (pipeline's Stage 3 rollout worker does nothing while it is off) |
+| `PLUGIN_REMEDIATION_SEVERITIES` | `critical` | Which findings with a fixed version remediation targets: a comma list of `critical` and/or `high` (case and spaces ignored). **KEV-listed findings are always targeted**, whatever this says; one with no fix goes to the owner request. An unknown entry, or no valid entry, refuses startup, so a typo is never silent. Set `critical,high` to target High findings too. Waived and VEX-covered findings are never targeted. Plugin service |
 | `PLUGIN_REMEDIATION_CONCURRENCY` | `2` | Remediation jobs running at once across the build queue's workers (at least 1). Remediation builds run on the org's build tier queue behind user builds, also hold one of the org's build slots, and spend no build credits; a job without a slot waits a minute and tries again. Plugin service |
 | `PLUGIN_REMEDIATION_BASE_CONCURRENCY` | `4` | Shared platform base rebuilds running at once (a CVE in `plugin-base` reaches every plugin built on it). The first remediation that needs a base rebuilt, once per base and findings set, rebuilds it into the system namespace; the others on that base wait and build FROM it. Separate from `PLUGIN_REMEDIATION_CONCURRENCY`. Plugin service |
 | `PLUGIN_REMEDIATION_MAX_PER_ORG_PER_DAY` | `20` | Remediations started per org per rolling 24 hours, retries included (a retry over it answers 429 `QUOTA_EXCEEDED`). Shown on the Quotas page as used today. Plugin service |
-| `PLUGIN_REMEDIATION_TOOLCHAINS` | `propose` | Nightly toolchain fixes. `propose`: a managed toolchain release (`pipeline-bootstrap` + `cdk-synth`) flagged by the rescan gets ONE release candidate — the bootstrap rebuilt through the remediation engine (library upgrades capped at patch), cdk-synth built FROM it, verified (targeted findings gone, no new Critical/High, pipeline-manager / aws-cdk / cdk-assets / node unchanged, `cdk synth` of a fixture app passing) — which waits in the Toolchain console's Toolchain fixes card for a system-org `plugins:write` approval with step-up. It is never published automatically, whatever the org's remediation mode; orgs move only through their own toolchain default. `off`: the release gets the owner request (N39) only, as before. Any other value (`apply` included) falls back to `propose` with one warning in the plugin log. Needs `PLUGIN_REMEDIATION_ENABLED`. Plugin service |
+| `PLUGIN_REMEDIATION_TOOLCHAINS` | `propose` | Nightly toolchain fixes. `propose`: a managed toolchain release (`pipeline-bootstrap` + `cdk-synth`) flagged by the rescan gets ONE release candidate — the bootstrap rebuilt through the remediation engine (library upgrades capped at patch), cdk-synth built FROM it, verified (targeted findings gone, no new Critical/High, pipeline-manager / aws-cdk / cdk-assets / node unchanged, `cdk synth` of a fixture app passing) — which waits in the Toolchain console's Toolchain fixes card for a system-org `plugins:write` approval with step-up. It is never published automatically, whatever the org's remediation mode; orgs move only through their own toolchain default. `off`: the release gets the owner request (N39) only, as before. Any other value (`apply` included) refuses startup. Needs `PLUGIN_REMEDIATION_ENABLED`. Plugin service |
 | `TOOLCHAIN_FIX_RESUME_INTERVAL_MS` | `120000` | How often (ms, at least `30000`) the plugin service resumes an approved toolchain fix whose publish crashed part-way and whose 5-minute lease has passed — the same idempotent publish as **Resume publish**, under the same release version. Leader-locked (one replica per tick); not started while `PLUGIN_REMEDIATION_ENABLED=false` or `PLUGIN_REMEDIATION_TOOLCHAINS=off`. The nightly remediation pass also resumes them as a backstop. Counts `toolchain_fix_resume_runs_total{outcome}` (resumed, idle, skipped, error). Plugin service |
+| `PLUGIN_REMEDIATION_ROLLOUT_INTERVAL_MS` | `60000` | Tick (ms, at least 1000) of the remediation rollout worker that moves pipelines onto fixed plugin versions. Pipeline service |
+| `PLUGIN_REMEDIATION_ROLLOUT_STARTUP_DELAY_MS` | `15000` | Delay (ms) before the first rollout tick after boot. Pipeline service |
+| `PLUGIN_REMEDIATION_ROLLOUT_LOCK_TTL_MS` | `300000` | Leader-lock crash-recovery TTL (ms, at least 1000) for the rollout worker. Pipeline service |
+| `PLUGIN_REMEDIATION_RUNNER_RETRY_MS` | `3600000` | How often (ms, at least 60000) a move skipped because its runner was unhealthy is retried. Pipeline service |
+| `PLUGIN_REMEDIATION_RUNNER_RETRY_MAX_AGE_MS` | `604800000` | How long (ms, at least 3600000) unhealthy-runner skips are retried before the move ends failed (7 days). Pipeline service |
+| `PLUGIN_REMEDIATION_REDEPLOY_RETRY_MS` | `600000` | How often (ms, at least 60000) a redeploy that did not start is retried. Pipeline service |
+| `PLUGIN_REMEDIATION_REDEPLOY_MAX_ATTEMPTS` | `6` | Redeploy attempts (1–50) per move before it ends failed. Pipeline service |
 | `PLUGIN_SOURCES_BUCKET` | `plugin-sources` | Object-storage bucket each stored version's build-context ZIP is kept in (`<orgId>/<pluginId>/<version>/<sha256>.zip`, plus remediation patches under `…/remediations/<id>/`), so a version can be rebuilt and patched later. Created by the bootstrap Job unversioned, with SSE-S3 and no expiry rule (a purge deletes the version's prefix); counts toward the org's storage quota. Renaming it means creating the bucket and granting the plugin user yourself. Plugin service |
 
 The plugin image is published with a single tag (`plugin:<version>`) — one
@@ -672,7 +704,7 @@ The deadline scales with the machine: a sub-Standard build gets `DOCKER_BUILD_TI
 | `PLUGIN_BUILD_FAILED_RETENTION_SECS` | `86400` | Failed job retention (24 hours) |
 | `PLUGIN_BUILD_WORKER_TIMEOUT_MS` | `10000` | Worker ready timeout (ms) |
 | `PLUGIN_DLQ_MAX_ATTEMPTS` | `3` | Max DLQ retry attempts (exponential backoff) |
-| `PLUGIN_DLQ_BACKOFF_BASE_MS` | `300000` | DLQ backoff base delay (5 min; scales 5m, 15m, 45m) |
+| `PLUGIN_DLQ_BACKOFF_BASE_MS` | `300000` | DLQ backoff base delay (5 min); each retry waits base × 3^(attempt−1) — 5m, 15m, 45m at the default |
 | `PLUGIN_DLQ_MAX_SIZE` | `20` | Max DLQ jobs before oldest are purged |
 | `PLUGIN_DLQ_SCAN_INTERVAL_MS` | `5000` | Minimum interval (ms) between DLQ max-size enforcement scans |
 | `PLUGIN_QUEUE_METRICS_INTERVAL_MS` | `15000` | How often (ms) the build-queue job counts are scraped into Prometheus metrics |
@@ -700,6 +732,8 @@ The deadline scales with the machine: a sub-Standard build gets `DOCKER_BUILD_TI
 | `QUOTA_CHECK_CACHE_MAX_ENTRIES` | `10000` | Most cached quota-check readings, one per (org, quota type), kept per pod. Bounds the cache's memory; the oldest reading is dropped first. Floored at `1` |
 | `QUOTA_INCREMENT_FLUSH_MS` | `1000` | Per-pod metering batch interval: units are summed per (org, type, principal, key, route, pipeline) and sent as one metered increment per (org, type). The counter lags by up to this much. `0` sends every unit on its own (max `60000`) |
 | `QUOTA_INCREMENT_BUFFER_MAX` | `10000` | Most attribution groups buffered between flushes; reaching it flushes early, and a new group arriving while that flush is in flight is dropped (`quota_increment_dropped_total`) |
+| `QUOTA_INCREMENT_FLUSH_CONCURRENCY` | `8` | Metered-increment POSTs one flush sends at once (at least 1). Every service |
+| `QUOTA_METERED_ATTEMPTS` | `4` | Conditional writes (1–20) the quota service tries per metered increment before it reports a conflict |
 | `QUOTA_AUTOMATION_GRACE_PCT` | `10` | Soft band above the `automationCalls` cap, in percent: the 100% notice fires at the limit, the 429 only past `limit × (100 + pct) / 100`. `0` makes it a hard cap like every other quota (max `100`) |
 | `QUOTA_STORAGE_GRACE_PCT` | `10` | Soft band above the `storageBytes` cap, in percent: the 100% notice fires at the limit, the registry strips `push` only past `limit × (100 + pct) / 100`. Storage is a **stock**, so this is a one-time buffer rather than a per-period one — it exists because a downgrade or a cancelled Storage Pack otherwise flips an account from working to refused with no room to prune or buy. `0` makes it a hard cap (max `100`) |
 | `QUOTA_STORAGE_SWEEP_ENABLED` | `true` | Run the storage threshold-notice sweep. It is the ONLY path that can send an 80% / 100% notice for `storageBytes`: storage is measured by the registry rather than incremented, so the notifier every other quota reaches on its increment is never reached for it. `false` leaves storage unwarned |
@@ -710,7 +744,7 @@ The deadline scales with the machine: a sub-Standard build gets `DOCKER_BUILD_TI
 | `QUOTA_STORAGE_NOTICE_REMINDER_DAYS` | `7` | How often a persistently-full account is re-reminded. Storage is a **stock**, so it has no period to dedupe notices against: each band notifies at most once per this window, a new window re-reminds, and dropping below a band clears the claim so refilling notifies promptly |
 | `QUOTA_RESERVE_FAIL_OPEN` | `false` | When a quota reservation can't be CONFIRMED (quota service unreachable, timed out, errored, or a non-quota 429), `false` denies the request; `true` lets it through. Both emit `quota_fail_closed_total` / `quota_fail_open_total` |
 | `QUOTA_SERVICE_HOST` | `quota` | Quota service host |
-| `QUOTA_STORAGE_FAIL_OPEN` | `false` | What a registry push does when the storage-quota lookup itself FAILS. Default fails CLOSED — the push is refused rather than admitted unmetered. Only the literal `true` admits it, trading enforcement for availability |
+| `QUOTA_STORAGE_FAIL_OPEN` | `false` | What a registry push does when the storage-quota lookup itself FAILS. Default fails CLOSED — the push is refused rather than admitted unmetered. Only `true` admits it, trading enforcement for availability; a non-boolean value refuses startup |
 | `QUOTA_SERVICE_PORT` | `3000` | Quota service port |
 | `LIMITER_MAX` | `100` | Global rate limit (requests/window) |
 | `LIMITER_WINDOW_MS` | `900000` | Global rate limit window (15 min) |
@@ -793,7 +827,7 @@ Tier presets ship in `@pipeline-builder/api-core` (`PLAN_TIERS` in `plan-tiers.t
 
 Any preset can be overridden per-environment via `PLAN_TIER_<DEVELOPER|PRO|TEAM|BUSINESS|ENTERPRISE|UNLIMITED>_<LIMIT>` (e.g. `PLAN_TIER_TEAM_SEATS=20`, `PLAN_TIER_PRO_LISTINGS=15`), and `DEFAULT_PLAN_TIER` sets the tier assigned to newly created orgs (`developer` by default). `cpuCredits` is vCPU-minutes of plugin-build compute per **month**, derived from the tier's `plugins` cap rather than guessed (`plugins x 10` builds a month at a flat 30 wall-minutes and 1.5 vCPU, so `credits = builds x 45`: 4,500 / 11,250 / 22,500 / 45,000 / 67,500). It is the first dimension with genuine per-unit marginal cost — every other quota is a rate limit protecting shared infrastructure, this one is compute the platform pays for — and the only flow on a window other than `QUOTA_RESET_DAYS`. `seats` is a tier limit, not a tracked counter — it is enforced live at invite time against active org membership. `supportContacts` works the same way but is enforced at **designation** time, and its base is **0 on every tier** (`-1` on `unlimited`): support is an add-on at every tier and included in none, so an org with no support bundle has no contacts and cannot open a case — the support paywall is a quota check, not a feature flag.
 
-**`unlimited` tier.** Every limit is `-1` (uncapped) and every gated feature is on. It is the automatic default when **billing is disabled** (`BILLING_ENABLED=false`) — `DEFAULT_PLAN_TIER` is ignored in that case and new orgs get `unlimited`. When billing is **enabled** it is never displayed, selectable, or purchasable (excluded from the plans list and tier pickers), and `DEFAULT_PLAN_TIER=unlimited` is rejected in favour of `developer`. Its label is overridable via `PLAN_TIER_UNLIMITED_LABEL` (default `Unlimited`).
+**`unlimited` tier.** Every limit is `-1` (uncapped) and every gated feature is on. It is the automatic default when **billing is disabled** (`BILLING_ENABLED=false`) — `DEFAULT_PLAN_TIER` is ignored in that case and new orgs get `unlimited`. When billing is **enabled** it is never displayed, selectable, or purchasable (excluded from the plans list and tier pickers), and `DEFAULT_PLAN_TIER` must name a standard tier (`developer`, `pro`, `team`, `business` or `enterprise`): any other value, `unlimited` included, makes the quota service refuse to start. Its label is overridable via `PLAN_TIER_UNLIMITED_LABEL` (default `Unlimited`).
 
 Quota counters roll over on a period that is **per type**. Every flow quota but one shares `QUOTA_RESET_DAYS` (default `3`), read by both the quota service (which resets counters) and platform (which seeds a new org's counters); `cpuCredits` rolls on `QUOTA_CPU_CREDITS_PERIOD_DAYS` (default `30`). Ask for a type's own window with `quotaPeriodDays(type)` rather than reading the global constant — the two differ by a factor of ten, and a forecast or a "resets in N days" line against the wrong one is simply wrong. Stocks (`storageBytes` and the resource counts) have no period at all; check `quotaAccrual(type)` before using one.
 
@@ -836,6 +870,13 @@ Feature flags and kill switches for the plugin ecosystem
 | `REVIEW_IP_DAILY_LIMIT` | `20` | Plugin review writes per day, per source IP |
 | `REVIEW_ORG_DAILY_LIMIT` | `20` | Reviews one org may post per day |
 | `REVIEW_AUTO_HOLD_REPORTS` | `3` | Distinct abuse reports that automatically hold a review for moderation. Reports from the listing owner's own org never count |
+| `ECOSYSTEM_NOTIFY_INTERVAL_MS` | `60000` | How often (ms, at least 1000) queued ecosystem notices are flushed to the notification relay |
+| `ECOSYSTEM_NOTIFY_BATCH` | `200` | Queued notice rows claimed per flush (1–5000) |
+| `ECOSYSTEM_NOTIFY_MAX_ATTEMPTS` | `8` | Send attempts (1–50) before a queued notice is dropped |
+| `ECOSYSTEM_STATS_INTERVAL_MS` | `900000` | Interval (ms, at least 60000) of the public directory stats recompute |
+| `ECOSYSTEM_MAINTENANCE_INTERVAL_MS` | `900000` | Interval (ms, at least 60000) of the ecosystem upkeep pass (Verified grace, re-sign jobs) |
+| `ECOSYSTEM_EXECUTION_INTERVAL_MS` | `30000` | Sweep interval (ms, at least 5000) for approved publish requests due a retry |
+| `ECOSYSTEM_METRICS_INTERVAL_MS` | `60000` | Ecosystem gauge sampling interval (ms, at least 5000) |
 
 Public directory API tuning (plugin service; all optional):
 
@@ -844,6 +885,7 @@ Public directory API tuning (plugin service; all optional):
 | `PUBLIC_DIRECTORY_RATE_LIMIT_PER_MIN` | `120` | Requests per minute per trusted client IP on `/api/public/*`. The frontend's server-rendered directory pages call the API from the frontend server, so they share that server's bucket; CDN caching of the pages absorbs most of it. Raise it for a busy self-hosted directory without a CDN |
 | `PUBLIC_DIRECTORY_POOL_SIZE` | `4` | Connections per plugin replica in the view-only reader pool. Keep it below pgbouncer's per-user cap for `ecosystem_public_reader` (5) |
 | `PUBLIC_DIRECTORY_QUERY_TIMEOUT_MS` | `5000` | Client-side bound on one directory query (pgbouncer's transaction mode can't carry `statement_timeout`) |
+| `PUBLIC_DIRECTORY_IDLE_TIMEOUT_MS` | `30000` | Idle timeout (ms) of a connection in the view-only reader pool |
 
 ## Service Discovery
 
@@ -859,6 +901,8 @@ Public directory API tuning (plugin service; all optional):
 | `PLATFORM_SERVICE_HOST` | `platform` | Platform service hostname (compliance → email delivery; **every** service → the [access-key exchange](authentication.md#access-keys-opaque-verified-by-exchange)) |
 | `PLATFORM_SERVICE_PORT` | `3000` | Platform service port |
 | `API_KEY_EXCHANGE_TIMEOUT_MS` | `3000` | Per-request timeout when a service trades an opaque access key for a short-lived token. A timeout answers `503` (never a pass) and increments `api_key_exchange_failures_total{reason="unavailable"}` |
+| `API_KEY_EXCHANGE_CACHE_MAX` | `1000` | Access-key → token exchanges cached per process (at least 1) |
+| `API_KEY_EXCHANGE_NEGATIVE_TTL_MS` | `30000` | How long (ms) a REJECTED access key is remembered, so a bad key in a loop does not hit platform on every request. `0` disables |
 | `COMPLIANCE_SERVICE_HOST` | `compliance` | Compliance service hostname (also billing → compliance entitlement sync) |
 | `COMPLIANCE_SERVICE_PORT` | `3000` | Compliance service port |
 | `BILLING_SERVICE_HOST` | `billing` | Billing service hostname |
@@ -881,6 +925,8 @@ Every `<NAME>_SERVICE_HOST` / `<NAME>_SERVICE_PORT` pair follows the same rule: 
 | `GITHUB_API_BASE_URL` | `https://api.github.com` | GitHub API base for repository analysis (point at a GitHub Enterprise Server `/api/v3`) |
 | `BITBUCKET_API_BASE_URL` | `https://api.bitbucket.org/2.0` | Bitbucket API base for repository analysis |
 | `GITLAB_API_BASE_URL` | `https://gitlab.com/api/v4` | GitLab API base for repository analysis (point at a self-managed GitLab). The analyzed repository URL is request data, so the host is never taken from it |
+| `PIPELINE_GIT_HTTP_TIMEOUT_MS` | `5000` | Per-attempt timeout (ms, at least 500) of one Git provider API call from the pipeline service |
+| `PIPELINE_GIT_HTTP_RETRIES` | `2` | Extra attempts (0–5) on a network error, timeout or 5xx from a Git provider |
 
 ---
 
@@ -900,6 +946,10 @@ The message service backs in-app messaging: system announcements (broadcast to e
 | `MESSAGE_ATTACHMENT_MAX_MB` | `10` | Max attachment size (MiB). Uploads over this are rejected `413`. |
 | `MESSAGE_ATTACHMENT_PENDING_TTL_HOURS` | `24` | Age after which a pending attachment (uploaded but never linked to a message) is reaped with its blob by the retention sweep. Minimum 1. |
 | `MESSAGE_NOTIFICATION_RETENTION_DAYS` | `365` | Age after which a SYSTEM notification (written by `/internal/notify` — report delivery, dunning, downgrade, quota and compliance notices) is hard-deleted by the retention sweep. Conversations, support cases and notifications someone replied to are never aged out. Minimum 7. |
+| `MESSAGE_ATTACHMENT_DELETE_ATTEMPTS` | `3` | Attempts (1–10) at an attachment bulk delete from object storage |
+| `MESSAGE_ATTACHMENT_DELETE_RETRY_DELAY_MS` | `250` | Backoff base (ms, 0–10000) between those attempts |
+| `MESSAGE_SUPPORT_EXPORT_MAX_CASES` | `5000` | Most support cases in one CSV export (1–50000) |
+| `SUPPORT_INCIDENT_CONSUME_ATTEMPTS` | `3` | Attempts (1–10) the message service makes to consume one support incident event |
 
 > The object store backs more than attachments now: the **container registry** (S3 storage driver), **Loki** (log chunks + index), and **Thanos** (Prometheus long-term blocks) each use their own bucket + a per-service, bucket-scoped key (`registry-svc` / `loki-svc` / `thanos-svc`), all created by the `rustfs-init` bootstrap Job. See **[Deploy Operations → Object storage (RustFS)](deploy-operations.md#object-storage-rustfs)** for the bucket table + HA topology (distributed StatefulSet on EKS, single-node on ec2/minikube/docker).
 
@@ -913,11 +963,14 @@ Attachments are validated against a MIME allow-list (common images + documents; 
 |----------|---------|-------------|
 | `COMPLIANCE_BYPASS` | `false` | Bypass compliance checks when service is unavailable (dev/DR only) |
 | `COMPLIANCE_ENABLED` | `true` | Enable compliance enforcement |
-| `SCAN_SCHEDULER_INTERVAL_MS` | `60000` | Compliance scan scheduler interval (ms) |
-| `SCAN_LOCK_TTL_MS` | `120000` | Scan scheduler cross-pod leader-lock TTL (ms); only one replica sweeps per tick |
+| `SCAN_SCHEDULER_INTERVAL_MS` | `60000` | Compliance scan scheduler interval (ms, at least 1000) |
+| `SCAN_LOCK_TTL_MS` | `120000` | Scan scheduler cross-pod leader-lock TTL (ms, at least 1000); only one replica sweeps per tick |
+| `COMPLIANCE_SCAN_SWEEP_BATCH_SIZE` | `10` | Scans and schedules picked up per scheduler tick (1–1000) |
 | `COMPLIANCE_SCAN_STALE_TIMEOUT_MS` | `7200000` | Mark a scan `failed` once it has been `running` this long (min 60000) |
-| `DIGEST_SCHEDULER_INTERVAL_MS` | `3600000` | How often the notification digest scheduler checks for due daily/weekly digests (ms) |
-| `DIGEST_LOCK_TTL_MS` | `120000` | Digest scheduler cross-pod leader-lock TTL (ms) |
+| `DIGEST_SCHEDULER_INTERVAL_MS` | `3600000` | How often the notification digest scheduler checks for due daily/weekly digests (ms, at least 1000) |
+| `DIGEST_LOCK_TTL_MS` | `120000` | Digest scheduler cross-pod leader-lock TTL (ms, at least 1000) |
+| `COMPLIANCE_DIGEST_PAGE_SIZE` | `500` | Notifications in one digest (1–10000) |
+| `COMPLIANCE_DIGEST_MAX_PAGES_PER_FLUSH` | `20` | Digests sent per org per flush (at least 1); the rest wait for the next flush |
 
 ---
 
@@ -928,7 +981,7 @@ Attachments are validated against a MIME allow-list (common images + documents; 
 | `EMAIL_ENABLED` | `false` | Enable email sending |
 | `EMAIL_FROM` | `noreply@example.com` | Sender address |
 | `EMAIL_FROM_NAME` | `Platform` (deploys set `pipeline-builder`) | Sender display name |
-| `EMAIL_PROVIDER` | `smtp` | `smtp` or `ses` |
+| `EMAIL_PROVIDER` | `smtp` | `smtp` or `ses` (any case); any other value refuses startup |
 | `EMAIL_SEND_TIMEOUT_MS` | `10000` | Upper bound per send phase — SES connect/request, SMTP connect/greeting (socket idle is 1.5×). Sends are awaited inline on request paths; a timed-out send returns false and counts `platform_email_send_total{outcome="failure"}` |
 | `SMTP_HOST` | `localhost` | SMTP host |
 | `SMTP_PORT` | `587` | SMTP port |
@@ -944,14 +997,14 @@ For AWS SES: set `EMAIL_PROVIDER=ses` with `SES_REGION` (and `SES_CONFIGURATION_
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BILLING_ENABLED` | `true` | Enable billing (opt-out — on unless set to `false`). When `false`, new orgs default to the uncapped `unlimited` tier and no plans/tiers are offered; when `true`, `unlimited` is hidden and orgs get `DEFAULT_PLAN_TIER` (default `developer`). |
+| `BILLING_ENABLED` | `true` | Enable billing (opt-out — on unless set to `false`). When `false`, new orgs default to the uncapped `unlimited` tier and no plans/tiers are offered; when `true`, `unlimited` is hidden and orgs get `DEFAULT_PLAN_TIER` (default `developer`; matched case-insensitively, and a value that is not a standard tier refuses startup). |
 | `BILLING_SUPPORT_FLOOR_ENABLED` | `true` | Whether support carries a seat-derived **size floor** on top of its per-contact price. `false` leaves support priced purely per contact — the **fixed** model. **Why it exists:** per-contact pricing assumes contacts proxy for case volume, which holds at ten seats and fails at a hundred, where three named contacts become an internal help desk *forwarding* tickets. A 100-person org holding 3 contacts and 1 premium upgrade pays $159.96/mo and generates a 100-person org's case volume, so the per-contact price buys the interface rather than the load. The floor is applied as `contacts > 0 ? max(contactsPrice, floor × (1 − volume%)) : 0` — **never** charged to an org holding no support, and the volume discount carries through so the ramp cannot silently annihilate a credit the customer earned. |
 | `BILLING_SUPPORT_FLOOR_PER_SEAT_CENTS` | `499` | Cents per billable seat per month. Calibrated to PARTIAL cost recovery, not full: a 100-person org generating ~20 cases/month costs roughly $2,000 to serve and cannot be charged that against a $79 plan, so $425 recovers ~12% with plan revenue carrying the rest. The monthly figure is rounded **up to the whole dollar** after the level weight, so the number quoted is one a customer can reproduce. |
 | `BILLING_SUPPORT_FLOOR_FREE_SEATS` | `15` | Seats excluded before the ramp starts, so the floor is `max(0, seats − this) × rate`. **Defaults to the enterprise tier's own seat base**, which makes it a purchase boundary rather than an arbitrary number: seats beyond it can only exist if the account bought seat packs past the top tier, so the floor only ever reaches orgs that already paid to grow. It also makes the ramp **continuous** — at exactly this many seats the floor is $0, so there is no seat count at which the price jumps. That matters because `seats` pools at the account **root**: a hard threshold would be stepped over for free by splitting into a second account. In practice the floor starts binding at **27 seats** for a three-contact account. |
 | `BILLING_SUPPORT_FLOOR_WEIGHT_STANDARD` | `100` | Percent multiplier on the floor while the account's baseline is Standard Support. |
 | `BILLING_SUPPORT_FLOOR_WEIGHT_PRIORITY` | `150` | Percent multiplier while the baseline is Priority Support. |
 | `BILLING_SUPPORT_FLOOR_WEIGHT_PREMIUM` | `250` | Percent multiplier once the account holds **any** premium upgrade. The floor would otherwise ignore which level is held — a 100-seat standard customer and a 100-seat premium customer facing the same $425 despite very different cost to serve, and it binds for both since 3 contacts plus an upgrade is only $159.96. One upgrade is enough to trigger it: the weight pays for the out-of-hours rota the account can call on, and that rota exists whether one person or ten may reach it. Weighting also closes most of the cheap-24×7 gap — one baseline contact plus one upgrade is $119.98 at any size, and at 25 seats the premium-weighted floor overtakes it. |
-| `BILLING_PROVIDER` | `stub` | `stub`, `aws-marketplace`, or `stripe` |
+| `BILLING_PROVIDER` | `stub` | `stub`, `aws-marketplace`, or `stripe`; any other value refuses startup |
 | `BILLING_SERVICE_HOST` | `billing` | Service hostname |
 | `BILLING_SERVICE_PORT` | `3000` | Service port |
 | `BILLING_LIFECYCLE_CHECK_INTERVAL_MS` | `3600000` | Subscription lifecycle check interval (1 hour) |
@@ -960,11 +1013,11 @@ For AWS SES: set `EMAIL_PROVIDER=ses` with `SES_REGION` (and `SES_CONFIGURATION_
 | `RENEWAL_REMINDER_DAYS` | `7` | Days before expiry to send renewal reminder |
 | `BILLING_BUNDLES_ENABLED` | `true` | Master switch for purchasable [add-on bundles](billing-bundles.md) — set `false` to hide the add-on catalog |
 
-Plan pricing (`BILLING_PLAN_{TIER}_MONTHLY` / `BILLING_PLAN_{TIER}_ANNUAL`, where `{TIER}` is `DEVELOPER`, `PRO`, `TEAM`, `BUSINESS`, or `ENTERPRISE`) is in cents. Defaults: Developer free, Pro $39/mo ($390/yr), Team $79/mo ($790/yr), Business $249/mo ($2,490/yr), Enterprise $899/mo ($8,990/yr). Per-plan `_NAME` (display name), `_DESCRIPTION` (string), and `_FEATURES` (JSON array) can also be overridden.
+Plan pricing (`BILLING_PLAN_{TIER}_MONTHLY` / `BILLING_PLAN_{TIER}_ANNUAL`, where `{TIER}` is `DEVELOPER`, `PRO`, `TEAM`, `BUSINESS`, or `ENTERPRISE`) is in cents. Defaults: Developer free, Pro $39/mo ($390/yr), Team $79/mo ($790/yr), Business $249/mo ($2,490/yr), Enterprise $899/mo ($8,990/yr). Per-plan `_NAME` (display name), `_DESCRIPTION` (string), and `_FEATURES` (JSON array) can also be overridden. A price that is not a whole number of cents, or is negative, refuses startup, as does malformed JSON.
 
 An `UNLIMITED` plan (free, `BILLING_PLAN_UNLIMITED_NAME` default `Unlimited`) is also seeded so the billing store has a row for orgs on the billing-disabled default tier, but it is filtered out of the customer-facing plans list — it is never sold or shown when billing is enabled.
 
-Add-on bundles are env-tunable (see [Billing Add-on Bundles → Overrides](billing-bundles.md#overrides)): `BILLING_BUNDLE_<ID>_MONTHLY` / `_ANNUAL` (price, cents), `BILLING_BUNDLE_<ID>_GRANT_<DIMENSION>` (grant amount for one dimension, e.g. `BILLING_BUNDLE_PLUGIN_PACK_GRANT_CPU_CREDITS`), `BILLING_BUNDLE_<ID>_TIERS` (JSON array of purchasable tiers), and `BILLING_BUNDLE_<ID>_VOLUME_TIERS` (JSON array of `{minQuantity, discountPercent}` for a per-unit volume discount — used by `SEAT`, `PLUGIN_PACK`, `CPU_CREDITS_PACK`, `API_PACK`, `AUTOMATION_PACK`, `AI_PACK`, `STORAGE_PACK`, `SUPPORT_STANDARD`, `SUPPORT_PRIORITY` and `SUPPORT_PREMIUM`), where `<ID>` is the bundle id upper-cased (`SEAT`, `PIPELINE_PACK`, `PLUGIN_PACK`, `CPU_CREDITS_PACK`, `API_PACK`, `AUTOMATION_PACK`, `AI_PACK`, `STORAGE_PACK`, `LISTING_PACK`, `ADVANCED_REPORTING`, `TEAM_USAGE_ANALYTICS`, `RETENTION_PACK`, `DORA_HISTORY_PACK`, `COMPLIANCE_STANDARD`, `COMPLIANCE_ADVANCED`, `STAKEHOLDER_REPORTS`, `SUPPORT_STANDARD`, `SUPPORT_PRIORITY`, `SUPPORT_PREMIUM`). Combo prices are `BILLING_COMBO_<COMBO>_MONTHLY` / `_ANNUAL` where `<COMBO>` is `ANALYTICS_SUITE`, `TEAM_GROWTH`, `COMPLIANCE_SUITE`, `SCALE_BUNDLE`, `INSIGHTS_BUNDLE`, `THROUGHPUT_BUNDLE`, or `ASSURED_DELIVERY`. The retention packs default to $15/mo ($150/yr, `RETENTION_PACK`) and $30/mo ($300/yr, `DORA_HISTORY_PACK`); under AWS Marketplace they meter as the `RetentionPack` / `DoraHistoryPack` dimensions (see `AWS_MARKETPLACE_BUNDLE_DIMENSION_MAP`).
+Add-on bundles are env-tunable (see [Billing Add-on Bundles → Overrides](billing-bundles.md#overrides)): `BILLING_BUNDLE_<ID>_MONTHLY` / `_ANNUAL` (price, cents), `BILLING_BUNDLE_<ID>_GRANT_<DIMENSION>` (grant amount for one dimension, e.g. `BILLING_BUNDLE_PLUGIN_PACK_GRANT_CPU_CREDITS`; like every bundle and combo price, garbage or a negative value refuses startup), `BILLING_BUNDLE_<ID>_TIERS` (JSON array of purchasable tiers), and `BILLING_BUNDLE_<ID>_VOLUME_TIERS` (JSON array of `{minQuantity, discountPercent}` for a per-unit volume discount — used by `SEAT`, `PLUGIN_PACK`, `CPU_CREDITS_PACK`, `API_PACK`, `AUTOMATION_PACK`, `AI_PACK`, `STORAGE_PACK`, `SUPPORT_STANDARD`, `SUPPORT_PRIORITY` and `SUPPORT_PREMIUM`), where `<ID>` is the bundle id upper-cased (`SEAT`, `PIPELINE_PACK`, `PLUGIN_PACK`, `CPU_CREDITS_PACK`, `API_PACK`, `AUTOMATION_PACK`, `AI_PACK`, `STORAGE_PACK`, `LISTING_PACK`, `ADVANCED_REPORTING`, `TEAM_USAGE_ANALYTICS`, `RETENTION_PACK`, `DORA_HISTORY_PACK`, `COMPLIANCE_STANDARD`, `COMPLIANCE_ADVANCED`, `STAKEHOLDER_REPORTS`, `SUPPORT_STANDARD`, `SUPPORT_PRIORITY`, `SUPPORT_PREMIUM`). Combo prices are `BILLING_COMBO_<COMBO>_MONTHLY` / `_ANNUAL` where `<COMBO>` is `ANALYTICS_SUITE`, `TEAM_GROWTH`, `COMPLIANCE_SUITE`, `SCALE_BUNDLE`, `INSIGHTS_BUNDLE`, `THROUGHPUT_BUNDLE`, or `ASSURED_DELIVERY`. The retention packs default to $15/mo ($150/yr, `RETENTION_PACK`) and $30/mo ($300/yr, `DORA_HISTORY_PACK`); under AWS Marketplace they meter as the `RetentionPack` / `DoraHistoryPack` dimensions (see `AWS_MARKETPLACE_BUNDLE_DIMENSION_MAP`).
 
 The compliance content add-ons default to $29.90/mo ($299/yr, `COMPLIANCE_STANDARD`) and $99.90/mo ($999/yr, `COMPLIANCE_ADVANCED`, which requires Standard), with the `COMPLIANCE_SUITE` combo (both, 30% off) at $90.86/mo ($908.60/yr) — see [Compliance → Curated content add-ons](compliance.md#curated-content-add-ons-standard--advanced). On every entitlement change (purchase/cancel/renewal) billing pushes the org's entitled content sets to the compliance service (`PUT /api/compliance/entitlements/:orgId`, which auto-subscribes/activates on gain and deactivates on loss), reaching it via `COMPLIANCE_SERVICE_HOST` / `COMPLIANCE_SERVICE_PORT` (Service Discovery, above).
 
@@ -977,7 +1030,10 @@ Direct SaaS billing through Stripe. For the full setup walkthrough (creating Pro
 | `STRIPE_SECRET_KEY` | — | **Secret.** Stripe API secret key (`sk_test_…` / `sk_live_…`). Required when `BILLING_PROVIDER=stripe` |
 | `STRIPE_WEBHOOK_SECRET` | — | **Secret.** Signing secret (`whsec_…`) for `POST /billing/stripe/webhook`; every delivery is signature-verified against it over the raw body |
 | `STRIPE_WEBHOOK_ENDPOINT_ID` | — | Id (`we_…`) of the Stripe webhook endpoint whose `enabled_events` billing keeps complete. At startup and daily, billing adds any handled event the endpoint lacks. It leaves `*` alone and keeps events other consumers rely on. Unset = the endpoint whose URL is `PLATFORM_BASE_URL` + `/billing/stripe/webhook`; set it when the endpoint is registered at any other URL. `STRIPE_SECRET_KEY` needs Webhook Endpoints **write** access. When the endpoint cannot be found or updated, startup still continues, the event names are logged and `BillingStripeWebhookEventsMissing` fires — see [Billing Providers → Step 4](billing-providers.md#step-4--register-the-webhook) |
+| `BILLING_STRIPE_WEBHOOK_RECONCILE_INTERVAL_MS` | `86400000` | Cadence (ms, at least 60000) of the check that keeps that endpoint's `enabled_events` complete |
 | `STRIPE_PRICE_MAP` | `{}` | JSON map of `<id>_<interval>` → Stripe Price id, where `<id>` is a plan id **or** an add-on bundle id, e.g. `{"pro_monthly":"price_…","seat_annual":"price_…"}`. A plan/interval absent here cannot be subscribed (creation fails fast); a bundle absent here is granted but its line item is skipped (not charged). Provision every plan + bundle Price once (Stripe Prices are immutable) with `STRIPE_SECRET_KEY=… node api/billing/scripts/provision-stripe-prices.mjs` (add `--dry-run` to preview), then paste its JSON here |
+| `BILLING_STRIPE_TIMEOUT_MS` | `12000` | Per-attempt timeout (ms, 1000–60000) of one Stripe API call |
+| `BILLING_STRIPE_MAX_NETWORK_RETRIES` | `2` | Stripe SDK retries (0–3) on a network error or retryable response |
 
 Stripe subscription statuses map to internal statuses via a fixed table (not env-configurable): `unpaid` ⇒ `canceled` (set only after the grace period), unknown ⇒ `incomplete`.
 
@@ -989,7 +1045,7 @@ Discount codes + usage credits ([docs/billing-discounts.md](billing-discounts.md
 |----------|---------|-------------|
 | `BILLING_DISCOUNTS_ENABLED` | `true` | Master switch — set `false` to 404 the discount routes. Also governs Marketplace metered-credit realization (same value for both providers) |
 | `BILLING_DISCOUNT_KEYS` | — | **Secret.** AES-256-GCM signing keys for discount tokens, `v1:<base64-32B>,v2:…`; the highest version mints, older keys still decode (rotation). Required to issue Mode-B tokens |
-| `BILLING_CURRENCY` | `usd` | ISO currency every amount is billed in. **Must match the Stripe account**: Stripe rejects a customer balance transaction whose currency differs from the customer's, so a mismatch fails every usage credit — which is how combo discounts, promotions and refunds are realized. Prices are authored in ONE currency (the `BILLING_PLAN_*` cents values), so this reports which one rather than converting; the usage DTO echoes it upper-cased |
+| `BILLING_CURRENCY` | `usd` | ISO 4217 currency every amount is billed in — a 3-letter code of a 2-decimal currency; any other value refuses startup. **Must match the Stripe account**: Stripe rejects a customer balance transaction whose currency differs from the customer's, so a mismatch fails every usage credit — which is how combo discounts, promotions and refunds are realized. Prices are authored in ONE currency (the `BILLING_PLAN_*` cents values), so this reports which one rather than converting; the usage DTO echoes it upper-cased |
 | `BILLING_AUTOMATIC_TAX` | `false` | Hand tax calculation to **Stripe Tax** on both subscription paths (Checkout Session and direct create). **Off by default on purpose**: enabling it changes what customers are charged and requires Stripe Tax to be configured in the account first (origin address, registrations), so turning it on blind produces failed payments or wrong charges. With it off **no tax is collected on either path** — that exposure is the operator's to own. It must be set per API call; the Dashboard toggle reaches neither API-created Checkout Sessions nor `subscriptions.create` |
 | `BILLING_DISCOUNT_MAX_PERCENT` | `50` | Mint-time ceiling on a percent discount (1-100). Deliberately not `100`: a 100% code zeroes an invoice, so that has to be opted into |
 | `BILLING_DISCOUNT_MAX_CENTS` | `2000000` | Mint-time ceiling on a dollar/credit discount, in cents ($20,000) |
@@ -1017,6 +1073,7 @@ For `BILLING_PROVIDER=aws-marketplace`: add-on charges are reported as metered u
 | `AWS_MARKETPLACE_DIMENSION_MAP` | identity | JSON map of Marketplace dimension → local plan id |
 | `AWS_MARKETPLACE_BUNDLE_DIMENSION_MAP` | identity | JSON map of add-on bundle id → metered dimension key |
 | `AWS_MARKETPLACE_DIMENSION_PRICE_MAP` | `{}` | JSON map of metered dimension → local list price in **cents per metered unit per metering cycle** (cycle = `BILLING_METERING_INTERVAL_MS`). Drives the credit drawdown; an unpriced dimension is never drawn against (reported in full). **A wrong value directly mis-draws credit** — mirror it to your AWS listing and cadence |
+| `BILLING_SNS_HTTP_TIMEOUT_MS` | `5000` | Timeout (ms, 100–60000) for downloading an SNS signing certificate and confirming an SNS subscription |
 
 > **Money-movement caution:** the credit drawdown is real billing behavior. Keep `BILLING_METERING_ENABLED=false` until `AWS_MARKETPLACE_DIMENSION_PRICE_MAP` is validated (use the dry-run), and note that withholding offsets **metered add-on usage only** — plan-level reductions belong to AWS Marketplace private offers.
 
@@ -1030,12 +1087,18 @@ Event reporting (`setup-events` → the reporting service) and DORA metrics. All
 |----------|---------|-------------|
 | `PLATFORM_ACCESS_KEY` | — | Set on the **event-ingestion Lambda** (not a service var) to hand it the `reporting:ingest` service-account key directly, skipping the Secrets Manager read. Normally unset: `setup-events` points the Lambda at `PLATFORM_SECRET_NAME` instead, which is also the only form the key ROTATOR can replace — an env-provided key cannot change without a redeploy. A JWT here is refused at startup with the fix named. |
 | `PLATFORM_SECRET_NAME` | — | Set on the **event-ingestion Lambda** and the **key-rotation Lambda** (not a service var) to the Secrets Manager secret holding the service-account key in its `password` field (`pipeline-builder/{orgId}/reporting-ingest`). Written by `pipeline-manager infra store-token`; wired by `infra setup-events --scoped-ingest`. |
-| `KEY_TTL_DAYS` | `30` | Set on the **key-rotation Lambda** (not a service var) by its stack's `KeyLifetimeDays` parameter, from `infra store-token --schedule --expires-days`. The lifetime (1–365 days) of each key the rotator mints — not how often it rotates (the schedule is daily). |
-| `DORA_ENABLED` | `false` | Set on the **event-ingestion Lambda** (not a service var) to enable DORA **lead-time** commit-range resolution in your AWS account (SCM calls + `github-token` read). Toggle via `pipeline-manager infra setup-events --with-dora`, not by hand. Off ⇒ standard reporting still works and DORA lead time reports `unknown`. |
-| `DORA_INCIDENT_WINDOW_HOURS` | `24` | Reporting service. Window in which a production **incident** correlates to the most recent deploy (feeds post-deploy CFR / MTTR). Per-org override via `dora_settings`. |
+| `KEY_TTL_DAYS` | `30` | Set on the **key-rotation Lambda** (not a service var) by its stack's `KeyLifetimeDays` parameter, from `infra store-token --schedule --expires-days`. The lifetime (1–365 days; blank means 30) of each key the rotator mints — not how often it rotates (the schedule is daily). |
+| `DORA_ENABLED` | `false` | Set on the **event-ingestion Lambda** (not a service var) to enable DORA **lead-time** commit-range resolution in your AWS account (SCM calls + `github-token` read). Toggle via `pipeline-manager infra setup-events --with-dora`, not by hand. Must be `true` or `false`; anything else stops the Lambda. Off ⇒ standard reporting still works and DORA lead time reports `unknown`. |
+| `DORA_INCIDENT_WINDOW_HOURS` | `24` | Reporting service. Window in which a production **incident** correlates to the most recent deploy (feeds post-deploy CFR / MTTR). Per-org override via `dora_settings`. Must be a positive number; anything else refuses startup. |
 | `REPORTING_RETENTION_ENABLED` | `true` | Master switch for the retention purge sweep. **Set `false` to keep all reporting history forever** — recommended for self-hosted / unlimited-tier deployments that want unbounded retention. |
 | `REPORTING_EVENT_RETENTION_DAYS` | `30` | Retention (days) for **standard** pipeline events (non-deploy STAGE / ACTION / build). Older rows are purged by the sweep. Per-org override via `dora_settings`. |
-| `EVENT_DLQ_ARN` | derived from the trigger | The event consumer's dead-letter queue, for the health probe. **Normally leave it unset**: the default is derived from the SQS trigger ARN the Lambda already receives (`<main-queue>-dlq`), so neither the region nor the account id has to be configured anywhere. Set it only when the DLQ does not follow that naming |
+| `EVENT_DLQ_ARN` | set by the events stack | The event consumer's dead-letter queue, which the health probe reads and redrives. **Set by the events stack** (`setup-events`) to its `DeadLetterQueue` ARN; leave it alone. Unset falls back to `<main-queue>-dlq` derived from the SQS trigger ARN. A value that is not an SQS queue ARN (`arn:<partition>:sqs:<region>:<account>:<name>`) stops the Lambda |
+| `SCM_FETCH_TIMEOUT_MS` | `3000` | **Event-ingestion Lambda.** Deadline (ms, positive integer) for one GitHub or Bitbucket call during commit-range resolution |
+| `EVENT_HEALTH_INTERVAL_MS` | `60000` | **Event-ingestion Lambda.** Minimum gap (ms) between ingest-health posts to the reporting service |
+| `EVENT_DLQ_REDRIVE_INTERVAL_MS` | `300000` | **Event-ingestion Lambda.** Minimum gap (ms) between DLQ → main-queue redrive attempts |
+| `EVENT_DLQ_REDRIVE_MAX_AGE_SEC` | `21600` | **Event-ingestion Lambda.** Poison ceiling (seconds): the redrive is skipped while the DLQ's oldest message is older than this |
+| `EVENT_TAG_CACHE_TTL_MS` | `900000` | **Event-ingestion Lambda.** How long (ms) a resolved pipeline's tag lookup is reused |
+| `EVENT_TAG_MISS_CACHE_TTL_MS` | `300000` | **Event-ingestion Lambda.** How long (ms) an untagged-pipeline result is reused |
 | `REPORTING_DORA_RETENTION_DAYS` | `180` | Retention (days) for **DORA-source** records (deploy-stage events + deployment outcomes + incidents) — ~2 quarters. Per-org override via `dora_settings`. |
 | `REPORTING_RETENTION_INTERVAL_HOURS` | `12` | How often the leader-locked retention sweep runs. |
 | `REPORTING_ROLLUP_ENABLED` | `true` | Master switch for the leader-locked **daily rollup** scheduler that populates `execution_daily_rollups`, which every analytics section reads. `false` stops it; the analytics sections then go stale. |
@@ -1062,8 +1125,14 @@ Event reporting (`setup-events` → the reporting service) and DORA metrics. All
 | `REPORT_PDF_QUEUE_WAIT_MS` | `5000` | How long a queued render waits for a slot, separately from the render budget. Separate on purpose: sharing one budget makes total latency twice it, and makes "busy" versus "timeout" depend on which timer fires first. |
 | `REPORT_PDF_HEAP_MB` | `256` | Cap on one renderer's old-space heap (`--max-old-space-size`), so a pathological document fails its own render instead of the pod. |
 | `REPORT_PDF_SCRATCH_DIR` | `/tmp/report-pdf` | Chromium's user-data directory. The container root filesystem is read-only in every k8s deploy, so each mounts an `emptyDir` here. Chromium exits at startup if it cannot write this, so a wrong value does not degrade — PDFs simply never render. |
+| `REPORT_DELIVERY_TIMEOUT_MS` | `5000` | Per-destination delivery timeout (ms, at least 500) for a Slack, Teams or webhook report delivery |
+| `REPORT_DELIVERY_IN_APP_CONCURRENCY` | `10` | In-app report notices posted at once (1–100) |
+| `REPORT_DELIVERY_STALE_MS` | `900000` | How long (ms, at least 60000) a delivery record in `delivering` blocks a redelivery of the same run; past it the run may be delivered again |
+| `REPORT_EMAIL_STATUS_CACHE_MS` | `60000` | How long (ms) the instance-wide email switch is cached |
+| `REPORT_PDF_AVAILABILITY_CACHE_MS` | `60000` | How long (ms) the "can this instance render a PDF?" probe is cached |
 | `ORG_SCORECARD_MAX_PIPELINES` | `50` | Pipeline service. Max pipelines graded in ONE page of the org-wide scorecard roll-up (`GET /pipelines/scorecard`) — the default and the ceiling of its `?limit=`; further pages via `?offset=` (`rollup.pagination.nextOffset`). Bounds the per-pipeline compliance + DORA cost of one request |
 | `ORG_SCORECARD_CONCURRENCY` | `4` | Pipeline service. Per-pipeline scorecard computations run in parallel within one roll-up (bounds load on the compliance service) |
+| `ORG_SCORECARD_CACHE_SECONDS` | `300` | Pipeline service. How long (seconds, at least 1) one page of the org scorecard roll-up is cached |
 
 The retention window is a **tier baseline** that add-on retention packs extend. Each tier's baseline is overridable per-environment:
 
@@ -1080,12 +1149,12 @@ Billing computes the effective window (`tierBase + Σ pack grant`, `-1` = unlimi
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CODEBUILD_COMPUTE_TYPE` | `SMALL` | `SMALL`, `MEDIUM`, `LARGE`, `X2_LARGE` |
+| `CODEBUILD_COMPUTE_TYPE` | `SMALL` | `SMALL`, `MEDIUM`, `LARGE`, `X2_LARGE`, or the full `BUILD_GENERAL1_*` name; anything else stops synth |
 | `PLATFORM_CA_BUNDLE` | — | PEM text of a private CA the platform's certificate chains to. Trusted (on top of Node's roots) by every `pipeline-manager` call to the platform — the API client, `auth login`, `auth pat`, `logout`, the inline password login and session renewal — and propagated into every CodeBuild step, so the CodeBuild synth verifies TLS instead of disabling it. |
 | `PLATFORM_TLS_VERIFY` | `true` | Whether pipelines verify the platform's TLS certificate. Read at synth time. `false` (a dev platform on a self-signed certificate with no CA to distribute) adds `--no-verify-ssl` to the self-mutating synth and sets `NODE_TLS_REJECT_UNAUTHORIZED=0` on every CodeBuild step; `NODE_TLS_REJECT_UNAUTHORIZED=0` in the synth's environment is treated the same. The one name for this switch: `pipeline-manager` itself and the key-rotation Lambda read it too. Prefer `PLATFORM_CA_BUNDLE`, which keeps verification on. Credentialed unverified calls are still refused when `NODE_ENV=production` (the key-rotation Lambda always runs in production, so it always verifies). |
 | `LOG_GROUP_NAME` | `/pipeline-builder/logs` | CloudWatch log group |
 | `SECRETS_PATH_PREFIX` | `pipeline-builder` | AWS Secrets Manager path prefix |
-| `REPORTING_FETCH_TIMEOUT_MS` | `5000` | **Event-forwarder Lambda.** Deadline for one outbound call to the reporting service (the batch POST, the ingest-health signal, the last-deploy-commit lookup). A Lambda has no supervisor to notice it is stuck: an untimed request holds the invocation until the FUNCTION timeout, burning the whole budget, returning no batch response, and letting SQS redeliver the same records to the same wedged endpoint. Third-party forge calls keep their own tighter 3s deadline. |
+| `REPORTING_FETCH_TIMEOUT_MS` | `5000` | **Event-forwarder Lambda.** Deadline for one outbound call to the reporting service (the batch POST, the ingest-health signal, the last-deploy-commit lookup). A Lambda has no supervisor to notice it is stuck: an untimed request holds the invocation until the FUNCTION timeout, burning the whole budget, returning no batch response, and letting SQS redeliver the same records to the same wedged endpoint. Third-party forge calls keep their own tighter deadline (`SCM_FETCH_TIMEOUT_MS`). Must be a positive whole number; anything else stops the Lambda. |
 
 ---
 
@@ -1130,6 +1199,14 @@ Each must be a whole number written in digits only (surrounding spaces are ignor
 | `IDEMPOTENCY_CLEANUP_INTERVAL_MS` | `60000` | Sweep interval for expired keys in the per-process idempotency store |
 | `IDEMPOTENCY_PENDING_TTL_MS` | `120000` | How long an in-flight `Idempotency-Key` reservation holds the key if the process dies mid-request (retries get 409 until then). Must exceed the slowest handler; a client disconnect no longer releases the key — the handler's own result settles it |
 | `REGISTRY_GC_LOCK_TTL_MS` | `120000` (api-core's default leader-lock TTL) | Image-registry GC leader-lock TTL (ms); only one replica runs the destructive GC sweep at a time. This is the CRASH-RECOVERY window only — the holder heartbeats the lock for as long as a sweep runs, so it need not outlast one; keep it well under the sweep interval |
+| `LEADER_LOCK_DEFAULT_TTL_MS` | `120000` | Leader-lock TTL (ms, at least 1000) when a job sets none — the default of every `*_LOCK_TTL_MS` on this page. Every service |
+| `LEADER_LOCK_READY_TIMEOUT_MS` | `10000` | How long (ms) a locked job waits for Redis to connect before it skips that cycle. Every service |
+| `EVENT_BUS_STREAM_MAXLEN` | `100000` | Approximate cap on each Redis event-bus stream (per topic); older entries are trimmed. Every service |
+| `EVENT_BUS_BATCH_SIZE` | `16` | Entries one event-bus read (`XREADGROUP`) takes. Every service |
+| `EVENT_BUS_BLOCK_MS` | `5000` | How long (ms) one event-bus read blocks waiting for entries. Every service |
+| `EVENT_BUS_MIN_IDLE_MS` | `60000` | Idle time (ms) before a peer's unacknowledged entry is claimed by another consumer. Every service |
+| `EVENT_BUS_MAX_DELIVERIES` | `10` | Deliveries of one entry before it is dead-lettered. Every service |
+| `EVENT_BUS_LAG_CHECK_INTERVAL_MS` | `60000` | How often (ms) a consumer compares its lag with the stream cap and warns before entries would be trimmed unread. Every service |
 
 ---
 
@@ -1140,9 +1217,15 @@ Each must be a whole number written in digits only (surrounding spaces are ignor
 | `PLUGIN_UPLOAD_TIMEOUT_MS` | `900000` | Upload route timeout override (15 min) |
 | `DOCKER_BUILD_TIMEOUT_MS` | `900000` | Docker build timeout (15 min) |
 | `DOCKER_PUSH_TIMEOUT_MS` | `300000` | Docker push timeout (5 min) |
-| `HTTP_CLIENT_TIMEOUT_MS` | `5000` | Internal HTTP client timeout — a TOTAL deadline for the whole exchange (connect, send, full body), not just socket idle |
+| `HTTP_CLIENT_TIMEOUT_MS` | `5000` | Internal HTTP client timeout — a TOTAL deadline for the whole exchange (connect, send, full body), not just socket idle. Also read by ops-center's platform client and the quota service's relay client |
 | `HTTP_CLIENT_MAX_RETRIES` | `2` | Internal HTTP client retries |
 | `HTTP_CLIENT_RETRY_DELAY_MS` | `200` | Internal HTTP client retry delay |
+| `HTTP_CLIENT_MAX_RATE_LIMIT_RETRIES` | `4` | Internal HTTP client retries on a `429` from a peer (separate from `HTTP_CLIENT_MAX_RETRIES`) |
+| `HTTP_CLIENT_MAX_RETRY_AFTER_MS` | `60000` | Longest `Retry-After` (ms) the internal HTTP client honours; a longer one fails the call instead of waiting |
+| `REQUEST_TIMEOUT_MS` | `25000` | Request deadline (ms) every api service applies before answering `503`. Keep it below the gateway's proxy read timeout; individual routes (plugin upload) override it |
+| `REDIS_REQUEST_READY_TIMEOUT_MS` | `2000` | How long (ms) a request waits for a cold Redis connection before carrying on without it |
+| `HEALTH_POSTGRES_TIMEOUT_MS` | `3000` | Budget (ms) of the `/ready` Postgres probe |
+| `HEALTH_REDIS_TIMEOUT_MS` | `2000` | Budget (ms) of the `/ready` Redis `PING` |
 | `REPORTING_HTTP_TIMEOUT_MS` | `3000` | Timeout (ms) for reporting's outbound org-hierarchy lookups to platform. Deliberately TIGHTER than `HTTP_CLIENT_TIMEOUT_MS`: a report that degrades fast beats a dashboard that hangs |
 | `REGISTRY_HTTP_TIMEOUT_MS` | `30000` | Timeout (ms) for image-registry's management calls to the upstream OCI registry. Deliberately LONGER than `HTTP_CLIENT_TIMEOUT_MS` because catalog, manifest and blob operations are slow |
 | `QUOTA_SERVICE_TIMEOUT_MS` | `5000` | Quota service call timeout |
@@ -1157,7 +1240,7 @@ When uploading a large plugin ZIP (up to 4GB with prebuilt image.tar), the reque
 Client (curl)                    UPLOAD_TIMEOUT_SECONDS = 900s (15 min)
   └─ nginx proxy_read_timeout    900s (shipped configs); nginx's own default is 60s
       └─ Express route           PLUGIN_UPLOAD_TIMEOUT_MS = 900s (15 min)
-          └─ Express global      25s request timeout (fixed; overridden by route)
+          └─ Express global      REQUEST_TIMEOUT_MS = 25s (overridden by route)
               └─ Build queue     DOCKER_BUILD_TIMEOUT_MS = 900s (15 min, async)
                   └─ Push        DOCKER_PUSH_TIMEOUT_MS = 300s (5 min, async)
 ```
@@ -1189,6 +1272,9 @@ No browser or loader request waits for that call. An approval returns once the p
 | `CACHE_CONTROL_LIST` | `private, max-age=30, stale-while-revalidate=60` | `Cache-Control` header on list responses |
 | `CACHE_CONTROL_DETAIL` | `private, max-age=60, stale-while-revalidate=120` | `Cache-Control` header on single-entity responses |
 | `COMPRESSION_THRESHOLD_BYTES` | `1024` | Responses smaller than this are sent uncompressed |
+| `MANAGED_TOOLCHAIN_PARENT_CACHE_TTL_MS` | `30000` | How long (ms) a parent-org lookup is reused when resolving managed toolchains (every service that resolves them) |
+| `MANAGED_TOOLCHAIN_PARENT_CACHE_MAX` | `5000` | Most parent-org lookups kept in that cache |
+| `MANAGED_TOOLCHAIN_PARENT_TIMEOUT_MS` | `5000` | Deadline (ms) for one parent-org lookup |
 
 ---
 
@@ -1205,6 +1291,9 @@ No browser or loader request waits for that call. An approval returns once the p
 | `SSE_MAX_TICKETS_PER_ORG` | `10` | Per-org cap on live SSE tickets, per ticket channel |
 | `SSE_MAX_TOTAL_CLIENTS` | `1000` | Per-process cap on live SSE connections; new connections beyond it get 429 |
 | `SSE_MAX_CLIENTS_PER_ORG` | `50` | Per-process, per-org cap on live SSE connections, so one noisy org can't consume the whole pool |
+| `SSE_SUBSCRIBE_RETRY_MIN_MS` | `500` | First retry delay (ms) when the SSE relay fails to `SUBSCRIBE` to Redis; doubles per attempt |
+| `SSE_SUBSCRIBE_RETRY_MAX_MS` | `30000` | Cap (ms) on that retry delay |
+| `SSE_STREAM_OWNER_TTL_MS` | `86400000` | TTL (ms, at least 60000) of a build-log stream's ownership record. Must cover the longest build plus its wait for a build slot |
 
 ---
 
@@ -1218,10 +1307,19 @@ Read by **ops-center** (the `/observability/*` and `/dashboards*` routes moved t
 | `LOKI_URL` | `http://loki:3100` | Log backend for **Deliver → Logs**. ops-center sends `X-Scope-OrgID` per request, derived from the caller's verified token |
 | `LOKI_BASE_SELECTOR` | `service_name=~".+"` | Anchor matcher used when a log query constrains no label. Override on a deployment whose non-JSON producers people need to browse |
 | `METRICS_SCRAPE_TOKEN` | — | When set, every service's `/metrics` requires `Authorization: Bearer <token>` (Prometheus `bearer_token_file`). Unset → `/metrics` is ungated |
-| `HTTP_METRICS_ORG_SAMPLE_RATE` | `0` | Sample rate (0–1) for the per-org `http_requests_by_org_total` counter. Off by default: `org_id` is an unbounded, tenant-identifying label, so enable it deliberately and set `METRICS_SCRAPE_TOKEN` too |
-| `OTEL_TRACING_ENABLED` | `false` | Export OpenTelemetry traces |
+| `HTTP_METRICS_ORG_SAMPLE_RATE` | `0` | Sample rate (a number 0–1; anything else refuses startup) for the per-org `http_requests_by_org_total` counter. Off by default: `org_id` is an unbounded, tenant-identifying label, so enable it deliberately and set `METRICS_SCRAPE_TOKEN` too |
+| `OTEL_TRACING_ENABLED` | `false` | Export OpenTelemetry traces. A boolean: `true`/`1`/`yes`/`on` enable it |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4318/v1/traces` | OTLP/HTTP trace collector endpoint |
 | `OTEL_SERVICE_NAME` | `SERVICE_NAME`, else `api` | The `service.name` traces are attributed to. Every service already sets `SERVICE_NAME` in its deploy env, so this is only needed to report a span under a different name than the service runs as — a renamed service whose dashboards still key on the old one, for instance. Read only when `OTEL_TRACING_ENABLED=true` |
+| `PROMETHEUS_QUERY_TIMEOUT_MS` | `15000` | Timeout (ms) of one Prometheus query from ops-center |
+| `LOKI_QUERY_TIMEOUT_MS` | `30000` | Timeout (ms) of one Loki query from ops-center |
+| `LOG_EXPORT_MAX_BYTES` | `104857600` | Byte cap (at least 1024) on one log export (100 MiB) |
+| `LOG_EXPORT_MAX_ENTRIES` | `1000000` | Line cap on one log export |
+| `LOG_EXPORT_DEADLINE_MS` | `60000` | Wall-clock deadline (ms, at least 1000) of one log export |
+| `LOG_EXPORT_PAGE_SIZE` | `5000` | Lines read per Loki page during an export |
+| `K8S_REQUEST_TIMEOUT_MS` | `10000` | Timeout (ms) of ops-center's in-cluster Kubernetes API calls (Postgres rung, PVC autoexpand) |
+| `KUBERNETES_SERVICE_HOST` | set by the kubelet | In-cluster API server host, injected into every pod by Kubernetes; ops-center reads it to detect it runs in a cluster. Never set by hand |
+| `KUBERNETES_SERVICE_PORT` | `443` (set by the kubelet) | In-cluster API server port, injected alongside `KUBERNETES_SERVICE_HOST`. Never set by hand |
 
 Loki itself runs with `auth_enabled: true` so each organization is a tenant —
 see [Logs: Operating](observability-logs.md#configuration) for the Loki-side
@@ -1294,7 +1392,7 @@ on `:9001`, where the console lives at `/rustfs/console/`.
 | `OPENAI_API_KEY` | OpenAI API key |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | Google AI API key |
 | `XAI_API_KEY` | xAI API key |
-| `AWS_REGION` | — | The AWS region this deployment operates in, and the fallback every AWS client resolves through: the KMS region for secret encryption, `AWS_MARKETPLACE_REGION`'s default, and a pipeline execution's region when its own record carries none. It is also **half the condition that advertises Bedrock** (see `BEDROCK_ENABLED`), so clearing it withdraws that provider even with credentials present. All four targets set it; on the local targets it additionally backs `SES_REGION`. `AWS_DEFAULT_REGION` is honoured where the AWS SDK itself reads it, but this is the name the platform's own code reads |
+| `AWS_REGION` | — | The AWS region this deployment operates in, and the fallback every AWS client resolves through: the KMS region for secret encryption, `AWS_MARKETPLACE_REGION`'s default, and a pipeline execution's region when its own record carries none. It is also **half the condition that advertises Bedrock** (see `BEDROCK_ENABLED`), so clearing it withdraws that provider even with credentials present. All four targets set it; on the local targets it additionally backs `SES_REGION`. When it is unset the platform's own code falls back to `AWS_DEFAULT_REGION` |
 | `AI_PROVIDER` | (CLI `infra provision`) Provider to use: `anthropic` (default), `openai`, `google`, `xai`, `bedrock` |
 | `BEDROCK_ENABLED` | `false` | Opt **AWS Bedrock** in when nothing else in the environment reveals that AWS credentials exist. Bedrock is keyless — it authenticates with the runtime's IAM role — so it is advertised when a region is set (`AWS_REGION` or `AWS_DEFAULT_REGION`) **and** a credential source is detectable: any of `AWS_ACCESS_KEY_ID`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_PROFILE` — **or** this flag. It is therefore not the only way to enable Bedrock, and on its own it is not enough: the EC2 instance profile is the one source with no environment marker (its credentials come from IMDS at call time), which is exactly the case this exists for. Set it there, with a region |
 | `AI_MODEL` | (CLI `infra provision`) Model id override (defaults to the provider's first model) |
@@ -1377,7 +1475,7 @@ deploy/aws/eks/bin/backup.sh        # or deploy/aws/ec2/bin/backup.sh
 |----------|-------------|
 | `CLI_NPM_PACKAGE` | `@pipeline-builder/pipeline-manager` | The CLI package name the onboarding step tells a new org to install. Served by the platform `/config` endpoint at RUNTIME, like `DEPLOY_TARGET`, because the frontend ships as one prebuilt image across every target — a build-time inline could not be set from a deployment's `.env`. Set it when you republish the CLI under your own name or to a private registry, or the step prints an install command for a package your users cannot reach |
 | `CLI_NPM_URL` | derived: `https://www.npmjs.com/package/<CLI_NPM_PACKAGE>` | Where the onboarding step's "View on npm" button points. Derived from `CLI_NPM_PACKAGE` when unset, so renaming the package alone keeps the link correct; set it for a private registry's package page. Rendered into an `href`, so a value that is not `http://` or `https://` is **rejected in favour of the default** rather than handed to the browser |
-| `ASK_UI_MODE` | `ask-agent` (default) offers the Ask agent, with help topics one click away. `help-topics` offers the help topics **only** — no question box and no model calls. Any other value reads as `ask-agent`. |
+| `ASK_UI_MODE` | `ask-agent` (default) offers the Ask agent, with help topics one click away. `help-topics` offers the help topics **only** — no question box and no model calls. Any other value refuses startup. |
 
 For a deployment that does not want to run the assistant at all: no GPU node, no provider key, or a policy against sending questions to a model. It is **not** the business-hours switch — that is `ASK_SCHEDULE_*` below, and the panel already falls back to help topics on its own while the model is scaled down.
 
@@ -1419,6 +1517,55 @@ Override the served model with `OLLAMA_MODEL` (default `qwen2.5-coder:7b`). It m
 
 ---
 
+## Frontend
+
+Read by the Next.js frontend through its one configuration module (`frontend/src/lib/config.ts`). Two kinds:
+
+- **Build-time** (`NEXT_PUBLIC_*`) values are inlined into the bundle at `next build`. Changing one needs a rebuild, and a malformed value fails the build. The shipped image is shared across deployments, so treat these as build defaults.
+- **Runtime** values are read on the server only. The server checks them all when it starts (`instrumentation.ts`) and refuses to start, naming each bad variable, on a malformed one.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `NEXT_PUBLIC_PLUGIN_BUILD_TIMEOUT_MS` | `300000` | **Build-time.** Client-side abort (ms) for a plugin upload request, which builds the image before it answers. Must be a positive integer |
+| `NEXT_PUBLIC_API_REQUEST_TIMEOUT_MS` | `30000` | **Build-time.** Abort (ms) for an ordinary API request. Positive integer |
+| `NEXT_PUBLIC_QUERY_CACHE_STALE_MS` | `30000` | **Build-time.** Default freshness (ms) of reads cached in the tab. Positive integer |
+| `NEXT_PUBLIC_QUERY_CACHE_LONG_STALE_MS` | `300000` | **Build-time.** The longer freshness window (ms) for plans, pipeline identity, the plugin picker and the catalog. Positive integer |
+| `NEXT_PUBLIC_DASHBOARD_REFRESH_MS` | `60000` | **Build-time.** Background refresh (ms) of dashboard panels. Positive integer |
+| `NEXT_PUBLIC_MESSAGES_POLL_MS` | `30000` | **Build-time.** Unread-count and inbox poll (ms) while the live message stream is down. Positive integer |
+| `NEXT_PUBLIC_BUILD_QUEUE_POLL_MS` | `10000` | **Build-time.** Build-queue page auto-refresh (ms). Positive integer |
+| `NEXT_PUBLIC_OBSERVABILITY_REFRESH_MS` | `60000` | **Build-time.** Logs and alerts refresh, and the registry health ping (ms). Positive integer |
+| `NEXT_PUBLIC_SUBMISSION_STATUS_POLL_MS` | `15000` | **Build-time.** Status poll (ms) on a pending plugin submission's page. Positive integer |
+| `APP_SITE_URL` | `https://localhost:8443` | **Runtime.** This deployment's public origin, for the absolute URLs social cards, the sitemap and `robots.txt` need. Absolute `http(s)` URL; trailing `/` trimmed |
+| `PLATFORM_BASE_URL` | `https://localhost:8443` | **Runtime.** The gateway origin server-side rendering calls the API through (the browser uses relative URLs). Absolute `http(s)` URL; trailing `/` trimmed |
+| `BILLING_INTERNAL_URL` | — | **Runtime.** In-cluster base URL of the billing service, for the AWS Marketplace registration-token exchange. Optional; when set, an absolute `http(s)` URL. Unset makes that exchange report a deployment fault |
+| `MARKETPLACE_RESOLVE_TIMEOUT_MS` | `10000` | **Runtime.** Upper bound (ms) on the AWS Marketplace token exchange with billing. Positive integer |
+| `PUBLIC_DIRECTORY_TIMEOUT_MS` | `8000` | **Runtime.** Upper bound (ms) on one public plugin-directory request made while rendering a directory page. Positive integer |
+| `ERROR_REPORT_URL` | — | **Runtime.** Collector the `/client-errors` relay forwards browser error reports to. Optional; when set, an absolute `http(s)` URL. Unset drops reports |
+| `ERROR_REPORT_TIMEOUT_MS` | `3000` | **Runtime.** Upper bound (ms) on one forward to `ERROR_REPORT_URL`. Positive integer |
+| `GOOGLE_SITE_VERIFICATION` | — | **Runtime.** Search Console ownership token rendered as a `<meta>` tag on every page. Not a secret. Blank counts as unset (no tag) |
+
+---
+
+## CLI (pipeline-manager)
+
+Read by `pipeline-manager` on the machine it runs on (a workstation, CI, or the CodeBuild synth step), not by any service. A malformed value stops the command with a message naming the variable. See [pipeline-manager → Configuration precedence](pipeline-manager.md#configuration-precedence).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PLATFORM_TOKEN` | — | **Secret.** Access key or token for the platform. Wins over the stored `auth login` session — set it in CI, leave it unset on a workstation |
+| `PLATFORM_BASE_URL` | the `auth login` platform, else config | Base URL of the platform. Overrides the platform `auth login` signed in to and the config files |
+| `CLI_CONFIG_PATH` | the `config.yml` shipped in the CLI package | Project config file path |
+| `DEBUG` | — | `true` prints debug output |
+| `PLATFORM_IDENTIFIER` | — | Login identifier for the commands that sign in inline (for example `infra store-token`, `infra provision`) instead of `--identifier` |
+| `PLATFORM_PASSWORD` | — | **Secret.** Login and step-up password for those commands. Preferred over `--password`, which lands in shell history |
+| `UPLOAD_TIMEOUT_MS` | `900000` | Plugin-upload request timeout (ms). Must be a positive whole number; anything else stops the command |
+| `TOKEN_RENEW_SCHEDULE` | `0 0 * * *` | `infra store-token --schedule` rotation schedule when `--cron` is not given: a 5-field cron, at most every 15 minutes |
+| `PIPELINE_ID` | — | `pipeline synth` pipeline id when `--id` is not given (set on the CodeBuild synth step) |
+
+The CLI's per-request platform HTTP timeout comes from `config.yml`, not the environment: `api.timeout` defaults to `30000` ms and must be a positive whole number of milliseconds (anything else stops the command). Every platform call uses it — `auth login`, `auth logout`, `auth pat`, `org export`, the `store-token` step-up and deploy sessions included. `PLATFORM_TLS_VERIFY`, `AI_PROVIDER` / `AI_MODEL` and `PIPELINE_MANAGER_*` are documented in their own sections above.
+
+---
+
 ## Deploy-Template Settings
 
 These ship **uncommented** in every `deploy/*/.env.example` and had no entry here
@@ -1437,11 +1584,11 @@ random value on first provision.
 | `DEPLOY_MODE` | `private` | Whether the load balancer is `public` (internet-facing ALB) or `private` (internal only). Captured at provision time; the gateway's scheme is fixed by the stack, so this is not a runtime switch |
 | `PIPELINE_ROOT` | `/opt/pipeline` (ec2) | Where the EBS data volume mounts. Holds the git checkout and the persistent service data beneath it |
 | `UV_THREADPOOL_SIZE` | `64` | libuv threadpool size. Node runs `getaddrinfo` — every DNS lookup a service makes — plus fs and some crypto on ONE pool whose default is **4 threads**, and a waiting lookup does not yield its thread. Boot is the worst moment, when every service dials Postgres, Mongo, Redis/Sentinel and the registry at once |
-| `PIPELINE_VPC_ID` / `PIPELINE_SUBNET_IDS` | (empty) | VPC and comma-separated private subnets the generated CodeBuild projects join. **Both are required together** — `networkConfigFromEnv()` returns nothing unless the VPC id is non-empty AND at least one subnet parses, so setting just one silently runs builds OUTSIDE a VPC rather than failing |
-| `PIPELINE_SECURITY_GROUP_IDS` | (empty) | Security groups for the generated CodeBuild projects, alongside the documented `PIPELINE_VPC_ID` / `PIPELINE_SUBNET_IDS`. Empty runs builds outside a VPC |
+| `PIPELINE_VPC_ID` / `PIPELINE_SUBNET_IDS` | (empty) | VPC and comma-separated private subnets the generated CodeBuild projects join. **Both are required together** — `loadPipelineNetworkConfig()` throws when only one of `PIPELINE_VPC_ID` / `PIPELINE_SUBNET_IDS` is set, or security groups without them, so a half-configured network stops synth instead of running builds outside the VPC |
+| `PIPELINE_SECURITY_GROUP_IDS` | (empty) | Security groups for the generated CodeBuild projects, alongside the documented `PIPELINE_VPC_ID` / `PIPELINE_SUBNET_IDS`. Only valid together with both of those; set without them it stops synth. Empty runs builds outside a VPC |
 | `BUILDKIT_MEMORY_LIMIT` | `6144Mi` (eks) / `3072Mi` (ec2) / `3072M` (docker) | Memory limit for the rootless buildkitd sidecar — the cgroup a plugin's `Dockerfile` RUN steps execute in. Too low OOM-kills heavy builds (gradle/npm/dotnet) as `buildkit-runc … container not running`. Must stay **≤ 10Gi** or the plugin pod hits the namespace LimitRange's container cap. Use `M`/`G` on docker (not `Mi`/`Gi`) so the value stays valid if minikube falls back to that file |
-| `IMAGE_REGISTRY_INSECURE` | `true` | Lets buildkit and crane talk to the in-cluster image registry over plain HTTP, paired with the documented `IMAGE_REGISTRY_HTTP` |
-| `ERROR_REPORT_URL` | (empty) | Server-side relay target for the frontend's client error reports, read at runtime. Empty disables reporting |
+| `IMAGE_REGISTRY_INSECURE` | `true` | Lets buildkit and crane talk to the in-cluster image registry over plain HTTP, paired with the documented `IMAGE_REGISTRY_HTTP`. A non-boolean value refuses startup |
+| `ERROR_REPORT_URL` | (empty) | Server-side relay target for the frontend's client error reports, read at runtime. Empty disables reporting. When set it must be an absolute `http(s)` URL, or the frontend server refuses to start. See [Frontend](#frontend) |
 | `KIALI_SIGNING_KEY` | `CHANGE_ME` | Kiali session-signing key (`auth.strategy=token`). **Must be exactly 16, 24 or 32 bytes** or Kiali refuses to start; generated as 32 hex chars. Kiali reads it only from an override-secret FILE |
 | `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` | `admin` / `CHANGE_ME` | Grafana's initial admin login, delivered as the `grafana-secret` Secret. Grafana persists the password on first boot, so changing it here later does NOT rotate it — reset it in Grafana |
 | `GHCR_USER` / `GHCR_TOKEN` | — | **Secret.** GitHub PAT with `read:packages`, used to create the `ghcr-secret` image-pull Secret and to read image tags. Unset falls back to the GitHub Packages token in the operator's `~/.npmrc`, and if neither exists the secret is skipped — pulls then go out anonymous and hit ghcr.io's rate limits |
@@ -1462,7 +1609,7 @@ Lower-level knobs read through api-core's shared env readers (`envInt` / `envBoo
 
 ### Alerts & notifications
 
-Read by **ops-center** — except `PLATFORM_SCRAPER_INTERVAL_MS` (platform) and the two process-wide knobs below it (every service).
+Read by **ops-center** — except `PLATFORM_SCRAPER_INTERVAL_MS` (platform) and the process-wide knobs below it (every service).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -1476,9 +1623,17 @@ Read by **ops-center** — except `PLATFORM_SCRAPER_INTERVAL_MS` (platform) and 
 | `ALERT_WEBHOOK_LIMITER_WINDOW_MS` | `60000` | Rate-limit window for the Alertmanager relay endpoint |
 | `OBSERVABILITY_LIMITER_MAX` | `120` | Requests per window on the observability query endpoints (PromQL, logs) |
 | `OBSERVABILITY_LIMITER_WINDOW_MS` | `60000` | Rate-limit window for the observability query endpoints |
+| `ALERT_EMAIL_STATUS_TTL_MS` | `300000` | How long (ms, at least 1000) the "can this instance send email?" answer is cached |
+| `ALERT_DELIVERY_FAILURE_NOTIFY_THRESHOLD` | `3` | Consecutive delivery failures to one destination before the org's owners are emailed |
+| `ALERT_DELIVERY_HEALTH_WINDOW_MS` | `3600000` | Window (ms, at least 60000) the delivery-health gauge covers |
+| `ALERT_DELIVERY_HEALTH_INTERVAL_MS` | `300000` | How often (ms, at least 10000) that gauge is recomputed |
+| `ALERT_DELIVERY_STATUS_TTL_MS` | `2592000000` | How long (ms, at least 3600000) an idle destination's delivery status is kept (30 days) |
+| `ALERT_DELIVERY_STATUS_RETENTION_INTERVAL_MS` | `21600000` | Cadence (ms, at least 60000) of the delivery-status retention sweep |
 | `PLATFORM_SCRAPER_INTERVAL_MS` | `60000` | Interval for platform's own metrics scrape loop (org/user counts from its Mongo store; stays on platform) |
 | `READINESS_MONITOR_INTERVAL_MS` | `15000` | Interval at which a service re-probes its dependencies for the readiness endpoint |
-| `SHUTDOWN_TIMEOUT_MS` | `15000` | Grace period for in-flight requests during coordinated shutdown before the process exits |
+| `READINESS_RETRY_BASE_MS` | `1000` | First delay (ms) before a failed dependency is retried during readiness checks; doubles per attempt |
+| `READINESS_RETRY_MAX_MS` | `10000` | Cap (ms) on that retry delay |
+| `SHUTDOWN_TIMEOUT_MS` | `15000` | Grace period for in-flight requests during coordinated shutdown before the process exits. Honoured by every service |
 
 ### Auth, sessions & audit
 
@@ -1493,14 +1648,22 @@ Read by **ops-center** — except `PLATFORM_SCRAPER_INTERVAL_MS` (platform) and 
 | `MONGO_MAX_POOL` | `20` | Mongo connection-pool ceiling |
 | `MONGO_MIN_POOL` | `2` | Mongo connection-pool floor |
 | `MONGO_SERVER_SELECTION_MS` | `5000` | Mongo server-selection timeout |
+| `MONGO_CONNECT_RETRY_BASE_MS` | `1000` | First backoff delay (ms, at least 100) for platform's boot-time Mongo connect retry; doubles per attempt |
+| `MONGO_CONNECT_RETRY_MAX_MS` | `10000` | Backoff cap (ms, at least 100) for that retry |
 
 ### Org lifecycle & invitations
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `INVITATION_SWEEP_INTERVAL_MS` | `3600000` | Interval of the expired-invitation reaper (leader-locked) |
+| `INVITATION_REAP_BATCH_SIZE` | `500` | Invitations the reaper expires per pass |
+| `IMPERSONATION_REAP_BATCH_SIZE` | `500` | Impersonation requests the reaper expires per pass |
 | `ORG_DELETION_RETENTION_DAYS` | `7` | Grace period between a soft-deleted org and its hard purge |
 | `ORG_PURGE_SWEEP_INTERVAL_MS` | `3600000` | Interval of the org-purge sweep (leader-locked) |
+| `ORG_PURGE_AUDIT_ARCHIVE_BATCH_SIZE` | `1000` | Audit events an org purge archives per bulk write |
+| `ORG_EXPORT_AUDIT_CAP` | `50000` | Most audit events in one org export; past it the export keeps the newest and reports that it was truncated |
+| `ORG_MAX_SERVICE_ACCOUNTS` | `50` | Most service accounts one org may hold (shown to the org as `maxAccounts`) |
+| `ORG_MEMBER_SEARCH_MAX_TIME_MS` | `5000` | Mongo `maxTimeMS` (at least 500) on the member roster search |
 | `ORG_CASCADE_HTTP_TIMEOUT_MS` | `5000` | Per-call timeout for a cascade-outbox delivery to a downstream service |
 | `CASCADE_OUTBOX_INTERVAL_MS` | `30000` | Tick of the leader-locked **cascade outbox** dispatcher, which delivers every downstream leg of an org purge / user erasure (pipeline, plugin, compliance, message + blobs, reporting, quota, billing, registry) to the owning service's idempotent endpoint |
 | `CASCADE_OUTBOX_BATCH_SIZE` | `50` | Due legs one dispatcher pass delivers |
@@ -1513,6 +1676,8 @@ Read by **ops-center** — except `PLATFORM_SCRAPER_INTERVAL_MS` (platform) and 
 | `ORG_CASCADE_REGISTRY_HTTP_TIMEOUT_MS` | `120000` | Timeout for the org-delete cascade's **registry** leg, which purges the deleted org's private `org-<id>/*` images. Slower in kind than the other legs (it walks every repo's tags and deletes per manifest), so it gets its own budget rather than failing a correct purge on the shared one. Published `public/*` copies are never removed — other organizations install them |
 | `DOMAIN_REVERIFY_INTERVAL_MS` | `86400000` | Interval of the domain-ownership re-verification sweep |
 | `DOMAIN_REVERIFY_STALE_MS` | `604800000` | Age at which a verified domain is re-checked (7 days) |
+| `ORG_MAX_DOMAINS` | `20` | Most domain-join domains one org may register |
+| `DOMAIN_DNS_TIMEOUT_MS` | `4000` | Timeout (ms, at least 500) of the domain-ownership DNS TXT lookup |
 
 ### Billing reconciliation
 
@@ -1525,6 +1690,7 @@ Read by **ops-center** — except `PLATFORM_SCRAPER_INTERVAL_MS` (platform) and 
 | `BILLING_RECONCILE_JITTER_MS` | `250` | Random delay between reconciler batches, so replicas don't burst together |
 | `BILLING_ENTITLEMENT_DRIFT_INTERVAL_MS` | `900000` | Interval of the billing service's own entitlement-drift sweep |
 | `BILLING_ENTITLEMENT_DRIFT_MAX_PER_TICK` | `200` | Subscriptions examined per entitlement-drift tick |
+| `BILLING_ENTITLEMENT_DRIFT_RETRY_BASE_MS` | `900000` | Base backoff (ms, at least 1000) before a failed drift check is retried; doubles per failure |
 
 ### Compliance
 
@@ -1534,13 +1700,19 @@ Read by **ops-center** — except `PLATFORM_SCRAPER_INTERVAL_MS` (platform) and 
 | `COMPLIANCE_REGEX_TIMEOUT_MS` | `50` | **Hard** wall-clock deadline for one rule-authored regex match. A match that exceeds it is aborted and treated as a violation (fail-closed) |
 | `COMPLIANCE_NOTIFY_TIMEOUT_MS` | `5000` | Per-channel timeout for a compliance notification delivery |
 | `COMPLIANCE_AUDIT_RETENTION_DAYS` | `180` | Retention for compliance check-log rows, finished scans and notification-log rows |
+| `COMPLIANCE_AUDIT_PRUNE_INTERVAL_MS` | `86400000` | Cadence (ms, at least 60000) of that retention prune |
+| `COMPLIANCE_AUDIT_PRUNE_STARTUP_DELAY_MS` | `60000` | Delay (ms) before the first prune after boot |
 | `COMPLIANCE_EXEMPTION_EXPIRY_WARN_DAYS` | `7` | Days ahead of an exemption's `expiresAt` the daily expiry sweep warns the org (1–90) |
+| `COMPLIANCE_EXEMPTION_EXPIRY_INTERVAL_MS` | `86400000` | Cadence (ms, at least 60000) of the exemption expiry sweep |
+| `COMPLIANCE_EXEMPTION_EXPIRY_STARTUP_DELAY_MS` | `90000` | Delay (ms) before the first expiry sweep after boot |
 | `COMPLIANCE_MAX_ATTRIBUTE_DEPTH` | `10` | Max nesting depth of a validation request's attribute object |
 | `COMPLIANCE_MAX_ATTRIBUTE_KEYS` | `100` | Max keys in a validation request's attribute object |
 | `COMPLIANCE_SCAN_CONCURRENCY` | `10` | Entities evaluated in parallel during a compliance scan |
 | `COMPLIANCE_SCAN_ENTITY_PAGE_SIZE` | `1000` | Rows read per page while enumerating scan targets |
 | `COMPLIANCE_SCAN_ENTITY_MAX_TOTAL` | `100000` | Hard ceiling on entities examined by one scan |
 | `COMPLIANCE_SCAN_PROGRESS_BATCH_SIZE` | `10` | Entities processed between scan-progress writes |
+| `COMPLIANCE_PREVIEW_ENTITY_CAP` | `1000` | Most entities a rule-impact preview evaluates (1–100000); a larger set is reported as truncated |
+| `COMPLIANCE_PREVIEW_CONCURRENCY` | `20` | Entities a preview evaluates in parallel (1–200) |
 | `COMPLIANCE_SERVICE_TIMEOUT_MS` | `5000` | Platform's timeout when calling the compliance service |
 | `MESSAGE_SERVICE_TIMEOUT_MS` | `5000` | Platform's timeout when calling the message service |
 | `REPORTING_SERVICE_TIMEOUT_MS` | `5000` | Platform's timeout when telling reporting that a member left (so the stakeholder reports they owned stop) |
@@ -1565,6 +1737,10 @@ Read by **ops-center** — except `PLATFORM_SCRAPER_INTERVAL_MS` (platform) and 
 | `QUOTA_USAGE_EVENT_RETENTION_DAYS` | `90` | Days the quota **usage ledger** keeps its rows: the hourly buckets behind "what used this" and its CSV export (`quota_usage_buckets`, sized by distinct active principal × route × pipeline per hour — ~32 MB for 50 active combinations over 90 days) and the raw per-event rows kept for denials, overshoots and refunds (`quota_usage_events`). Mongo TTL indexes read at index-build time: on an existing install `hour_1` and `at_1` must be dropped and rebuilt for a change to apply |
 | `QUOTA_THRESHOLD_NOTICES_ENABLED` | `true` | Deploy-wide switch for the 80% / 100% quota notices (org inbox + the account's `quota.threshold` webhook). Accounts opt out individually from their quota page |
 | `QUOTA_STORAGE_USAGE_CACHE_TTL_MS` | `60000` | How long the quota service keeps a registry storage-usage reading (and a failed one) for the dashboard's `storageBytes.used` |
+| `QUOTA_CACHE_MAX_ENTRIES` | `10000` | Size limit (at least 100) on each of the quota service's per-pod caches; the oldest entry is dropped first |
+| `QUOTA_AI_CONTROLS_CACHE_TTL_MS` | `30000` | How long (ms) an org's AI controls are cached |
+| `QUOTA_NOTICE_SETTINGS_CACHE_TTL_MS` | `60000` | How long (ms) an org's quota-notice settings are cached |
+| `QUOTA_STORAGE_USAGE_TIMEOUT_MS` | `3000` | Timeout (ms) of the registry storage-usage read |
 
 ### Dashboards
 
@@ -1608,4 +1784,5 @@ Read by **ops-center**, which owns dashboards since the split from platform.
 | `ASK_MODEL_PROBE_TIMEOUT_MS` | `2500` | Timeout (min 200) for the live check `GET /ask-agent/availability?probe=true` makes against the self-hosted model (`GET {OPENAI_COMPATIBLE_BASE_URL}/models`). The AI create forms (Git URL, From prompt, plugin builder) wait on it to choose the Local model's route, so keep it short; a timeout counts as "not responding". |
 | `ASK_AVAILABILITY_RATE_LIMIT_PER_MIN` | `30` | Per-user cap (min 1) on `GET /ask-agent/availability`, applied on top of the per-org `ASK_RATE_LIMIT_PER_MIN`. With `?probe=true` that route reaches the self-hosted model server, so it gets a limit of its own. |
 | `ASK_MODEL_PROBE_CACHE_MS` | `15000` | How long one live-check answer (reachable or not) is reused before the model server is asked again (min 0). Concurrent callers also share one in-flight check, so opening forms cannot flood the model server. |
+| `ASK_DRAFT_OUTCOME_TIMEOUT_MS` | `3000` | Timeout (ms, at least 100) of the ask agent's draft-outcome write to the quota service |
 | `MAX_PAGE_OFFSET` | `100000` | Hard ceiling on `?offset=` across paginated endpoints — bounds a deep-paging scan |

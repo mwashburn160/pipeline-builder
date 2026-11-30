@@ -1,8 +1,10 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Use relative URL in browser (requests go through nginx), absolute URL for SSR
-export const API_URL = typeof window !== 'undefined' ? '' : (process.env.PLATFORM_BASE_URL || 'https://localhost:8443');
+import { serverConfig } from '@/lib/config';
+
+/** Relative in the browser (requests go through the gateway), the absolute gateway origin for SSR. */
+export const API_URL = typeof window !== 'undefined' ? '' : serverConfig.platformBaseUrl;
 
 /** Build a query string from optional params, filtering out undefined/null/empty values. */
 export function buildQuery(params?: Record<string, unknown>): string {

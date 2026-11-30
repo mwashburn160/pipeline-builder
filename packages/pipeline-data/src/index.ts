@@ -57,11 +57,7 @@ export {
   getPublicListedVersion,
   listPublicReviews,
   listPublicListingsForSitemap,
-  type DirectorySort,
-  DIRECTORY_SORTS,
   type DirectorySearchParams,
-  type ReviewSort,
-  REVIEW_SORTS,
   type PublicListingRow,
 } from './api/public-directory.js';
 export {

@@ -37,8 +37,8 @@ import {
 } from '@pipeline-builder/pipeline-data';
 import { Types } from 'mongoose';
 import { audit } from '../helpers/audit.js';
-import { expandOrgScope, resolveOrgLineage } from '../helpers/org-hierarchy.js';
 import { ensureAuthenticated, requireOrgScope, withController } from '../helpers/controller-helper.js';
+import { expandOrgScope, resolveOrgLineage } from '../helpers/org-hierarchy.js';
 import { toOrgId } from '../helpers/org-id.js';
 import { supportEntitlement } from '../helpers/support-entitlement.js';
 import { User, UserOrganization } from '../models/index.js';

@@ -44,6 +44,7 @@ import {
 import { MANAGEABLE_SUBSCRIPTION_STATUSES } from './subscription-status.js';
 import { effectiveEntitlements } from '../config/entitlements.js';
 import { config } from '../config.js';
+import { tunables } from '../config/tunables.js';
 import { Subscription, type SubscriptionDocument } from '../models/subscription.js';
 
 const logger = createLogger('entitlement-drift');
@@ -435,9 +436,6 @@ export async function reconcileEntitlementDrift(): Promise<void> {
   }
 }
 
-/** Base delay before re-trying a drift check whose reads failed; doubles per failure. */
-const DRIFT_RETRY_BASE_MS = 15 * 60 * 1000;
-
 /**
  * Record a failed drift attempt: stamp `lastDriftAttemptAt` and push
  * `driftRetryAfter` out exponentially (capped at the reconcile interval), so an
@@ -449,7 +447,7 @@ async function backOffDriftCheck(
   reason: string,
 ): Promise<void> {
   const failures = Number(subscription.metadata?.driftFailures ?? 0);
-  const delay = Math.min(DRIFT_RETRY_BASE_MS * 2 ** Math.min(failures, 16), config.entitlementDriftIntervalMs);
+  const delay = Math.min(tunables.entitlementDriftRetryBaseMs * 2 ** Math.min(failures, 16), config.entitlementDriftIntervalMs);
   const now = Date.now();
   await Subscription.updateOne(
     { _id: subscription._id },

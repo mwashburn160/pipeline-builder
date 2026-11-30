@@ -35,7 +35,8 @@ import { applyCatalogEdits } from '@/lib/ecosystem';
 import { COMMUNITY_PUBLISHER, SUBMISSION_DOCS_URL } from '@/lib/plugin-submissions/status';
 import type { SubmissionErrorInfo } from '@/lib/plugin-submissions/submit-flow';
 import { loginHref } from '@/lib/public-directory/links';
-import { resolveSiteUrl, type WithSiteUrl } from '@/lib/site-url';
+import { serverConfig } from '@/lib/config';
+import type { WithSiteUrl } from '@/lib/site-url';
 import { Card } from '@/components/ui/Card';
 
 const DESCRIPTION = 'Submit a plugin to the Pipeline Builder directory without an account. Every submission is checked automatically and reviewed by a moderator.';
@@ -258,4 +259,4 @@ export default function SubmitPluginPage({ siteUrl }: WithSiteUrl) {
   );
 }
 
-export const getServerSideProps: GetServerSideProps<WithSiteUrl> = async () => ({ props: { siteUrl: resolveSiteUrl() } });
+export const getServerSideProps: GetServerSideProps<WithSiteUrl> = async () => ({ props: { siteUrl: serverConfig.siteUrl } });

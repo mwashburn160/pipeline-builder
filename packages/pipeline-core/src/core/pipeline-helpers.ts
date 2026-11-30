@@ -162,15 +162,15 @@ function isUnreachablePullHost(rawHost: string): boolean {
  * deploys against (`props.registry`); this guard catches the case where neither
  * that nor `IMAGE_REGISTRY_PULL_HOST`/`PLATFORM_BASE_URL` was supplied.
  *
- * Escape hatch: `ALLOW_INCLUSTER_PULL_HOST=true` (e.g. CodeBuild in a VPC whose
- * private DNS genuinely resolves the in-cluster name).
+ * Escape hatch: `registry.allowInClusterPullHost` (`ALLOW_INCLUSTER_PULL_HOST=true`,
+ * e.g. CodeBuild in a VPC whose private DNS genuinely resolves the in-cluster name).
  */
 function resolveExternalPullTarget(
-  registry: { host?: string; port?: number; pullHost?: string; pullPort?: number },
+  registry: { host?: string; port?: number; pullHost?: string; pullPort?: number; allowInClusterPullHost?: boolean },
 ): { host: string; portPart: string } {
   const host = registry.pullHost || registry.host || '';
   const port = registry.pullPort ?? registry.port;
-  if (process.env.ALLOW_INCLUSTER_PULL_HOST !== 'true' && isUnreachablePullHost(host)) {
+  if (!registry.allowInClusterPullHost && isUnreachablePullHost(host)) {
     throw new Error(
       `Registry pull host resolved to '${host}', which AWS CodeBuild cannot reach — it is the ` +
       'in-cluster/local default. The synthesized pipeline would fail at build time with ' +

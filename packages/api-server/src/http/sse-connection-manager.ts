@@ -130,6 +130,11 @@ export const SSE_REQUEST_ID_RE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-
 
 export type { CreateTicketResult };
 
+/** True once the response can no longer carry frames (ended, or its socket closed). */
+function isGone(res: Response): boolean {
+  return res.writableEnded === true || (res as { destroyed?: boolean }).destroyed === true;
+}
+
 /**
  * SSE Manager statistics
  */
@@ -230,7 +235,7 @@ export class SSEManager {
     if (msg.kind === 'broadcast') {
       this.broadcastLocal(msg.payload);
     } else if (msg.requestId) {
-      this.sendLocal(msg.requestId, msg.payload);
+      this.sendLocal(msg.requestId, msg.payload, msg.orgId);
     }
   }
 
@@ -305,6 +310,9 @@ export class SSEManager {
     // registers under one and every send()/relay writes to another, dropping all
     // frames. Normalizing here (and in send/sendLocal/closeRequest/etc.) unifies them.
     requestId = normalizeRequestId(requestId);
+    // A response that already closed never emits 'close' again, so registering
+    // it would leak the entry (and its per-org slot) until the cleanup sweep.
+    if (isGone(res)) return false;
     const existing = this.clients.get(requestId) || [];
 
     // Check client limit
@@ -451,14 +459,40 @@ export class SSEManager {
   }
 
   /**
-   * Write a pre-built payload to this pod's LOCAL clients for `requestId`. Shared
+   * {@link send}, delivered only to the subject's clients that belong to `orgId`
+   * (here and, through the relay, on every other pod).
+   *
+   * For a producer whose subject id the CALLER chose. A request's id comes from
+   * its inbound `X-Request-Id`, so a request-scoped log line (`ctx.log`) would
+   * otherwise land on whatever stream that header names — another tenant's build
+   * log included, since stream ownership gates only who may READ. A client is
+   * registered with the org its ticket was minted for (the stream's owner), so
+   * filtering on the producer's org keeps a foreign producer's frames off it.
+   * No org (an unauthenticated request) delivers nothing.
+   *
+   * @returns Number of local clients the message was sent to
+   */
+  sendAsOrg(requestId: string, orgId: string | undefined, type: SSEEventType, message: string, data?: unknown): number {
+    const org = normalizeOrgId(orgId);
+    if (!org) return 0;
+    requestId = normalizeRequestId(requestId);
+    const payload: SSEPayload = { ts: new Date().toISOString(), type, message, data };
+    const sentCount = this.sendLocal(requestId, payload, org);
+    this.publishRelay({ origin: this.nodeId, kind: 'send', requestId, orgId: org, payload });
+    return sentCount;
+  }
+
+  /**
+   * Write a pre-built payload to this pod's LOCAL clients for `requestId`
+   * (only those of `onlyOrgId`, when given). Shared
    * by {@link send} (local half) and the relay re-emit path ({@link onRelayMessage}),
    * so a relayed frame reuses the producer's original `ts` rather than a new one.
    * Never relays — callers decide whether to publish.
    */
-  private sendLocal(requestId: string, payload: SSEPayload): number {
+  private sendLocal(requestId: string, payload: SSEPayload, onlyOrgId?: string): number {
     requestId = normalizeRequestId(requestId); // idempotent; covers the relay re-emit path
-    const clients = [...(this.clients.get(requestId) || [])];
+    const org = onlyOrgId === undefined ? undefined : normalizeOrgId(onlyOrgId) ?? '';
+    const clients = (this.clients.get(requestId) || []).filter((c) => org === undefined || c.orgId === org);
     let sentCount = 0;
     const serialized = `data: ${JSON.stringify(payload)}\n\n`;
 
@@ -646,6 +680,12 @@ export class SSEManager {
       }
       const orgId = consumed.orgId;
 
+      // The redeem above awaits the ticket store (Redis across pods). A client
+      // that disconnected in that window already fired 'close', so a client
+      // registered now would hang a listener that never fires and hold its
+      // per-org slot until the idle timeout. Nobody is left to stream to.
+      if (isGone(res)) return;
+
       // Pre-flight per-request cap so we can return 429 before flushing
       // SSE headers (after headers are flushed the client can't read a 429).
       //
@@ -718,7 +758,7 @@ export class SSEManager {
         // event) — Node sometimes drops sockets without firing the event,
         // so we explicitly check writableEnded/destroyed here.
         const ageStale = now - client.connectedAt > this.clientTimeoutMs;
-        const socketDead = client.res.writableEnded || (client.res as { destroyed?: boolean }).destroyed === true;
+        const socketDead = isGone(client.res);
         if (ageStale || socketDead) {
           stale.push(client);
         } else {

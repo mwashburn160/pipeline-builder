@@ -69,6 +69,35 @@ describe('ApiCore error mapping', () => {
   });
 });
 
+describe('ApiCore stream abort', () => {
+  it('a caller\'s signal aborts a stream that is between events, without waiting for the next one', async () => {
+    // jsdom has no TextDecoder; the stream reader needs one.
+    globalThis.TextDecoder ??= (await import('node:util')).TextDecoder as unknown as typeof TextDecoder;
+    let requestSignal: AbortSignal | undefined;
+    global.fetch = jest.fn<AnyFn>(async (_url: unknown, init: RequestInit) => {
+      requestSignal = init.signal ?? undefined;
+      // A body that stays quiet until the request is aborted (a long git clone).
+      const body = {
+        getReader: () => ({
+          read: () => new Promise((_resolve, reject) => {
+            requestSignal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          }),
+          releaseLock: () => undefined,
+        }),
+      };
+      return { status: 200, ok: true, body, headers: new Headers(), json: async () => ({}) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const caller = new AbortController();
+    const stream = new ApiCore().streamRequest('/api/ai/generate', {}, { signal: caller.signal });
+    const next = stream.next().catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(requestSignal?.aborted).toBe(false);
+    caller.abort();
+    expect(requestSignal?.aborted).toBe(true);
+    expect(await next).toMatchObject({ name: 'AbortError' });
+  });
+});
+
 describe('registry error narrowing', () => {
   it('turns a 409 into a ConflictError with its reason', () => {
     const narrowed = toRegistryError(new ApiError('exists', 409, 'CONFLICT', { reason: 'target-exists' }));

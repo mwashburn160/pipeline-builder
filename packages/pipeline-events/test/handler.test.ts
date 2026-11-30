@@ -720,6 +720,25 @@ describe('pipeline-events handler', () => {
     process.env.PLATFORM_BASE_URL = origUrl;
   });
 
+  it('POSTs to the reporting API without a double slash when PLATFORM_BASE_URL ends in "/"', async () => {
+    const origUrl = process.env.PLATFORM_BASE_URL;
+    process.env.PLATFORM_BASE_URL = 'https://api.example.com/';
+    try {
+      await handler(createSQSEvent([MOCK_CODEPIPELINE_EVENT]));
+      const urls = mockFetch.mock.calls.map((c) => String(c[0]));
+      expect(urls).toContain('https://api.example.com/api/reports/events');
+      expect(urls.filter((u) => u.includes('.com//'))).toEqual([]);
+    } finally {
+      process.env.PLATFORM_BASE_URL = origUrl;
+    }
+  });
+
+  it('refuses a malformed DORA_ENABLED instead of silently disabling DORA', async () => {
+    process.env.DORA_ENABLED = 'maybe';
+    await expect(handler(createSQSEvent([MOCK_CODEPIPELINE_EVENT]))).rejects.toThrow('Invalid environment variable DORA_ENABLED="maybe" is not a boolean');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('returns every posted record for retry when the reporting API fails', async () => {
     // The POST is ONE call for the whole batch, so a 500 means none of these events
     // landed — each record that carried one must come back. Records that parsed to

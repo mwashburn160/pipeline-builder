@@ -14,12 +14,12 @@
  * from index.ts.
  */
 
-import { createLogger, errorMessage, createScheduler, type Scheduler, leaderLockKey, DEFAULT_LEADER_LOCK_TTL_MS } from '@pipeline-builder/api-core';
-import { Config } from '@pipeline-builder/pipeline-core';
+import { createLogger, errorMessage, createScheduler, type Scheduler, leaderLockKey } from '@pipeline-builder/api-core';
 import { runWithTenantContext } from '@pipeline-builder/pipeline-data';
 import { dispatchImmediate } from './compliance-notifier.js';
 import { digestIntervalMs } from './compliance-vocabulary.js';
 import type { NotificationMessage } from './notification-channels.js';
+import { config } from '../config.js';
 import {
   getNotificationPreference,
   getOrgsWithPendingDigests,
@@ -32,13 +32,10 @@ import {
 
 const logger = createLogger('digest-scheduler');
 
-const complianceConfig = (Config.getAny('compliance') ?? {}) as Partial<{ digestSchedulerIntervalMs: number; digestLockTtlMs: number }>;
-// Check hourly by default — fine-grained enough for daily/weekly cadences.
-const SCHEDULER_INTERVAL_MS = Number(complianceConfig.digestSchedulerIntervalMs ?? 3_600_000);
-// Cross-pod single-runner lock. The TTL is a CRASH-RECOVERY window, not a
-// run-duration cover: the holder heartbeats for as long as a cycle runs.
+// Cross-pod single-runner lock. The TTL (`config.digest.lockTtlMs`) is a
+// CRASH-RECOVERY window, not a run-duration cover: the holder heartbeats for as
+// long as a cycle runs.
 const LOCK_KEY = leaderLockKey('compliance', 'digest-scheduler');
-const LOCK_TTL_MS = Number(complianceConfig.digestLockTtlMs ?? DEFAULT_LEADER_LOCK_TTL_MS);
 
 /** Whether an org's digest is due to flush now. */
 export function isDigestDue(preference: ComplianceNotificationPreference | null, now: Date): boolean {
@@ -71,23 +68,20 @@ export function buildDigest(orgId: string, entries: PendingDigestEntry[]): Notif
 }
 
 /**
- * Most parked entries one digest message carries. A flush walks the queue in
- * pages of this size, one digest per page: loading every parked row at once
- * held them all in memory, built one unbounded message, and — past Postgres's
- * 65535 bind parameters — made `markDigestsSent`'s `IN (...)` throw AFTER the
- * delivery, so the same digest was re-sent on every sweep.
+ * Flush one org's pending digest (caller ensures it's due).
+ *
+ * The queue is walked in pages of `config.digest.pageSize`, one digest per
+ * page, at most `config.digest.maxPagesPerFlush` pages per sweep: loading every
+ * parked row at once held them all in memory, built one unbounded message, and
+ * — past Postgres's 65535 bind parameters — made `markDigestsSent`'s `IN (...)`
+ * throw AFTER the delivery, so the same digest was re-sent on every sweep.
  */
-export const DIGEST_PAGE_SIZE = 500;
-
-/** Pages one flush may send; a larger backlog drains over the following sweeps. */
-const MAX_DIGEST_PAGES_PER_FLUSH = 20;
-
-/** Flush one org's pending digest (caller ensures it's due). */
 export async function flushOrg(orgId: string, preference: ComplianceNotificationPreference | null, now: Date): Promise<void> {
+  const { pageSize, maxPagesPerFlush } = config.digest;
   let sent = 0;
   let drained = false;
-  for (let page = 0; page < MAX_DIGEST_PAGES_PER_FLUSH; page++) {
-    const entries = await getPendingDigests(orgId, DIGEST_PAGE_SIZE);
+  for (let page = 0; page < maxPagesPerFlush; page++) {
+    const entries = await getPendingDigests(orgId, pageSize);
     if (entries.length === 0) { drained = true; break; }
 
     // Only mark the page `sent` when EVERY enabled channel delivered it
@@ -101,7 +95,7 @@ export async function flushOrg(orgId: string, preference: ComplianceNotification
     }
     await markDigestsSent(entries.map((e) => e.id));
     sent += entries.length;
-    if (entries.length < DIGEST_PAGE_SIZE) { drained = true; break; }
+    if (entries.length < pageSize) { drained = true; break; }
   }
   if (sent === 0) return;
   // Only a drained queue starts the next interval; a backlog left by the page
@@ -132,8 +126,8 @@ async function sweep(): Promise<void> {
 // (digest flush is idempotent per due window).
 const scheduler: Scheduler = createScheduler({
   name: 'digest-scheduler',
-  intervalMs: SCHEDULER_INTERVAL_MS,
-  lock: { key: LOCK_KEY, ttlMs: LOCK_TTL_MS },
+  intervalMs: config.digest.intervalMs,
+  lock: { key: LOCK_KEY, ttlMs: config.digest.lockTtlMs },
   run: sweep,
 });
 

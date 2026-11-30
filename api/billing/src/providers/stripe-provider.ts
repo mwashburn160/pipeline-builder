@@ -11,6 +11,7 @@ import { isProviderOutcomeUnknown, type DiscountRef, type ExternalSubscriptionRe
 // Mongo URI it never uses. billing-config imports api-core and its own types
 // only.
 import { getBillingConfig } from '../config/billing-config.js';
+import { tunables } from '../config/tunables.js';
 import type { StripeConfig } from '../config.js';
 import { mapStripeStatus } from '../helpers/stripe-helpers.js';
 import { stripeSubscriptionPeriod } from '../helpers/stripe-period.js';
@@ -21,23 +22,6 @@ const logger = createLogger('stripe-provider');
 /** The Stripe API version every call is made at. */
 export const STRIPE_API_VERSION = '2026-10-28.endive';
 
-/**
- * Per-attempt network timeout for every Stripe call. The SDK default is 80s,
- * which is longer than the gateway/client will wait for the billing route — so a
- * hung Stripe connection held the request (and its Mongo state) open long after
- * the caller gave up. 12s, times up to {@link STRIPE_MAX_NETWORK_RETRIES} + 1
- * attempts, still lands inside a typical upstream budget.
- */
-export const STRIPE_TIMEOUT_MS = 12_000;
-
-/**
- * Automatic retries on connection errors / 409 / 429 / 5xx. Safe for mutating
- * calls: stripe-node attaches an idempotency key to every retried POST (ours
- * when the caller passed one, a generated `stripe-node-retry-*` key otherwise),
- * so a retry after a lost response replays the original result instead of
- * applying the write twice.
- */
-export const STRIPE_MAX_NETWORK_RETRIES = 2;
 
 /** Metric names for every Stripe call this provider makes. */
 export const PROVIDER_CALLS_METRIC = 'billing_provider_calls_total';
@@ -108,8 +92,13 @@ export class StripeProvider implements PaymentProvider {
     // new SDK fails to compile here until this is reviewed and moved.
     this.stripe = new Stripe(stripeConfig.secretKey, {
       apiVersion: STRIPE_API_VERSION,
-      timeout: STRIPE_TIMEOUT_MS,
-      maxNetworkRetries: STRIPE_MAX_NETWORK_RETRIES,
+      // Per-attempt timeout (`BILLING_STRIPE_TIMEOUT_MS`): the SDK default of 80s
+      // held a request (and its Mongo state) open long after the caller gave up.
+      timeout: tunables.stripe.timeoutMs,
+      // Retries on connection errors / 409 / 429 / 5xx are safe for mutating
+      // calls: stripe-node attaches an idempotency key to every retried POST, so
+      // a retry after a lost response replays the original result.
+      maxNetworkRetries: tunables.stripe.maxNetworkRetries,
     });
   }
 

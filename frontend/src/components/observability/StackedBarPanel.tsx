@@ -5,7 +5,7 @@ import { useObservabilityLogs } from '@/hooks/useObservabilityLogs';
 import type { DataSeries } from '@/types/observability';
 import { Panel } from './Panel';
 import { cyclic } from '@/lib/arrays';
-import { SERIES_COLORS } from './_chartUtils';
+import { CHART_BOX, SERIES_COLORS } from './_chartUtils';
 
 interface StackedBarPanelProps {
   queryKey: string;
@@ -15,9 +15,7 @@ interface StackedBarPanelProps {
   groupBy?: string;
 }
 
-const CHART_WIDTH = 480;
-const CHART_HEIGHT = 160;
-const PAD = { top: 8, right: 8, bottom: 18, left: 32 };
+const { width: CHART_WIDTH, height: CHART_HEIGHT, pad: PAD } = CHART_BOX;
 
 /**
  * Stacked-bar viz over an audit-trail series query. Each bar = one time bucket;

@@ -18,7 +18,8 @@ import type {
   ComplianceNotificationPreference,
   ComplianceNotificationPreferenceWrite,
 } from '@/types/compliance-notifications';
-import { formatError } from '@/lib/constants';
+import { DIGEST_MODE_LABELS, formatError } from '@/lib/constants';
+import { PLUGIN_SECURITY_DIGEST_MODES, type PluginSecurityDigestMode } from '@pipeline-builder/api-core/wire-vocabulary';
 import { LoadingSpinner } from '@/components/ui/Loading';
 import { Card } from '@/components/ui/Card';
 
@@ -38,7 +39,7 @@ export default function NotificationPreferencesManager({ readOnly = false }: Not
   const [notifyOnBlock, setNotifyOnBlock] = useState(true);
   const [notifyOnWarning, setNotifyOnWarning] = useState(false);
   const [emailEnabled, setEmailEnabled] = useState(false);
-  const [digestMode, setDigestMode] = useState<'immediate' | 'daily' | 'weekly'>('immediate');
+  const [digestMode, setDigestMode] = useState<PluginSecurityDigestMode>('immediate');
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
 
@@ -217,9 +218,7 @@ export default function NotificationPreferencesManager({ readOnly = false }: Not
           disabled={readOnly}
           className="disabled:opacity-60"
         >
-          <option value="immediate">Immediate</option>
-          <option value="daily">Daily digest</option>
-          <option value="weekly">Weekly digest</option>
+          {PLUGIN_SECURITY_DIGEST_MODES.map((m) => <option key={m} value={m}>{DIGEST_MODE_LABELS[m]}</option>)}
         </Select>
         <p className="text-xs text-fg-muted mt-1">
           Digests batch notifications and deliver them once per day/week instead of immediately.

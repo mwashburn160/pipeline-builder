@@ -39,6 +39,7 @@ const { readOrgRolloutSettings, electionRefusal } = await import('../src/helpers
 const { pipelineService } = await import('../src/services/pipeline-service.js');
 const { runWithTenantContext } = await import('@pipeline-builder/pipeline-data');
 const { setRunnerDepsForTesting } = await import('../src/runners/deps.js');
+const { config } = await import('../src/config.js');
 
 process.env.JWT_SECRET ||= 'remediation-rollout-test-secret';
 
@@ -911,7 +912,7 @@ describe('a move whose redeploy did not start', () => {
     await engine.tick();
     expect(redeployCalls).toEqual([]);
 
-    clock = new Date(Date.now() + engineModule.REDEPLOY_RETRY_MS + 60_000);
+    clock = new Date(Date.now() + config.remediation.rollout.redeployRetryMs + 60_000);
     await engine.tick();
     expect(redeployCalls).toEqual([p]);
     const [row] = await loadRows(rem);
@@ -926,13 +927,13 @@ describe('a move whose redeploy did not start', () => {
     const rem = randomUUID();
     await engine.start(rem, startBody());
     await engine.tick();
-    for (let i = 0; i < engineModule.REDEPLOY_MAX_ATTEMPTS + 2; i += 1) {
+    for (let i = 0; i < config.remediation.rollout.redeployMaxAttempts + 2; i += 1) {
       redeployOutcomes.push('fail');
       // Each retry is due: `updated_at` is the trigger's wall-clock stamp, so step past the interval from it.
-      clock = new Date(Date.now() + engineModule.REDEPLOY_RETRY_MS + 60_000);
+      clock = new Date(Date.now() + config.remediation.rollout.redeployRetryMs + 60_000);
       await engine.tick();
     }
-    expect(redeployCalls).toHaveLength(engineModule.REDEPLOY_MAX_ATTEMPTS - 1);
+    expect(redeployCalls).toHaveLength(config.remediation.rollout.redeployMaxAttempts - 1);
     expect((await loadRows(rem))[0]).toMatchObject({ state: 'failed', error: 'redeploy_retries_exhausted' });
     expect(reports.at(-1)!.body.summary.status).toBe('done');
   });

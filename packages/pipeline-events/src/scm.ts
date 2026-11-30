@@ -4,6 +4,7 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { githubOwnerProblem, githubTokenSecretName } from '@pipeline-builder/api-core/pipeline-source';
 import { getAuthToken } from './auth.js';
+import { loadEventsConfig } from './config.js';
 import { BoundedMap, CACHE_MAX_ENTRIES, fetchWithTimeout, loadSdk, log } from './util.js';
 
 // In-account commit-range resolution.
@@ -65,8 +66,6 @@ let scmCooldownUntil = 0;
 const SCM_COOLDOWN_MS = 2 * 60 * 1000;
 // Cap the CodeCommit first-parent walk so a long range can't blow the Lambda timeout.
 const MAX_COMMIT_WALK = 50;
-// Per-request timeout for external SCM calls (defensive against slow/hung hosts).
-const SCM_FETCH_TIMEOUT_MS = 3000;
 
 // The forwarder is a fleet Lambda: one warm container resolves events for MANY
 // orgs, so the GitHub token MUST be keyed by the event's resolved org (not a single
@@ -90,7 +89,7 @@ export const GITHUB_TOKEN_MISS_TTL_MS = 60_000;
  * Empty when PLATFORM_SECRET_NAME isn't the expected `.../platform` shape.
  */
 function githubTokenSecretNames(orgId: string | null, owner: string | undefined): string[] {
-  const name = process.env.PLATFORM_SECRET_NAME;
+  const name = loadEventsConfig().platformSecretName;
   if (!name || !name.endsWith('/platform')) return [];
   const base = name.slice(0, -'/platform'.length); // <prefix>/<containerOrg>
   const slash = base.lastIndexOf('/');
@@ -251,7 +250,7 @@ async function resolveGitHub(owner: string, repo: string, sha: string, sinceSha:
   const base = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
   if (sinceSha) {
-    const r = await fetchWithTimeout(`${base}/compare/${encodeURIComponent(sinceSha)}...${encodeURIComponent(sha)}`, { headers }, SCM_FETCH_TIMEOUT_MS);
+    const r = await fetchWithTimeout(`${base}/compare/${encodeURIComponent(sinceSha)}...${encodeURIComponent(sha)}`, { headers }, loadEventsConfig().scmFetchTimeoutMs);
     if (rateLimited(r)) { scmCooldownUntil = Date.now() + SCM_COOLDOWN_MS; return {}; }
     if (r.ok) {
       const j = await r.json() as {
@@ -272,7 +271,7 @@ async function resolveGitHub(owner: string, repo: string, sha: string, sinceSha:
     }
     // fall through to single-commit resolution
   }
-  const r2 = await fetchWithTimeout(`${base}/commits/${encodeURIComponent(sha)}`, { headers }, SCM_FETCH_TIMEOUT_MS);
+  const r2 = await fetchWithTimeout(`${base}/commits/${encodeURIComponent(sha)}`, { headers }, loadEventsConfig().scmFetchTimeoutMs);
   if (rateLimited(r2)) { scmCooldownUntil = Date.now() + SCM_COOLDOWN_MS; return {}; }
   if (r2.ok) {
     const j = await r2.json() as { commit?: { committer?: { date?: string }; author?: { date?: string } } };
@@ -285,7 +284,7 @@ async function resolveGitHub(owner: string, repo: string, sha: string, sinceSha:
 async function resolveBitbucket(owner: string, repo: string, sha: string): Promise<CommitInfo> {
   const r = await fetchWithTimeout(`https://api.bitbucket.org/2.0/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commit/${encodeURIComponent(sha)}`, {
     headers: { 'User-Agent': 'pipeline-builder-forwarder', 'Accept': 'application/json' },
-  }, SCM_FETCH_TIMEOUT_MS);
+  }, loadEventsConfig().scmFetchTimeoutMs);
   if (r.status === 429) { scmCooldownUntil = Date.now() + SCM_COOLDOWN_MS; return {}; }
   if (r.ok) {
     const j = await r.json() as { date?: string };
@@ -371,7 +370,7 @@ function markDeployed(pipelineId: string, sha: string): void {
  * for an SCM range walk.
  */
 async function fetchLastDeployedSha(pipelineId: string): Promise<string | undefined> {
-  const baseUrl = process.env.PLATFORM_BASE_URL;
+  const baseUrl = loadEventsConfig().platformBaseUrl;
   if (!baseUrl || noRecordedDeploy.has(pipelineId)) return undefined;
   try {
     // The package's REPORTING budget, deliberately, not SCM_FETCH_TIMEOUT_MS: this is a

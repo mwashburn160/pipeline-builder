@@ -43,7 +43,7 @@ function mockReq(overrides: Record<string, unknown> = {}): any {
 }
 
 function fakeSse(logStreamEnabled = true): any {
-  return { send: jest.fn(), logStreamEnabled };
+  return { sendAsOrg: jest.fn(), logStreamEnabled };
 }
 
 describe('createRequestContext', () => {
@@ -84,7 +84,7 @@ describe('createRequestContext', () => {
     const ctx = createRequestContext(mockReq(), sse);
     ctx.log('ERROR', 'failure', { x: 1 });
     expect(mockLoggerError).toHaveBeenCalledWith('failure', expect.any(Object));
-    expect(sse.send).toHaveBeenCalledWith('generated-uuid', 'ERROR', 'failure', { x: 1 });
+    expect(sse.sendAsOrg).toHaveBeenCalledWith('generated-uuid', undefined, 'ERROR', 'failure', { x: 1 });
   });
 
   it('log function dispatches to winston warn for WARN type', () => {
@@ -109,7 +109,7 @@ describe('createRequestContext', () => {
     const ctx = createRequestContext(mockReq(), sse);
     ctx.log('INFO', 'creds', { token: 'sk-secret', user: 'alice' });
     // The SSE frame must carry the masked payload, not the raw secret.
-    expect(sse.send).toHaveBeenCalledWith('generated-uuid', 'INFO', 'creds', {
+    expect(sse.sendAsOrg).toHaveBeenCalledWith('generated-uuid', undefined, 'INFO', 'creds', {
       token: '[REDACTED]',
       user: 'alice',
     });
@@ -122,7 +122,16 @@ describe('createRequestContext', () => {
     ctx.log('INFO', 'hello', { a: 1 });
     ctx.log('ERROR', 'boom');
     expect(mockLoggerInfo).toHaveBeenCalledWith('hello', expect.any(Object));
-    expect(sse.send).not.toHaveBeenCalled();
+    expect(sse.sendAsOrg).not.toHaveBeenCalled();
+  });
+
+  it('REGRESSION: scopes the SSE line to the org requireAuth verified (the id may be the caller\'s X-Request-Id)', () => {
+    mockGetIdentity.mockReturnValue({ orgId: 'header-org' });
+    const sse = fakeSse();
+    const ctx = createRequestContext(mockReq({ requestId: 'victim-build' }), sse);
+    ctx.identity = { orgId: 'verified-org' } as typeof ctx.identity;
+    ctx.log('INFO', 'step');
+    expect(sse.sendAsOrg).toHaveBeenCalledWith('victim-build', 'verified-org', 'INFO', 'step', undefined);
   });
 
   it('stamps log lines with the identity requireAuth re-derived, not the pre-auth one', () => {

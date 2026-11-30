@@ -4,12 +4,12 @@
 /**
  * Unit tests for the CDK network-resolution layer (src/core/network.ts):
  * `resolveNetwork` maps each NetworkConfig variant to real CDK vpc/subnet/
- * security-group references, and `networkConfigFromEnv` builds a config from
- * env vars. These emit real infrastructure references, so we assert on the
+ * security-group references (the env-driven deployment-wide VPC is loaded by
+ * `loadPipelineNetworkConfig`, tested with the infrastructure config). These emit real infrastructure references, so we assert on the
  * resolved structure directly.
  */
 
-import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import { App, Stack } from 'aws-cdk-lib';
 import { SubnetType } from 'aws-cdk-lib/aws-ec2';
 import { apiCoreMock } from './helpers/mock-api-core.js';
@@ -18,7 +18,7 @@ import type { NetworkConfig } from '../src/core/network-types.js';
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock());
 
 const { UniqueId } = await import('../src/core/id-generator.js');
-const { resolveNetwork, networkConfigFromEnv } = await import('../src/core/network.js');
+const { resolveNetwork } = await import('../src/core/network.js');
 type UniqueId = InstanceType<typeof UniqueId>;
 
 // Vpc.fromLookup requires a concrete account/region on the stack env.
@@ -141,56 +141,5 @@ describe('resolveNetwork', () => {
   it('throws on an unknown network config type', () => {
     const bogus = { type: 'bogus', options: {} } as unknown as NetworkConfig;
     expect(() => resolveNetwork(stack, id, bogus)).toThrow('Unknown network config type: bogus');
-  });
-});
-
-describe('networkConfigFromEnv', () => {
-  const ENV_KEYS = ['PIPELINE_VPC_ID', 'PIPELINE_SUBNET_IDS', 'PIPELINE_SECURITY_GROUP_IDS'];
-  let saved: Record<string, string | undefined>;
-
-  beforeEach(() => {
-    saved = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
-    for (const k of ENV_KEYS) delete process.env[k];
-  });
-
-  afterEach(() => {
-    for (const k of ENV_KEYS) {
-      if (saved[k] === undefined) delete process.env[k];
-      else process.env[k] = saved[k];
-    }
-  });
-
-  it('returns undefined when required env vars are absent', () => {
-    expect(networkConfigFromEnv()).toBeUndefined();
-  });
-
-  it('returns undefined when subnet IDs are missing', () => {
-    process.env.PIPELINE_VPC_ID = 'vpc-abc';
-    expect(networkConfigFromEnv()).toBeUndefined();
-  });
-
-  it('builds a subnetIds config from vpc + subnet env vars', () => {
-    process.env.PIPELINE_VPC_ID = 'vpc-abc';
-    process.env.PIPELINE_SUBNET_IDS = 'subnet-1, subnet-2 , subnet-3';
-
-    const config = networkConfigFromEnv();
-
-    expect(config).toEqual({
-      type: 'subnetIds',
-      options: { vpcId: 'vpc-abc', subnetIds: ['subnet-1', 'subnet-2', 'subnet-3'] },
-    });
-  });
-
-  it('includes security group IDs when set', () => {
-    process.env.PIPELINE_VPC_ID = 'vpc-abc';
-    process.env.PIPELINE_SUBNET_IDS = 'subnet-1';
-    process.env.PIPELINE_SECURITY_GROUP_IDS = 'sg-1,sg-2';
-
-    const config = networkConfigFromEnv();
-
-    expect(config).toEqual({
-      type: 'subnetIds',
-      options: { vpcId: 'vpc-abc', subnetIds: ['subnet-1'], securityGroupIds: ['sg-1', 'sg-2'] },
-    });
   });
 });

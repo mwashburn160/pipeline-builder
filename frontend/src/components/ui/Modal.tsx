@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useDialogBehavior } from '@/hooks/useDialogBehavior';
 import { ConfirmDialog } from './ConfirmDialog';
 import { TAP_TARGET } from './responsive';
+import { useBackdropDismiss } from './backdrop-dismiss';
 
 /** Props for the Modal component. */
 interface ModalProps {
@@ -143,12 +144,13 @@ export function Modal({
     if (scrollRef) scrollRef.current = el;
   }, [scrollRef]);
   const bodyOverflows = useOverflowsVertically(bodyRef, mounted);
+  const backdrop = useBackdropDismiss(requestClose);
 
   if (!mounted) return null;
 
   return createPortal(
     <>
-    <div className="modal-backdrop max-sm:p-0" onClick={requestClose} role="presentation">
+    <div className="modal-backdrop max-sm:p-0" onMouseDown={backdrop.onMouseDown} onClick={backdrop.onClick} role="presentation">
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- stopPropagation only, see onClick */}
       <div
         ref={panelRef}

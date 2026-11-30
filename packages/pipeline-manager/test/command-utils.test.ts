@@ -36,9 +36,12 @@ jest.unstable_mockModule('../src/config/cli.constants.js', () => ({
   generateExecutionId: jest.fn(() => 'ABCD1234'),
   formatDuration: jest.fn((ms: number) => `${ms}ms`),
   // Real value needed by the api-client transitively imported via command-utils.
-  TIMEOUTS: { HTTP_REQUEST: 30000, CDK_COMMAND: 0, HEALTH_CHECK: 5000, UPLOAD: 300000 },
+  TIMEOUTS: { CDK_COMMAND: 0, HEALTH_CHECK: 5000, UPLOAD: 300000 },
   // request-context sends it as X-Pb-Client-Version on every platform call.
   APP_VERSION: '0.0.0-test',
+  // Env reads go through cliEnv; an empty value counts as unset, as in the real one.
+  cliEnv: jest.fn((name: string) => process.env[name] || undefined),
+  cliEnvPositiveInt: jest.fn(() => undefined),
 }));
 
 const { validateEntityId, printCommandHeader, printSslWarning, printExecutionSummary } =

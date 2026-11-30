@@ -54,7 +54,7 @@ import {
 import { observe } from '@pipeline-builder/api-server';
 import { Config } from '@pipeline-builder/pipeline-core';
 
-import { run } from './build-process.js';
+import { BuildProcessError, run } from './build-process.js';
 import type { BuildStreamOptions } from './build-process.js';
 import { imageRepository, writeAuthConfig } from './registry-auth.js';
 import type { RegistryInfo } from './registry-auth.js';
@@ -356,9 +356,13 @@ async function withPullCredential<T>(plugin: PluginImageRef, registry: RegistryI
   }
 }
 
-/** A non-zero cosign exit is a verification failure; a spawn error or missing key is not. */
+/**
+ * A non-zero cosign EXIT is a verification failure. A spawn error, a missing
+ * key, a timeout, or a process killed before it answered (no exit code: the
+ * timeout / output-cap SIGKILL) is infrastructure, not a bad signature.
+ */
 function isCosignRejection(err: unknown): boolean {
-  return err instanceof Error && err.name === 'BuildProcessError';
+  return err instanceof BuildProcessError && !err.timedOut && err.exitCode !== null && err.exitCode !== 0;
 }
 
 /**

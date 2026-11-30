@@ -69,11 +69,11 @@ import {
 } from '@pipeline-builder/pipeline-data';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
+import { config } from '../config.js';
 import { resolveOrgSubtree, sendPdf, sendPdfRefusal, shareLinkUrl } from '../helpers/report-helpers.js';
 import { retentionOrgIdFor } from '../helpers/retention-cap.js';
 import { attachExecutiveSummary } from '../services/report-ai-summary.js';
 import {
-  DELIVERY_STALE_MS,
   deliverAndRecord,
   deliveryIncomplete,
   emailAvailable,
@@ -784,7 +784,7 @@ export function createStakeholderReportRoutes(): Router {
    *
    * 409 when there is nothing to redeliver: an unpublished or superseded run, a
    * delivery that reached everyone, or one still in flight (a `delivering` record
-   * younger than DELIVERY_STALE_MS — past that, the attempt is presumed dead).
+   * younger than `config.delivery.staleMs` — past that, the attempt is presumed dead).
    * Detached like publish: 202, and the outcome lands on the run.
    */
   router.post('/runs/:id/redeliver', requirePermission('reports:publish'), audited('reporting.report.redelivered'), withRoute(async ({ req, res, ctx, orgId, userId }) => {
@@ -794,7 +794,7 @@ export function createStakeholderReportRoutes(): Router {
       return sendError(res, 409, 'Only the current published version of a report can be redelivered', ErrorCode.CONFLICT);
     }
     const previous = recordedDelivery(run);
-    if (previous?.state === 'delivering' && Date.now() - Date.parse(previous.attemptedAt) < DELIVERY_STALE_MS) {
+    if (previous?.state === 'delivering' && Date.now() - Date.parse(previous.attemptedAt) < config.delivery.staleMs) {
       return sendError(res, 409, 'This report is still being delivered — check back in a few minutes', ErrorCode.CONFLICT);
     }
     if (previous && previous.state !== 'delivering' && !deliveryIncomplete(previous)) {

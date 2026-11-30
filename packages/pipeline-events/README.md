@@ -86,7 +86,7 @@ It emits `commitTimestamp` (oldest unshipped commit) and `commitCount`. Results 
 After a **successful** batch POST, the forwarder (throttled per warm container, best-effort, never failing the batch):
 
 1. POSTs a delivery-health signal to `POST /api/reports/ingest-health` `{ forwarded, dropped, lastEventAt }` so the Reports UI can show flowing / stale / dropping. `forwarded` accumulates across batches between health posts; `dropped` is the current DLQ depth snapshot; `lastEventAt` is the newest event timestamp seen.
-2. If the dead-letter queue is non-empty **and** no message-move task is already running, starts an SQS `StartMessageMoveTask` (DLQ → main queue) so retryable failures self-heal without a new AWS service. Guarded: success-gated, one-at-a-time (`ListMessageMoveTasks`), and throttled. Idempotent ingest (`idempotencyKey`) prevents double-counting on redelivery. The DLQ ARN defaults to `<main-queue-arn>-dlq` (derived from the SQS trigger ARN) and can be overridden with `EVENT_DLQ_ARN`. A poison-age ceiling (6 h) skips the redrive when the DLQ's oldest message is older than that, so a message that always fails can't loop. The age is read from the CloudWatch `AWS/SQS ApproximateAgeOfOldestMessage` metric; while no datapoint is available the redrive is deferred to a later batch.
+2. If the dead-letter queue is non-empty **and** no message-move task is already running, starts an SQS `StartMessageMoveTask` (DLQ → main queue) so retryable failures self-heal without a new AWS service. Guarded: success-gated, one-at-a-time (`ListMessageMoveTasks`), and throttled. Idempotent ingest (`idempotencyKey`) prevents double-counting on redelivery. The DLQ ARN defaults to `<main-queue-arn>-dlq` (derived from the SQS trigger ARN) and is set explicitly by the events stack as `EVENT_DLQ_ARN`. A poison-age ceiling (`EVENT_DLQ_REDRIVE_MAX_AGE_SEC`, default 6 h) skips the redrive when the DLQ's oldest message is older than that, so a message that always fails can't loop. The age is read from the CloudWatch `AWS/SQS ApproximateAgeOfOldestMessage` metric; while no datapoint is available the redrive is deferred to a later batch.
 
 ## Key exports
 
@@ -98,8 +98,9 @@ After a **successful** batch POST, the forwarder (throttled per warm container, 
 
 - Lambda Node.js runtime, using the runtime-provided `@aws-sdk` clients (`client-codepipeline`, `client-secrets-manager`, and — loaded lazily only when needed — `client-codecommit`, `client-sqs` and `client-cloudwatch`).
 - Triggered by an SQS queue fed by an EventBridge rule matching the `aws.codepipeline` source; processes events in batches and POSTs them in a single request per invocation.
-- Requires `PLATFORM_BASE_URL` (set by `setup-events`). Optional: `EVENT_DLQ_ARN` (self-healing redrive; defaults to `<main-queue-arn>-dlq`).
-- Authenticates with either `PLATFORM_TOKEN` (a JWT set directly) or `PLATFORM_SECRET_NAME` (a Secrets Manager secret holding the JWT in `password`, created via `pipeline-manager infra store-token`); the resolved token is cached across invocations.
+- Configuration is read only in `src/config.ts`; `events-stack.json` sets `PLATFORM_BASE_URL`, `PLATFORM_SECRET_NAME`, `DORA_ENABLED` and `EVENT_DLQ_ARN`. A malformed value fails the batch with a message naming the variable.
+- Optional tunables (positive whole numbers): `REPORTING_FETCH_TIMEOUT_MS` (5000), `SCM_FETCH_TIMEOUT_MS` (3000), `EVENT_HEALTH_INTERVAL_MS` (60000), `EVENT_DLQ_REDRIVE_INTERVAL_MS` (300000), `EVENT_DLQ_REDRIVE_MAX_AGE_SEC` (21600), `EVENT_TAG_CACHE_TTL_MS` (900000), `EVENT_TAG_MISS_CACHE_TTL_MS` (300000).
+- Authenticates with an opaque `pb_sa_…` service-account key: `PLATFORM_ACCESS_KEY` (set directly) or the `password` field of the `PLATFORM_SECRET_NAME` secret (created via `pipeline-manager infra store-token`). The key is traded at `/api/auth/token/exchange` for a short-lived token, cached per warm container.
 
 ### IAM required by this handler
 

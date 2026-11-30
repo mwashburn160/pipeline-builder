@@ -99,7 +99,8 @@ import { assertListable } from '../../helpers/managed-toolchain.js';
 import { readPackageFiles } from '../../helpers/package-files.js';
 import type { ParsedPlugin } from '../../helpers/plugin-spec.js';
 import { deletePluginArtifact, pluginQuarantineBucket, putPluginArtifact, submissionArtifactKey } from '../plugin-artifact-storage.js';
-import { DAY_MS, emailPurgeAt, isActiveListing } from './util.js';
+import { emailPurgeAt, isActiveListing } from './util.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 const logger = createLogger('ecosystem-submissions');
 

@@ -8,8 +8,9 @@
  * dry run is the run.
  */
 
-import { DAY_MS, TIDY_RETIRE_AFTER_DAYS, TIDY_WARN_DAYS } from './config.js';
+import { TIDY_RETIRE_AFTER_DAYS, TIDY_WARN_DAYS } from './config.js';
 import type { AutoTidyMode } from './settings.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 /**
  * Why tidying leaves a version alone (the first that holds, in this order).

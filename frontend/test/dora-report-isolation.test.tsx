@@ -129,6 +129,20 @@ describe('DoraReport — headline fallback + retention truncation', () => {
     expect(cta).toHaveAttribute('href', expect.stringContaining('highlight=dora_history_pack'));
   });
 
+  it('reads the requested from as the server does (UTC day), not as local midnight', () => {
+    // The server reads "2026-06-26" as 2026-06-26T00:00Z and floored it 27h
+    // later, to the next calendar day: truncated. West of UTC, local midnight
+    // is hours later, so a local-time parse saw less than a day and hid it.
+    render(
+      <DoraReport
+        {...baseProps}
+        dora={{ ...doraWithData, window: { ...doraWithData.window, from: '2026-06-27T03:00:00.000Z' } }}
+        requestedFrom="2026-06-26"
+      />,
+    );
+    expect(screen.getByText(/limited by your DORA retention/i)).toBeInTheDocument();
+  });
+
   it('does NOT show the truncation banner when the window matches the request', () => {
     render(
       <DoraReport

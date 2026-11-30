@@ -7,15 +7,7 @@
  * pipeline service's `createValidatePipelineRoutes` answer.
  */
 
-/** Which check a problem or warning came from. */
-type PipelineCheckStage = 'schema' | 'name' | 'source' | 'template' | 'contract' | 'plugin' | 'compliance' | 'quota';
-
-/** One reason the create would be refused (a problem) or might misbehave (a warning). */
-export interface PipelineCheckFinding {
-  stage: PipelineCheckStage;
-  message: string;
-  details?: Record<string, unknown>;
-}
+import type { PipelineCheckFinding } from '@pipeline-builder/api-core/pipeline-naming';
 
 /** Whether the (project, organization) slot already holds a pipeline. */
 interface PipelineCheckSlot {

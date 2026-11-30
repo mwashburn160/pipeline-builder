@@ -520,6 +520,8 @@ The CLI resolves its settings from these layers, lowest to highest precedence:
 
 Environment variables (`PLATFORM_BASE_URL`, …) override the resolved config.
 
+A config file's `api.timeout` is the per-request timeout of every platform call the CLI makes (`auth login`, `auth logout`, `auth pat`, `org export`, the `store-token` step-up, deploy sessions and the rest). It defaults to `30000` ms and must be a positive whole number of milliseconds; anything else stops the command.
+
 A config file's `api.rejectUnauthorized: false` turns TLS verification off for a dev platform, like `PLATFORM_TLS_VERIFY=false`, and is ignored the same way under `NODE_ENV=production` (with a warning; verification stays on).
 
 **How commands authenticate**, in priority order:
@@ -538,7 +540,12 @@ Sign a stored session out with `pipeline-manager auth logout`, or from the dashb
 | `PLATFORM_BASE_URL` | No | Base URL of your platform. Overrides the platform `auth login` signed in to and the config files |
 | `AWS_REGION` | Yes (for deploy) | Target AWS region for `pipeline synth` / `pipeline deploy` / `infra provision` teardown |
 | `CLI_CONFIG_PATH` | No | Project config file path (default: the `config.yml` shipped in the CLI package) |
-| `UPLOAD_TIMEOUT_MS` | No | Override the plugin-upload request timeout (ms) |
+| `UPLOAD_TIMEOUT_MS` | No | Override the plugin-upload request timeout (ms, default 900000). Must be a positive whole number; anything else stops the command |
+| `DEBUG` | No | `true` prints debug output |
+| `PLATFORM_IDENTIFIER` | No | Login identifier for the commands that sign in inline, instead of `--identifier` |
+| `PLATFORM_PASSWORD` | No | Login and step-up password for those commands. Prefer it over `--password`, which lands in shell history |
+| `TOKEN_RENEW_SCHEDULE` | No | `infra store-token --schedule` rotation cron when `--cron` is not given: 5 fields, default `0 0 * * *`, at most every 15 minutes |
+| `PIPELINE_ID` | No | `pipeline synth` pipeline id when `--id` is not given (set on the CodeBuild synth step) |
 | `PLATFORM_TLS_VERIFY` | No | Set to `false` to skip TLS verification of the platform, for a dev platform on a self-signed certificate (`NODE_TLS_REJECT_UNAUTHORIZED=0` counts the same). Ignored in `NODE_ENV=production`. The one name for this switch: the CLI, the synth and the key-rotation Lambda all read it. Prefer `PLATFORM_CA_BUNDLE`, which keeps verification on |
 | `ANTHROPIC_API_KEY` (or other provider key) | No | Enables `infra provision`'s natural-language `--prompt` parsing + failure diagnosis |
 | `AI_PROVIDER` / `AI_MODEL` | No | Provider + model for `infra provision` (`anthropic` \| `openai` \| `google` \| `xai` \| `bedrock`) |

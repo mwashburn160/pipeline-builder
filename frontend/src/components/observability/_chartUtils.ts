@@ -12,6 +12,16 @@ import type { DataSeries } from '@/types/observability';
  */
 
 /**
+ * The shared plot box of the line and stacked-bar panels: the SVG viewBox and
+ * the padding around the plot (the left gutter holds the y-axis labels).
+ */
+export const CHART_BOX = {
+  width: 480,
+  height: 160,
+  pad: { top: 8, right: 8, bottom: 18, left: 32 },
+} as const;
+
+/**
  * Stroke dash patterns, paired with SERIES_COLORS by index. Colour alone can't
  * carry series identity: ~8% of men have a colour-vision deficiency, and the
  * blue/green/cyan run in this palette is exactly the hard case. The dash is a

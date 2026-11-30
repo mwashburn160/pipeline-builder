@@ -7,13 +7,13 @@
  * is reachable with Tab/Enter.
  */
 import Link from 'next/link';
-import { PUBLISHER_TIERS } from '@pipeline-builder/api-core/wire-vocabulary';
+import { DIRECTORY_SORTS, PUBLISHER_TIERS, type DirectorySort } from '@pipeline-builder/api-core/wire-vocabulary';
 import { Check } from 'lucide-react';
 import { CATEGORY_DISPLAY_NAMES, PLUGIN_CATEGORIES } from '@/lib/plugin-categories';
 import { directoryHref, withParam, type DirectoryQuery } from '@/lib/public-directory/query';
 import {
-  SEARCH_SORTS, SORT_LABELS, TRUST_TIER_LABELS,
-  type SearchFacets, type SearchSort,
+  SORT_LABELS, TRUST_TIER_LABELS,
+  type SearchFacets,
 } from '@/lib/public-directory/types';
 import { categoryGlyph } from './PluginIcon';
 
@@ -102,8 +102,8 @@ export function FacetPanel({ facets, query, showRating, hrefFor = directoryHref,
 
 export function SortBar({ query, hrefFor = directoryHref }: { query: DirectoryQuery; hrefFor?: (q: DirectoryQuery) => string }) {
   // Relevance only means something when there is a text query.
-  const current: SearchSort = query.sort ?? (query.q ? 'relevance' : 'name');
-  const sorts = SEARCH_SORTS.filter((s) => s !== 'relevance' || query.q);
+  const current: DirectorySort = query.sort ?? (query.q ? 'relevance' : 'name');
+  const sorts = DIRECTORY_SORTS.filter((s) => s !== 'relevance' || query.q);
   return (
     <nav aria-label="Sort" className="flex flex-wrap items-center gap-1 text-sm">
       <span className="mr-1 text-fg-subtle">Sort:</span>

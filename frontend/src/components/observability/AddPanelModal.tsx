@@ -6,7 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import type { CatalogEntry } from '@/types/observability';
+import { PANEL_VIZ_KINDS, type CatalogEntry } from '@/types/observability';
 
 /** Column spans a panel may occupy in the 12-column grid. */
 const SPANS = [3, 4, 6, 8, 9, 12];
@@ -74,10 +74,7 @@ export function AddPanelModal(props: {
                   value={vizKind}
                   onChange={(e) => setVizKind(e.target.value)}
                 >
-                  <option value="stat">stat</option>
-                  <option value="line">line</option>
-                  <option value="table">table</option>
-                  <option value="stacked-bar">stacked-bar</option>
+                  {PANEL_VIZ_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
                 </Select>
               </div>
               <div>

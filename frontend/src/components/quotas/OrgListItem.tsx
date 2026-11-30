@@ -1,36 +1,28 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * Words for the health dot's colour (the `overallHealthColor` classes). The dot
- * alone is colour-only information, so the same verdict is carried as text for
- * screen readers and as the tooltip for everyone.
- */
-const HEALTH_LABEL: Record<string, string> = {
-  'bg-red-500': 'Quota critical',
-  'bg-yellow-500': 'Approaching a quota limit',
-  'bg-green-500': 'Quotas healthy',
-};
+import { QUOTA_HEALTH, type QuotaHealthLevel } from '@/lib/quota-helpers';
 
 /**
  * Sidebar list item for an organization, with a health-color indicator dot.
  * @param org - Organization identity (id, name, slug).
  * @param selected - Whether this org is currently selected.
- * @param healthColor - Tailwind background class for the health indicator dot.
+ * @param health - The org's quota verdict; unset until its quotas have loaded.
  * @param onClick - Callback when the item is clicked.
  */
 export function OrgListItem({
   org,
   selected,
-  healthColor,
+  health,
   onClick,
 }: {
   org: { id: string; name: string; slug?: string };
   selected: boolean;
-  healthColor?: string;
+  health?: QuotaHealthLevel;
   onClick: () => void;
 }) {
-  const healthLabel = (healthColor && HEALTH_LABEL[healthColor]) || 'Quota health not loaded yet';
+  const entry = health ? QUOTA_HEALTH[health] : undefined;
+  const healthLabel = entry?.label ?? 'Quota health not loaded yet';
   return (
     <button
       type="button"
@@ -43,7 +35,7 @@ export function OrgListItem({
       }`}
     >
       <span
-        className={`w-2 h-2 rounded-full flex-shrink-0 ${healthColor || 'bg-gray-300 dark:bg-gray-600'}`}
+        className={`w-2 h-2 rounded-full flex-shrink-0 ${entry?.dot ?? 'bg-gray-300 dark:bg-gray-600'}`}
         title={healthLabel}
         aria-hidden="true"
       />

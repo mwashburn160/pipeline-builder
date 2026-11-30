@@ -43,10 +43,9 @@ import { pendingResignJobs } from './resign.js';
 import { STALLED_GAUGE, stalledRequests, stalledSubmissions } from './stalled.js';
 import { OPEN_STATUSES, requests } from './store.js';
 import { submissions } from './submissions-store.js';
+import { config } from '../../config.js';
 
 
-/** Gauge sampling interval (every replica). */
-export const METRICS_INTERVAL_MS = 60_000;
 /** How often the approver count is re-read from platform. */
 export const APPROVER_SAMPLE_MS = 5 * 60_000;
 /** Open requests considered per sample (the queue is small; this only caps a pathological backlog). */
@@ -153,7 +152,7 @@ export function recordSubmissionGateFailures(gates: readonly string[]): void {
 export function createEcosystemMetricsScheduler(): Scheduler {
   return createScheduler({
     name: 'ecosystem-metrics',
-    intervalMs: METRICS_INTERVAL_MS,
+    intervalMs: config.ecosystem.metricsIntervalMs,
     startupDelayMs: 15_000,
     // Not caught: a sample that keeps failing leaves every ecosystem gauge (and
     // the SLA / approver / stalled-publish alerts on them) frozen at its last

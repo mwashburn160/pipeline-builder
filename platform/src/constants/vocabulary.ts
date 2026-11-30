@@ -32,6 +32,61 @@ export const INVITATION_TYPES = ['email', 'oauth', 'any'] as const;
 export type InvitationType = (typeof INVITATION_TYPES)[number];
 
 // -----------------------------------------------------------------------------
+// Impersonation requests (models/impersonation-request.ts)
+// -----------------------------------------------------------------------------
+
+/**
+ * `pending`  — awaiting a decision (a `consent` policy, or a four-eyes break-glass).
+ * `approved` — may be redeemed for a token.
+ * `denied`   — refused by the approver; terminal.
+ * `consumed` — redeemed; the token was issued. Terminal for redemption, which is
+ *              what makes an approval single-use.
+ * `expired`  — the approval window elapsed unredeemed; terminal.
+ * `revoked`  — the session was ended early; terminal.
+ * `undeliverable` — nobody could be asked: every challenge notification failed.
+ *              Terminal, and deliberately DISTINCT from `expired` — a request
+ *              that silently lapsed would read to the operator as a refusal.
+ */
+export const IMPERSONATION_REQUEST_STATUSES = ['pending', 'approved', 'denied', 'consumed', 'expired', 'revoked', 'undeliverable'] as const;
+export type ImpersonationRequestStatus = (typeof IMPERSONATION_REQUEST_STATUSES)[number];
+
+/** The non-terminal statuses: a request in one of these whose `expiresAt` has
+ *  passed is lapsed (read lazily as `expired`, flipped by the reaper). */
+export const IMPERSONATION_OPEN_STATUSES = ['pending', 'approved'] as const satisfies readonly ImpersonationRequestStatus[];
+
+/**
+ * Why a request reached `approved`. The audit trail's most load-bearing field:
+ * it is the difference between "nobody was asked" and "someone said yes".
+ *
+ * `policy_open`        — the target org does not require consent.
+ * `ancestor_authority` — the requester administers an ancestor of the target's
+ *                        org, so no challenge is sent (a parent already manages
+ *                        its teams; asking a team to consent to its own parent
+ *                        would invert that).
+ * `consent`            — a human approved the challenge.
+ * `breakglass`         — emergency access taken over a consent requirement.
+ */
+export const IMPERSONATION_APPROVAL_REASONS = ['policy_open', 'ancestor_authority', 'consent', 'breakglass'] as const;
+export type ImpersonationApprovalReason = (typeof IMPERSONATION_APPROVAL_REASONS)[number];
+
+/**
+ * Who the challenge is pointed at.
+ *
+ * `user`      — the impersonated user themselves. The default: the person with
+ *               the most direct interest answers. Also self-approval, which is
+ *               why an org can forbid it.
+ * `org_admin` — every admin of the pinned org; first to decide wins. For when
+ *               the user is unreachable, inactive, or shouldn't be the judge.
+ */
+export const IMPERSONATION_APPROVER_MODES = ['user', 'org_admin'] as const;
+export type ImpersonationApproverMode = (typeof IMPERSONATION_APPROVER_MODES)[number];
+
+/** Whether `value` is an approver mode, narrowing it. */
+export function isImpersonationApproverMode(value: unknown): value is ImpersonationApproverMode {
+  return (IMPERSONATION_APPROVER_MODES as readonly unknown[]).includes(value);
+}
+
+// -----------------------------------------------------------------------------
 // Org policy
 // -----------------------------------------------------------------------------
 

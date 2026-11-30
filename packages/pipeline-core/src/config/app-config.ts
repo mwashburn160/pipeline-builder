@@ -9,7 +9,6 @@ import {
   loadDockerConfig,
   loadDatabaseConfig,
   loadObservabilityConfig,
-  loadComplianceConfig,
   loadAWSConfig,
 } from './infrastructure-config.js';
 import {
@@ -133,7 +132,6 @@ const sectionLoaders: { [K in keyof AppConfig]: () => AppConfig[K] } = {
   pluginBuild: loadPluginBuildConfig,
   dockerConfig: loadDockerConfig,
   observability: loadObservabilityConfig,
-  compliance: loadComplianceConfig,
   aws: loadAWSConfig,
   rateLimit: loadRateLimitConfig,
 };

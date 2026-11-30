@@ -41,7 +41,7 @@ function sesConfig(overrides: { configurationSet?: string; provider?: string; en
     email: {
       enabled: overrides.enabled ?? true,
       provider: overrides.provider ?? 'ses',
-      ...(overrides.timeoutMs !== undefined ? { timeoutMs: overrides.timeoutMs } : {}),
+      timeoutMs: overrides.timeoutMs ?? 10_000,
       from: 'noreply@pb.example',
       fromName: 'Pipeline Builder',
       ses: {
@@ -152,7 +152,7 @@ describe('send timeouts — a stalled mail server fails the send in seconds', ()
     expect(mockSesClientOpts[0]).toMatchObject({ requestHandler: { connectionTimeout: 7_000, requestTimeout: 7_000 } });
   });
 
-  it('bounds every SMTP phase, defaulting to 10s when config carries none', async () => {
+  it('bounds every SMTP phase with config.email.timeoutMs (socket at 1.5x)', async () => {
     const svc = await loadEmailService(sesConfig({ provider: 'smtp' }));
     await svc.send({ to: 'a@x.com', subject: 'S', text: 'T' });
     expect(mockCreateTransport.mock.calls[0][0]).toMatchObject({

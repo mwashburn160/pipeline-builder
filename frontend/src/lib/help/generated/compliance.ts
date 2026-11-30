@@ -1,6 +1,6 @@
 // GENERATED FROM docs/compliance.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: fe684a345ecaa4dfe49359e0b5cae6350aa967b85c3f415e07a3968d64ba8de4
+// SOURCE-SHA256: 4102f46a8c6d682b84aa2c77a006fa6a307c7f2d0d213d280c4869b4a976bb1d
 // SPDX-License-Identifier: Apache-2.0
 import { ShieldCheck } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1261,14 +1261,49 @@ export const complianceTopic: HelpTopic = {
               "Per-channel notification delivery timeout"
             ],
             [
+              "COMPLIANCE_SCAN_SWEEP_BATCH_SIZE",
+              "10",
+              "Scans and schedules picked up per scheduler tick (1–1000)"
+            ],
+            [
+              "COMPLIANCE_DIGEST_PAGE_SIZE",
+              "500",
+              "Notifications in one digest (1–10000)"
+            ],
+            [
+              "COMPLIANCE_DIGEST_MAX_PAGES_PER_FLUSH",
+              "20",
+              "Digests sent per org per flush"
+            ],
+            [
+              "COMPLIANCE_PREVIEW_ENTITY_CAP",
+              "1000",
+              "Most entities a rule-impact preview evaluates (1–100000); a larger set is reported as truncated"
+            ],
+            [
+              "COMPLIANCE_PREVIEW_CONCURRENCY",
+              "20",
+              "Preview evaluation concurrency (1–200)"
+            ],
+            [
+              "COMPLIANCE_AUDIT_PRUNE_INTERVAL_MS / COMPLIANCE_AUDIT_PRUNE_STARTUP_DELAY_MS",
+              "86400000 / 60000",
+              "Retention prune cadence and first-run delay"
+            ],
+            [
+              "COMPLIANCE_EXEMPTION_EXPIRY_INTERVAL_MS / COMPLIANCE_EXEMPTION_EXPIRY_STARTUP_DELAY_MS",
+              "86400000 / 90000",
+              "Exemption expiry sweep cadence and first-run delay"
+            ],
+            [
               "SCAN_SCHEDULER_INTERVAL_MS",
               "60000",
-              "Scan scheduler interval (ms)"
+              "Scan scheduler interval (ms, at least 1000)"
             ],
             [
               "SCAN_LOCK_TTL_MS",
               "120000",
-              "Scan scheduler cross-pod leader-lock TTL (ms)"
+              "Scan scheduler cross-pod leader-lock TTL (ms, at least 1000)"
             ],
             [
               "COMPLIANCE_SCAN_STALE_TIMEOUT_MS",
@@ -1278,12 +1313,12 @@ export const complianceTopic: HelpTopic = {
             [
               "DIGEST_SCHEDULER_INTERVAL_MS",
               "3600000",
-              "Notification digest scheduler interval (ms)"
+              "Notification digest scheduler interval (ms, at least 1000)"
             ],
             [
               "DIGEST_LOCK_TTL_MS",
               "120000",
-              "Digest scheduler cross-pod leader-lock TTL (ms)"
+              "Digest scheduler cross-pod leader-lock TTL (ms, at least 1000)"
             ],
             [
               "REDIS_URL / REDIS_SENTINELS",

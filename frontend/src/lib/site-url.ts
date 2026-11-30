@@ -4,23 +4,14 @@
 /**
  * Runtime absolute base URL for social-card (Open Graph / Twitter) assets.
  *
- * Read SERVER-SIDE at request time from `APP_SITE_URL` — a plain runtime env,
- * NOT `NEXT_PUBLIC_*` (which is inlined at `next build`). The frontend ships as a
- * single shared image across environments (local docker, minikube, EC2, EKS), so
- * the public origin can't be baked at build time; each deployment instead sets
- * `APP_SITE_URL` to its own public origin. OG requires an ABSOLUTE image URL, and
- * the tags must be server-rendered to be seen by scrapers, so pages expose the
- * value via {@link siteUrlServerSideProps}.
- *
- * Trailing slashes are stripped so a `${siteUrl}/og-image.png` concat can never
- * produce a double slash.
+ * The value is `serverConfig.siteUrl` (`APP_SITE_URL`, see `lib/config.ts`) — a
+ * plain runtime env, NOT `NEXT_PUBLIC_*`, because the frontend ships as a single
+ * shared image across environments, so the public origin can't be baked at
+ * build time. OG requires an ABSOLUTE image URL, and the tags must be
+ * server-rendered to be seen by scrapers, so pages expose the value via
+ * {@link siteUrlServerSideProps}.
  */
-export const DEFAULT_SITE_URL = 'https://localhost:8443';
-
-/** Resolve the public origin from the runtime env, with a local-docker default. */
-export function resolveSiteUrl(): string {
-  return (process.env.APP_SITE_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
-}
+import { serverConfig } from '@/lib/config';
 
 /** Prop injected into pages that render social cards. */
 export interface WithSiteUrl {
@@ -34,5 +25,5 @@ export interface WithSiteUrl {
  * HTML that social scrapers read.
  */
 export async function siteUrlServerSideProps(): Promise<{ props: WithSiteUrl }> {
-  return { props: { siteUrl: resolveSiteUrl() } };
+  return { props: { siteUrl: serverConfig.siteUrl } };
 }

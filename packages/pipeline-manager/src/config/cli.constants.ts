@@ -48,16 +48,16 @@ export const BANNER_OPTIONS = {
   getWidth: () => process.stdout.columns ?? 80,
 } as const;
 
-/**
- * Output format types
- */
-export type OutputFormat = 'table' | 'json' | 'yaml' | 'csv';
+/** The formats `outputData` renders — what every `--format` option chooses from. */
+export const OUTPUT_FORMATS = ['table', 'json', 'yaml', 'csv'] as const;
+
+/** One of {@link OUTPUT_FORMATS}. */
+export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
 /**
  * Default timeouts (in milliseconds)
  */
 export const TIMEOUTS = {
-  HTTP_REQUEST: 30000,
   HEALTH_CHECK: 5000,
 } as const;
 
@@ -70,22 +70,50 @@ export const FILE_SIZE_LIMITS = {
 } as const;
 
 /**
- * Environment variable names
+ * Every environment variable the CLI itself reads, keyed by name. Read them
+ * through {@link cliEnv} rather than `process.env.X`, so the set the CLI
+ * honours is this one list (the AWS SDK/CDK variables it only forwards are not
+ * listed: their owners define them).
  */
 export const ENV_VARS = {
+  /** Access key or token; wins over the stored `auth login` session. */
   PLATFORM_TOKEN: 'PLATFORM_TOKEN',
   PLATFORM_BASE_URL: 'PLATFORM_BASE_URL',
+  /** Project config file (default: the package's config.yml). */
   CLI_CONFIG_PATH: 'CLI_CONFIG_PATH',
   PLATFORM_TLS_VERIFY: 'PLATFORM_TLS_VERIFY',
-  AWS_REGION: 'AWS_REGION',
   DEBUG: 'DEBUG',
+  /** Names the platform secret explicitly instead of deriving it from the org. */
+  PLATFORM_SECRET_NAME: 'PLATFORM_SECRET_NAME',
+  /** Login identifier for the inline sign-in commands that need one. */
+  PLATFORM_IDENTIFIER: 'PLATFORM_IDENTIFIER',
+  /** Login / step-up password (preferred over `--password`, which lands in shell history). */
+  PLATFORM_PASSWORD: 'PLATFORM_PASSWORD',
+  /** Plugin upload timeout in ms (positive integer). */
+  UPLOAD_TIMEOUT_MS: 'UPLOAD_TIMEOUT_MS',
+  /** `store-token --schedule` rotation cron when `--cron` is not given. */
+  TOKEN_RENEW_SCHEDULE: 'TOKEN_RENEW_SCHEDULE',
+  /** `provision` advisor provider / model when `--ai-provider` / `--ai-model` are not given. */
+  AI_PROVIDER: 'AI_PROVIDER',
+  AI_MODEL: 'AI_MODEL',
+  /** `synth` pipeline id when `--id` is not given (set on the CodeBuild synth). */
+  PIPELINE_ID: 'PIPELINE_ID',
 } as const;
+
+/** A key of {@link ENV_VARS}. */
+export type CliEnvVar = keyof typeof ENV_VARS;
+
+/** The value of a CLI environment variable; an empty value counts as unset. */
+export function cliEnv(name: CliEnvVar, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const value = env[ENV_VARS[name]];
+  return value ? value : undefined;
+}
 
 /**
  * Check if debug mode is enabled
  */
 export function isDebugMode(options?: { debug?: boolean }): boolean {
-  return options?.debug ?? process.env.DEBUG === 'true';
+  return options?.debug ?? cliEnv('DEBUG') === 'true';
 }
 
 /**

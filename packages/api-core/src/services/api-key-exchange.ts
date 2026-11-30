@@ -36,6 +36,7 @@
  * platform's audit trail.
  */
 
+import { apiCoreConfig } from '../config.js';
 import { CLIENT_VERSION_HEADER } from '../middleware/client-version.js';
 import { getServiceAuthHeader } from '../middleware/service-tokens.js';
 import { SYSTEM_ORG_ID } from '../middleware/system-org.js';
@@ -51,10 +52,10 @@ import { serviceEndpoint } from '../utils/service-registry.js';
 const logger = createLogger('api-key-exchange');
 
 /** Most distinct keys held in the process-wide cache before the oldest are dropped. */
-const MAX_CACHED_KEYS = 1000;
+const MAX_CACHED_KEYS = apiCoreConfig.apiKeyExchange.cacheMax;
 
 /** How long a platform REJECTION is remembered (ms). */
-const NEGATIVE_TTL_MS = 30_000;
+const NEGATIVE_TTL_MS = apiCoreConfig.apiKeyExchange.negativeTtlMs;
 
 /** Fraction of a token's life after which a background re-exchange is started. */
 const REFRESH_AT_FRACTION = 0.75;

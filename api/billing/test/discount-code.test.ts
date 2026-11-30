@@ -85,6 +85,8 @@ describe('loadKeyRing', () => {
     ['missing version prefix', `${KEY_V1}`],
     ['bad version token', `x1:${KEY_V1}`],
     ['short key', 'v1:' + Buffer.alloc(16, 1).toString('base64')],
+    ['duplicate version', `v1:${KEY_V1},v1:${KEY_V2}`],
+    ['two spellings of one version number', `v1:${KEY_V1},v01:${KEY_V2}`],
   ])('throws on %s config', (_label, raw) => {
     expect(() => loadKeyRing(raw as string | undefined)).toThrow();
   });

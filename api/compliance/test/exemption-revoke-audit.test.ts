@@ -41,12 +41,7 @@ jest.unstable_mockModule('../src/services/compliance-exemption-service.js', () =
   complianceExemptionService: {
     delete: (...a: unknown[]) => deleteMock(...a),
   },
-  CE_NOT_FOUND: 'CE_NOT_FOUND',
-  CE_SELF_APPROVE: 'CE_SELF_APPROVE',
-  CE_ALREADY_EXISTS: 'CE_ALREADY_EXISTS',
-  CE_NOT_EXTENDABLE: 'CE_NOT_EXTENDABLE',
-  CE_EXPIRY_NOT_LATER: 'CE_EXPIRY_NOT_LATER',
-  CE_LAPSED: 'CE_LAPSED',
+  exemptionRefusalOf: () => null,
 }));
 
 // The create routes' rule check; not exercised here.

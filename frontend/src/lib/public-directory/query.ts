@@ -7,8 +7,7 @@
  * unknown keys are dropped, every value is bounded, and the same shape is used
  * to build page links, so a link can never carry something the API refuses.
  */
-import { PUBLISHER_TIERS, type PublisherTier } from '@pipeline-builder/api-core/wire-vocabulary';
-import { SEARCH_SORTS, type SearchSort } from './types';
+import { DIRECTORY_SORTS, PUBLISHER_TIERS, type DirectorySort, type PublisherTier } from '@pipeline-builder/api-core/wire-vocabulary';
 
 export interface DirectoryQuery {
   q?: string;
@@ -18,7 +17,7 @@ export interface DirectoryQuery {
   computeType?: string;
   needsSecrets?: 'true' | 'false';
   minRating?: string;
-  sort?: SearchSort;
+  sort?: DirectorySort;
   cursor?: string;
 }
 
@@ -62,7 +61,7 @@ export function parseDirectoryQuery(raw: Record<string, unknown>): DirectoryQuer
   const minRating = first(raw.minRating);
   if (minRating && /^[1-5]$/.test(minRating)) out.minRating = minRating;
   const sort = first(raw.sort);
-  if (sort && (SEARCH_SORTS as readonly string[]).includes(sort)) out.sort = sort as SearchSort;
+  if (sort && (DIRECTORY_SORTS as readonly string[]).includes(sort)) out.sort = sort as DirectorySort;
   const cursor = first(raw.cursor);
   if (cursor && cursor.length <= 512 && /^[A-Za-z0-9_\-=.]+$/.test(cursor)) out.cursor = cursor;
   return out;

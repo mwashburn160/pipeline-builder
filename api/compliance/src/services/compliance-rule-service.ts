@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { SYSTEM_ACTOR_ID, ConflictError, createCacheService, createLogger, errorMessage, RULE_TARGETS, ruleFieldError, SYSTEM_ORG_ID, toComplianceAttributes, ValidationError, type RuleSeverity } from '@pipeline-builder/api-core';
 import { CoreConstants } from '@pipeline-builder/pipeline-core';
 import { CrudService, buildComplianceRuleConditions, buildPublishedRuleCatalogConditions, runWithTenantContext, schema, withTenantTx, type ComplianceRuleFilter, type CrudMutationContext, type CrudTx, type RuleTarget, type RuleScope, type UpdateOptions } from '@pipeline-builder/pipeline-data';
-import { SQL, eq, and, or, desc, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { SQL, eq, and, or, asc, desc, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { AnyColumn } from 'drizzle-orm/column';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { paginatedList } from './paginated-list.js';
@@ -593,6 +593,7 @@ export class ComplianceRuleService extends CrudService<
    * secret-VALUE redaction (env/buildArgs maps, token/password scalars) the live
    * entity-event path applies — so a preview evaluates exactly what enforcement
    * evaluates and plaintext secrets never enter the evaluation/sample path.
+   * Ordered by id so a capped preview evaluates the same subset every time.
    */
   async findOrgEntitiesForTarget(
     target: RuleTarget,
@@ -604,6 +605,7 @@ export class ComplianceRuleService extends CrudService<
         .select()
         .from(schema.plugin)
         .where(and(eq(schema.plugin.isActive, true), eq(schema.plugin.orgId, orgId)))
+        .orderBy(asc(schema.plugin.id))
         .limit(limit));
       return rows.map((r: typeof schema.plugin.$inferSelect) => ({ id: r.id, name: r.name, raw: toComplianceAttributes(r) as Record<string, unknown> }));
     }
@@ -611,6 +613,7 @@ export class ComplianceRuleService extends CrudService<
       .select()
       .from(schema.pipeline)
       .where(and(eq(schema.pipeline.isActive, true), eq(schema.pipeline.orgId, orgId)))
+      .orderBy(asc(schema.pipeline.id))
       .limit(limit));
     return rows.map((r: typeof schema.pipeline.$inferSelect) => ({ id: r.id, name: r.pipelineName, raw: toComplianceAttributes(r) as Record<string, unknown> }));
   }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from '../constants/ai-providers.js';
+import { envStr } from '../utils/env.js';
 import { createLogger } from '../utils/logger.js';
 
 const logger = createLogger('ai-call-weight');
@@ -49,7 +50,7 @@ export function parseAiModelWeights(raw: string | undefined): Record<string, num
 let cached: { raw: string | undefined; weights: Record<string, number> } | undefined;
 
 function currentWeights(): Record<string, number> {
-  const raw = process.env.AI_MODEL_WEIGHTS;
+  const raw = envStr('AI_MODEL_WEIGHTS', '') || undefined;
   if (!cached || cached.raw !== raw) cached = { raw, weights: parseAiModelWeights(raw) };
   return cached.weights;
 }

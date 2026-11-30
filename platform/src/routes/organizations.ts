@@ -1,10 +1,10 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { requireSystemOrgPermission } from '@pipeline-builder/api-core';
 import { Router } from 'express';
 import { listAllOrganizations } from '../controllers/index.js';
 import { requireAuth } from '../middleware/index.js';
-import { requireSystemOrgPermission } from '@pipeline-builder/api-core';
 
 const router: Router = Router();
 

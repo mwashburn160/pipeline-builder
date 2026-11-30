@@ -28,6 +28,10 @@ interface AppConfig {
     thumbnailMaxDim: number;
     /** Hours an uploaded-but-never-sent attachment survives before the purge sweep reaps it. Read per sweep. */
     readonly pendingTtlHours: number;
+    /** Total attempts a bulk blob delete makes for keys that failed (cascade/purge cleanup). */
+    deleteAttempts: number;
+    /** Linear backoff base (ms) between those attempts. */
+    deleteRetryDelayMs: number;
   };
   /** Days a SYSTEM notification is kept (see services/notification-retention.ts). */
   notificationRetentionDays: number;
@@ -41,6 +45,13 @@ interface AppConfig {
     entitlementCacheTtlSeconds: number;
     /** Bound on the billing incident consume/refund call. */
     incidentTimeoutMs: number;
+    /**
+     * Times a consume whose outcome is UNKNOWN is sent before giving up. Safe to
+     * repeat only because every attempt carries the same idempotency key.
+     */
+    incidentConsumeAttempts: number;
+    /** Most cases one support-case CSV export carries (past it the file is marked truncated). */
+    caseExportMax: number;
   };
   oncallSweep: {
     /** Page this many minutes before a premium case's first-response deadline. */
@@ -53,6 +64,13 @@ interface AppConfig {
     startupDelayMs: number;
   };
 }
+
+/**
+ * Largest body a support client (platform's entitlement read, billing's incident
+ * consume/refund) accepts. FIXED, not env: each answer is a handful of fields,
+ * so anything larger is not an answer — a bound on what a peer can make us buffer.
+ */
+export const SUPPORT_RESPONSE_MAX_BYTES = 64 * 1024;
 
 export const config: AppConfig = {
   send: {
@@ -67,6 +85,8 @@ export const config: AppConfig = {
     get pendingTtlHours() {
       return envInt('MESSAGE_ATTACHMENT_PENDING_TTL_HOURS', 24, { min: 1 });
     },
+    deleteAttempts: envInt('MESSAGE_ATTACHMENT_DELETE_ATTEMPTS', 3, { min: 1, max: 10 }),
+    deleteRetryDelayMs: envInt('MESSAGE_ATTACHMENT_DELETE_RETRY_DELAY_MS', 250, { min: 0, max: 10_000 }),
   },
   notificationRetentionDays: envInt('MESSAGE_NOTIFICATION_RETENTION_DAYS', 365, { min: 7 }),
   support: {
@@ -75,6 +95,10 @@ export const config: AppConfig = {
     entitlementTimeoutMs: envInt('SUPPORT_ENTITLEMENT_TIMEOUT_MS', 3000, { min: 1 }),
     entitlementCacheTtlSeconds: envInt('SUPPORT_ENTITLEMENT_CACHE_TTL_SECONDS', 900, { min: 1 }),
     incidentTimeoutMs: envInt('SUPPORT_INCIDENT_TIMEOUT_MS', 3000, { min: 250, max: 30_000 }),
+    // A send waits on these attempts, so the cap keeps the worst case at
+    // max × SUPPORT_INCIDENT_TIMEOUT_MS.
+    incidentConsumeAttempts: envInt('SUPPORT_INCIDENT_CONSUME_ATTEMPTS', 3, { min: 1, max: 10 }),
+    caseExportMax: envInt('MESSAGE_SUPPORT_EXPORT_MAX_CASES', 5000, { min: 1, max: 50_000 }),
   },
   oncallSweep: {
     caseLeadMinutes: envInt('ONCALL_CASE_LEAD_MINUTES', 120, { min: 1 }),

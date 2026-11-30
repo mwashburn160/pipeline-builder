@@ -20,6 +20,8 @@
 import { createLogger, leaderLockKey, SYSTEM_ACTOR_ID, SYSTEM_ORG_ID } from '@pipeline-builder/api-core';
 import type { QueryFilter } from 'mongoose';
 import type { IntervalSweepDefinition } from './background-sweeps.js';
+import { envLite } from '../config/env-lite.js';
+import { IMPERSONATION_OPEN_STATUSES } from '../constants/vocabulary.js';
 import { recordAuditEvent } from '../helpers/audit.js';
 import { ImpersonationRequest, type ImpersonationRequestData } from '../models/index.js';
 
@@ -28,10 +30,6 @@ const logger = createLogger('impersonation-reaper');
 /** Cross-pod leader lock: one replica sweeps per window (the update is idempotent,
  *  so this de-duplicates work rather than guarding correctness). */
 const LOCK_KEY = leaderLockKey('platform', 'impersonation-reaper');
-
-/** Requests expired per pass — bounds the per-row audit fan-out; a backlog
- *  drains over successive sweeps. */
-const REAP_BATCH = 500;
 
 /**
  * Flip every `pending` or `approved` request whose window has passed to
@@ -45,10 +43,10 @@ const REAP_BATCH = 500;
  * org's trail by id rather than as an anonymous count in a log line.
  */
 export async function sweepExpiredImpersonationRequests(now: Date = new Date()): Promise<number> {
-  const filter: QueryFilter<ImpersonationRequestData> = { status: { $in: ['pending', 'approved'] }, expiresAt: { $lte: now } };
+  const filter: QueryFilter<ImpersonationRequestData> = { status: { $in: [...IMPERSONATION_OPEN_STATUSES] }, expiresAt: { $lte: now } };
   const lapsed = await ImpersonationRequest.find(filter)
     .select('_id status requesterId targetUserId organizationId breakglass')
-    .limit(REAP_BATCH)
+    .limit(envLite.impersonationReapBatchSize)
     .lean();
   if (lapsed.length === 0) return 0;
   const res = await ImpersonationRequest.updateMany(

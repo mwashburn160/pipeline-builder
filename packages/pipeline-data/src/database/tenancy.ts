@@ -30,46 +30,14 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createLogger, emitCounter, envInt } from '@pipeline-builder/api-core';
+import { createLogger, emitCounter } from '@pipeline-builder/api-core';
 import { sql } from 'drizzle-orm';
+import { pipelineDataConfig } from '../config.js';
 import { db } from './postgres-connection.js';
 import { getReadDb, getReadPool } from './read-connection.js';
 import { lagVerdict, maybeSampleLag, type LagVerdict } from './read-lag.js';
 
 const logger = createLogger('tenant-context');
-
-/**
- * Behavior when `withTenantTx` is invoked outside any `runWithTenantContext`
- * scope. The effective default is fail-fast ('strict') in production so a
- * missing tenant scope surfaces at the bad call site instead of silently
- * running with empty RLS GUCs; outside production it defaults to 'warn' so
- * un-audited dev/test paths keep working but log an actionable trace. An
- * explicit RLS_CONTEXT_MODE env override always wins.
- *
- * 'silent' is kept for tests and scripts that intentionally enter the DB
- * without context (e.g. integration test setup that runs as the connection
- * owner before any tenant is provisioned).
- */
-type ContextMode = 'silent' | 'warn' | 'strict';
-function getContextMode(): ContextMode {
-  const raw = process.env.RLS_CONTEXT_MODE?.toLowerCase();
-  if (raw === 'silent' || raw === 'warn' || raw === 'strict') return raw;
-  // No explicit override: fail-fast in production, warn everywhere else.
-  return process.env.NODE_ENV === 'production' ? 'strict' : 'warn';
-}
-
-/**
- * Per-statement server-side timeout (ms) applied INSIDE every `withTenantTx`
- * transaction, next to the RLS GUCs. `withTenantTx` is the real query path for
- * all RLS/CRUD reads and writes, so this is where the DB-side guard belongs.
- * Bounds a runaway query so it can't hold a pooled
- * connection open indefinitely. Env-configurable via `DB_STATEMENT_TIMEOUT_MS`
- * (default 30s); set to `0` to disable the timeout.
- */
-function getStatementTimeoutMs(): number {
-  const ms = envInt('DB_STATEMENT_TIMEOUT_MS', 30_000);
-  return ms >= 0 ? ms : 30_000;
-}
 
 export interface TenantContext {
   /** Caller's org. Undefined for un-authenticated / system jobs. */
@@ -147,7 +115,7 @@ export function getTenantContext(): TenantContext | undefined {
  *
  * - When called outside a tenant scope (e.g. from a background job that
  *   doesn't have a caller identity), it throws in production
- *   (`RLS_CONTEXT_MODE`, see getContextMode); otherwise the transaction is
+ *   (`RLS_CONTEXT_MODE`, see pipelineDataConfig.database.rlsContextMode); otherwise the transaction is
  *   opened with both GUCs cleared — RLS policies will return zero rows on
  *   FORCE'd tables. Callers that need a sysadmin-equivalent scope should wrap
  *   themselves in `runWithTenantContext({ isSuperAdmin: true }, …)` explicitly.
@@ -174,10 +142,10 @@ export async function withTenantTx<T>(
 
   if (!ctx) {
     // Surface the bug instead of silently SET'ing empty GUCs (see
-    // getContextMode): production fails fast here, with a better stack trace
+    // pipelineDataConfig.database.rlsContextMode): production fails fast here, with a better stack trace
     // than the empty result / "permission denied" FORCE'd RLS would give;
     // elsewhere the default logs an actionable trace of the bad call site.
-    const mode = getContextMode();
+    const mode = pipelineDataConfig.database.rlsContextMode;
     if (mode === 'strict') {
       throw new Error(
         'withTenantTx called outside a tenant scope. Wrap your handler/worker '
@@ -236,7 +204,7 @@ async function setTransactionGucs(
   orgId: string,
   isSuperAdmin: 'true' | 'false',
 ): Promise<void> {
-  const statementTimeoutMs = getStatementTimeoutMs();
+  const statementTimeoutMs = pipelineDataConfig.database.statementTimeoutMs;
   if (statementTimeoutMs > 0) {
     await tx.execute(
       sql`SELECT set_config('app.org_id', ${orgId}, true), set_config('app.is_sysadmin', ${isSuperAdmin}, true), set_config('statement_timeout', ${String(statementTimeoutMs)}, true)`,

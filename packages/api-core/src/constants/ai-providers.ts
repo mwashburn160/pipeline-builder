@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { AI_PROVIDER_CATALOG, type AIModelInfo, type AIProviderInfo } from '../types/ai-catalog.js';
+import { envStr } from '../utils/env.js';
 
 // The catalog itself is data-only and lives in `types/ai-catalog.ts` (the
 // browser-safe `./ai-catalog` subpath); re-exported here so server code keeps one
-// import site for everything AI-provider.
-export { AI_PROVIDER_CATALOG, AI_PROVIDER_NAMES, AI_PROVIDER_MODELS, AI_KEY_PROVIDER_IDS, isKeylessProviderId } from '../types/ai-catalog.js';
-export type { AIModelInfo, AIProviderInfo } from '../types/ai-catalog.js';
+// import site for everything AI-provider (and the AI draft / usage-report catalogs).
+export * from '../types/ai-catalog.js';
 
 /**
  * Environment variable names for each AI provider's API key.
@@ -59,13 +59,13 @@ function parseModelList(raw: string): AIModelInfo[] {
  * @returns Provider info for the configured local endpoint, or null if unset
  */
 export function getOpenAICompatibleProvider(): AIProviderInfo | null {
-  const baseURL = process.env.OPENAI_COMPATIBLE_BASE_URL;
+  const baseURL = envStr('OPENAI_COMPATIBLE_BASE_URL', '').trim();
   if (!baseURL) return null;
-  const raw = process.env.OPENAI_COMPATIBLE_MODELS ?? 'local|Local model';
+  const raw = envStr('OPENAI_COMPATIBLE_MODELS', 'local|Local model');
   const models = parseModelList(raw);
   return {
     id: OPENAI_COMPATIBLE_PROVIDER_ID,
-    name: process.env.OPENAI_COMPATIBLE_NAME || 'Local model (OpenAI-compatible)',
+    name: envStr('OPENAI_COMPATIBLE_NAME', 'Local model (OpenAI-compatible)'),
     models: models.length > 0 ? models : [{ id: 'local', name: 'Local model' }],
   };
 }

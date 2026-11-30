@@ -78,10 +78,6 @@ import type { ServiceAccountTokenContext } from './session/access-tokens.js';
 
 const logger = createLogger('service-account-service');
 
-/** Most service accounts one org may hold. Bounds both the blast radius of a
- *  compromised admin session and the per-org listing cost. */
-const MAX_SERVICE_ACCOUNTS_PER_ORG = 50;
-
 /** Most ACTIVE (non-revoked, unexpired) keys one account may hold. Five is
  *  enough to rotate without downtime across a few consumers, and no more. */
 export const MAX_ACTIVE_KEYS_PER_ACCOUNT = 5;
@@ -153,13 +149,16 @@ const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,63}$/;
  * silently matched everything would be a false sense of security.
  */
 function assertValidCidr(entry: string): void {
-  const [addr, prefix] = entry.split('/');
+  const parts = entry.split('/');
+  if (parts.length > 2) throw new Error(SA_INVALID_IP_ALLOWLIST);
+  const [addr, prefix] = parts;
   const v4 = isIPv4(addr);
   const v6 = isIPv6(addr);
   if (!v4 && !v6) throw new Error(SA_INVALID_IP_ALLOWLIST);
   if (prefix === undefined) return;
-  const len = Number(prefix);
-  if (!Number.isInteger(len) || len < 0 || len > (v4 ? 32 : 128)) throw new Error(SA_INVALID_IP_ALLOWLIST);
+  // Digits only: `Number()` reads '' as 0, so `10.0.0.0/` used to pass as a /0
+  // that allowed every address — and it also accepted '+8', '8.0' and '0x8'.
+  if (!/^\d{1,3}$/.test(prefix) || Number(prefix) > (v4 ? 32 : 128)) throw new Error(SA_INVALID_IP_ALLOWLIST);
 }
 
 /** Normalize + validate an allowlist. An empty list means "any address". */
@@ -296,7 +295,7 @@ export async function createServiceAccount(
 
   const oid = toOrgId(orgId);
   const count = await ServiceAccount.countDocuments({ organizationId: oid });
-  if (count >= MAX_SERVICE_ACCOUNTS_PER_ORG) throw new Error(SA_LIMIT);
+  if (count >= config.organization.maxServiceAccounts) throw new Error(SA_LIMIT);
   if (await ServiceAccount.exists({ organizationId: oid, name })) throw new Error(SA_NAME_TAKEN);
 
   // ONE transaction: the row and its Role set land together. A refused Role
@@ -709,7 +708,7 @@ export async function serviceAccountBillingSummary(orgId: string): Promise<{
 }> {
   return {
     accounts: await ServiceAccount.countDocuments({ organizationId: toOrgId(orgId) }),
-    maxAccounts: MAX_SERVICE_ACCOUNTS_PER_ORG,
+    maxAccounts: config.organization.maxServiceAccounts,
     seatsConsumed: 0,
     budgetPeriodDays: config.quota.resetDays,
   };

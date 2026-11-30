@@ -30,7 +30,7 @@ import { ReportRecipients } from '../stakeholder/ReportRecipients';
 import { ReportReview } from '../stakeholder/ReportReview';
 
 /** Why a definition stopped, and what the lead does about it. */
-const PAUSE_REASONS: Record<string, string> = {
+const PAUSE_REASONS: Record<NonNullable<ReportDefinition['pausedReason']>, string> = {
   entitlement: 'Stakeholder Reports is no longer on this organization’s plan. Restore the add-on to resume it.',
   owner_inactive: 'Its owner no longer has access to this organization. Transfer it to someone who does, then resume it.',
   permission_lost: 'Its owner no longer has permission to author reports. Transfer it, or restore their permission.',

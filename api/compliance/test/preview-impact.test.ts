@@ -36,6 +36,7 @@ function makeChain(terminal: () => Promise<unknown[]>) {
 let nextRuleResult: unknown[] = [];
 let nextEntityResult: unknown[] = [];
 let dbSelectCallNumber = 0;
+const entityFetchLimits: number[] = [];
 
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   getParam: (p: any, k: string) => p[k],
@@ -107,8 +108,9 @@ jest.unstable_mockModule('../src/services/compliance-rule-service.js', () => ({
       const rows = nextRuleResult as Array<Record<string, unknown>>;
       return rows[0] ?? null;
     },
-    findOrgEntitiesForTarget: async (target: 'plugin' | 'pipeline') => {
-      const rows = nextEntityResult as Array<Record<string, unknown>>;
+    findOrgEntitiesForTarget: async (target: 'plugin' | 'pipeline', _orgId: string, limit: number) => {
+      entityFetchLimits.push(limit);
+      const rows = (nextEntityResult as Array<Record<string, unknown>>).slice(0, limit);
       return rows.map((r) => ({
         id: r.id as string,
         name: (target === 'plugin' ? r.name : r.pipelineName ?? r.name) as string | null,
@@ -147,6 +149,32 @@ describe('POST /preview/impact', () => {
     dbSelectCallNumber = 0;
     nextRuleResult = [];
     nextEntityResult = [];
+    entityFetchLimits.length = 0;
+  });
+
+  it('reports truncated (and evaluates only the cap) when the org has more entities than the preview cap', async () => {
+    nextRuleResult = [{ id: 'r1', name: 'rule', target: 'plugin' }];
+    nextEntityResult = Array.from({ length: 1005 }, (_, i) => ({ id: `p${i}`, name: `plugin-${i}` }));
+    evaluateRulesMock.mockReturnValue({ blocked: false, violations: [], warnings: [], rulesSkipped: 0 });
+
+    const { res, json } = makeRes();
+    await getHandler('/preview/impact')({ __orgId: 'org-a', body: { ruleId: '11111111-1111-4111-8111-111111111111' } } as any, res);
+
+    const { data } = json.mock.calls[0][0];
+    expect(data).toMatchObject({ total: 1000, wouldPass: 1000, truncated: true });
+    // One past the cap is fetched — the only way to know more exist.
+    expect(entityFetchLimits).toEqual([1001]);
+  });
+
+  it('reports truncated=false when every entity fits under the cap', async () => {
+    nextRuleResult = [{ id: 'r1', name: 'rule', target: 'plugin' }];
+    nextEntityResult = Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}`, name: `plugin-${i}` }));
+    evaluateRulesMock.mockReturnValue({ blocked: false, violations: [], warnings: [], rulesSkipped: 0 });
+
+    const { res, json } = makeRes();
+    await getHandler('/preview/impact')({ __orgId: 'org-a', body: { ruleId: '11111111-1111-4111-8111-111111111111' } } as any, res);
+
+    expect(json.mock.calls[0][0].data).toMatchObject({ total: 1000, truncated: false });
   });
 
   it('returns 400 when rule does not exist', async () => {

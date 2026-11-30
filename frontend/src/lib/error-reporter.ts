@@ -14,6 +14,7 @@
  * development every error is also logged to the console.
  */
 
+import { config } from './config';
 import { redactString } from './redact';
 import { CLIENT_ERROR_PATH, REPORTING_STATE_HEADER } from './error-report-relay';
 
@@ -47,7 +48,7 @@ let reportingOff = false;
 
 /** Report a single client-side error. Never throws. */
 export function reportClientError(error: Error, context: ClientErrorContext): void {
-  if (process.env.NODE_ENV !== 'production') {
+  if (!config.isProduction) {
     // eslint-disable-next-line no-console
     console.error(`[client-error:${context.source}]`, error, context);
   }

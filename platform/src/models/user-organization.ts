@@ -1,8 +1,8 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { Schema, model, Types, type HydratedDocument } from 'mongoose';
 import { ORG_ROLES, type OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
+import { Schema, model, Types, type HydratedDocument } from 'mongoose';
 
 /**
  * Directory-owned state for ONE membership, written only by the SCIM endpoints.

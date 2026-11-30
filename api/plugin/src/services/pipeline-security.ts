@@ -32,6 +32,7 @@ import type { PluginRowState } from './plugin-row-state.js';
 import { notifyPipelineVulnerable } from './plugin-security-notifications.js';
 import { config } from '../config.js';
 import { acceptanceFor, acceptancesFor, consumptionPolicyFor } from '../helpers/lookup-vuln-policy.js';
+import { DAY_MS } from '../helpers/time.js';
 
 /** A plugin record an image digest belongs to, in the caller's scope. */
 export interface DigestRecord extends ScannedRecord {
@@ -483,7 +484,7 @@ export function parseTriage(body: unknown, now = new Date()): TriageBody {
     if (!until || Number.isNaN(until.getTime())) bad('Accepting a risk needs acceptedUntil (an ISO date)');
     if (until!.getTime() <= now.getTime()) bad('acceptedUntil must be in the future');
     const max = riskAcceptanceMaxDays();
-    if (until!.getTime() > now.getTime() + max * 86_400_000) bad(`acceptedUntil can be at most ${max} days away (PLUGIN_RISK_ACCEPTANCE_MAX_DAYS)`);
+    if (until!.getTime() > now.getTime() + max * DAY_MS) bad(`acceptedUntil can be at most ${max} days away (PLUGIN_RISK_ACCEPTANCE_MAX_DAYS)`);
     out.acceptedUntil = until!;
   }
   if (out.action === 'false_positive' && !reason) bad('Dismissing a finding as a false positive needs a reason');

@@ -61,14 +61,12 @@ function lokiUrl(): string {
   return base.endsWith('/') ? base : `${base}/`;
 }
 
-/** Loki's query timeout budget. Kept under the export's wall-clock cap. */
-const QUERY_TIMEOUT_MS = 30_000;
-
 async function callLoki<T>(
   path: string,
   params: Record<string, string>,
   tenants: string,
-  timeoutMs = QUERY_TIMEOUT_MS,
+  // Loki's query timeout budget, kept under the export's wall-clock cap.
+  timeoutMs = config.observability.lokiQueryTimeoutMs,
 ): Promise<T> {
   const url = new URL(path, lokiUrl());
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);

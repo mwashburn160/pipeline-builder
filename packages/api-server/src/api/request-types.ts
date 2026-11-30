@@ -100,8 +100,12 @@ export function createRequestContext(
     // redaction to `data` before it's pushed to the client so a secret in the
     // log payload (e.g. an accidental `token`/`password` field) isn't streamed
     // out over the build-log SSE channel.
+    //
+    // Org-scoped: `requestId` may be the caller's own `X-Request-Id`, so only
+    // the stream's clients of THIS request's org may receive the line — never
+    // another tenant's build log that happens to share the id.
     if (sseManager.logStreamEnabled) {
-      sseManager.send(requestId, type, message, redactSensitive(data));
+      sseManager.sendAsOrg(requestId, ctx.identity.orgId, type, message, redactSensitive(data));
     }
   };
 

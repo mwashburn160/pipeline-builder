@@ -24,7 +24,7 @@ jest.unstable_mockModule('../src/database/drizzle-schema.js', () => ({}));
 
 const reader = await import('../src/database/public-reader.js');
 
-const ENV_KEYS = ['ECOSYSTEM_PUBLIC_READER_PASSWORD', 'DB_HOST', 'DB_PORT', 'PUBLIC_DIRECTORY_DB_NAME', 'PUBLIC_DIRECTORY_POOL_SIZE', 'PUBLIC_DIRECTORY_QUERY_TIMEOUT_MS'];
+const ENV_KEYS = ['ECOSYSTEM_PUBLIC_READER_PASSWORD', 'DB_HOST', 'DB_PORT', 'PUBLIC_DIRECTORY_DB_NAME', 'PUBLIC_DIRECTORY_POOL_SIZE', 'PUBLIC_DIRECTORY_QUERY_TIMEOUT_MS', 'PUBLIC_DIRECTORY_IDLE_TIMEOUT_MS'];
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {
@@ -61,6 +61,7 @@ describe('public reader connection', () => {
       password: 's3cret',
       max: 4,
       query_timeout: 5000,
+      idleTimeoutMillis: 30_000,
     });
     expect(reader.PUBLIC_READER_ROLE).toBe('ecosystem_public_reader');
   });
@@ -73,9 +74,10 @@ describe('public reader connection', () => {
       PUBLIC_DIRECTORY_DB_NAME: 'pub',
       PUBLIC_DIRECTORY_POOL_SIZE: 'lots',
       PUBLIC_DIRECTORY_QUERY_TIMEOUT_MS: '1500',
+      PUBLIC_DIRECTORY_IDLE_TIMEOUT_MS: '9000',
     });
     reader.getPublicReaderDb();
-    expect(poolConfigs[0]).toMatchObject({ host: 'pooler', port: 7000, database: 'pub', max: 4, query_timeout: 1500 });
+    expect(poolConfigs[0]).toMatchObject({ host: 'pooler', port: 7000, database: 'pub', max: 4, query_timeout: 1500, idleTimeoutMillis: 9000 });
   });
 
   it('creates one pool, and a fresh one after close', async () => {

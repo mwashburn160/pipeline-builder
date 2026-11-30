@@ -1,10 +1,10 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createLogger, paginationMeta, sendError, sendSuccess, errorMessage, seatRemedy, isSystemAdmin, userHasPermission, listPage } from '@pipeline-builder/api-core';
+import { createLogger, paginationMeta, sendError, sendSuccess, errorMessage, seatRemedy, isSystemAdmin, userHasPermission, listPage, type SeatRemedy } from '@pipeline-builder/api-core';
+import { isAdminOrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import type { Request, Response } from 'express';
 import { config } from '../config/index.js';
-import { isAdminOrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import { audit } from '../helpers/audit.js';
 import { forbid, requireOrgMembership, withController, roleAssignmentActor } from '../helpers/controller-helper.js';
 import { isAncestorOrg } from '../helpers/org-hierarchy.js';
@@ -225,16 +225,18 @@ const SEND_REASONS: Record<string, string> = {
  * their way to more seats is a plan upgrade. Falls back to the plain fact when
  * the tier cannot be read: never let the wording fail the request.
  */
+const SEAT_LIMIT_REASONS = {
+  upgrade: 'No seat available — your plan includes no more seats; upgrade to Team to add members',
+  seat_pack: 'No seat available — free one or add a seat pack',
+} as const satisfies Record<SeatRemedy, string>;
+const SEAT_LIMIT_REASON_PLAIN = 'No seat available — free a seat to invite more';
+
 async function seatLimitReason(orgId: string): Promise<string> {
   try {
-    const { tier } = await pooledSeatUsage(orgId);
-    switch (seatRemedy(tier)) {
-      case 'upgrade': return 'No seat available — your plan includes no more seats; upgrade to Team to add members';
-      case 'seat_pack': return 'No seat available — free one or add a seat pack';
-      default: return 'No seat available — free a seat to invite more';
-    }
+    const remedy = seatRemedy((await pooledSeatUsage(orgId)).tier);
+    return remedy ? SEAT_LIMIT_REASONS[remedy] : SEAT_LIMIT_REASON_PLAIN;
   } catch {
-    return 'No seat available — free a seat to invite more';
+    return SEAT_LIMIT_REASON_PLAIN;
   }
 }
 

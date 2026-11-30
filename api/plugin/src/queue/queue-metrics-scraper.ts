@@ -8,13 +8,14 @@
  *
  * Cardinality: `queue` is bounded to the per-tier build queues (one per
  * `VALID_TIERS` entry, `plugin-build-<tier>`) + the DLQ, and `state` to
- * BullMQ's 5 states (`waiting`, `active`, `completed`, `failed`, `delayed`) —
- * a few dozen series. Safe to label.
+ * {@link GAUGE_JOB_STATES} (including `prioritized`, where every remediation
+ * job waits) — a few dozen series. Safe to label.
  */
 
 import { createLogger, errorMessage } from '@pipeline-builder/api-core';
 import { setGauge } from '@pipeline-builder/api-server';
 import type { Queue } from 'bullmq';
+import { GAUGE_JOB_STATES } from './job-states.js';
 import { config } from '../config.js';
 
 
@@ -25,10 +26,7 @@ const logger = createLogger('queue-metrics-scraper');
  *  env value falls back to the default instead of a nonsensical `NaN` interval. */
 const DEFAULT_INTERVAL_MS = config.queue.metricsIntervalMs;
 
-/** BullMQ states reported by `getJobCounts`. BullMQ 6 dropped `paused` from
- *  `JobType` — a paused queue's jobs are reported as `waiting` — so the gauge
- *  carries the five remaining states. */
-const STATES = ['waiting', 'active', 'completed', 'failed', 'delayed'] as const;
+const STATES = GAUGE_JOB_STATES;
 
 let timer: ReturnType<typeof setInterval> | null = null;
 

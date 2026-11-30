@@ -30,13 +30,12 @@ import { createLogger, errorMessage, type EcosystemRecipientSpec } from '@pipeli
 import { incCounter } from '@pipeline-builder/api-server';
 import { distinctPipelines, findVersionReferences, runWithTenantContext, type VersionReferenceTarget } from '@pipeline-builder/pipeline-data';
 
+import { RELAY_RECIPIENT_CHUNK } from './ecosystem/util.js';
 import { enqueueEcosystemNotification } from './ecosystem-notifications.js';
 import { pluginService } from './plugin-service.js';
 
 const logger = createLogger('plugin-version-withdrawal');
 
-/** Recipient rules per relay request (the relay caps a request at 50). */
-const RECIPIENT_CHUNK = 50;
 /** Own-org pipelines a warning or notice names (the rest are counted). */
 const MAX_NAMED = 50;
 
@@ -154,8 +153,8 @@ export async function notifyWithdrawal(input: {
     if (byOrg.size === 0) return 0;
     // Orgs without named pipelines share one notice; each org with pipelines gets its own.
     const bare = [...byOrg].filter(([, ps]) => ps.length === 0).map(([o]) => o);
-    for (let i = 0; i < bare.length; i += RECIPIENT_CHUNK) {
-      await enqueueEcosystemNotification('N14', bare.slice(i, i + RECIPIENT_CHUNK).map(recipientOf), renderWithdrawalNotice(input.label, input.kind, [], input.reason));
+    for (let i = 0; i < bare.length; i += RELAY_RECIPIENT_CHUNK) {
+      await enqueueEcosystemNotification('N14', bare.slice(i, i + RELAY_RECIPIENT_CHUNK).map(recipientOf), renderWithdrawalNotice(input.label, input.kind, [], input.reason));
     }
     for (const [orgId, ps] of byOrg) {
       if (ps.length > 0) await enqueueEcosystemNotification('N14', [recipientOf(orgId)], renderWithdrawalNotice(input.label, input.kind, ps, input.reason));

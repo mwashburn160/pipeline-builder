@@ -37,7 +37,7 @@ import {
   type InternalCallInput,
 } from '@pipeline-builder/api-core';
 import { Config } from '@pipeline-builder/pipeline-core';
-import { config } from '../config.js';
+import { config, SUPPORT_RESPONSE_MAX_BYTES } from '../config.js';
 
 const logger = createLogger('support-incident-client');
 
@@ -45,9 +45,6 @@ const logger = createLogger('support-incident-client');
 const TIMEOUT_MS = config.support.incidentTimeoutMs;
 
 const { consumeSupportIncident: CONSUME, refundSupportIncident: REFUND } = BILLING_INTERNAL;
-
-/** An incident reply is a couple of fields; anything larger is not an answer. */
-const MAX_RESPONSE_BYTES = 64 * 1024;
 
 /**
  * POST one incident write to billing through the shared client (pooled sockets,
@@ -60,7 +57,7 @@ function postToBilling<C extends typeof CONSUME | typeof REFUND>(
   contract: C, orgId: string, key: string,
 ): Promise<InternalCallResult<ContractResponse<C>>> {
   const { billingHost, billingPort } = Config.get('server').services;
-  const client = new InternalHttpClient({ host: billingHost, port: billingPort, timeout: TIMEOUT_MS }, { maxResponseBytes: MAX_RESPONSE_BYTES });
+  const client = new InternalHttpClient({ host: billingHost, port: billingPort, timeout: TIMEOUT_MS }, { maxResponseBytes: SUPPORT_RESPONSE_MAX_BYTES });
   return callInternal(client, contract, {
     params: { orgId },
     // Both contracts take the same `{ idempotencyKey }` body.
@@ -77,13 +74,6 @@ function postToBilling<C extends typeof CONSUME | typeof REFUND>(
 function authHeader(): string {
   return getServiceAuthHeader({ serviceName: 'message', orgId: SYSTEM_ORG_ID, role: 'member' });
 }
-
-/**
- * How many times a consume whose outcome is UNKNOWN is sent before giving up.
- * Safe to repeat only because every attempt carries the same idempotency key:
- * billing answers a repeated key with its original outcome and spends nothing.
- */
-const CONSUME_ATTEMPTS = 3;
 
 /** What one consume attempt established. `unknown` = billing may have committed. */
 type ConsumeOutcome = 'consumed' | 'none' | 'unknown';
@@ -128,20 +118,20 @@ async function consumeOnce(orgId: string, key: string): Promise<ConsumeOutcome> 
  * AN UNKNOWN OUTCOME IS NOT "NOT CONSUMED". A timeout or an unreadable reply
  * can follow a spend billing committed, and treating it as "none" spent the
  * incident on no case with no refund. So an unknown outcome is re-sent with the
- * SAME key (bounded by {@link CONSUME_ATTEMPTS}) — billing replays the original
+ * SAME key (bounded by `config.support.incidentConsumeAttempts`) — billing replays the original
  * outcome — and if it is still unknown, refunded under that key, which billing
  * no-ops when the key never spent anything.
  *
  * Never throws: the caller is mid-send.
  */
 export async function consumeSupportIncident(orgId: string, key: string): Promise<boolean> {
-  for (let attempt = 1; attempt <= CONSUME_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= config.support.incidentConsumeAttempts; attempt += 1) {
     const outcome = await consumeOnce(orgId, key);
     if (outcome === 'consumed') return true;
     if (outcome === 'none') return false;
   }
   logger.warn('Incident consume outcome unknown after retries — refunding under the same key', {
-    orgId, attempts: CONSUME_ATTEMPTS,
+    orgId, attempts: config.support.incidentConsumeAttempts,
   });
   await refundSupportIncident(orgId, key);
   return false;

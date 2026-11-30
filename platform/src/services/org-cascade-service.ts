@@ -62,21 +62,6 @@ import { withMongoTransaction } from '../utils/mongo-tx.js';
 
 const logger = createLogger('org-cascade');
 
-/**
- * How many audit events the purge archives per `bulkWrite`. Bounds peak memory
- * so a tenant at the retention ceiling can't OOM the pod mid-purge — which,
- * because the archive is fail-closed, would make the next sweep retry the same
- * org and fail identically, stalling the purge forever.
- */
-const AUDIT_ARCHIVE_BATCH_SIZE = 1000;
-
-/**
- * Max audit events an {@link exportOrg} artifact carries. Unlike the archive,
- * the export materializes into a single JSON object, so it takes a hard cap and
- * reports truncation instead of streaming. Newest-first, so a truncated export
- * keeps the most recent (most forensically useful) window.
- */
-const AUDIT_EXPORT_CAP = 50_000;
 
 // ---------------------------------------------------------------------------
 // Cascade
@@ -266,11 +251,11 @@ async function archiveAndDeleteAuditEvents(
     };
 
     const cursor = AuditEvent.find({ $or: [{ orgId }, { affectedOrgId: orgId }] })
-      .lean().cursor({ batchSize: AUDIT_ARCHIVE_BATCH_SIZE });
+      .lean().cursor({ batchSize: config.organization.purgeAuditArchiveBatchSize });
     try {
       for await (const leanDoc of cursor) {
         batch.push({ ...leanDoc });
-        if (batch.length >= AUDIT_ARCHIVE_BATCH_SIZE) await flush();
+        if (batch.length >= config.organization.purgeAuditArchiveBatchSize) await flush();
       }
       await flush();
     } finally {
@@ -701,11 +686,11 @@ export async function exportOrg(
       $or: [{ orgId }, { affectedOrgId: orgId }],
     })
       .sort({ createdAt: -1, _id: -1 })
-      .limit(AUDIT_EXPORT_CAP)
+      .limit(config.organization.exportAuditCap)
       .lean();
-    if (result.mongo.auditEvents.length === AUDIT_EXPORT_CAP) {
-      result.truncated = { auditEvents: { cap: AUDIT_EXPORT_CAP } };
-      logger.warn('AuditEvent export hit its cap — artifact is partial', { orgId, cap: AUDIT_EXPORT_CAP });
+    if (result.mongo.auditEvents.length === config.organization.exportAuditCap) {
+      result.truncated = { auditEvents: { cap: config.organization.exportAuditCap } };
+      logger.warn('AuditEvent export hit its cap — artifact is partial', { orgId, cap: config.organization.exportAuditCap });
     }
   } catch (err) {
     recordFailure('mongo', 'auditEvents', err);

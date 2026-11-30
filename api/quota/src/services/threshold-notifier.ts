@@ -27,7 +27,7 @@
  * found claimed) this period short-circuits before any read, so an org pinned
  * at its cap — every refusal reports "100%" — costs one settings read and one
  * duplicate-key insert per pod per period, not per refusal. The notice settings
- * are memoized for {@link SETTINGS_TTL_MS}.
+ * are memoized for `tunables.noticeSettingsCacheTtlMs`.
  */
 
 import {
@@ -49,14 +49,9 @@ import {
   serviceEndpoint,
 } from '@pipeline-builder/api-core';
 import type { QuotaType } from '@pipeline-builder/api-core';
+import { tunables } from '../config/tunables.js';
 import { config } from '../config.js';
 import { QUOTA_NOTICE_THRESHOLDS, QuotaNotice, QuotaNoticeSettings, type QuotaNoticeThreshold } from '../models/quota-notice.js';
-
-/** How long a read of an account's notice settings is reused (an opt-out applies within it). */
-const SETTINGS_TTL_MS = 60_000;
-
-/** Bound on each per-pod memo below. */
-const MEMO_MAX_ENTRIES = 10_000;
 
 /** `root|type|period|threshold` of every notice this pod knows is claimed. */
 const claimedNotices = new Set<string>();
@@ -69,7 +64,7 @@ function noticeKey(input: ThresholdInput, threshold: QuotaNoticeThreshold): stri
 }
 
 function rememberClaimed(key: string): void {
-  if (claimedNotices.size >= MEMO_MAX_ENTRIES) {
+  if (claimedNotices.size >= tunables.cacheMaxEntries) {
     const oldest = claimedNotices.values().next();
     if (!oldest.done) claimedNotices.delete(oldest.value);
   }
@@ -80,11 +75,11 @@ async function noticeSettings(rootOrgId: string): Promise<{ enabled?: boolean; w
   const hit = settingsMemo.get(rootOrgId);
   if (hit && hit.expires > Date.now()) return hit.value;
   const value = await QuotaNoticeSettings.findOne({ orgId: rootOrgId }).lean();
-  if (settingsMemo.size >= MEMO_MAX_ENTRIES) {
+  if (settingsMemo.size >= tunables.cacheMaxEntries) {
     const oldest = settingsMemo.keys().next();
     if (!oldest.done) settingsMemo.delete(oldest.value);
   }
-  settingsMemo.set(rootOrgId, { value: value ?? null, expires: Date.now() + SETTINGS_TTL_MS });
+  settingsMemo.set(rootOrgId, { value: value ?? null, expires: Date.now() + tunables.noticeSettingsCacheTtlMs });
   return value ?? null;
 }
 
@@ -100,6 +95,15 @@ export function forgetClaimedNotices(rootOrgId: string, quotaType: QuotaType, ab
   for (const key of claimedNotices) {
     if (key.startsWith(prefix) && Number(key.slice(key.lastIndexOf('|') + 1)) > aboveThreshold) claimedNotices.delete(key);
   }
+}
+
+/**
+ * Forget this pod's memoized notice settings for one account. The settings PUT
+ * calls it, so an opt-out or a new webhook takes effect at once on the pod that
+ * saved it (other pods converge within the memo's TTL).
+ */
+export function forgetNoticeSettings(rootOrgId: string): void {
+  settingsMemo.delete(rootOrgId);
 }
 
 /** Drop the per-pod memos (tests; a safe operational reset). */
@@ -274,7 +278,8 @@ export async function notifyThresholds(input: ThresholdInput): Promise<void> {
 
 let platformClient: ReturnType<typeof createSafeClient> | null = null;
 function platform(): ReturnType<typeof createSafeClient> {
-  platformClient ??= createSafeClient({ ...serviceEndpoint('platform'), timeout: 5000 });
+  // No pinned timeout: the shared `HTTP_CLIENT_TIMEOUT_MS` default applies.
+  platformClient ??= createSafeClient(serviceEndpoint('platform'));
   return platformClient;
 }
 

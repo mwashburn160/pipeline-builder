@@ -20,7 +20,7 @@
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { mockAuthGuard, pageToast } from './helpers/pageMocks';
 import {
   PASSKEY_ENROLMENT_HREF,
@@ -28,7 +28,6 @@ import {
   SECURITY_TAB_IDS,
   SESSIONS_HREF,
   ACCESS_KEYS_HREF,
-  SERVICE_ACCOUNTS_HREF,
 } from '../src/lib/security-links';
 import { NAV_SECTIONS } from '../src/lib/nav';
 
@@ -58,10 +57,13 @@ const changePassword = jest.fn<AnyFn>();
 // it SETTLES within each test rather than throwing on a missing method and
 // landing its error state after the test body has finished.
 const listSessions = jest.fn<AnyFn>();
+let mockAccessToken: string | null = null;
+let tokenListener: ((t: string | null) => void) | null = null;
 jest.mock('@/lib/api', () => ({
   __esModule: true,
   default: {
-    getAccessToken: () => null,
+    getAccessToken: () => mockAccessToken,
+    onAccessTokenChange: (cb: (t: string | null) => void) => { tokenListener = cb; return () => { tokenListener = null; }; },
     generateNewToken: (...a: unknown[]) => generateNewToken(...a),
     listTokenHistory: (...a: unknown[]) => listTokenHistory(...a),
     getOwnPasswordPolicy: (...a: unknown[]) => getOwnPasswordPolicy(...a),
@@ -90,6 +92,8 @@ const postureSettled = () => screen.findByTestId('posture-sessions');
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockAccessToken = null;
+  tokenListener = null;
   mockEnrolmentPending = false;
   query = {};
   window.location.hash = '';
@@ -272,9 +276,25 @@ describe('Security — one page, four answers', () => {
   });
 });
 
+describe('this session\'s access token', () => {
+  const jwt = (sub: string) => `${btoa(JSON.stringify({ alg: 'HS256' }))}.${btoa(JSON.stringify({ sub, exp: Math.floor(Date.now() / 1000) + 900 }))}.sig`;
+
+  it('follows a silent refresh: the token shown (and copied) is the current one, not the one at mount', async () => {
+    mockAccessToken = jwt('first');
+    query = { tab: 'sessions' };
+    render(<SecurityPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Raw' }));
+    expect(screen.getByText(mockAccessToken)).toBeInTheDocument();
+    const refreshed = jwt('second');
+    act(() => { mockAccessToken = refreshed; tokenListener?.(refreshed); });
+    expect(await screen.findByText(refreshed)).toBeInTheDocument();
+    await postureSettled();
+  });
+});
+
 describe('enrolment deep links land', () => {
   it('every named link points at a tab the page actually renders', () => {
-    for (const href of [PASSKEY_ENROLMENT_HREF, SESSIONS_HREF, ACCESS_KEYS_HREF, SERVICE_ACCOUNTS_HREF]) {
+    for (const href of [PASSKEY_ENROLMENT_HREF, SESSIONS_HREF, ACCESS_KEYS_HREF]) {
       const tab = new URL(href, 'https://x').searchParams.get('tab');
       expect(SECURITY_TAB_IDS).toContain(tab);
     }

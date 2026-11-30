@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Server } from 'http';
-import { assertJwtIssuerAudienceConfigured, buildRouteTable, createLogger, errorMessage, flushQuotaIncrements, installCrashHandlers, nextBackoffMs, resolveRedisConnection, retryForever, summarizeRouteTable, sleep } from '@pipeline-builder/api-core';
+import { assertEnvValid, assertJwtIssuerAudienceConfigured, buildRouteTable, createLogger, errorMessage, flushQuotaIncrements, installCrashHandlers, nextBackoffMs, resolveRedisConnection, retryForever, summarizeRouteTable, sleep } from '@pipeline-builder/api-core';
 import { Config } from '@pipeline-builder/pipeline-core';
 import { getConnection, closeConnection } from '@pipeline-builder/pipeline-data';
 import type { Express } from 'express';
@@ -18,8 +18,8 @@ const logger = createLogger('server');
 // once connected, re-checks at a steady interval so a later outage flips the
 // service NotReady (draining traffic) and a recovery flips it back — without
 // ever exiting / restarting the process.
-const READY_RETRY_BASE_MS = 1000;
-const READY_RETRY_MAX_MS = 10000;
+const READY_RETRY_BASE_MS = apiServerConfig.readiness.retryBaseMs;
+const READY_RETRY_MAX_MS = Math.max(READY_RETRY_BASE_MS, apiServerConfig.readiness.retryMaxMs);
 const READY_MONITOR_INTERVAL_MS = apiServerConfig.readiness.monitorIntervalMs;
 
 /**
@@ -105,7 +105,7 @@ export interface StartServerOptions {
   port?: number;
   /** SSE manager for graceful shutdown */
   sseManager?: SSEManager;
-  /** Shutdown timeout in milliseconds (default: 15000) */
+  /** Shutdown timeout in milliseconds (default: `SHUTDOWN_TIMEOUT_MS`, 15000) */
   shutdownTimeoutMs?: number;
   /** Callback after server starts */
   onStart?: (port: number) => void;
@@ -165,7 +165,7 @@ export async function startServer(
   const {
     name = 'Microservice',
     sseManager,
-    shutdownTimeoutMs = 15000,
+    shutdownTimeoutMs = apiServerConfig.server.shutdownTimeoutMs,
     onStart,
     onShutdown,
     onBeforeStart,
@@ -176,6 +176,11 @@ export async function startServer(
 
   // Validate auth configuration at server startup (not during CDK synthesis)
   Config.validateAuth();
+  // Refuse to start on an environment variable a reader could not honour as
+  // written (malformed, out of range, not an allowed value). The readers fall
+  // back and record the problem; every config module has been evaluated by the
+  // time the service calls startServer, so this sees the whole set.
+  assertEnvValid();
   // Fail fast if this service has no internal signing key of its own, or no
   // public bundle to verify its peers with. Without them it would mint
   // tokens on an EPHEMERAL in-process key that no peer accepts, and reject every
@@ -206,11 +211,19 @@ export async function startServer(
   // the process never opens its port, so /health (liveness), /ready and the
   // readiness guard can't answer and the orchestrator only sees a dead pod.
   // Opening the port first makes "dependency down" an observable state.
-  const server = app.listen(port, () => {
-    logger.info(`${name} listening on port: ${port}`);
-    logger.info(`Platform URL: ${serverConfig.platformUrl}`);
-    onStart?.(port);
+  // Wait for 'listening' OR 'error': a port already in use is an 'error' EVENT,
+  // not a callback argument, so without the listener it became an uncaught
+  // exception instead of the rejection runServer reports and exits 1 on.
+  const server = app.listen(port);
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: Error) => { server.off('listening', onListening); reject(error); };
+    const onListening = () => { server.off('error', onError); resolve(); };
+    server.once('error', onError);
+    server.once('listening', onListening);
   });
+  logger.info(`${name} listening on port: ${port}`);
+  logger.info(`Platform URL: ${serverConfig.platformUrl}`);
+  onStart?.(port);
 
   // The shared shutdown routine (graceful-shutdown.ts): re-entry guard,
   // NotReady first, unref'd force-exit timer, then onShutdown + SSE close,

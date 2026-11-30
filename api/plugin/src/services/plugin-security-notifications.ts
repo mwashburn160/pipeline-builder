@@ -75,21 +75,23 @@ import { pipelinesOnVersion, runWithTenantContext, schema, type PipelineOnVersio
 import { and, eq, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { config } from '../config.js';
 import { EcosystemError } from './ecosystem/context.js';
 import { elevated } from './ecosystem/store.js';
 import { frontendBaseUrl } from './ecosystem/submission-config.js';
 import { enqueueEcosystemNotification, type EnqueueOptions, type EnqueueOutcome } from './ecosystem-notifications.js';
+import { DAY_MS } from '../helpers/time.js';
 
 const logger = createLogger('plugin-security-notifications');
 
 /** How long an external-address confirmation link stays valid. */
-export const CONFIRM_TTL_MS = 24 * 60 * 60 * 1000;
+export const CONFIRM_TTL_MS = DAY_MS;
 /** At most this many chosen recipients (the relay's `org_members` cap). */
 export const MAX_TARGET_USERS = 100;
 /** How long a notified (version, CVE) pair is remembered for N31 dedupe. */
-export const N31_DEDUPE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+export const N31_DEDUPE_TTL_MS = 180 * DAY_MS;
 /** How long a (pipeline, version) block is remembered for N32 dedupe. */
-export const N32_DEDUPE_TTL_MS = 24 * 60 * 60 * 1000;
+export const N32_DEDUPE_TTL_MS = DAY_MS;
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -162,6 +164,13 @@ function fromRow(orgId: string, row: PluginSecurityNotificationPref | null | und
 
 const T = () => schema.pluginSecurityNotificationPref;
 
+/** Column-value equality for the partial write: dates by instant, arrays by element. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
+  return a === b;
+}
+
 /** Data access (elevated, like the rest of the plugin ecosystem store: every call names its org). */
 export const prefsStore = {
   async get(orgId: string): Promise<SecurityPrefs> {
@@ -200,13 +209,23 @@ export const prefsStore = {
       .returning({ orgId: T().orgId })) as Array<{ orgId: string }>;
     return rows.length > 0;
   },
-  async put(prefs: SecurityPrefs): Promise<void> {
+  /**
+   * Write `prefs`. An existing row gets ONLY the columns that differ from
+   * `before` (the row this save started from): the save awaits DNS and
+   * encryption between its read and this write, and writing back the whole row
+   * it read would revert a confirmation (or anything else) that landed in
+   * between. A new row is inserted whole.
+   */
+  async put(prefs: SecurityPrefs, before: SecurityPrefs): Promise<void> {
     const { orgId, updatedAt: _ignored, ...values } = prefs;
+    const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => (
+      k === 'updatedBy' || !sameValue(v, (before as unknown as Record<string, unknown>)[k])
+    )));
     const now = new Date();
     await elevated(async (tx) => {
       const existing = await tx.select({ orgId: T().orgId }).from(T()).where(eq(T().orgId, orgId)) as Array<{ orgId: string }>;
       if (existing.length > 0) {
-        await tx.update(T()).set({ ...values, updatedAt: now }).where(eq(T().orgId, orgId));
+        await tx.update(T()).set({ ...changed, updatedAt: now }).where(eq(T().orgId, orgId));
       } else {
         await tx.insert(T()).values({ orgId, ...values, updatedAt: now });
       }
@@ -433,7 +452,7 @@ export async function putSecurityPrefs(orgId: string, userId: string, body: unkn
     next.externalVerifyExpiresAt = new Date(Date.now() + CONFIRM_TTL_MS);
   }
 
-  await prefsStore.put(next);
+  await prefsStore.put(next, before);
   if (confirmTo !== null && token !== null) await sendConfirmation(confirmTo, token);
 
   const changed = (Object.keys(PrefsUpdateSchema.shape) as Array<keyof PrefsUpdate>).filter((k) => k !== 'resendConfirmation' && update[k] !== undefined);
@@ -565,7 +584,7 @@ export interface SecurityWebhookPayload {
 /** Sends one webhook; swappable in tests (the live one is SSRF-safe and signed). */
 export type SecurityWebhookSender = (url: string, secret: string | undefined, payload: SecurityWebhookPayload) => Promise<{ ok: boolean; code?: number; error?: string }>;
 
-const liveWebhook = createWebhookChannel({ name: 'plugin-security-webhook', timeoutMs: 10_000 });
+const liveWebhook = createWebhookChannel({ name: 'plugin-security-webhook', timeoutMs: config.ecosystem.securityWebhookTimeoutMs });
 const liveWebhookSender: SecurityWebhookSender = (url, secret, payload) => liveWebhook.deliver({
   recipientOrgId: payload.orgId,
   subject: payload.subject,
@@ -762,12 +781,19 @@ const n31Member = (f: PluginScanFinding): string => `${f.id}|${f.packageName}${f
  * org's `notifyRescan` and `digestMode` apply. Returns the orgs notified; never throws.
  */
 export async function notifyRescanFindings(n: RescanFindingsNotice): Promise<number> {
+  const dedupeKey = `plugin-security:n31:${n.versionKey}`;
+  // What this call claimed, given back when any org's notice was not taken —
+  // the claim is per version, so keeping it would lose that org's notice for
+  // the whole dedupe window (a duplicate to the orgs that did get it is the
+  // lesser failure).
+  let claimed: string[] = [];
   try {
     const keys = n.findings.map(n31Member);
     if (keys.length === 0 || n.orgs.length === 0) return 0;
     let fresh: string[];
     try {
-      fresh = await dedupe.claimNew(`plugin-security:n31:${n.versionKey}`, keys, N31_DEDUPE_TTL_MS);
+      fresh = await dedupe.claimNew(dedupeKey, keys, N31_DEDUPE_TTL_MS);
+      claimed = fresh;
     } catch (err) {
       logger.warn('N31 dedupe store unavailable; notifying anyway', { versionKey: n.versionKey, error: errorMessage(err) });
       fresh = keys;
@@ -789,6 +815,7 @@ export async function notifyRescanFindings(n: RescanFindingsNotice): Promise<num
       + (fixable.length ? '\n\nRebuilding on the fixed package versions clears the flag at the next rescan.' : '');
     const prefsByOrg = await prefsStore.many(n.orgs.map((o) => o.orgId));
     let notified = 0;
+    let lost = false;
     for (const target of n.orgs) {
       const prefs = prefsByOrg.get(target.orgId) ?? defaultPrefs(target.orgId);
       if (!prefs.notifyRescan) continue;
@@ -802,7 +829,7 @@ export async function notifyRescanFindings(n: RescanFindingsNotice): Promise<num
       const toOwners = prefs.notifyPipelineOwners && affected.length > 0;
       const orgText = `${text}${toOwners ? pipelineOwnerText(n, affected) : affectedPipelinesText(affected)}`;
       const recipients = [...await recipientsFor(prefs, target.uploaderId), ...(toOwners ? await pipelineOwnerRecipients(prefs) : [])];
-      await sendRelay('N31', recipients, { subject, text: orgText }, opts);
+      const relayed = await sendRelay('N31', recipients, { subject, text: orgText }, opts);
       await sendWebhook(prefs, {
         event: 'N31',
         type: 'plugin.rescan.findings',
@@ -820,11 +847,14 @@ export async function notifyRescanFindings(n: RescanFindingsNotice): Promise<num
         ...(n.suggestedVersion ? { suggestedVersion: n.suggestedVersion } : {}),
         occurredAt: new Date().toISOString(),
       });
-      notified++;
+      if (relayed === 'failed') lost = true;
+      else notified++;
     }
+    if (lost) await releaseNotices(dedupeKey, claimed);
     incCounter('plugin_security_notifications_total', { event: 'N31' }, notified);
     return notified;
   } catch (err) {
+    await releaseNotices(dedupeKey, claimed);
     incCounter('plugin_security_notification_failed_total', { event: 'N31' });
     logger.warn('Rescan-findings notice failed', { versionKey: n.versionKey, error: errorMessage(err) });
     return 0;
@@ -917,12 +947,16 @@ export interface PipelineVulnerableNotice {
  * `notifyPipelineOwners`; the store fails OPEN. Never throws.
  */
 export async function notifyPipelineVulnerable(n: PipelineVulnerableNotice): Promise<void> {
+  const dedupeKey = `plugin-security:n32:${n.pipelineId}:${n.plugin}@${n.version}`;
+  // Given back when the notice was not taken, so the next lookup sends it.
+  let claimed: string[] = [];
   try {
     const prefs = await prefsStore.get(n.orgId);
     if (!prefs.notifyPipelineOwners) return;
     let fresh: string[];
     try {
-      fresh = await dedupe.claimNew(`plugin-security:n32:${n.pipelineId}:${n.plugin}@${n.version}`, [n.severity], N32_DEDUPE_TTL_MS);
+      fresh = await dedupe.claimNew(dedupeKey, [n.severity], N32_DEDUPE_TTL_MS);
+      claimed = fresh;
     } catch (err) {
       logger.warn('N32 dedupe store unavailable; notifying anyway', { pipelineId: n.pipelineId, error: errorMessage(err) });
       fresh = [n.severity];
@@ -940,7 +974,7 @@ export async function notifyPipelineVulnerable(n: PipelineVulnerableNotice): Pro
       + 'The pipeline is not stopped — vulnerability findings never block a pipeline — so this is the signal to act on.\n\n'
       + n.warnings.map((w) => `  • [${w.severity}] ${w.message}`).join('\n')
       + (n.suggestedVersion ? `\n\nUpgrade the step to ${n.plugin}@${n.suggestedVersion}.` : '\n\nUpgrade the step to a fixed version once one is published, or record a time-boxed risk acceptance on the pipeline\'s security page.');
-    await sendRelay('N32', await pipelineOwnerRecipients(prefs), { subject, text }, { immediate: true });
+    const relayed = await sendRelay('N32', await pipelineOwnerRecipients(prefs), { subject, text }, { immediate: true });
     await sendWebhook(prefs, {
       event: 'N32',
       type: 'pipeline.plugin.vulnerable',
@@ -957,8 +991,13 @@ export async function notifyPipelineVulnerable(n: PipelineVulnerableNotice): Pro
       ...(n.suggestedVersion ? { suggestedVersion: n.suggestedVersion } : {}),
       occurredAt: new Date().toISOString(),
     });
+    if (relayed === 'failed') {
+      await releaseNotices(dedupeKey, claimed);
+      return;
+    }
     incCounter('plugin_security_notifications_total', { event: 'N32' });
   } catch (err) {
+    await releaseNotices(dedupeKey, claimed);
     incCounter('plugin_security_notification_failed_total', { event: 'N32' });
     logger.warn('Pipeline-vulnerable notice failed', { orgId: n.orgId, pipelineId: n.pipelineId, error: errorMessage(err) });
   }

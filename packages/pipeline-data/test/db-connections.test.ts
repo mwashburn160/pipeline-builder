@@ -164,6 +164,12 @@ describe('read replica', () => {
     expect(pools).toHaveLength(1);
   });
 
+  it('refuses an empty DB_PASSWORD in production, like the primary (no silent empty-password login)', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DB_READ_HOST = 'pgbouncer';
+    expect(() => read.getReadPool()).toThrow(/DB_PASSWORD is required in production/);
+  });
+
   it('DB_READ_DATABASE / DB_READ_PORT / DB_READ_MAX_POOL_SIZE override the defaults', () => {
     Object.assign(process.env, { DB_READ_HOST: 'h', DB_READ_DATABASE: 'replica_db', DB_READ_PORT: '7000', DB_READ_MAX_POOL_SIZE: '3' });
     expect((read.getReadPool() as unknown as FakePool).config).toMatchObject({ database: 'replica_db', port: 7000, max: 3 });

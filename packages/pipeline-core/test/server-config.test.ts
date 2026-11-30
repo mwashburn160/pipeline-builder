@@ -48,6 +48,25 @@ describe('loadServerConfig', () => {
     expect(config.cors.origin).toEqual(['https://a.com', 'https://b.com', 'https://c.com']);
   });
 
+  it('drops trailing slashes and empty entries from CORS_ORIGIN', () => {
+    process.env.CORS_ORIGIN = 'https://a.com/, ,https://b.com,';
+
+    expect(loadServerConfig().cors.origin).toEqual(['https://a.com', 'https://b.com']);
+  });
+
+  it('falls back to PLATFORM_BASE_URL without its trailing slash (browsers never send one)', () => {
+    delete process.env.CORS_ORIGIN;
+    process.env.PLATFORM_BASE_URL = 'https://app.example.com/';
+
+    expect(loadServerConfig().cors.origin).toEqual(['https://app.example.com']);
+  });
+
+  it('rejects a CORS_ORIGIN that lists no origin at all', () => {
+    process.env.CORS_ORIGIN = ' , ';
+
+    expect(() => loadServerConfig()).toThrow(/CORS_ORIGIN must list at least one origin/);
+  });
+
   it('disables credentials when CORS_CREDENTIALS=false', () => {
     process.env.CORS_CREDENTIALS = 'false';
 

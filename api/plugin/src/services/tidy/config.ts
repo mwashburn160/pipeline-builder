@@ -8,7 +8,7 @@
  *
  * | Variable | Default | Meaning |
  * |---|---|---|
- * | `PLUGIN_AUTO_TIDY_ENABLED` | `true` | Run the daily tidy job. Only `false` (in any case) turns it off; the preview answers either way. |
+ * | `PLUGIN_AUTO_TIDY_ENABLED` | `true` | Run the daily tidy job. A boolean (`false`/`0`/`no`/`off` turn it off; anything unrecognised refuses the boot); the preview answers either way. |
  *
  * The timeline, counted from the day a version goes stale (N = the latest of
  * created / last used / kept + the org's `staleAfterDays`): warned at N-7 in the
@@ -19,7 +19,6 @@
 
 import { config } from '../../config.js';
 
-export const DAY_MS = 86_400_000;
 /** Days before N the owner is warned (and the least time between warning and deactivation). */
 export const TIDY_WARN_DAYS = 7;
 /** Days a tidy-deactivated version waits, still unused, before it is retired. */
@@ -37,8 +36,7 @@ export const TIDY_USE_THROTTLE_MS = 60 * 60_000;
 
 /**
  * Whether the operator lets the daily job run (`PLUGIN_AUTO_TIDY_ENABLED`):
- * on unless the value is `false` in any case — the same parsing as
- * `PLUGIN_REMEDIATION_ENABLED`.
+ * a boolean, default on — the same envBool parse as `PLUGIN_REMEDIATION_ENABLED`.
  */
 export function tidyOperatorEnabled(): boolean {
   return config.operator.autoTidyEnabled;

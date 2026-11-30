@@ -50,6 +50,7 @@ import {
   APP_NAME,
   APP_DESCRIPTION,
   APP_VERSION,
+  cliEnv,
   ENV_VARS,
   isDebugMode,
   generateExecutionId,
@@ -125,7 +126,7 @@ function checkEnvironment({ signInRelevant = true }: { signInRelevant?: boolean 
   // Not signed in AT ALL: neither an explicit token nor a stored browser
   // sign-in. Either alone is enough, so the warning only fires when both are
   // missing — otherwise `auth login` users would be nagged on every command.
-  if (signInRelevant && !process.env[ENV_VARS.PLATFORM_TOKEN] && !loadSession(getApiConfig().api.baseUrl)) {
+  if (signInRelevant && !cliEnv('PLATFORM_TOKEN') && !loadSession(getApiConfig().api.baseUrl)) {
     warnings.push('Not signed in (no PLATFORM_TOKEN, no stored session)');
     warnings.push('Run "pipeline-manager auth login" — API operations will fail until you do');
   }
@@ -164,10 +165,10 @@ function displayStartupInfo(options: CliOptions): void {
       arch: process.arch,
       cwd: process.cwd(),
       env: {
-        debug: process.env.DEBUG,
+        debug: cliEnv('DEBUG'),
         // Keyed `credential`, not `token`: the log redactor masks token-named keys.
-        credential: process.env[ENV_VARS.PLATFORM_TOKEN] ? 'PLATFORM_TOKEN set' : 'PLATFORM_TOKEN not set',
-        url: process.env[ENV_VARS.PLATFORM_BASE_URL] || 'default',
+        credential: cliEnv('PLATFORM_TOKEN') ? 'PLATFORM_TOKEN set' : 'PLATFORM_TOKEN not set',
+        url: cliEnv('PLATFORM_BASE_URL') ?? 'default',
       },
     });
   } else {
@@ -405,7 +406,7 @@ function registerCommands(): void {
   // promise before the action, so this completes first. Best-effort: a network
   // blip leaves the session as it was and the command reports what it finds.
   program.hook('preAction', async () => {
-    if (process.env.PLATFORM_TOKEN) return;
+    if (cliEnv('PLATFORM_TOKEN')) return;
     let baseUrl: string;
     try { baseUrl = getApiConfig().api.baseUrl; } catch { return; }
     const stored = loadSession(baseUrl);
@@ -660,7 +661,7 @@ const isMainModule = invokedScript !== undefined
 if (isMainModule) {
   // Parse CLI options from environment or command line
   const options: CliOptions = {
-    debug: process.env.DEBUG === 'true',
+    debug: cliEnv('DEBUG') === 'true',
     // `--token` prints a bare token for `$(…)` capture, so the banner and the
     // startup chrome must not reach stdout either. Scanned from argv like
     // `--quiet` is, because this runs BEFORE Commander parses. The runner's

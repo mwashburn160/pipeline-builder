@@ -25,7 +25,7 @@ import { runSignupPromotions } from './signup-promotions.js';
 import { claimStripeEventOrder, findSubscriptionByStripeId, mapStripeStatus, type StripeEventMeta } from './stripe-helpers.js';
 import { stripeSubscriptionPeriod } from './stripe-period.js';
 import { setMetadataKey } from './subscription-metadata.js';
-import { MANAGEABLE_SUBSCRIPTION_STATUSES } from './subscription-status.js';
+import { MANAGEABLE_SUBSCRIPTION_STATUSES, isEntitledStatus, isManageableStatus } from './subscription-status.js';
 import { config } from '../config.js';
 import { Plan, type PlanDocument } from '../models/plan.js';
 import { Subscription, type SubscriptionDocument, type BillingInterval } from '../models/subscription.js';
@@ -195,7 +195,7 @@ export async function handleSubscriptionCreated(stripeSubscription: Stripe.Subsc
   // Grant the paid tier only for an entitlement-worthy status (Checkout lands
   // `active`; a card-decline would land `incomplete` and stay unprovisioned until
   // a later `.updated`→active). Mirrors the in-app create's gating.
-  if (status === 'active' || status === 'trialing') {
+  if (isEntitledStatus(status)) {
     await syncEntitlements(orgId, plan.tier, billingServiceAuth(orgId), subscription._id.toString());
     // Promotions + referral signup — the SAME helper as the in-app create path, so
     // a Checkout signup with a referral/promo code still earns its credit. Fail-soft.
@@ -348,13 +348,12 @@ export async function handleSubscriptionUpdated(payload: Stripe.Subscription, ev
   // (e.g. dunning exhausted → `unpaid`→canceled, or a `.updated`→canceled whose
   // trailing `.deleted` never arrives) must downgrade — otherwise the org keeps
   // its paid tier/seats forever (no lifecycle cron catches a `canceled` row).
-  const MANAGEABLE = MANAGEABLE_SUBSCRIPTION_STATUSES as readonly string[];
-  const becameUnentitled = MANAGEABLE.includes(previousStatus) && !MANAGEABLE.includes(newStatus);
+  const becameUnentitled = isManageableStatus(previousStatus) && !isManageableStatus(newStatus);
   // The reverse crossing: a sub created `incomplete` (card decline / 3DS / in-app
   // create with no card) whose first payment settles moves to active/trialing via
   // THIS event. The create paths deliberately withheld the tier + signup credit
   // until then, so grant them here — otherwise the paying org stays on developer.
-  const becameEntitled = !MANAGEABLE.includes(previousStatus) && (newStatus === 'active' || newStatus === 'trialing');
+  const becameEntitled = !isManageableStatus(previousStatus) && isEntitledStatus(newStatus);
 
   let dirty = false;
   if (newStatus !== subscription.status) {
@@ -399,7 +398,7 @@ export async function handleSubscriptionUpdated(payload: Stripe.Subscription, ev
   // resets these, but it can be skipped as older than this event's watermark;
   // a leftover firstFailedAt would then open the NEXT lapse already past the
   // grace cutoff, so the cron downgrades with no grace at all.
-  if ((newStatus === 'active' || newStatus === 'trialing')
+  if (isEntitledStatus(newStatus)
     && (subscription.firstFailedAt || (subscription.failedPaymentAttempts ?? 0) > 0)) {
     subscription.firstFailedAt = undefined;
     subscription.failedPaymentAttempts = 0;
@@ -594,7 +593,7 @@ export async function handleSubscriptionDeleted(stripeSubscription: Stripe.Subsc
   // `incomplete` row was never granted a tier. Entitlements are pushed per ORG,
   // so re-downgrading here when the `.deleted` lands late — after the org has
   // resubscribed — would strip the NEW subscription's paid tier.
-  if ((MANAGEABLE_SUBSCRIPTION_STATUSES as readonly string[]).includes(previousStatus)) {
+  if (isManageableStatus(previousStatus)) {
     await syncEntitlements(subscription.orgId, 'developer', '', subscription._id.toString());
   }
 

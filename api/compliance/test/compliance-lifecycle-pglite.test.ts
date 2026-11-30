@@ -26,7 +26,7 @@ jest.unstable_mockModule('../src/helpers/notification-channels.js', () => ({
   getNotificationChannel: () => undefined,
 }));
 
-const { complianceExemptionService, CE_LAPSED } = await import('../src/services/compliance-exemption-service.js');
+const { complianceExemptionService } = await import('../src/services/compliance-exemption-service.js');
 const { expireLapsedExemptions, warnExpiringExemptions } = await import('../src/helpers/exemption-expiry.js');
 const { checkDueSchedules } = await import('../src/helpers/scan-scheduler.js');
 const { complianceScanService } = await import('../src/services/compliance-scan-service.js');
@@ -85,7 +85,7 @@ beforeEach(async () => {
 describe('exemption review and lapse', () => {
   it('refuses to approve a pending request whose expiry already passed', async () => {
     const { id } = await seedExemption({ expiresAt: new Date(Date.now() - DAY) });
-    await expect(asOrg(() => complianceExemptionService.review(id, ORG, REVIEWER, 'approved'))).rejects.toThrow(CE_LAPSED);
+    await expect(asOrg(() => complianceExemptionService.review(id, ORG, REVIEWER, 'approved'))).rejects.toThrow('CE_LAPSED');
     expect((await exemptionRow(id)).status).toBe('pending');
   });
 

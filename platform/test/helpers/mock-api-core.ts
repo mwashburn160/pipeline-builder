@@ -19,6 +19,7 @@ import { jest } from '@jest/globals';
 // the api-core module mock, and these modules have only type-imports so loading
 // them pulls in no config/secrets). Re-exporting the real values instead of
 // hand-copying them makes drift STRUCTURALLY impossible.
+import { clientVersionGate, clientVersionOf } from '@pipeline-builder/api-core/lib/middleware/client-version.js';
 import { ALL_FEATURE_FLAGS, TIER_FEATURES } from '@pipeline-builder/api-core/lib/types/feature-flags.js';
 import {
   ALL_PERMISSIONS,
@@ -32,7 +33,6 @@ import {
   resolveUserPermissions,
 } from '@pipeline-builder/api-core/lib/types/permissions.js';
 import { REMOTE_AUDIT_ACTIONS } from '@pipeline-builder/api-core/lib/types/remote-audit-actions.js';
-import { clientVersionGate, clientVersionOf } from '@pipeline-builder/api-core/lib/middleware/client-version.js';
 import { scrubAwsIdentifiers } from '@pipeline-builder/api-core/lib/utils/aws-scrub.js';
 import {
   MockNotFoundError,

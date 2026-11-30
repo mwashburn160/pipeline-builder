@@ -32,6 +32,7 @@
  */
 
 import { createEnvRedisClient } from './env-redis.js';
+import { apiCoreConfig } from '../config.js';
 import { createLogger } from '../utils/logger.js';
 import { emitCounter } from '../utils/metric-emitter.js';
 import { errorMessage } from '../utils/response.js';
@@ -126,17 +127,18 @@ export interface RedisStreamClient {
  * Approximate per-topic stream cap. `MAXLEN ~` trims the OLDEST entries
  * whether or not every group has read them, so the cap must comfortably exceed
  * the backlog a slow or down consumer can accumulate; 10k was easily overrun
- * by a consumer outage. Override per bus with `maxLen`.
+ * by a consumer outage. Override per bus with `maxLen`, fleet-wide with
+ * `EVENT_BUS_STREAM_MAXLEN`.
  */
-const DEFAULT_MAXLEN = 100_000;
+const DEFAULT_MAXLEN = apiCoreConfig.eventBus.streamMaxLen;
 /** Warn when a group's unread backlog reaches this share of the cap. */
 const TRIM_LAG_WARN_RATIO = 0.8;
 /** How often (ms) a consumer checks its group's lag against the cap. */
-const LAG_CHECK_INTERVAL_MS = 60_000;
-const DEFAULT_BATCH = 16;
-const DEFAULT_BLOCK_MS = 5_000;
-const DEFAULT_MIN_IDLE_MS = 60_000;
-const DEFAULT_MAX_DELIVERIES = 10;
+const LAG_CHECK_INTERVAL_MS = apiCoreConfig.eventBus.lagCheckIntervalMs;
+const DEFAULT_BATCH = apiCoreConfig.eventBus.batchSize;
+const DEFAULT_BLOCK_MS = apiCoreConfig.eventBus.blockMs;
+const DEFAULT_MIN_IDLE_MS = apiCoreConfig.eventBus.minIdleMs;
+const DEFAULT_MAX_DELIVERIES = apiCoreConfig.eventBus.maxDeliveries;
 
 function streamKey(topic: string): string {
   return `evt:${topic}`;

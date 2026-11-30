@@ -11,12 +11,9 @@ import { stubModule } from '@pipeline-builder/api-core/testing';
 import { apiCoreMock } from './helpers/mock-api-core.js';
 
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({ createScheduler: () => ({ start: jest.fn(), stop: jest.fn() }) }));
-jest.unstable_mockModule('@pipeline-builder/pipeline-core', () => stubModule('@pipeline-builder/pipeline-core', {
-  Config: { getAny: () => ({}) },
-}));
 jest.unstable_mockModule('@pipeline-builder/pipeline-data', () => stubModule('@pipeline-builder/pipeline-data', {
   runWithTenantContext: (_c: unknown, fn: () => unknown) => fn(),
-}));;
+}));
 const dispatchImmediate = jest.fn<(...a: unknown[]) => Promise<boolean>>();
 jest.unstable_mockModule('../src/helpers/compliance-notifier.js', () => ({ dispatchImmediate }));
 const getPendingDigests = jest.fn<(orgId: string, limit: number) => Promise<Array<{ id: string; notification: unknown }>>>();
@@ -30,7 +27,9 @@ jest.unstable_mockModule('../src/services/notification-service.js', () => ({
   touchLastDigestAt,
 }));
 
-const { isDigestDue, buildDigest, flushOrg, DIGEST_PAGE_SIZE } = await import('../src/helpers/digest-scheduler.js');
+const { isDigestDue, buildDigest, flushOrg } = await import('../src/helpers/digest-scheduler.js');
+const { config } = await import('../src/config.js');
+const DIGEST_PAGE_SIZE = config.digest.pageSize;
 
 const NOW = new Date('2026-06-18T12:00:00Z');
 

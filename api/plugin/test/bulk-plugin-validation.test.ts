@@ -117,7 +117,7 @@ describe('PUT /plugins/bulk/update — strict update-data whitelist', () => {
     await handler({
       body: {
         ids: [P1, P2],
-        data: { isActive: false, category: 'test' },
+        data: { isActive: false, category: 'testing' },
       },
     }, res);
     expect(mockUpdateMany).toHaveBeenCalled();
@@ -148,6 +148,27 @@ describe('PUT /plugins/bulk/update — strict update-data whitelist', () => {
     }, res);
     expect(status).toHaveBeenCalledWith(400);
     expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
+  // The single PUT /plugins/:id validates these with the catalog field rules;
+  // bulk used to accept any 100-char category and unbounded keywords.
+  it.each([
+    ['a category outside the catalog set', { category: 'lint' }],
+    ['more keywords than the catalog allows', { keywords: Array.from({ length: 11 }, (_, i) => `k${i}`) }],
+    ['a keyword longer than the catalog allows', { keywords: ['x'.repeat(33)] }],
+    ['a whitespace-only description', { description: '   ' }],
+  ])('rejects %s with the catalog field rules (400, no write)', async (_label, data) => {
+    const { res, status } = makeRes();
+    await getUpdateHandler()({ body: { ids: [P1], data } }, res);
+    expect(status).toHaveBeenCalledWith(400);
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('trims a description before writing it, as the single update does', async () => {
+    mockUpdateMany.mockResolvedValue([{ id: P1 }]);
+    const { res } = makeRes();
+    await getUpdateHandler()({ body: { ids: [P1], data: { description: '  tidy  ' } } }, res);
+    expect(mockUpdateMany).toHaveBeenCalledWith({ id: [P1] }, expect.objectContaining({ description: 'tidy' }), 'org-1', 'u-1', expect.anything());
   });
 
   it('rejects empty ids array', async () => {
@@ -482,7 +503,7 @@ describe('PUT /plugins/bulk/update — frozen / listed versions (same rule as si
       row.id === P1 ? 'frozen' : row.id === P2 ? 'listed' : null);
     mockUpdateMany.mockResolvedValue([{ id: P3 }]);
     const { res, json } = makeRes();
-    await getUpdateHandler()({ user: admin, body: { ids: [P1, P2, P3], data: { keywords: ['x'], category: 'lint' } } }, res);
+    await getUpdateHandler()({ user: admin, body: { ids: [P1, P2, P3], data: { keywords: ['x'], category: 'quality' } } }, res);
 
     expect(mockUpdateMany).toHaveBeenCalledWith({ id: [P3] }, expect.anything(), 'org-1', 'u-1', expect.anything());
     expect(json).toHaveBeenCalledWith(expect.objectContaining({
@@ -517,7 +538,7 @@ describe('PUT /plugins/bulk/update — frozen / listed versions (same rule as si
     mockFindByIds.mockResolvedValue([{ id: P1, orgId: 'system', visibility: 'public' }]);
     mockUpdateMany.mockResolvedValue([]);
     const { res } = makeRes();
-    await getUpdateHandler()({ user: admin, body: { ids: [P1], data: { category: 'lint' } } }, res);
+    await getUpdateHandler()({ user: admin, body: { ids: [P1], data: { category: 'quality' } } }, res);
     expect(mockVersionImmutability).not.toHaveBeenCalled();
   });
 });

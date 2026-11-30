@@ -1873,6 +1873,23 @@ describe('plugin-build-queue', () => {
       );
     });
 
+    it('the DLQ hand-off is DELAYED by the cool-down: base, then 3x per later cycle', async () => {
+      const sse = makeSseManager();
+      const quota = makeQuotaService();
+      queueModule.startWorker(sse, quota);
+      const failed = getTierFailedHandler();
+
+      // First exhaustion of the main queue (2 attempts): wait the base 5 min.
+      await failed(makeJob(makeJobData(), { attemptsMade: 2 }), new Error('Docker build failed'));
+      await flush();
+      expect(mockQueueAdd).toHaveBeenLastCalledWith(expect.any(String), expect.any(Object), expect.objectContaining({ delay: 300000 }));
+
+      // Second cycle (2 attempts already spent before this run): 15 min.
+      await failed(makeJob(makeJobData({ totalAttempts: 2 }), { attemptsMade: 2 }), new Error('Docker build failed'));
+      await flush();
+      expect(mockQueueAdd).toHaveBeenLastCalledWith(expect.any(String), expect.any(Object), expect.objectContaining({ delay: 900000 }));
+    });
+
     it('removes the tier failed entry once the DLQ hand-off lands (no second retry vehicle)', async () => {
       const sse = makeSseManager();
       const quota = makeQuotaService();
@@ -2158,8 +2175,51 @@ describe('plugin-build-queue', () => {
   // ---------------------------------------------------------------------------
   describe('replayDlqJob()', () => {
     function makeReplayableDlqJob(overrides: Record<string, any> = {}) {
-      return { ...makeDlqJob(), remove: jest.fn<() => Promise<void>>().mockResolvedValue(undefined), ...overrides };
+      return { ...makeDlqJob(), getState: jest.fn<() => Promise<string>>().mockResolvedValue('failed'), remove: jest.fn<() => Promise<void>>().mockResolvedValue(undefined), ...overrides };
     }
+
+    it.each(['waiting', 'delayed', 'active'])('refuses a DLQ job still %s (409; nothing reserved, nothing removed)', async (state) => {
+      const quota = makeQuotaService();
+      const dlqJob = makeReplayableDlqJob({ getState: jest.fn<() => Promise<string>>().mockResolvedValue(state) });
+      mockQueueGetJob.mockResolvedValue(dlqJob);
+
+      await expect(requeueModule.replayDlqJob('dlq-job-1', quota, SYSADMIN)).rejects.toMatchObject({ statusCode: 409 });
+
+      expect(mockReserveQuota).not.toHaveBeenCalled();
+      expect(mockQueueAdd).not.toHaveBeenCalled();
+      expect(dlqJob.remove).not.toHaveBeenCalled();
+    });
+
+    it('refuses a completed DLQ record that already handed its build back (the dlq-retry job is live)', async () => {
+      const quota = makeQuotaService();
+      const dlqJob = makeReplayableDlqJob({ data: makeJobData({ slotHandedOff: true }), getState: jest.fn<() => Promise<string>>().mockResolvedValue('completed') });
+      mockQueueGetJob.mockResolvedValue(dlqJob);
+
+      await expect(requeueModule.replayDlqJob('dlq-job-1', quota, SYSADMIN)).rejects.toMatchObject({ statusCode: 409 });
+      expect(mockQueueAdd).not.toHaveBeenCalled();
+    });
+
+    it('replays a completed record that GAVE UP (budget spent, never handed off)', async () => {
+      const quota = makeQuotaService();
+      const dlqJob = makeReplayableDlqJob({ getState: jest.fn<() => Promise<string>>().mockResolvedValue('completed') });
+      mockQueueGetJob.mockResolvedValue(dlqJob);
+      mockQueueAdd.mockResolvedValueOnce({ id: 'replayed-gave-up' });
+
+      await expect(requeueModule.replayDlqJob('dlq-job-1', quota, SYSADMIN)).resolves.toBe('replayed-gave-up');
+    });
+
+    it('the replayed job does not inherit slotHandedOff (its own new slot must be refunded on its terminal)', async () => {
+      const quota = makeQuotaService();
+      const dlqJob = makeReplayableDlqJob({ data: makeJobData({ slotHandedOff: true }) });
+      mockQueueGetJob.mockResolvedValue(dlqJob);
+      mockReserveQuota.mockResolvedValueOnce({ exceeded: false, quota: { type: 'plugins', limit: 100, used: 1, remaining: 99, resetAt: 'NEW' } });
+      mockQueueAdd.mockResolvedValueOnce({ id: 'replayed-2' });
+
+      await requeueModule.replayDlqJob('dlq-job-1', quota, SYSADMIN);
+
+      const [, data] = mockQueueAdd.mock.calls[0] as [string, PluginBuildJobData];
+      expect(data).not.toHaveProperty('slotHandedOff');
+    });
 
     it('releases the reserved slot period-safely and rethrows when add() throws', async () => {
       const quota = makeQuotaService();

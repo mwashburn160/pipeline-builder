@@ -6,7 +6,8 @@ import { clearPendingSignOut } from '@/lib/pending-sign-out';
 import { takeReturnPath } from '@/lib/return-to';
 import { LoadingPage } from '@/components/ui/Loading';
 import LandingPage from '@/components/landing/LandingPage';
-import { siteUrlServerSideProps, DEFAULT_SITE_URL, type WithSiteUrl } from '@/lib/site-url';
+import { DEFAULT_SITE_URL } from '@/lib/config';
+import { siteUrlServerSideProps, type WithSiteUrl } from '@/lib/site-url';
 
 /**
  * Landing page for guests; authenticated users go to their return-to path

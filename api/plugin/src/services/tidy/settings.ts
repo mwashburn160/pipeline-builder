@@ -68,5 +68,27 @@ export async function writeTidySettings(orgId: string, patch: SettingsPatch, by:
   return normalizeTidySettings(rows[0]);
 }
 
+/**
+ * Read-modify-write an org's settings under a row lock: `change` gets the
+ * settings as they are NOW and the transaction, and returns the patch. A
+ * read-then-{@link writeTidySettings} overwrote the whole never-tidy list, so
+ * two concurrent additions lost one (and could pass the list cap together).
+ */
+export async function updateTidySettingsLocked(
+  orgId: string,
+  by: string,
+  change: (current: TidySettings, tx: Parameters<Parameters<typeof elevated>[0]>[0]) => Promise<SettingsPatch> | SettingsPatch,
+): Promise<TidySettings> {
+  const org = orgId.toLowerCase();
+  return elevated(async (tx) => {
+    // A row to lock even on the first write (its column defaults ARE the defaults).
+    await tx.insert(S()).values({ orgId: org }).onConflictDoNothing({ target: S().orgId });
+    const locked = await tx.select().from(S()).where(eq(S().orgId, org)).for('update') as PluginRetentionSetting[];
+    const patch = await change(normalizeTidySettings(locked[0]), tx);
+    const rows = await tx.update(S()).set({ ...patch, updatedBy: by, updatedAt: new Date() }).where(eq(S().orgId, org)).returning() as PluginRetentionSetting[];
+    return normalizeTidySettings(rows[0]);
+  });
+}
+
 /** Whether `name` is a plugin name as stored — lowercase only (what the never-tidy route may add or clear). */
 export const isPluginName = (name: string): boolean => PLUGIN_NAME.test(name);

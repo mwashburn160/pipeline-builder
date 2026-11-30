@@ -4,10 +4,9 @@
 import { errorMessage } from '@pipeline-builder/api-core';
 import axios from 'axios';
 import { Command } from 'commander';
-import { TIMEOUTS } from '../config/cli.constants.js';
 import { assertCredentialTlsAllowed } from '../utils/auth-utils.js';
 import { printCommandHeader, refreshStoredSession, withSslOptions } from '../utils/command-utils.js';
-import { getApiConfig } from '../utils/config-loader.js';
+import { getApiConfig, httpTimeoutMs } from '../utils/config-loader.js';
 import { clearSession, isSessionUsable, loadSession } from '../utils/credential-store.js';
 import { ERROR_CODES, handleError } from '../utils/error-handler.js';
 import { printInfo, printSuccess, printWarning } from '../utils/output-utils.js';
@@ -73,7 +72,7 @@ export function logout(program: Command): void {
                 ...requestCorrelationHeaders(),
               },
               httpsAgent: platformHttpsAgent(options.verifySsl),
-              timeout: TIMEOUTS.HTTP_REQUEST,
+              timeout: httpTimeoutMs(),
             });
             outcome = 'revoked';
           } else {

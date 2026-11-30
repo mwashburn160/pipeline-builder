@@ -38,7 +38,7 @@ const PUBLISH_PLATFORM = config.build.publishPlatform;
 const logger = createLogger('base-image');
 
 /** Each registry call is bounded (publish waits on it). */
-const STEP_TIMEOUT_MS = 30_000;
+const STEP_TIMEOUT_MS = config.build.craneTimeoutMs;
 const DOCKER_PURL = 'pkg:docker/';
 /** The Dockerfile frontend image BuildKit also records as a material (`# syntax=`). */
 const FRONTEND_IMAGES = new Set(['docker/dockerfile', 'docker/dockerfile-upstream']);

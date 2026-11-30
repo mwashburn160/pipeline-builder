@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { SQSRecord } from 'aws-lambda';
+import { loadEventsConfig } from './config.js';
 import { codeBuildIdOf, readBuildCompute, readSynthFailure, type BuildPhases } from './failure-reason.js';
 import { classifySource, resolveCommitInfo } from './scm.js';
 import { MAX_ATTR, resolvePipeline } from './tags.js';
@@ -321,7 +322,7 @@ export async function parseRecord(record: SQSRecord): Promise<ParsedEvent | null
   // standard reporting (commitSha + all other fields) still forwards regardless.
   let commitTimestamp: string | undefined;
   let commitCount: number | undefined;
-  if (commitSha && process.env.DORA_ENABLED === 'true') {
+  if (commitSha && loadEventsConfig().doraEnabled) {
     const src = classifySource(revisionUrl);
     // Only a SUCCESSFUL DEPLOY advances the pipeline's "last shipped" range bound —
     // the same predicate the reporting deploy rollup uses for a succeeded deploy

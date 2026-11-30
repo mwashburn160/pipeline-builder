@@ -8,7 +8,6 @@ import {
   sendBadRequest,
   sendEntityNotFound,
   ErrorCode,
-  errorMessage,
   parsePaginationParams,
   validateBody,
   validateQuery,
@@ -22,21 +21,65 @@ import {
   COMPLIANCE_EXEMPTION_DECISIONS, COMPLIANCE_EXEMPTION_STATUSES,
 } from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { checkExemptionRules } from '../helpers/exemption-rule-check.js';
 import { uuidParam } from '../helpers/uuid-param.js';
 import {
   complianceExemptionService,
-  CE_NOT_FOUND,
-  CE_SELF_APPROVE,
-  CE_ALREADY_EXISTS,
-  CE_NOT_EXTENDABLE,
-  CE_EXPIRY_NOT_LATER,
-  CE_LAPSED,
+  exemptionRefusalOf,
+  type ExemptionRefusal,
 } from '../services/compliance-exemption-service.js';
 
 /** Exemption CRUD routes. */
+
+/**
+ * The HTTP answer to each service refusal — exhaustive over
+ * {@link ExemptionRefusal}, so a new refusal cannot reach a route as a 500.
+ * A self-approval stays a 400 carrying INSUFFICIENT_PERMISSIONS (the contract
+ * the UI and the Ask agent read), not a 403: the caller holds the permission;
+ * it is the two-person rule that refuses.
+ */
+const REFUSAL_HTTP = {
+  CE_NOT_FOUND: { status: 404, code: ErrorCode.NOT_FOUND },
+  CE_SELF_APPROVE: { status: 400, code: ErrorCode.INSUFFICIENT_PERMISSIONS },
+  CE_ALREADY_EXISTS: { status: 409, code: ErrorCode.CONFLICT },
+  CE_NOT_EXTENDABLE: { status: 409, code: ErrorCode.CONFLICT },
+  CE_EXPIRY_NOT_LATER: { status: 400, code: ErrorCode.VALIDATION_ERROR },
+  CE_LAPSED: { status: 409, code: ErrorCode.CONFLICT },
+} satisfies Record<ExemptionRefusal, { status: number; code: ErrorCode }>;
+
+/** Per-action copy for the refusals that action can meet; any other refusal rethrows. */
+const REFUSAL_COPY = {
+  request: {
+    CE_ALREADY_EXISTS: 'A pending or approved exemption already exists for this rule and entity.',
+  },
+  review: {
+    CE_NOT_FOUND: 'Exemption not found.',
+    CE_LAPSED: 'This request\'s expiry has already passed, so approving it would waive nothing. Reject it, or have the requester file a new request.',
+    CE_SELF_APPROVE: 'Cannot approve an exemption you requested. Another reviewer must approve.',
+  },
+  extend: {
+    CE_NOT_FOUND: 'Exemption not found.',
+    CE_NOT_EXTENDABLE: 'Only an approved exemption that has not lapsed and has an expiry can be extended. Request a new exemption instead.',
+    CE_EXPIRY_NOT_LATER: 'expiresAt must be in the future and later than the current expiry',
+    CE_SELF_APPROVE: 'Cannot extend an exemption you requested. Another reviewer must extend it.',
+  },
+} satisfies Record<string, Partial<Record<ExemptionRefusal, string>>>;
+
+/**
+ * Answer `err` when it is a refusal `action` has copy for and return the
+ * refusal; otherwise null (the caller rethrows).
+ */
+function sendRefusal(res: Response, err: unknown, action: keyof typeof REFUSAL_COPY): ExemptionRefusal | null {
+  const refusal = exemptionRefusalOf(err);
+  const copy: Partial<Record<ExemptionRefusal, string>> = REFUSAL_COPY[action];
+  const message = refusal ? copy[refusal] : undefined;
+  if (!refusal || message === undefined) return null;
+  const { status, code } = REFUSAL_HTTP[refusal];
+  sendError(res, status, message, code);
+  return refusal;
+}
 
 const ExemptionCreateSchema = z.object({
   ruleId: z.string().uuid(),
@@ -172,13 +215,7 @@ export function createExemptionRoutes(): Router {
       });
       return sendSuccess(res, 201, { exemption });
     } catch (err) {
-      if (errorMessage(err) === CE_ALREADY_EXISTS) {
-        return sendError(
-          res, 409,
-          'A pending or approved exemption already exists for this rule and entity.',
-          ErrorCode.CONFLICT,
-        );
-      }
+      if (sendRefusal(res, err, 'request')) return;
       throw err;
     }
   }));
@@ -226,18 +263,10 @@ export function createExemptionRoutes(): Router {
 
       return sendSuccess(res, 200, { exemption: updated });
     } catch (err) {
-      const code = errorMessage(err);
-      if (code === CE_NOT_FOUND) return sendEntityNotFound(res, 'Exemption');
-      if (code === CE_LAPSED) {
-        return sendError(
-          res, 409,
-          'This request\'s expiry has already passed, so approving it would waive nothing. Reject it, or have the requester file a new request.',
-          ErrorCode.CONFLICT,
-        );
-      }
-      if (code === CE_SELF_APPROVE) {
-        // A self-approval attempt is the exact thing the two-person rule exists
-        // to stop — recorded as a FAILED approval, not just an error response.
+      const refusal = sendRefusal(res, err, 'review');
+      // A self-approval attempt is the exact thing the two-person rule exists
+      // to stop — recorded as a FAILED approval, not just an error response.
+      if (refusal === 'CE_SELF_APPROVE') {
         recordAudit({
           action: 'compliance.exemption.approve',
           actorId: actorId({ userId }),
@@ -245,14 +274,10 @@ export function createExemptionRoutes(): Router {
           targetType: 'exemption',
           targetId: id,
           outcome: 'failure',
-          details: { refusal: 'CE_SELF_APPROVE' },
+          details: { refusal },
         });
-        return sendBadRequest(
-          res,
-          'Cannot approve an exemption you requested. Another reviewer must approve.',
-          ErrorCode.INSUFFICIENT_PERMISSIONS,
-        );
       }
+      if (refusal) return;
       throw err;
     }
   }));
@@ -294,19 +319,8 @@ export function createExemptionRoutes(): Router {
       });
       return sendSuccess(res, 200, { exemption });
     } catch (err) {
-      const code = errorMessage(err);
-      if (code === CE_NOT_FOUND) return sendEntityNotFound(res, 'Exemption');
-      if (code === CE_NOT_EXTENDABLE) {
-        return sendError(
-          res, 409,
-          'Only an approved exemption that has not lapsed and has an expiry can be extended. Request a new exemption instead.',
-          ErrorCode.CONFLICT,
-        );
-      }
-      if (code === CE_EXPIRY_NOT_LATER) {
-        return sendBadRequest(res, 'expiresAt must be in the future and later than the current expiry', ErrorCode.VALIDATION_ERROR);
-      }
-      if (code === CE_SELF_APPROVE) {
+      const refusal = sendRefusal(res, err, 'extend');
+      if (refusal === 'CE_SELF_APPROVE') {
         recordAudit({
           action: 'compliance.exemption.approve',
           actorId: actorId({ userId }),
@@ -314,14 +328,10 @@ export function createExemptionRoutes(): Router {
           targetType: 'exemption',
           targetId: id,
           outcome: 'failure',
-          details: { extension: true, refusal: 'CE_SELF_APPROVE' },
+          details: { extension: true, refusal },
         });
-        return sendBadRequest(
-          res,
-          'Cannot extend an exemption you requested. Another reviewer must extend it.',
-          ErrorCode.INSUFFICIENT_PERMISSIONS,
-        );
       }
+      if (refusal) return;
       throw err;
     }
   }));

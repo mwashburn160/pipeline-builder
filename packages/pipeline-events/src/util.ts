@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createHash } from 'node:crypto';
+import { loadEventsConfig } from './config.js';
 
 /** Shared plumbing for the event-ingestion Lambda modules. */
 
@@ -91,33 +92,16 @@ export async function loadSdk<T>(pkg: string): Promise<T> {
 }
 
 /**
- * How long one outbound call to the reporting service may take.
- *
- * A Lambda has no supervisor to notice it is stuck: an untimed `fetch` against a wedged
- * reporting service holds the invocation until the FUNCTION's own timeout, which burns
- * the whole budget, returns no batch response, and lets SQS redeliver the same records
- * to the same wedged endpoint. A bounded call fails fast, reports the batch as failed,
- * and lets the retry happen on SQS's schedule rather than by exhausting the clock.
- *
- * Default 5s, well inside a typical 30s function timeout even with one auth retry.
- * `REPORTING_FETCH_TIMEOUT_MS` is guarded to a positive finite number: this package
- * has no api-core dependency (so no `envInt`), and `AbortSignal.timeout` THROWS
- * synchronously on a negative or infinite value — a typo like `-1` used to fail every
- * ingest call, outside the handler's `.catch`, instead of falling back to the default.
- */
-export const FETCH_TIMEOUT_MS = (() => {
-  const raw = Number(process.env.REPORTING_FETCH_TIMEOUT_MS);
-  return Number.isFinite(raw) && raw > 0 ? raw : 5000;
-})();
-
-/**
  * `fetch` with a deadline.
  *
  * `AbortSignal.timeout` rather than a hand-rolled controller: it is one call, it cannot
  * leak the timer, and it rejects with a `TimeoutError` the callers already treat as a
  * failed POST. Every outbound call in this package goes through here so a new one cannot
- * be added without a deadline by simply forgetting.
+ * be added without a deadline by simply forgetting. The default deadline is
+ * `REPORTING_FETCH_TIMEOUT_MS` (see config.ts): a Lambda has no supervisor to notice a
+ * stuck call, and an untimed one holds the invocation until the FUNCTION timeout, then
+ * SQS redelivers the batch to the same wedged endpoint.
  */
-export function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
+export function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = loadEventsConfig().reportingFetchTimeoutMs): Promise<Response> {
   return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }

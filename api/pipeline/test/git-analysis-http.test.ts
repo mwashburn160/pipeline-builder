@@ -73,6 +73,22 @@ describe('fetchWithTimeout', () => {
     );
   });
 
+  it('takes the per-attempt timeout and the retry budget from PIPELINE_GIT_HTTP_TIMEOUT_MS / _RETRIES', async () => {
+    process.env.PIPELINE_GIT_HTTP_TIMEOUT_MS = '9000';
+    process.env.PIPELINE_GIT_HTTP_RETRIES = '0';
+    try {
+      mockSafeFetch.mockResolvedValue(safeRes('boom', { ok: false, status: 503, statusText: 'Unavailable' }));
+      const out = await fetchWithTimeout('https://api.github.com/repos/a/b');
+      // No retry with a budget of 0: the 5xx is returned as is.
+      expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+      expect(out.status).toBe(503);
+      expect(mockSafeFetch.mock.calls[0][1]).toEqual(expect.objectContaining({ timeoutMs: 9000 }));
+    } finally {
+      delete process.env.PIPELINE_GIT_HTTP_TIMEOUT_MS;
+      delete process.env.PIPELINE_GIT_HTTP_RETRIES;
+    }
+  });
+
   it('treats a refused redirect as a hard failure — never retried, body never read', async () => {
     const redirect = safeRes('', { ok: false, status: 302, redirected: true, json: () => { throw new Error('read'); } });
     mockSafeFetch.mockResolvedValue(redirect);

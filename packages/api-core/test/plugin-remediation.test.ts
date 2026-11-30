@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it } from '@jest/globals';
 import { PIPELINE_INTERNAL } from '../src/contracts/pipeline.js';
 import { PLUGIN_INTERNAL } from '../src/contracts/plugin.js';
 import { ErrorCode, getStatusForErrorCode } from '../src/types/error-codes.js';
@@ -29,8 +29,6 @@ import {
   listingSourceKey,
   nextRemediationVersion,
   normalizePluginRemediationSettings,
-  parseRemediationEnabled,
-  parseRemediationSeverities,
   pipelineElectionAllowed,
   pluginSourceKey,
   pluginSourceOrgPrefix,
@@ -365,25 +363,6 @@ describe('normalizePluginRemediationSettings', () => {
 });
 
 describe('severities and the on/off knob', () => {
-  it('parses PLUGIN_REMEDIATION_SEVERITIES case-insensitively, in catalog order', () => {
-    const warn = jest.fn();
-    expect(parseRemediationSeverities(undefined, warn)).toEqual(['critical']);
-    expect(parseRemediationSeverities('  ', warn)).toEqual(['critical']);
-    expect(parseRemediationSeverities('HIGH, critical,high', warn)).toEqual(['critical', 'high']);
-    expect(parseRemediationSeverities('critical', warn)).toEqual(['critical']);
-    expect(warn).not.toHaveBeenCalled();
-  });
-  it('falls back to the default with one warning on an invalid or empty list', () => {
-    const warn = jest.fn();
-    expect(parseRemediationSeverities('critical,medium', warn)).toEqual(['critical']);
-    expect(parseRemediationSeverities(',', warn)).toEqual(['critical']);
-    expect(warn).toHaveBeenCalledTimes(2);
-  });
-  it('PLUGIN_REMEDIATION_ENABLED is on unless exactly false', () => {
-    expect(parseRemediationEnabled(undefined)).toBe(true);
-    expect(parseRemediationEnabled('0')).toBe(true);
-    expect(parseRemediationEnabled(' FALSE ')).toBe(false);
-  });
   it('targets fixable findings of the chosen severities, and KEV always', () => {
     expect(isRemediationTarget({ severity: 'high', fixedIn: ['1'] }, ['critical'])).toBe(false);
     expect(isRemediationTarget({ severity: 'high', fixedIn: ['1'] }, ['critical', 'high'])).toBe(true);
@@ -463,5 +442,29 @@ describe('catalog entries other services rely on', () => {
     });
     expect(body.orgId).toBe('aaaaaaaaaaaaaaaaaaaaaaaa');
     expect(PIPELINE_INTERNAL.startRemediationRollout.body!.safeParse({ ...body, extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('rollout start failures (catalog)', () => {
+  it('phrases every catalogued status from its entry, an HTTP status by code, anything else generically', async () => {
+    const { ROLLOUT_START_FAILURES, rolloutStartFailureText } = await import('../src/types/plugin-remediation.js');
+    for (const [status, entry] of Object.entries(ROLLOUT_START_FAILURES)) {
+      expect(rolloutStartFailureText(status)).toBe(entry.text);
+    }
+    expect(rolloutStartFailureText('503')).toBe('the pipeline service answered HTTP 503');
+    expect(rolloutStartFailureText('toString')).toBe('the pipeline service did not accept it');
+    expect(rolloutStartFailureText(null)).toBe('the pipeline service did not accept it');
+  });
+
+  it('classifies permanence: catalogued flag, 4xx except 408/429', async () => {
+    const { isPermanentRolloutStartStatus } = await import('../src/types/plugin-remediation.js');
+    expect(isPermanentRolloutStartStatus('request_invalid')).toBe(true);
+    expect(isPermanentRolloutStartStatus('not_startable')).toBe(true);
+    expect(isPermanentRolloutStartStatus('unreachable')).toBe(false);
+    expect(isPermanentRolloutStartStatus('invalid_response')).toBe(false);
+    expect(isPermanentRolloutStartStatus('404')).toBe(true);
+    expect(isPermanentRolloutStartStatus('429')).toBe(false);
+    expect(isPermanentRolloutStartStatus('503')).toBe(false);
+    expect(isPermanentRolloutStartStatus('constructor')).toBe(false);
   });
 });

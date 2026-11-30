@@ -57,15 +57,10 @@ import {
   type ReportRun,
 } from '@pipeline-builder/pipeline-data';
 import { reportIdentity } from './report-identity.js';
+import { config } from '../config.js';
 import { publicBaseUrl as baseUrl, REPORTING_HTTP_TIMEOUT_MS } from '../helpers/report-helpers.js';
 
 const logger = createLogger('report-delivery');
-
-/** How long the instance-wide email switch is cached. */
-const EMAIL_STATUS_TTL_MS = 60_000;
-
-/** Per-destination delivery budget. A slow Slack must not hold up the next run. */
-const DESTINATION_TIMEOUT_MS = 5_000;
 
 /**
  * What delivering a run produced — stored on the run (`report_runs.delivery`) and
@@ -124,7 +119,7 @@ let emailStatus: { enabled: boolean; at: number } | null = null;
  * send nobody can confirm happened.
  */
 export async function emailAvailable(now = Date.now()): Promise<boolean> {
-  if (emailStatus && now - emailStatus.at < EMAIL_STATUS_TTL_MS) return emailStatus.enabled;
+  if (emailStatus && now - emailStatus.at < config.delivery.emailStatusCacheMs) return emailStatus.enabled;
   let enabled = false;
   try {
     const res = await callInternal(platform(), NOTIFY_EMAIL_STATUS, {
@@ -301,9 +296,6 @@ export async function deliverPublishedRun(
   return outcome;
 }
 
-/** How many in-app notices are posted at once. */
-const IN_APP_CONCURRENCY = 10;
-
 /**
  * Step 1: one targeted in-app notice per `reports:read` member of the definition's org.
  *
@@ -337,8 +329,9 @@ async function sendInAppNotices(
   }
 
   let sent = 0;
-  for (let i = 0; i < readers.userIds.length; i += IN_APP_CONCURRENCY) {
-    const batch = readers.userIds.slice(i, i + IN_APP_CONCURRENCY);
+  const concurrency = config.delivery.inAppConcurrency;
+  for (let i = 0; i < readers.userIds.length; i += concurrency) {
+    const batch = readers.userIds.slice(i, i + concurrency);
     const results = await Promise.all(batch.map((recipientUserId) => sendSystemNotification({
       recipientOrgId: definition.orgId,
       recipientUserId,
@@ -357,10 +350,6 @@ async function sendInAppNotices(
     logger.warn('Some in-app report notices were not posted', { ...log, sent, total });
   }
 }
-
-/** How long a `delivering` record blocks a redelivery: past this, the attempt is
- *  presumed dead (the pod running it went away) and a redelivery may proceed. */
-export const DELIVERY_STALE_MS = 15 * 60 * 1000;
 
 /** The run's recorded delivery, or null when it holds none (the column is untyped jsonb, so it is checked, not cast). */
 export function recordedDelivery(run: ReportRun): DeliveryOutcome | null {
@@ -521,7 +510,7 @@ async function sendReportEmail(
 }
 
 /** The shared webhook transport: resolved-and-pinned host, redirects refused. */
-const webhook = createWebhookChannel({ timeoutMs: DESTINATION_TIMEOUT_MS });
+const webhook = createWebhookChannel({ timeoutMs: config.delivery.destinationTimeoutMs });
 
 /**
  * Post to every enabled Slack / Teams / webhook destination the org's admins own.

@@ -294,6 +294,8 @@ export function complianceApi(core: ApiCore) {
         notEvaluated: number;
         fieldAbsent: number;
         samples: Array<{ entityType: string; entityId: string; entityName: string | null; messages: string[] }>;
+        /** True when the org has more entities than the preview evaluates: `total` is the first N. */
+        truncated: boolean;
       }>>('/api/compliance/subscriptions/preview/impact', {
         method: 'POST',
         body: JSON.stringify({ ruleId }),

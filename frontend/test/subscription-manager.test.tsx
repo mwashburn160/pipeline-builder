@@ -240,6 +240,23 @@ describe('SubscriptionManager preview race', () => {
     expect(screen.queryByText('99 rules evaluated')).not.toBeInTheDocument();
     expect(screen.getByText('7 rules evaluated')).toBeInTheDocument();
   });
+
+  it('says when the impact preview evaluated only the first entities (the server cap)', async () => {
+    getComplianceSubscriptions.mockResolvedValue({
+      success: true,
+      data: { subscriptions: [sub('rule-a', 'Rule A')], pagination: { total: 1, limit: 10, offset: 0, hasMore: false } },
+    });
+    previewSubscription.mockResolvedValue(preview(1));
+    previewRuleImpact.mockResolvedValue({
+      success: true,
+      data: { ruleId: 'rule-a', ruleName: 'Rule A', target: 'plugin', total: 1000, wouldPass: 990, wouldFail: 10, notEvaluated: 0, fieldAbsent: 0, samples: [], truncated: true },
+    });
+
+    render(<SubscriptionManager />);
+    await screen.findByText('Rule A');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview impact' }));
+    expect(await screen.findByText(/Only the first 1,000 entities were evaluated/)).toBeInTheDocument();
+  });
 });
 
 describe('SubscriptionManager read-only session', () => {

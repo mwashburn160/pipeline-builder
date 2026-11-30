@@ -12,14 +12,11 @@ import type { OAuthProviderName } from '../types/oauth-provider.js';
 
 const logger = createLogger('email-service');
 
-/** Per-phase send bound when config carries none (see `config.email.timeoutMs`). */
-const DEFAULT_SEND_TIMEOUT_MS = 10_000;
-
 /** Counter for every send attempt: `{transport: smtp|ses|disabled, outcome: success|failure|skipped}`. */
 export const EMAIL_SEND_METRIC = 'platform_email_send_total';
 
 function sendTimeoutMs(): number {
-  return config.email.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS;
+  return config.email.timeoutMs;
 }
 
 /** Count one send outcome — never at the cost of the send (no registry in a script/test). */

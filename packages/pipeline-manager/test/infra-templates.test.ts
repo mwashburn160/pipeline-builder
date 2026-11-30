@@ -143,3 +143,15 @@ describe('events-stack.json ingestion grants', () => {
     expect(resources(grant('codecommit:GetCommit')!)).toEqual(['arn:${AWS::Partition}:codecommit:${AWS::Region}:${AWS::AccountId}:*']);
   });
 });
+
+describe('events-stack.json Lambda environment', () => {
+  const vars = load('events-stack.json').Resources.EventHandler.Properties.Environment.Variables;
+
+  it('sets exactly the variables pipeline-events reads from its stack (see pipeline-events/src/config.ts)', () => {
+    expect(Object.keys(vars).sort()).toEqual(['DORA_ENABLED', 'EVENT_DLQ_ARN', 'PLATFORM_BASE_URL', 'PLATFORM_SECRET_NAME']);
+  });
+
+  it('names the stack\'s own dead-letter queue as the redrive source', () => {
+    expect(vars.EVENT_DLQ_ARN).toEqual({ 'Fn::GetAtt': ['DeadLetterQueue', 'Arn'] });
+  });
+});

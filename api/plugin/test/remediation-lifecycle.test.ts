@@ -87,6 +87,7 @@ jest.unstable_mockModule('../src/queue/connections.js', () => ({
 }));
 
 const { setPluginServiceConfigForTests } = await import('../src/config.js');
+const { REMEDIATION_LEVEL_MAX_NAMES } = await import('../src/services/remediation/store.js');
 const { deactivateIfUnreferenced, queuePassRemediations, queuePriority } = await import('../src/services/remediation/queueing.js');
 const { processRemediationJob, runRemediation } = await import('../src/queue/plugin-remediation.js');
 const { cancelRemediationsFor } = await import('../src/services/remediation/cancel.js');
@@ -132,24 +133,32 @@ beforeEach(async () => {
 afterAll(async () => { setPluginServiceConfigForTests(); await raw.close(); });
 
 describe('config', () => {
-  it('reads PLUGIN_REMEDIATION_ENABLED / _SEVERITIES through the api-core parsers', async () => {
+  it('reads PLUGIN_REMEDIATION_ENABLED with envBool and _SEVERITIES as a validated list', async () => {
     const { loadPluginServiceConfig } = await import('../src/config.js');
-    const warn = jest.fn();
+    const { envProblems, resetEnvProblems } = await import('@pipeline-builder/api-core');
+    resetEnvProblems();
     process.env.PLUGIN_REMEDIATION_ENABLED = 'FALSE ';
-    process.env.PLUGIN_REMEDIATION_SEVERITIES = 'bogus';
-    const c = loadPluginServiceConfig(warn);
-    expect(c.remediation).toMatchObject({ enabled: false, severities: ['critical'], concurrency: 2, baseConcurrency: 4, maxPerOrgPerDay: 20, sourcesBucket: 'plugin-sources' });
-    expect(warn).toHaveBeenCalledTimes(1);
-    process.env.PLUGIN_REMEDIATION_ENABLED = 'no';
     process.env.PLUGIN_REMEDIATION_SEVERITIES = ' Critical ';
-    expect(loadPluginServiceConfig(warn).remediation).toMatchObject({ enabled: true, severities: ['critical'] });
+    const c = loadPluginServiceConfig();
+    expect(c.remediation).toMatchObject({ enabled: false, severities: ['critical'], concurrency: 2, baseConcurrency: 4, maxPerOrgPerDay: 20, sourcesBucket: 'plugin-sources' });
+    process.env.PLUGIN_REMEDIATION_ENABLED = 'no';
+    expect(loadPluginServiceConfig().remediation.enabled).toBe(false);
+    // Garbage is not "on": it falls back to the default AND is recorded, so the boot refuses.
+    process.env.PLUGIN_REMEDIATION_ENABLED = 'flase';
+    expect(loadPluginServiceConfig().remediation.enabled).toBe(true);
+    expect(envProblems().get('PLUGIN_REMEDIATION_ENABLED')).toMatch(/is not a boolean/);
     // High is an explicit opt-in.
     process.env.PLUGIN_REMEDIATION_SEVERITIES = 'high,critical';
-    expect(loadPluginServiceConfig(warn).remediation.severities).toEqual(['critical', 'high']);
+    expect(loadPluginServiceConfig().remediation.severities).toEqual(['critical', 'high']);
+    // A severity that is not critical/high falls back to the default and is
+    // recorded, naming the variable, so the boot refuses it.
+    process.env.PLUGIN_REMEDIATION_SEVERITIES = 'bogus';
+    expect(loadPluginServiceConfig().remediation.severities).toEqual(['critical']);
+    expect(envProblems().get('PLUGIN_REMEDIATION_SEVERITIES')).toBe('PLUGIN_REMEDIATION_SEVERITIES="bogus" is not a comma list of critical, high');
     delete process.env.PLUGIN_REMEDIATION_ENABLED; delete process.env.PLUGIN_REMEDIATION_SEVERITIES;
     // Unset: Critical only (KEV-listed findings are targeted regardless).
-    expect(loadPluginServiceConfig(warn).remediation.severities).toEqual(['critical']);
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(loadPluginServiceConfig().remediation.severities).toEqual(['critical']);
+    resetEnvProblems();
   });
 });
 
@@ -1029,7 +1038,40 @@ describe('routes', () => {
     expect((await call('put', '/by-name/:name/remediation-level', { params: { name: 'Not A Name!' }, body: { level: 'patch' } })).statusCode).toBe(400);
   });
 
+  it('REGRESSION: concurrent per-plugin level writes both land (no lost update)', async () => {
+    await plugin(ORG, 'lint', '1.0.0');
+    await plugin(ORG, 'fmt', '1.0.0');
+    const out = await Promise.all([
+      call('put', '/by-name/:name/remediation-level', { params: { name: 'lint' }, body: { level: 'patch' } }),
+      call('put', '/by-name/:name/remediation-level', { params: { name: 'fmt' }, body: { level: 'major' } }),
+    ]);
+    expect(out.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect((await call('get', '/remediation-settings')).body.data.settings.libraryUpgradeLevelByPlugin).toEqual({ lint: 'patch', fmt: 'major' });
+  });
+
+  it('REGRESSION: concurrent per-type level writes both land (no lost update)', async () => {
+    await Promise.all([
+      call('put', '/remediation-settings', { body: { libraryUpgradeLevelByType: { npm: 'patch' } } }),
+      call('put', '/remediation-settings', { body: { libraryUpgradeLevelByType: { deb: 'major' } } }),
+    ]);
+    expect((await call('get', '/remediation-settings')).body.data.settings.libraryUpgradeLevelByType).toEqual({ npm: 'patch', deb: 'major' });
+  });
+
+  it('a per-plugin level needs a plugin of the org, and the map is capped; clearing always works', async () => {
+    const unknown = await call('put', '/by-name/:name/remediation-level', { params: { name: 'no-such-plugin' }, body: { level: 'patch' } });
+    expect(unknown.statusCode).toBe(400);
+    expect(unknown.body.code).toBe('VALIDATION_ERROR');
+    await plugin(ORG, 'lint', '1.0.0');
+    const full = Object.fromEntries(Array.from({ length: REMEDIATION_LEVEL_MAX_NAMES }, (_, i) => [`p${i}`, 'patch']));
+    await raw.query('INSERT INTO plugin_remediation_settings (org_id, library_upgrade_level_by_plugin) VALUES ($1, $2)', [ORG, JSON.stringify(full)]);
+    expect((await call('put', '/by-name/:name/remediation-level', { params: { name: 'lint' }, body: { level: 'patch' } })).statusCode).toBe(400);
+    // A name already on the map can change, and any can come off.
+    expect((await call('put', '/by-name/:name/remediation-level', { params: { name: 'p0' }, body: { level: null } })).statusCode).toBe(200);
+    expect((await call('put', '/by-name/:name/remediation-level', { params: { name: 'lint' }, body: { level: 'patch' } })).statusCode).toBe(200);
+  });
+
   it('settings: a root cannot inherit; a per-plugin level is set and cleared', async () => {
+    await plugin(ORG, 'lint', '1.0.0');
     expect((await call('put', '/remediation-settings', { body: { rollout: 'inherit' } })).statusCode).toBe(400);
     expect((await call('put', '/remediation-settings', { body: { mode: 'apply', libraryUpgradeLevelByType: { npm: 'patch' } } })).body.data.settings).toMatchObject({ mode: 'apply', libraryUpgradeLevelByType: { npm: 'patch' } });
     await call('put', '/by-name/:name/remediation-level', { params: { name: 'lint' }, body: { level: 'patch' } });

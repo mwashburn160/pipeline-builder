@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { auditAuthBlock, currentAuditContext } from './audit-context.js';
 import { auditSpoolKey, createEnvRedisAuditSpool, type AuditSpool, type AuditSpoolEntry } from './audit-spool.js';
 import { createSafeClient, type RequestOptions } from './http-client.js';
+import { apiCoreConfig } from '../config.js';
 import { setAuthzDenialAuditor, type AuthzDenialInfo } from '../middleware/permission-gates.js';
 import { getServiceAuthHeader } from '../middleware/service-tokens.js';
 import { SYSTEM_ORG_ID } from '../middleware/system-org.js';
@@ -348,7 +349,7 @@ export function createRemoteAuditClient(config: RemoteAuditClientConfig = {}): R
     // delivering — even mid-drain), reclaim batches of pods that died, drain.
     drainTimer = setInterval(() => {
       void spool.heartbeat().then(() => spool.recover()).then(() => drain());
-    }, config.drainIntervalMs ?? 30_000);
+    }, config.drainIntervalMs ?? apiCoreConfig.auditSpool.drainIntervalMs);
     // Don't let the drain timer keep the process alive on shutdown.
     (drainTimer as unknown as { unref?: () => void }).unref?.();
   }

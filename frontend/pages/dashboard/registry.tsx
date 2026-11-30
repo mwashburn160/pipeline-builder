@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { config } from '@/lib/config';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { Trash2, HardDrive, ChevronLeft } from 'lucide-react';
@@ -127,7 +128,7 @@ export default function RegistryPage() {
     setRecentActions((prev) => [a, ...prev].slice(0, RECENT_ACTIONS_MAX));
   }, []);
 
-  // Health badge: ping on mount + every 60s while the tab is visible. usePolling
+  // Health badge: ping on mount + at the observability cadence while the tab is visible. usePolling
   // pauses when hidden and re-pings on visibility regain so the badge reflects
   // truth shortly after the operator refocuses.
   const unmountedRef = useUnmountedRef();
@@ -138,7 +139,7 @@ export default function RegistryPage() {
     } catch {
       if (!unmountedRef.current) setHealth('error');
     }
-  }, 60_000);
+  }, config.observabilityRefreshMs);
 
   /**
    * 403 mid-session: a registry call refused (sysadmin demoted while the page

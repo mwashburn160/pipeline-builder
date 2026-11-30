@@ -8,6 +8,7 @@
  * the submission is still moving, shows the automated gates (id, pass/fail and
  * message only), the moderator's reason, and the listing once approved.
  */
+import { config } from '@/lib/config';
 import { useCallback, useState } from 'react';
 import Link from 'next/link';
 import Head from 'next/head';
@@ -28,9 +29,6 @@ import {
 import { pluginPagePath } from '@/lib/public-directory/links';
 import type { SubmissionStatusView } from '@/types/plugin-submissions';
 import { Card } from '@/components/ui/Card';
-
-/** How often an in-flight submission is re-read. */
-const STATUS_POLL_MS = 15_000;
 
 function statusErrorMessage(err: unknown): { message: string; retryable: boolean } {
   if (err instanceof ApiError) {
@@ -61,7 +59,7 @@ export default function SubmissionStatusPage() {
   }, [token]);
 
   const polling = !!token && !(error && !error.retryable) && (!view || isSubmissionInFlight(view.status));
-  usePolling(load, STATUS_POLL_MS, { enabled: polling });
+  usePolling(load, config.submissionStatusPollMs, { enabled: polling });
 
   const failedGates = view?.gates?.filter((g) => !g.ok) ?? [];
 

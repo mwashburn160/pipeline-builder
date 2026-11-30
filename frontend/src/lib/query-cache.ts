@@ -26,10 +26,7 @@
  */
 
 import { abortError } from './abort';
-
-/** Default freshness window. Long enough to cover a navigate-and-come-back,
- *  short enough that a stale list is never what somebody acts on. */
-const DEFAULT_STALE_MS = 30_000;
+import { config } from './config';
 
 interface CacheEntry {
   value: unknown;
@@ -132,7 +129,7 @@ export function peekQuery<T>(key: string): T | undefined {
 }
 
 /** True when `key` has a value inside its freshness window. */
-export function isQueryFresh(key: string, staleMs = DEFAULT_STALE_MS): boolean {
+export function isQueryFresh(key: string, staleMs = config.queryCacheStaleMs): boolean {
   const hit = entries.get(key);
   return !!hit && Date.now() - hit.at < staleMs;
 }
@@ -183,7 +180,7 @@ export interface Query<T> {
 }
 
 export interface QueryFetchOptions {
-  /** Freshness window for a cache hit. Defaults to {@link DEFAULT_STALE_MS}. */
+  /** Freshness window for a cache hit. Defaults to `config.queryCacheStaleMs` — long enough to cover a navigate-and-come-back, short enough that a stale list is never what somebody acts on. */
   staleMs?: number;
   /** The caller's own cancellation handle. */
   signal?: AbortSignal;
@@ -203,7 +200,7 @@ export function queryFetch<T>(
   fetcher: (signal: AbortSignal) => Promise<T>,
   options: QueryFetchOptions = {},
 ): Promise<T> {
-  const { staleMs = DEFAULT_STALE_MS, signal, force = false } = options;
+  const { staleMs = config.queryCacheStaleMs, signal, force = false } = options;
   if (signal?.aborted) return Promise.reject(abortError());
   if (!force && isQueryFresh(key, staleMs)) {
     return Promise.resolve(entries.get(key)!.value as T);

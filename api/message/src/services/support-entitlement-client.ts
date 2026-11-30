@@ -48,15 +48,12 @@ import {
 } from '@pipeline-builder/api-core';
 import { incCounter } from '@pipeline-builder/api-server';
 import { Config } from '@pipeline-builder/pipeline-core';
-import { config } from '../config.js';
+import { config, SUPPORT_RESPONSE_MAX_BYTES } from '../config.js';
 
 const logger = createLogger('support-entitlement-client');
 
 /** Bounded so a hung platform cannot wedge the support send behind it. */
 const TIMEOUT_MS = config.support.entitlementTimeoutMs;
-
-/** The entitlement is a handful of fields; anything larger is not an answer. */
-const MAX_RESPONSE_BYTES = 64 * 1024;
 
 /**
  * Last-known-good entitlement, used ONLY when the live read fails.
@@ -123,7 +120,7 @@ export async function fetchSupportEntitlement(orgId: string): Promise<SupportEnt
     // `unreachable`) and a bounded response body. Retries are OFF — one bounded
     // attempt is the contract, so a sick platform costs a send TIMEOUT_MS, not a
     // multiple of it.
-    const client = new InternalHttpClient({ host: platformHost, port: platformPort, timeout: TIMEOUT_MS }, { maxResponseBytes: MAX_RESPONSE_BYTES });
+    const client = new InternalHttpClient({ host: platformHost, port: platformPort, timeout: TIMEOUT_MS }, { maxResponseBytes: SUPPORT_RESPONSE_MAX_BYTES });
     const res = await callInternal(client, PLATFORM_INTERNAL.supportEntitlement, {
       params: { orgId },
       options: {

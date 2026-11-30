@@ -1,15 +1,21 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { StreamEvent } from '@/lib/api/client/stream';
 import { formatAIError, streamEventError } from '@/lib/ai-errors';
 import { formatJSON } from '@/lib/constants';
 
 /** Per-invocation configuration for a single AI streaming generation run. */
 interface AiStreamRun<TDone> {
-  /** The SSE generator to consume (e.g. `api.streamPluginGeneration(...)`). */
-  stream: AsyncGenerator<StreamEvent>;
+  /**
+   * Starts the SSE stream to consume, tied to `signal` (e.g.
+   * `(signal) => api.streamPluginGeneration(prompt, provider, model, { signal })`).
+   * The hook aborts `signal` when a newer run supersedes this one or the
+   * component unmounts — the only way to stop a request that is between
+   * events, since a generator acts on `.return()` only at its next event.
+   */
+  stream: (signal: AbortSignal) => AsyncGenerator<StreamEvent>;
   /** Called on the terminal `done` event with the typed payload. */
   onDone: (payload: TDone) => void;
   /**
@@ -58,8 +64,9 @@ export interface UseAiStreamGenerationResult {
   incomplete: boolean;
   /**
    * Consume an SSE stream, driving generating/error/preview state. A newer call
-   * supersedes the one in flight: the older stream is stopped and nothing it
-   * produces afterwards (events, `onDone`, `onSettled`) is applied.
+   * supersedes the one in flight: the older request is aborted and nothing it
+   * produces afterwards (events, `onDone`, `onSettled`) is applied. Stable
+   * across renders.
    */
   generate: <TDone>(run: AiStreamRun<TDone>) => Promise<void>;
 }
@@ -81,16 +88,21 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
   const [preview, setPreview] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState(false);
 
-  // The run whose events may still be applied, and its stream (stopped when a
-  // newer run replaces it — a double-click on Generate, or a retry).
-  const currentRunRef = useRef<{ stream: AsyncGenerator<StreamEvent> } | null>(null);
+  // The run whose events may still be applied, and the controller of its
+  // request (aborted when a newer run replaces it — a double-click on
+  // Generate, or a retry — or the component unmounts).
+  const currentRunRef = useRef<{ controller: AbortController } | null>(null);
+  useEffect(() => () => {
+    currentRunRef.current?.controller.abort();
+    currentRunRef.current = null;
+  }, []);
 
-  const generate = async <TDone>(run: AiStreamRun<TDone>): Promise<void> => {
-    const { stream, onDone, onPartial, onEvent, onError, cancelledRef, onSettled } = run;
-    const previous = currentRunRef.current;
-    const self = { stream };
+  const generate = useCallback(async <TDone>(run: AiStreamRun<TDone>): Promise<void> => {
+    const { onDone, onPartial, onEvent, onError, cancelledRef, onSettled } = run;
+    currentRunRef.current?.controller.abort();
+    const self = { controller: new AbortController() };
     currentRunRef.current = self;
-    if (previous) void previous.stream.return(undefined).catch(() => undefined);
+    const stream = run.stream(self.controller.signal);
     const isCancelled = () => (cancelledRef?.current ?? false) || currentRunRef.current !== self;
 
     setError(null);
@@ -125,6 +137,7 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
         }
       }
     } catch (err: unknown) {
+      // An aborted run (superseded or unmounted) is cancelled, so its abort error is not shown.
       if (!isCancelled()) setError(formatAIError(err, 'Generation failed'));
     } finally {
       if (!isCancelled()) {
@@ -138,7 +151,7 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
         onSettled?.();
       }
     }
-  };
+  }, []);
 
   return { generating, error, preview, setError, setPreview, incomplete, generate };
 }

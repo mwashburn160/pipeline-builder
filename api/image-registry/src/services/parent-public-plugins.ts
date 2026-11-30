@@ -9,18 +9,19 @@
  *
  * The plugin service owns plugin visibility, so the set comes from its internal
  * route `GET /internal/plugins/public-names?orgId=`. Cached per org for a
- * minute (bounded); a failed read yields an EMPTY set (fail closed: the pull
+ * minute (bounded; `REGISTRY_PARENT_PUBLIC_CACHE_*`); a failed read yields an EMPTY set (fail closed: the pull
  * is refused, and a retry after the short failure TTL tries again).
  */
 
 import { callInternal, createLogger, errorMessage, getServiceAuthHeader, InternalHttpClient, PLUGIN_INTERNAL, serviceEndpoint, SYSTEM_ORG_ID } from '@pipeline-builder/api-core';
 import { TtlCache } from './ttl-cache.js';
+import { tunables } from '../config/tunables.js';
 
 const logger = createLogger('parent-public-plugins');
 
-const TTL_MS = 60_000;
-const FAILURE_TTL_MS = 10_000;
-const MAX_ENTRIES = 1_000;
+const TTL_MS = tunables.parentPublicPlugins.cacheTtlMs;
+const FAILURE_TTL_MS = tunables.parentPublicPlugins.failureTtlMs;
+const MAX_ENTRIES = tunables.parentPublicPlugins.maxEntries;
 
 type Fetcher = (orgId: string) => Promise<string[]>;
 

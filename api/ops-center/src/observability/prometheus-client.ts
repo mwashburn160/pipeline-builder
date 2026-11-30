@@ -9,9 +9,6 @@
 import { callUpstream, upstreamRejected } from './upstream.js';
 import { config } from '../config/index.js';
 
-/** Per-query timeout. */
-const QUERY_TIMEOUT_MS = 15_000;
-
 export interface PromInstantSample {
   /** Unix seconds (Prometheus convention). */
   time: number;
@@ -55,7 +52,7 @@ async function callProm<T>(path: string, params: Record<string, string>): Promis
 
   const env = await callUpstream<PromResponseEnvelope<T>>(url.toString(), {
     backend: 'Prometheus',
-    timeoutMs: QUERY_TIMEOUT_MS,
+    timeoutMs: config.observability.prometheusQueryTimeoutMs,
     logContext: { url: url.toString() },
   });
   if (env.status !== 'success' || env.data === undefined) {

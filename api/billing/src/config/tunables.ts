@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { CACHE_TTL_BILLING_PLANS_SECS, envBool, envInt } from '@pipeline-builder/api-core';
+import { CACHE_TTL_BILLING_PLANS_SECS, envBool, envInt, envStr } from '@pipeline-builder/api-core';
 import { SUPPORT_LEVELS } from './support-levels.js';
 
 /**
@@ -31,6 +31,24 @@ export interface BillingTunables {
   readonly bundlesEnabled: boolean;
   /** Half-width (days) of the usage window shown to an org with no subscription period. Read per call. */
   readonly usageFallbackDays: number;
+  /** Stripe SDK client settings (see providers/stripe-provider.ts). */
+  stripe: {
+    /** Per-attempt network timeout (ms) of one Stripe call. */
+    timeoutMs: number;
+    /** Automatic retries on connection errors / 409 / 429 / 5xx. */
+    maxNetworkRetries: number;
+  };
+  /** Network timeout (ms) of the SNS signing-cert download and subscription-confirm GETs. */
+  snsHttpTimeoutMs: number;
+  /** Cadence (ms) of the Stripe webhook-endpoint event reconcile. */
+  stripeWebhookReconcileIntervalMs: number;
+  /** Base delay (ms) before a failed entitlement-drift check is retried; doubles per failure. */
+  entitlementDriftRetryBaseMs: number;
+  /**
+   * Raw `BILLING_DISCOUNT_KEYS` (SECRET; `v<n>:<base64-32B>,…`; '' when unset).
+   * Read per access; parsed and validated by `loadKeyRing` in helpers/discount-code.ts.
+   */
+  readonly discountKeys: string;
   /** Support seat floor (see helpers/support-floor.ts). Every member is read per call. */
   supportFloor: {
     readonly enabled: boolean;
@@ -41,6 +59,11 @@ export interface BillingTunables {
     readonly weightPremiumPercent: number;
   };
 }
+
+/** Ceiling on `BILLING_STRIPE_TIMEOUT_MS` (see the `stripe` member below). */
+export const STRIPE_TIMEOUT_MAX_MS = 60_000;
+/** Ceiling on `BILLING_STRIPE_MAX_NETWORK_RETRIES` (see the `stripe` member below). */
+export const STRIPE_MAX_NETWORK_RETRIES_CEILING = 3;
 
 export const tunables: BillingTunables = {
   // Long enough to outlast the slowest handler, short enough that a crashed
@@ -54,6 +77,21 @@ export const tunables: BillingTunables = {
   },
   get usageFallbackDays() {
     return envInt('BILLING_USAGE_FALLBACK_DAYS', 30, { min: 1 });
+  },
+  stripe: {
+    // The SDK default is 80s, longer than the gateway waits for a billing route.
+    // The ceilings are load-bearing: a reference-less support-floor claim is
+    // treated as possibly in flight for SUPPORT_FLOOR_CLAIM_IN_FLIGHT_MS (5 min),
+    // which must outlast one call's worst case, timeout × (retries + 1) — at the
+    // maxima 60s × 4 = 4 min.
+    timeoutMs: envInt('BILLING_STRIPE_TIMEOUT_MS', 12_000, { min: 1000, max: STRIPE_TIMEOUT_MAX_MS }),
+    maxNetworkRetries: envInt('BILLING_STRIPE_MAX_NETWORK_RETRIES', 2, { min: 0, max: STRIPE_MAX_NETWORK_RETRIES_CEILING }),
+  },
+  snsHttpTimeoutMs: envInt('BILLING_SNS_HTTP_TIMEOUT_MS', 5000, { min: 100, max: 60_000 }),
+  stripeWebhookReconcileIntervalMs: envInt('BILLING_STRIPE_WEBHOOK_RECONCILE_INTERVAL_MS', 24 * 60 * 60 * 1000, { min: 60_000 }),
+  entitlementDriftRetryBaseMs: envInt('BILLING_ENTITLEMENT_DRIFT_RETRY_BASE_MS', 15 * 60 * 1000, { min: 1000 }),
+  get discountKeys() {
+    return envStr('BILLING_DISCOUNT_KEYS', '');
   },
   supportFloor: {
     get enabled() {

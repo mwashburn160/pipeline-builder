@@ -39,6 +39,7 @@ import {
 } from '@pipeline-builder/api-core';
 import { runWithTenantContext, schema, withTenantTx } from '@pipeline-builder/pipeline-data';
 import { and, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
+import { DAY_MS } from './compliance-vocabulary.js';
 import { inAppChannel } from './notification-channels.js';
 import { config } from '../config.js';
 
@@ -46,9 +47,6 @@ const logger = createLogger('exemption-expiry');
 
 /** How far ahead of `expiresAt` the org is warned. */
 export const EXPIRY_WARN_DAYS = config.exemptionExpiryWarnDays;
-/** Sweep cadence — daily is enough at day-granularity warnings. */
-const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface LapsingRow {
   id: string;
@@ -168,8 +166,9 @@ export async function warnExpiringExemptions(now: Date = new Date()): Promise<nu
 export function startExemptionExpiryScheduler(opts: { intervalMs?: number; startupDelayMs?: number } = {}): Scheduler {
   const scheduler = createScheduler({
     name: 'compliance-exemption-expiry',
-    intervalMs: opts.intervalMs ?? SWEEP_INTERVAL_MS,
-    startupDelayMs: opts.startupDelayMs ?? 90_000,
+    // Daily by default — enough at day-granularity warnings.
+    intervalMs: opts.intervalMs ?? config.exemptionExpiry.intervalMs,
+    startupDelayMs: opts.startupDelayMs ?? config.exemptionExpiry.startupDelayMs,
     lock: { key: leaderLockKey('compliance', 'exemption-expiry'), ttlMs: DEFAULT_LEADER_LOCK_TTL_MS },
     run: async () => {
       await runWithTenantContext({ isSuperAdmin: true }, async () => {

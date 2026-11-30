@@ -42,6 +42,7 @@ import { complianceRefusal, vulnFloor, type GateEmit } from '../helpers/image-ga
 import type { PluginRecordData, PublishCaller } from '../helpers/plugin-helpers.js';
 import { imageRepository, type RegistryInfo } from '../helpers/registry-auth.js';
 import { discardPluginImage, ImageVerificationError, verifyImageSignature } from '../helpers/supply-chain.js';
+import { DAY_MS } from '../helpers/time.js';
 import { assertVulnDbFresh, VulnDbStaleError } from '../helpers/vuln-scan.js';
 
 const logger = createLogger('kept-setup-images');
@@ -95,7 +96,7 @@ export async function keepSetupImage(input: {
     build: { ...input.build, pluginRecord: { ...input.build.pluginRecord, quotaResetAt: null } } as unknown as Record<string, unknown>,
     keptBy: input.build.userId,
     keptAt: now,
-    expiresAt: new Date(now.getTime() + keptSetupImageTtlDays() * 86_400_000),
+    expiresAt: new Date(now.getTime() + keptSetupImageTtlDays() * DAY_MS),
   };
   const [row] = await withTenantTx((tx) => tx.insert(T)
     .values({

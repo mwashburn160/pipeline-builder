@@ -8,10 +8,10 @@
  * confirm handler builds its request from it, and the tests of both assert
  * against it. A second copy would be a second policy.
  *
- * Dependency-free on purpose — no runtime imports at all — so the browser can
- * import it through api-core's `./ask-proposals` entry without dragging in the
- * server graph (express / jwt / ioredis). The only imports are `import type`,
- * which the compiler erases.
+ * Browser-safe on purpose, so the browser can import it through api-core's
+ * `./ask-proposals` entry without dragging in the server graph (express / jwt /
+ * ioredis). Its one runtime import, `./wire-vocabulary.js`, is itself
+ * import-free; everything else is `import type`, which the compiler erases.
  *
  * -----------------------------------------------------------------------------
  * 1. PROVENANCE
@@ -69,7 +69,8 @@
  */
 
 import type { Permission } from './permissions.js';
-import type { PluginSecurityDigestMode } from './wire-vocabulary.js';
+// wire-vocabulary has no imports of its own, so this keeps the browser entry standalone.
+import { PLUGIN_SECURITY_DIGEST_MODES } from './wire-vocabulary.js';
 
 // -----------------------------------------------------------------------------
 // Provenance (rule 6)
@@ -141,7 +142,7 @@ export type ProposerClaim = 'none' | 'ask-agent' | 'foreign';
  * is one word, and the word is not the client's to choose.
  *
  * Takes the header BAG (`req.headers`) rather than a request, so this module
- * keeps its zero runtime imports and the browser can still import the constant.
+ * stays free of server imports and the browser can still import the constant.
  */
 export function readProposerClaim(headers: unknown): ProposerClaim {
   const bag = headers as Record<string, unknown> | null | undefined;
@@ -272,15 +273,6 @@ export interface OrgSettingSpec {
 }
 
 /**
- * The `digestMode` vocabulary is MIRRORED, not imported: this module keeps zero
- * runtime imports so the browser entry stays standalone. The type annotation
- * makes a REMOVED mode a compile error here, and `ask-proposals.test.ts` asserts
- * the list against `PLUGIN_SECURITY_DIGEST_MODES` so an ADDED one cannot drift
- * either.
- */
-const DIGEST_MODES: readonly PluginSecurityDigestMode[] = ['immediate', 'daily', 'weekly'];
-
-/**
  * The allowlist. Adding an entry is a deliberate act: name the route you
  * checked, confirm it carries no `requireStepUp`, and write the `why`.
  */
@@ -341,7 +333,7 @@ export const ORG_SETTING_PROPOSAL_ALLOWLIST: readonly OrgSettingSpec[] = [
     key: 'complianceNotifications.digestMode',
     surface: 'complianceNotifications',
     field: 'digestMode',
-    shape: { kind: 'enum', values: DIGEST_MODES },
+    shape: { kind: 'enum', values: PLUGIN_SECURITY_DIGEST_MODES },
     api: { method: 'PUT', path: '/compliance/notification-preferences' },
     permission: 'compliance:write',
     label: 'Compliance notice cadence',
@@ -365,7 +357,7 @@ export const ORG_SETTING_PROPOSAL_ALLOWLIST: readonly OrgSettingSpec[] = [
     key: 'pluginSecurityNotifications.digestMode',
     surface: 'pluginSecurityNotifications',
     field: 'digestMode',
-    shape: { kind: 'enum', values: DIGEST_MODES },
+    shape: { kind: 'enum', values: PLUGIN_SECURITY_DIGEST_MODES },
     api: { method: 'PUT', path: '/plugins/security-notifications' },
     permission: 'org_settings:write',
     label: 'Plugin security notice cadence',

@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { SYSTEM_ACTOR_ID, audited, sendBadRequest, sendError, sendSuccess, ErrorCode, requireFeature, resolveVisibility, isManagedToolchainPlugin, isSystemAdmin, rejectForbiddenBulkRows, userHasPermission, VisibilitySchema, actorId, PLUGIN_CATALOG_FIELDS, type MetadataSources, type QuotaService, recordAudit } from '@pipeline-builder/api-core';
+import { SYSTEM_ACTOR_ID, audited, sendBadRequest, sendError, sendSuccess, ErrorCode, requireFeature, resolveVisibility, isManagedToolchainPlugin, isSystemAdmin, rejectForbiddenBulkRows, userHasPermission, VisibilitySchema, actorId, PLUGIN_CATALOG_FIELDS, PluginCatalogEditsSchema, type MetadataSources, type QuotaService, recordAudit } from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
 import { CoreConstants } from '@pipeline-builder/pipeline-core';
 import { Router } from 'express';
@@ -18,13 +18,19 @@ import { onVersionWithdrawn } from '../services/version-withdrawal.js';
  * Excludes `orgId`, `id`, `createdAt`, `createdBy`, `deletedAt`, `name`,
  * `version` — those are either tenancy boundaries, immutable, or part of
  * the registry repo path (changing them would orphan pushed images).
+ * The catalog fields use the SAME per-field validators as `PUT /plugins/:id`
+ * (its `PluginCatalogEditsSchema` shape: category from the catalog set, bounded
+ * keywords, trimmed description), so a value the single update refuses can't
+ * land on every row through bulk. Unwrapped from the edit schema's
+ * `.nullable().optional()`: bulk sets values, it does not clear them.
  */
+const catalog = PluginCatalogEditsSchema.shape;
 const BulkPluginUpdateDataSchema = z.object({
   isActive: z.boolean().optional(),
   isDefault: z.boolean().optional(),
-  category: z.string().max(100).optional(),
-  description: z.string().max(2000).optional(),
-  keywords: z.array(z.string()).optional(),
+  category: catalog.category.unwrap().unwrap().optional(),
+  description: catalog.description.unwrap().unwrap().optional(),
+  keywords: catalog.keywords.unwrap().unwrap().optional(),
   visibility: VisibilitySchema.optional(),
 }).strict();
 

@@ -13,12 +13,13 @@ import { AUTOMATION_ACCOUNT_BUNDLES, errorMessage, SEED_BUNDLES } from '@pipelin
 import type { SeedBundleId, TokenScope } from '@pipeline-builder/api-core';
 import { PIPELINE_REGISTRATION_CAPABILITY } from '@pipeline-builder/pipeline-core';
 import { Command } from 'commander';
-import { APP_VERSION, TIMEOUTS, validateNumber } from '../config/cli.constants.js';
+import { APP_VERSION, cliEnv, validateNumber } from '../config/cli.constants.js';
 import type { ApiClient } from '../utils/api-client.js';
 import { auditLog } from '../utils/audit-log.js';
 import { resolveAwsRegion } from '../utils/aws-env.js';
-import { upsertSecret, getSecretArn, getSecretValue } from '../utils/aws-secrets.js';
+import { upsertSecret, getSecretArn, getSecretJson } from '../utils/aws-secrets.js';
 import { createAuthenticatedClientAsync, printCommandHeader, printSslWarning, withProfileOption, withRegionOption, withSslOptions } from '../utils/command-utils.js';
+import { httpTimeoutMs } from '../utils/config-loader.js';
 import { toEventBridgeCron } from '../utils/cron.js';
 import { beginDeviceApproval, pollForDeviceToken } from '../utils/device-auth.js';
 import { ERROR_CODES, handleError } from '../utils/error-handler.js';
@@ -38,6 +39,19 @@ const RENEW_STACK_NAME = 'pipeline-builder-token-renew';
 const RENEW_LAMBDA_NAME = 'pipeline-builder-token-renew';
 // Default 5-field cron (daily at midnight) when neither --cron nor TOKEN_RENEW_SCHEDULE is set.
 const DEFAULT_RENEW_CRON = '0 0 * * *';
+
+/** A validated rotation schedule: the operator's 5-field cron and its EventBridge form. */
+export interface RenewSchedule { fiveFieldCron: string; expression: string }
+
+/**
+ * The rotation schedule `--schedule` installs: `--cron`, else
+ * `TOKEN_RENEW_SCHEDULE`, else daily at midnight — validated (shape and the
+ * 15-minute floor) so the command can refuse it before it writes anything.
+ */
+export function resolveRenewSchedule(cron: string | undefined, env: NodeJS.ProcessEnv = process.env): RenewSchedule {
+  const fiveFieldCron = cron || cliEnv('TOKEN_RENEW_SCHEDULE', env) || DEFAULT_RENEW_CRON;
+  return { fiveFieldCron, expression: toEventBridgeCron(fiveFieldCron) };
+}
 
 /** One least-privilege machine identity `store-token` can provision. */
 interface CatalogEntry {
@@ -131,11 +145,11 @@ export function renewNameSuffix(secretName: string): string {
 async function deployRenewSchedule(opts: {
   secretName: string;
   days: number;
-  fiveFieldCron: string;
+  schedule: RenewSchedule;
   region: string;
   profile?: string;
 }): Promise<string> {
-  const scheduleExpression = toEventBridgeCron(opts.fiveFieldCron); // validates + 15-min guard
+  const scheduleExpression = opts.schedule.expression;
 
   const nameSuffix = renewNameSuffix(opts.secretName);
   const stackName = `${RENEW_STACK_NAME}${nameSuffix}`;
@@ -144,7 +158,7 @@ async function deployRenewSchedule(opts: {
   printSection('Schedule Rotation');
   printInfo('Parameters', {
     stack: stackName,
-    schedule: opts.fiveFieldCron,
+    schedule: opts.schedule.fiveFieldCron,
     eventbridge: scheduleExpression,
     keyLifetimeDays: opts.days,
   });
@@ -202,8 +216,7 @@ async function previousKeyId(
   aws: { region: string; profile?: string },
 ): Promise<{ keyId?: string; serviceAccountId?: string }> {
   try {
-    const raw = await getSecretValue(secretName, aws);
-    const parsed = JSON.parse(raw) as { keyId?: string; serviceAccountId?: string };
+    const parsed = await getSecretJson<{ keyId?: string; serviceAccountId?: string }>(secretName, aws);
     return { keyId: parsed.keyId, serviceAccountId: parsed.serviceAccountId };
   } catch {
     // No secret yet (first run): there is nothing this run can retire.
@@ -268,7 +281,7 @@ export function buildStepUpProvider(
   if (method === 'password') return passwordStepUp(client, opts.password!);
   if (method === 'totp') return totpStepUp(client, () => askLine('Authenticator code: '));
   return browserStepUp(async () => {
-    const transport = { url: client.getBaseUrl(), httpsAgent: platformHttpsAgent(opts.verifySsl), timeout: TIMEOUTS.HTTP_REQUEST };
+    const transport = { url: client.getBaseUrl(), httpsAgent: platformHttpsAgent(opts.verifySsl), timeout: httpTimeoutMs() };
     printInfo(`Approve in your browser to ${opts.purpose} (passkey, SSO, Google/GitHub or password — whatever your account uses).`);
     const code = await beginDeviceApproval(transport, { quiet: false, browser: opts.browser, verifySsl: opts.verifySsl, stepUp: true });
     return (await pollForDeviceToken(transport, code)).step_up_token;
@@ -481,6 +494,13 @@ export function storeToken(program: Command): void {
   )
     .action(async (options) => {
       const executionId = printCommandHeader('Store Token', undefined, { quiet: options.json });
+      // An explicit PLATFORM_SECRET_NAME (the escape hatch for hand-managed
+      // paths) names the PLATFORM secret — the one this command tells the
+      // operator to export — so a scoped key goes to its sibling, never into
+      // it. Otherwise the path is derived from the org the platform reports,
+      // which works with an opaque access key as PLATFORM_TOKEN (a key carries
+      // no org claim to decode).
+      const explicitSecretName = cliEnv('PLATFORM_SECRET_NAME');
 
       try {
         printSslWarning(options.verifySsl);
@@ -490,6 +510,10 @@ export function storeToken(program: Command): void {
 
         const days = validateNumber(options.expiresDays, 'expires-days', 1, 365);
         const expiresInSeconds = days * 24 * 60 * 60;
+
+        // Validated up front: a bad schedule found after the key is minted and
+        // stored (and its predecessor retired) would leave it with no rotation.
+        const renewSchedule = options.schedule ? resolveRenewSchedule(options.cron as string | undefined) : undefined;
 
         const scope = options.scope as string | undefined;
         const catalogued = scope ? SCOPE_CATALOG[scope] : undefined;
@@ -503,13 +527,6 @@ export function storeToken(program: Command): void {
         const role = roleFor(identity);
         const keyScope = identity.keyScope;
         const secretLeaf = scope ? scopeSecretLeaf(scope) : 'platform';
-        // An explicit PLATFORM_SECRET_NAME (the escape hatch for hand-managed
-        // paths) names the PLATFORM secret — the one this command tells the
-        // operator to export — so a scoped key goes to its sibling, never into
-        // it. Otherwise the path is derived from the org the platform reports,
-        // which works with an opaque access key as PLATFORM_TOKEN (a key carries
-        // no org claim to decode).
-        const explicitSecretName = process.env.PLATFORM_SECRET_NAME;
         const secretNameFor = (orgId: string): string => (explicitSecretName
           ? siblingSecretName(explicitSecretName, secretLeaf)
           : secretNameForOrg(orgId, secretLeaf));
@@ -556,7 +573,7 @@ export function storeToken(program: Command): void {
           // The key writes are step-up gated even when PLATFORM_TOKEN is set. Decide
           // HOW before any call, so a CI run without a password fails here with
           // the fix rather than three calls later with a 401.
-          const password = (options.password as string | undefined) || process.env.PLATFORM_PASSWORD;
+          const password = (options.password as string | undefined) || cliEnv('PLATFORM_PASSWORD');
           const method = chooseStepUp({
             requested: options.stepUp as string | undefined,
             password,
@@ -621,12 +638,11 @@ export function storeToken(program: Command): void {
 
         // Optionally install the once-a-day rotation stack so this key never lapses.
         let scheduleExpression: string | undefined;
-        if (options.schedule) {
-          const fiveFieldCron = options.cron || process.env.TOKEN_RENEW_SCHEDULE || DEFAULT_RENEW_CRON;
+        if (renewSchedule) {
           scheduleExpression = await deployRenewSchedule({
             secretName,
             days,
-            fiveFieldCron,
+            schedule: renewSchedule,
             region,
             profile: options.profile,
           });
@@ -650,8 +666,8 @@ export function storeToken(program: Command): void {
           context: {
             command: 'store-token',
             executionId,
-            secretName: process.env.PLATFORM_SECRET_NAME
-              ? siblingSecretName(process.env.PLATFORM_SECRET_NAME, options.scope ? scopeSecretLeaf(String(options.scope)) : 'platform')
+            secretName: explicitSecretName
+              ? siblingSecretName(explicitSecretName, options.scope ? scopeSecretLeaf(String(options.scope)) : 'platform')
               : '(derived from the org)',
           },
         });

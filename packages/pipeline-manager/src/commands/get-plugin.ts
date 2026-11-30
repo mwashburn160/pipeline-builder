@@ -6,7 +6,7 @@ import pico from 'picocolors';
 import { runGetEntity } from './entity-get.js';
 import { formatFileSize } from '../config/cli.constants.js';
 import { type Plugin } from '../types/index.js';
-import { withSslOptions } from '../utils/command-utils.js';
+import { formatOption, withSslOptions } from '../utils/command-utils.js';
 
 const { bold, green } = pico;
 
@@ -26,7 +26,7 @@ export function getPlugin(program: Command): void {
       .command('get')
       .description('Get a single plugin by ID')
       .requiredOption('-i, --id <id>', 'Plugin ID')
-      .option('-f, --format <format>', 'Output format (json, yaml, table)', 'json')
+      .addOption(formatOption(['json', 'yaml', 'table'], 'json'))
       .option('-o, --output <file>', 'Save output to file'),
   )
     .option('--show-metadata', 'Show full plugin metadata in table format', false)

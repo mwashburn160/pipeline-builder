@@ -17,7 +17,7 @@ import { APPLY_CLAIM_PATH, noLiveApplyClaim } from './discount-apply-claim.js';
 import { decodeDiscountCode, type DiscountSpec, type DiscountKind } from './discount-code.js';
 import { standingRecurringPromotionCents } from './promotion-engine.js';
 import { invoiceCreditPeriodKey, type InvoiceLineLike } from './stripe-period.js';
-import { loadManageableSubscription } from './subscription-status.js';
+import { isEntitledStatus, loadManageableSubscription } from './subscription-status.js';
 import { Campaign, type CampaignDocument } from '../models/campaign.js';
 import { Discount } from '../models/discount.js';
 import type { DiscountDocument } from '../models/discount.js';
@@ -27,9 +27,6 @@ import type { SubscriptionDocument } from '../models/subscription.js';
 import { getPaymentProvider } from '../providers/provider-factory.js';
 
 const logger = createLogger('discount-helpers');
-
-/** Statuses that may hold/redeem a discount (a coupon applies post-trial). */
-const REDEEMABLE_STATUSES = ['active', 'trialing'] as const;
 
 /** Feature flag — the discount surface is ON unless BILLING_DISCOUNTS_ENABLED=false. */
 export function discountsEnabled(): boolean {
@@ -200,7 +197,7 @@ function validateApplicable(
   if (discount.redeemBy && discount.redeemBy.getTime() < Date.now()) {
     return { status: 409, error: 'This discount has expired', code: 'DISCOUNT_EXPIRED' };
   }
-  if (!(REDEEMABLE_STATUSES as readonly string[]).includes(subscription.status)) {
+  if (!isEntitledStatus(subscription.status)) {
     return { status: 409, error: `A discount cannot be applied to a ${subscription.status} subscription`, code: 'SUBSCRIPTION_NOT_REDEEMABLE' };
   }
   if (discount.appliesToTiers?.length && !discount.appliesToTiers.includes(plan.tier)) {

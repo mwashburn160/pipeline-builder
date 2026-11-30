@@ -86,6 +86,18 @@ export interface AlertNotification extends NotificationMessage {
 
 // -- Shared rendering ---------------------------------------------------------
 
+/**
+ * Labels no rendering shows: the title and severity already carry the first
+ * two, and `tenancy` / `org_id` are routing metadata. One set for every
+ * channel — the plain-text body and the Slack fields each had their own list,
+ * and Slack's had drifted to show the org its own id.
+ */
+const HIDDEN_ALERT_LABELS: ReadonlySet<string> = new Set(['alertname', 'severity', 'tenancy', 'org_id']);
+
+/** The labels worth showing, as `[key, value]` pairs. */
+const visibleLabels = (labels: Record<string, string>): Array<[string, string]> =>
+  Object.entries(labels).filter(([k]) => !HIDDEN_ALERT_LABELS.has(k));
+
 /** Alert severity → inbox priority. */
 export const severityToPriority = (s: AlertSeverity): NotificationPriority => ALERT_SEVERITY_CATALOG[s].priority;
 
@@ -100,9 +112,7 @@ export function plainTextBody(a: Pick<AlertNotification, 'summary' | 'detail' | 
   const lines: string[] = [];
   if (a.summary) lines.push(a.summary);
   if (a.detail) lines.push('', a.detail);
-  const extraLabels = Object.entries(a.labels)
-    .filter(([k]) => !['alertname', 'severity', 'tenancy', 'org_id'].includes(k))
-    .map(([k, v]) => `${k}=${v}`);
+  const extraLabels = visibleLabels(a.labels).map(([k, v]) => `${k}=${v}`);
   if (extraLabels.length > 0) lines.push('', extraLabels.join(' '));
   lines.push('', `Status: ${a.status} · Started: ${a.timestamp}`);
   return lines.join('\n');
@@ -121,9 +131,7 @@ function slackPayload(msg: AlertNotification): Record<string, unknown> {
       text: msg.summary,
       fields: [
         ...(msg.detail ? [{ title: 'Detail', value: msg.detail, short: false }] : []),
-        ...Object.entries(msg.labels)
-          .filter(([k]) => !['alertname', 'severity', 'tenancy'].includes(k))
-          .map(([k, v]) => ({ title: k, value: v, short: true })),
+        ...visibleLabels(msg.labels).map(([k, v]) => ({ title: k, value: v, short: true })),
         { title: 'Status', value: msg.status, short: true },
         { title: 'Started', value: msg.timestamp, short: true },
       ],
@@ -182,11 +190,10 @@ const inAppChannel: NotificationChannel<AlertNotification> = {
  */
 let emailEnabled: boolean | null = null;
 let emailEnabledAt = 0;
-const EMAIL_STATUS_TTL_MS = 5 * 60 * 1000;
 
 /** Refresh the cached email switch (fire-and-forget; never throws). */
 export function refreshEmailEnabled(now: number = Date.now()): void {
-  if (now - emailEnabledAt < EMAIL_STATUS_TTL_MS) return;
+  if (now - emailEnabledAt < config.observability.alertEmailStatusTtlMs) return;
   emailEnabledAt = now;
   void fetchEmailEnabled().then((v) => { if (v !== null) emailEnabled = v; }).catch(() => undefined);
 }

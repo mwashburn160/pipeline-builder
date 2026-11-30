@@ -2,11 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { safeFetch, type SafeFetchResponse } from '@pipeline-builder/api-core';
+import { config } from '../../config.js';
 
-/** Per-attempt timeout (ms) for external Git provider API calls. */
-const EXTERNAL_HTTP_TIMEOUT_MS = 5000;
-/** Number of extra attempts after the initial one (total attempts = 1 + retries). */
-const EXTERNAL_HTTP_RETRIES = 2;
 /**
  * Hard cap on a Git provider response body (bytes) before we parse it. GitHub's
  * `/contents/` (and the other listing endpoints) are unpaginated, so a
@@ -18,7 +15,8 @@ export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 /**
  * SSRF-safe request wrapper for external Git provider APIs: retries transient
  * failures (network errors, timeouts, and 5xx responses) up to
- * {@link EXTERNAL_HTTP_RETRIES} times. Non-5xx responses (including 4xx) are
+ * `config.gitAnalysis.retries` times (each attempt bounded by
+ * `config.gitAnalysis.timeoutMs`). Non-5xx responses (including 4xx) are
  * returned to the caller unchanged so existing `res.ok`/status handling is
  * preserved. On exhausted retries the last error is rethrown.
  *
@@ -32,25 +30,26 @@ export async function fetchWithTimeout(
   input: string,
   init: { headers?: Record<string, string>; maxResponseBytes?: number } = {},
 ): Promise<SafeFetchResponse> {
+  const { timeoutMs, retries } = config.gitAnalysis;
   let lastErr: unknown;
-  for (let attempt = 0; attempt <= EXTERNAL_HTTP_RETRIES; attempt++) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
     let res: SafeFetchResponse;
     try {
       res = await safeFetch(input, {
         headers: init.headers,
         protocols: ['https:'],
-        timeoutMs: EXTERNAL_HTTP_TIMEOUT_MS,
+        timeoutMs,
         maxResponseBytes: init.maxResponseBytes ?? MAX_RESPONSE_BYTES,
       });
     } catch (err) {
       lastErr = err;
-      if (attempt >= EXTERNAL_HTTP_RETRIES) break;
+      if (attempt >= retries) break;
       continue;
     }
     // Not retryable: a redirect won't resolve itself, and following it would
     // land on a host the SSRF guard never vetted.
     if (res.redirected) throw new Error(`Upstream redirected (refused): ${res.status}`);
-    if (res.status >= 500 && attempt < EXTERNAL_HTTP_RETRIES) {
+    if (res.status >= 500 && attempt < retries) {
       lastErr = new Error(`Upstream ${res.status} ${res.statusText}`);
       continue;
     }

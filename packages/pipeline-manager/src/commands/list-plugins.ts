@@ -5,7 +5,7 @@ import { Command } from 'commander';
 import { runListEntity } from './entity-list.js';
 import { formatFileSize } from '../config/cli.constants.js';
 import { type Plugin } from '../types/index.js';
-import { withSslOptions } from '../utils/command-utils.js';
+import { formatOption, withSslOptions } from '../utils/command-utils.js';
 import { type CommonFilterParams } from '../utils/list-command-utils.js';
 import { printWarning } from '../utils/output-utils.js';
 
@@ -53,7 +53,7 @@ export function listPlugins(program: Command): void {
     .option('--version <version>', 'Filter by version (supports semver, e.g., "^1.0.0")')
 
     // Output options
-    .option('-f, --format <format>', 'Output format (json, yaml, table, csv)', 'table')
+    .addOption(formatOption(['json', 'yaml', 'table', 'csv'], 'table'))
     .option('-o, --output <file>', 'Save output to file')
     .option('--show-metadata', 'Include full metadata in output (json/yaml only)', false))
 

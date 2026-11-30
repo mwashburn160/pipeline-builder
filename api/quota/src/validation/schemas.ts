@@ -1,9 +1,8 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { AI_KEY_SOURCES, PRINCIPAL_TYPES, VALID_QUOTA_TYPES, VALID_TIERS, type PrincipalType } from '@pipeline-builder/api-core';
+import { AI_DRAFT_FEATURES, AI_DRAFT_OUTCOMES, AI_KEY_SOURCES, AI_USAGE_INTERVALS, PRINCIPAL_TYPES, VALID_QUOTA_TYPES, VALID_TIERS, type PrincipalType } from '@pipeline-builder/api-core';
 import { z } from 'zod';
-import { AI_DRAFT_FEATURES, AI_DRAFT_OUTCOMES, AI_USAGE_INTERVALS } from '../services/ai-draft-catalog.js';
 
 const quotaLimit = z.number().int().min(-1);
 
@@ -67,24 +66,36 @@ const quotaTypeEnum = z.enum(VALID_QUOTA_TYPES, {
 });
 
 /**
- * Per-call ceiling on a RESERVATION's `amount`. A buggy or malicious caller
- * passing `amount: 1_000_000` could exhaust the org's quota in one call; 1000 is
- * well above any legitimate batch size we issue today.
+ * The fixed input ceilings of quota's write and read contracts, in one table.
+ * Deliberately NOT env-tunable: each bounds what a caller may send (a buggy or
+ * malicious one included), and api-core's batcher and the frontend are written
+ * against these exact values.
  */
-const MAX_RESERVE_AMOUNT = 1000;
-
-/**
- * Ceiling on one METERED increment — a pod's per-flush sum for one (org, type).
- * Far above any real per-second rate; it only stops a nonsense figure.
- */
-const MAX_METERED_AMOUNT = 1_000_000;
-
-/** Most attribution groups one metered increment may carry (api-core sends ≤ this). */
-const MAX_METERED_GROUPS = 500;
+export const QUOTA_INPUT_LIMITS = {
+  /**
+   * Per-call ceiling on a RESERVATION's `amount`. A caller passing
+   * `amount: 1_000_000` could exhaust the org's quota in one call; 1000 is well
+   * above any legitimate batch size we issue today.
+   */
+  maxReserveAmount: 1000,
+  /**
+   * Ceiling on one METERED increment — a pod's per-flush sum for one (org, type).
+   * Far above any real per-second rate; it only stops a nonsense figure.
+   */
+  maxMeteredAmount: 1_000_000,
+  /** Most attribution groups one metered increment may carry (api-core sends ≤ this). */
+  maxMeteredGroups: 500,
+  /** Largest token count one usage report may carry (far above any single call's). */
+  maxReportedTokens: 100_000_000,
+  /** Longest window one usage read may span, in days (the ledger keeps 90 days by default). */
+  usageMaxRangeDays: 400,
+  /** Largest per-period AI token budget an account may set (1e12 — effectively "very large"). */
+  maxAiTokenBudget: 1_000_000_000_000,
+} as const;
 
 /** One attribution group of a metered increment. */
 const MeteredGroupSchema = z.object({
-  amount: z.number().int().min(1).max(MAX_METERED_AMOUNT),
+  amount: z.number().int().min(1).max(QUOTA_INPUT_LIMITS.maxMeteredAmount),
   attribution: UsageAttributionSchema.optional(),
 });
 
@@ -93,20 +104,20 @@ const MeteredGroupSchema = z.object({
  *
  * Two shapes on one internal route:
  *  - a RESERVATION (default): all-or-nothing, 429 when it does not fit, `amount`
- *    ≤ {@link MAX_RESERVE_AMOUNT};
+ *    ≤ `QUOTA_INPUT_LIMITS.maxReserveAmount`;
  *  - a METERED batch (`meter: true`, from api-core's per-pod increment batcher):
  *    `groups` carry per-attribution amounts summing to `amount`, admitted
  *    PARTIALLY — never a 429, the excess recorded as overshoot.
  */
 export const IncrementQuotaSchema = z.object({
   quotaType: quotaTypeEnum,
-  amount: z.number().int().min(1).max(MAX_METERED_AMOUNT).default(1),
+  amount: z.number().int().min(1).max(QUOTA_INPUT_LIMITS.maxMeteredAmount).default(1),
   attribution: UsageAttributionSchema.optional(),
   meter: z.literal(true).optional(),
-  groups: z.array(MeteredGroupSchema).min(1).max(MAX_METERED_GROUPS).optional(),
+  groups: z.array(MeteredGroupSchema).min(1).max(QUOTA_INPUT_LIMITS.maxMeteredGroups).optional(),
 }).superRefine((d, ctx) => {
   if (!d.meter) {
-    if (d.amount > MAX_RESERVE_AMOUNT) ctx.addIssue({ code: 'custom', path: ['amount'], message: `amount must be at most ${MAX_RESERVE_AMOUNT}` });
+    if (d.amount > QUOTA_INPUT_LIMITS.maxReserveAmount) ctx.addIssue({ code: 'custom', path: ['amount'], message: `amount must be at most ${QUOTA_INPUT_LIMITS.maxReserveAmount}` });
     if (d.groups) ctx.addIssue({ code: 'custom', path: ['groups'], message: '`groups` is only accepted with `meter: true`' });
     return;
   }
@@ -114,9 +125,6 @@ export const IncrementQuotaSchema = z.object({
     ctx.addIssue({ code: 'custom', path: ['groups'], message: 'group amounts must sum to `amount`' });
   }
 });
-
-/** Largest token count one usage report may carry (far above any single call's). */
-const MAX_REPORTED_TOKENS = 100_000_000;
 
 /**
  * POST /quotas/:orgId/increment with `report: true` — an AI call's AFTER-THE-CALL
@@ -128,8 +136,8 @@ const MAX_REPORTED_TOKENS = 100_000_000;
 export const ReportUsageSchema = z.object({
   quotaType: z.literal('aiCalls'),
   report: z.literal(true),
-  tokensIn: z.number().int().min(0).max(MAX_REPORTED_TOKENS).default(0),
-  tokensOut: z.number().int().min(0).max(MAX_REPORTED_TOKENS).default(0),
+  tokensIn: z.number().int().min(0).max(QUOTA_INPUT_LIMITS.maxReportedTokens).default(0),
+  tokensOut: z.number().int().min(0).max(QUOTA_INPUT_LIMITS.maxReportedTokens).default(0),
   attribution: UsageAttributionSchema.optional(),
 });
 
@@ -155,7 +163,7 @@ export const DraftOutcomeSchema = z.object({
  */
 export const DecrementQuotaSchema = z.object({
   quotaType: quotaTypeEnum,
-  amount: z.number().int().min(1).max(MAX_RESERVE_AMOUNT).default(1),
+  amount: z.number().int().min(1).max(QUOTA_INPUT_LIMITS.maxReserveAmount).default(1),
   // Optional snapshot of the `resetAt` observed at reserve time. When present,
   // the service no-ops the decrement if the period rolled over between reserve
   // and rollback (prevents stealing from the next period).
@@ -170,9 +178,6 @@ export const ResetQuotaSchema = z.object({
 
 /** The `groupBy` values `GET /quotas/:orgId/usage` accepts. */
 export const USAGE_GROUP_BY = ['principal', 'route', 'pipeline', 'day', 'feature', 'model'] as const;
-
-/** Longest window one usage read may span (the ledger keeps 90 days by default). */
-export const USAGE_MAX_RANGE_DAYS = 400;
 
 /** GET /quotas/:orgId/usage  query string. `from`/`to` default to the current period. */
 export const UsageQuerySchema = z.object({
@@ -200,9 +205,6 @@ export const AiUsageQuerySchema = z.object({
   format: z.enum(['json', 'csv']).default('json'),
 });
 
-/** Largest per-period AI token budget an account may set (1e12 — effectively "very large"). */
-const MAX_AI_TOKEN_BUDGET = 1_000_000_000_000;
-
 /**
  * PUT /quotas/:orgId/notice-settings — the account's quota settings: the
  * threshold notices, plus the two OPTIONAL AI controls (default off; `null`
@@ -227,7 +229,7 @@ export const NoticeSettingsSchema = z.object({
   // HTTPS only; the SSRF vetting happens at save time AND at every delivery.
   webhookUrl: z.string().trim().url().max(2048).refine((u) => u.startsWith('https://'), 'webhookUrl must be an https:// URL').nullable().optional(),
   aiCallsPerMemberPct: z.number().int().min(1).max(100).nullable().optional(),
-  aiTokenBudget: z.number().int().min(1).max(MAX_AI_TOKEN_BUDGET).nullable().optional(),
+  aiTokenBudget: z.number().int().min(1).max(QUOTA_INPUT_LIMITS.maxAiTokenBudget).nullable().optional(),
 }).refine(
   (d) => d.enabled !== undefined || d.offersEnabled !== undefined || d.webhookUrl !== undefined
     || d.aiCallsPerMemberPct !== undefined || d.aiTokenBudget !== undefined,

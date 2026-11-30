@@ -33,10 +33,6 @@ const logger = createLogger('invitation-reaper');
  *  correctness gate). */
 const LOCK_KEY = leaderLockKey('platform', 'invitation-reaper');
 
-/** Invitations expired per pass — bounds the per-row audit fan-out; a backlog
- *  drains over successive sweeps. */
-const REAP_BATCH = 500;
-
 /**
  * Flip every `pending` invitation whose `expiresAt` is at/before now to
  * `expired`. Idempotent and cheap on a no-op (indexed on `status` +
@@ -53,7 +49,7 @@ export async function sweepExpiredInvitations(): Promise<number> {
   const filter: QueryFilter<InvitationData> = { status: 'pending', expiresAt: { $lte: new Date() } };
   const lapsed = await Invitation.find(filter)
     .select('_id email organizationId invitedBy')
-    .limit(REAP_BATCH)
+    .limit(config.invitation.reapBatchSize)
     .lean();
   if (lapsed.length === 0) return 0;
   const res = await Invitation.updateMany(

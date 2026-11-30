@@ -15,7 +15,8 @@ import { DEFAULT_PLAN_ID } from '@/components/billing/helpers';
 import { SelectablePlanCard } from '@/components/billing/SelectablePlanCard';
 import { usePlans } from '@/hooks/usePlans';
 import { readMarketplaceRef } from '@/hooks/usePendingMarketplaceClaim';
-import { siteUrlServerSideProps, DEFAULT_SITE_URL, type WithSiteUrl } from '@/lib/site-url';
+import { DEFAULT_SITE_URL } from '@/lib/config';
+import { siteUrlServerSideProps, type WithSiteUrl } from '@/lib/site-url';
 import { startOAuthLogin } from '@/lib/oauth-intent';
 import { formatError, providerLabel } from '@/lib/constants';
 

@@ -161,6 +161,9 @@ describe('slack channel', () => {
     const fieldTitles = body.attachments[0].fields.map((f: any) => f.title);
     expect(fieldTitles).toContain('region');
     expect(fieldTitles).not.toContain('alertname');
+    // The same noise set as the plain-text body: the org's own id is routing
+    // metadata, not something the org's channel needs to be told.
+    expect(fieldTitles).not.toContain('org_id');
   });
 
   it('uses a resolved emoji + colour for a resolved warning', () => {

@@ -5,7 +5,7 @@ import { CoreConstants } from '@pipeline-builder/pipeline-core';
 import { assertRepoReadable, buildAnalysis, resolveTarget } from './analysis-core.js';
 import type { AnalysisTarget, ParsedGitUrl, RepoAnalysis } from './analysis-core.js';
 import { fetchWithTimeout } from './http.js';
-import { encodePath, filesToRead, MAX_FILE_RESPONSE_BYTES, readRepoFiles, requireTarget, WORKFLOWS_DIR, type DirEntry } from './repo-files.js';
+import { encodePath, MAX_FILE_RESPONSE_BYTES, readRepoContents, type DirEntry } from './repo-files.js';
 
 const BITBUCKET_API_BASE_URL = CoreConstants.BITBUCKET_API_BASE_URL;
 
@@ -57,21 +57,16 @@ export async function analyzeBitbucketRepo(parsed: ParsedGitUrl, target: Analysi
       .map((s) => ({ name: s.path.split('/').pop() ?? s.path, type: s.type === 'commit_file' ? 'file' as const : 'dir' as const }));
   };
 
-  const { rootEntries, dirEntries } = requireTarget(await list(''), subdirectory ? await list(subdirectory) : undefined, { branch, defaultBranch, subdirectory });
-  const hasGithubDir = rootEntries.some((e) => e.type === 'dir' && e.name === '.github');
-  const workflowEntries = hasGithubDir ? (await list(WORKFLOWS_DIR) ?? []) : [];
-
-  const files = await readRepoFiles(filesToRead({ subdirectory, dirEntries, rootEntries, workflowEntries }), async (path) => {
+  /** A file's text; null when it cannot be read. */
+  const read = async (path: string): Promise<string | null> => {
     const res = await fetchWithTimeout(`${srcBase}/${encodePath(path)}`, { headers, maxResponseBytes: MAX_FILE_RESPONSE_BYTES });
     return res.ok ? res.text() : null;
-  });
+  };
+  const { detectedFiles, files } = await readRepoContents({ branch, defaultBranch, subdirectory, list, read });
 
   // Bitbucket doesn't have a languages endpoint like GitHub — use the top-level language field
   const languages: Record<string, number> = {};
   if (language) languages[language] = 100;
-
-  const detectedFiles = dirEntries.map((e) => e.name);
-  if (workflowEntries.length > 0) detectedFiles.push(WORKFLOWS_DIR);
 
   return buildAnalysis(parsed, {
     defaultBranch,

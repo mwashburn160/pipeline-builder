@@ -5,6 +5,7 @@
 import { ShieldAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Callout } from '@/components/ui/Callout';
+import { SanitizedHtml } from '@/components/ui/SanitizedHtml';
 import { severityColor, severityLabel, severityRank, sortBySeverity } from '@/lib/advisories';
 import type { ListingAdvisory } from '@/lib/public-directory/types';
 
@@ -40,7 +41,7 @@ export function AdvisoryBanner({ advisories }: { advisories: ListingAdvisory[] }
             {a.detailsHtml && (
               <details className="text-fg">
                 <summary className="cursor-pointer text-xs font-medium">Details</summary>
-                <div className="pb-readme mt-2 text-sm" data-testid="advisory-details" dangerouslySetInnerHTML={{ __html: a.detailsHtml }} />
+                <SanitizedHtml html={a.detailsHtml} testId="advisory-details" className="mt-2 text-sm" />
               </details>
             )}
           </li>

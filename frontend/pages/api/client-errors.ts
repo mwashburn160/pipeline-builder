@@ -17,7 +17,7 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import {
   createRelayLimiter, cspReportsToClientErrors, relayClientError, CSP_REPORT_CONTENT_TYPES, REPORTING_STATE_HEADER,
 } from '@/lib/error-report-relay';
-import { serverConfig } from '@/lib/server-config';
+import { serverConfig } from '@/lib/config';
 
 export const config = {
   api: { bodyParser: { sizeLimit: '64kb' } },

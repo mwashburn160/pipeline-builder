@@ -6,7 +6,7 @@ import { createLogger, createQuotaService, emitCounter, enforcedQuotaLimit, form
 import jwt from 'jsonwebtoken';
 import type { Identity } from './auth-resolver.js';
 import { pushFreezeActive } from './blob-gc-window.js';
-import { inLibraryNamespace, inPublicNamespace, inQuarantineNamespace, inRegistryMetaNamespace, inSystemNamespace, isRepositoryName, QUARANTINE_PREFIX } from './namespaces.js';
+import { inLibraryNamespace, inPublicNamespace, inQuarantineNamespace, inRegistryMetaNamespace, inSystemNamespace, isRepositoryName, orgNamespace, QUARANTINE_PREFIX } from './namespaces.js';
 import { parentPublicPlugins } from './parent-public-plugins.js';
 import type { RegistryScope } from './scope.js';
 import { readOrgStorageUsage } from './storage-snapshot.js';
@@ -50,7 +50,6 @@ export function parseScope(raw: string): RequestedScope | null {
   return { type, name, actions };
 }
 
-const ORG_NAMESPACE_PREFIX = 'org-';
 
 /*
  * Token policy per namespace (the namespaces themselves: namespaces.ts):
@@ -149,7 +148,7 @@ export function authorizeScope(identity: Identity, requested: RequestedScope, ct
     return [];
   }
 
-  const orgPrefix = `${ORG_NAMESPACE_PREFIX}${identity.orgId}/`;
+  const orgPrefix = orgNamespace(identity.orgId);
 
   // `public/*` is pull-open and append-only; `registry-meta/*` is closed. Both
   // are evaluated BEFORE the superadmin rule so a sysadmin token can't push
@@ -228,7 +227,7 @@ export function authorizeScope(identity: Identity, requested: RequestedScope, ct
   // plugins' repositories: the parent's org-only and private plugins stay
   // the parent's. The parent id comes from the signed token claim, never from
   // the request; the public set from the plugin service.
-  const parentPrefix = identity.parentOrgId ? `${ORG_NAMESPACE_PREFIX}${identity.parentOrgId}/` : null;
+  const parentPrefix = identity.parentOrgId ? orgNamespace(identity.parentOrgId) : null;
   if (parentPrefix && requested.name.startsWith(parentPrefix)) {
     const name = requested.name.slice(parentPrefix.length);
     if (!ctx.parentPublicPlugins?.has(name)) return [];
@@ -362,7 +361,7 @@ export async function authorizeAndIssue( identity: Identity,
   let pushFrozen = false;
   // A team pulling from its parent's namespace: which of the parent's plugins
   // are public (one plugin-service read per issuance, cached briefly).
-  const parentPrefix = identity.type === 'jwt' && identity.parentOrgId ? `${ORG_NAMESPACE_PREFIX}${identity.parentOrgId}/` : null;
+  const parentPrefix = identity.type === 'jwt' && identity.parentOrgId ? orgNamespace(identity.parentOrgId) : null;
   const ctx: ScopeContext = {};
   if (parentPrefix && identity.type === 'jwt' && requestedScopes.some((s) => s.type === 'repository' && s.name.startsWith(parentPrefix))) {
     ctx.parentPublicPlugins = await parentPublicPlugins(identity.parentOrgId!);
@@ -381,7 +380,7 @@ export async function authorizeAndIssue( identity: Identity,
     // push past their org's storageBytes quota.
     if ( granted.includes('push') &&
       identity.type === 'jwt' &&
-      scope.name.startsWith(`${ORG_NAMESPACE_PREFIX}${identity.orgId}/`)
+      scope.name.startsWith(orgNamespace(identity.orgId))
     ) {
       if (storageGate === null) storageGate = await isStorageOverBudget(identity.orgId);
       if (storageGate.overBudget) {

@@ -9,12 +9,12 @@
  *
  * `remediation` — the nightly plugin CVE remediation
  * (docs/plugin-publishing.md "Scan gates"):
- *  - enabled: PLUGIN_REMEDIATION_ENABLED, on unless the value is exactly `false`.
+ *  - enabled: PLUGIN_REMEDIATION_ENABLED, a boolean (default on; envBool).
  *    Off → nothing is queued or run, nothing published or rolled out, no notice
  *    sent; the routes answer `enabled: false`. Org settings stay editable.
  *  - severities: PLUGIN_REMEDIATION_SEVERITIES, a comma list of critical / high
- *    (default critical; high is an explicit opt-in; an invalid value warns once
- *    and falls back). KEV-listed findings are always targeted whatever this says.
+ *    (default critical; high is an explicit opt-in; anything else refuses the
+ *    boot). KEV-listed findings are always targeted whatever this says.
  *  - concurrency / baseConcurrency: tenant remediations and the system-org
  *    shared-base pass running at once (fleet-wide, Redis semaphores).
  *  - maxPerOrgPerDay: remediations queued per org in any 24 h.
@@ -22,29 +22,31 @@
  *  - toolchains: PLUGIN_REMEDIATION_TOOLCHAINS, propose (default) | off. A flagged
  *    managed toolchain release gets a verified release candidate a system-org
  *    admin approves (propose), or only the owner request (off). Never published
- *    automatically; an invalid value warns once and falls back to propose.
+ *    automatically. An invalid value is recorded (envOneOf) and refuses the boot.
  */
 
 import {
   BUILD_LADDER_CONCURRENCY_SUM,
   buildConcurrencyEnvVar,
   buildWorkerConcurrencyFor,
-  createLogger,
   DEFAULT_LEADER_LOCK_TTL_MS,
+  DEFAULT_REMEDIATION_SEVERITIES,
+  DEFAULT_REMEDIATION_TOOLCHAINS,
   envBool,
   envInt,
+  envOneOf,
+  envParsed,
   envStr,
-  parseRemediationEnabled,
-  parseRemediationSeverities,
-  parseRemediationToolchains,
+  REMEDIATION_SEVERITIES,
+  REMEDIATION_TOOLCHAIN_MODES,
   TOOLCHAIN_FIX_RESUME_INTERVAL,
   type PlanTier,
   type PluginRemediationConfig,
+  type RemediationSeverity,
   type RemediationToolchainMode,
 } from '@pipeline-builder/api-core';
+import { DAY_MS } from './helpers/time.js';
 import { retentionConfig, type RetentionConfig } from './services/retention/config.js';
-
-const logger = createLogger('plugin-config');
 
 export interface PluginRemediationServiceConfig extends PluginRemediationConfig {
   concurrency: number;
@@ -59,16 +61,16 @@ export interface PluginServiceConfig {
 }
 
 /** Read the configuration from the environment now. */
-export function loadPluginServiceConfig(warn: (message: string) => void = (m) => logger.warn(m)): PluginServiceConfig {
+export function loadPluginServiceConfig(): PluginServiceConfig {
   return {
     remediation: {
-      enabled: parseRemediationEnabled(envStr('PLUGIN_REMEDIATION_ENABLED', 'true')),
-      severities: parseRemediationSeverities(envStr('PLUGIN_REMEDIATION_SEVERITIES', 'critical'), warn),
+      enabled: envBool('PLUGIN_REMEDIATION_ENABLED', true),
+      severities: remediationSeverities(),
       concurrency: envInt('PLUGIN_REMEDIATION_CONCURRENCY', 2, { min: 1 }),
       baseConcurrency: envInt('PLUGIN_REMEDIATION_BASE_CONCURRENCY', 4, { min: 1 }),
       maxPerOrgPerDay: envInt('PLUGIN_REMEDIATION_MAX_PER_ORG_PER_DAY', 20, { min: 0 }),
       sourcesBucket: envStr('PLUGIN_SOURCES_BUCKET', 'plugin-sources'),
-      toolchains: parseRemediationToolchains(envStr('PLUGIN_REMEDIATION_TOOLCHAINS', 'propose'), warn),
+      toolchains: envOneOf('PLUGIN_REMEDIATION_TOOLCHAINS', REMEDIATION_TOOLCHAIN_MODES, DEFAULT_REMEDIATION_TOOLCHAINS),
     },
   };
 }
@@ -88,16 +90,28 @@ export function remediationConfig(): PluginRemediationServiceConfig {
 
 /** Test hook: replace (or, with nothing, re-read) the configuration. */
 export function setPluginServiceConfigForTests(cfg?: Partial<PluginRemediationServiceConfig>): void {
-  current = cfg ? { remediation: { ...loadPluginServiceConfig(() => undefined).remediation, ...cfg } } : null;
+  current = cfg ? { remediation: { ...loadPluginServiceConfig().remediation, ...cfg } } : null;
 }
 
 // ---------------------------------------------------------------------------
 // The service's operational knobs
 // ---------------------------------------------------------------------------
 
-/** `true` unless the value is exactly `false` (any case) — the rescan / grype switches' historical parse. */
-function onUnlessFalse(value: string): boolean {
-  return value.toLowerCase() !== 'false';
+/**
+ * PLUGIN_REMEDIATION_SEVERITIES: a comma list of `critical` / `high` (any case),
+ * default `critical`. A value naming anything else THROWS, naming the variable:
+ * read at boot (index.ts), so the service refuses to start on it.
+ */
+function remediationSeverities(): RemediationSeverity[] {
+  // Recorded, not thrown (api-core `envParsed`): an invalid list falls back to the
+  // default and the start-up `assertEnvValid` refuses the boot naming it.
+  return envParsed('PLUGIN_REMEDIATION_SEVERITIES', [...DEFAULT_REMEDIATION_SEVERITIES], (raw) => {
+    const parts = raw.split(',').map((p) => p.trim().toLowerCase()).filter(Boolean);
+    if (parts.length === 0 || !parts.every((p) => (REMEDIATION_SEVERITIES as readonly string[]).includes(p))) {
+      throw new Error(`is not a comma list of ${REMEDIATION_SEVERITIES.join(', ')}`);
+    }
+    return REMEDIATION_SEVERITIES.filter((s) => parts.includes(s));
+  });
 }
 
 /** Org-slot TTL, shared by `orgSlots.ttlSeconds` and the derived heartbeat / scrub defaults. */
@@ -135,9 +149,9 @@ export const config = {
   /** Operator switches and cadences read per call (unlike the cached `remediation` section). */
   operator: {
     /** PLUGIN_REMEDIATION_ENABLED, read live: gates remediation notices. */
-    get remediationEnabled(): boolean { return parseRemediationEnabled(envStr('PLUGIN_REMEDIATION_ENABLED', 'true')); },
+    get remediationEnabled(): boolean { return envBool('PLUGIN_REMEDIATION_ENABLED', true); },
     /** PLUGIN_AUTO_TIDY_ENABLED: whether the daily tidy job may run. */
-    get autoTidyEnabled(): boolean { return parseRemediationEnabled(envStr('PLUGIN_AUTO_TIDY_ENABLED', 'true')); },
+    get autoTidyEnabled(): boolean { return envBool('PLUGIN_AUTO_TIDY_ENABLED', true); },
     /** How often (ms) stuck managed-toolchain fix publishes are resumed (at least 30 s). */
     get toolchainFixResumeIntervalMs(): number {
       return envInt('TOOLCHAIN_FIX_RESUME_INTERVAL_MS', TOOLCHAIN_FIX_RESUME_INTERVAL.default, { min: TOOLCHAIN_FIX_RESUME_INTERVAL.min });
@@ -155,6 +169,8 @@ export const config = {
     get publishPlatform(): string { return envStr('PUBLISH_PLATFORM', 'linux/amd64'); },
     /** Persist a version whose build-time scan could not run. */
     get allowUnscanned(): boolean { return envBool('PLUGIN_ALLOW_UNSCANNED', false); },
+    /** One `crane` call (base-image digest / config reads against a registry). */
+    get craneTimeoutMs(): number { return envInt('PLUGIN_CRANE_TIMEOUT_MS', 30_000, { min: 1_000 }); },
     /**
      * A tier's build-worker concurrency: `PLUGIN_BUILD_CONCURRENCY_<TIER>` over
      * the catalog's ladder row. A key-built name, so a function rather than a
@@ -200,19 +216,23 @@ export const config = {
   },
 
   rescan: {
-    /** The nightly vulnerability rescan (on unless exactly `false`). */
-    get enabled(): boolean { return onUnlessFalse(envStr('PLUGIN_RESCAN_ENABLED', 'true')); },
-    get intervalMs(): number { return envInt('PLUGIN_RESCAN_INTERVAL_MS', 24 * 60 * 60 * 1000, { min: 1 }); },
+    /** The nightly vulnerability rescan (default on). */
+    get enabled(): boolean { return envBool('PLUGIN_RESCAN_ENABLED', true); },
+    get intervalMs(): number { return envInt('PLUGIN_RESCAN_INTERVAL_MS', DAY_MS, { min: 1 }); },
     get startupDelayMs(): number { return envInt('PLUGIN_RESCAN_STARTUP_DELAY_MS', 120_000, { min: 1 }); },
     get lockTtlMs(): number { return envInt('PLUGIN_RESCAN_LOCK_TTL_MS', DEFAULT_LEADER_LOCK_TTL_MS, { min: 1 }); },
+    /** Versions read per page of the pass (each one's SBOM is then rescanned). */
+    get pageSize(): number { return envInt('PLUGIN_RESCAN_PAGE_SIZE', 100, { min: 1, max: 1000 }); },
   },
 
   vulnScan: {
     get scanTimeoutMs(): number { return envInt('PLUGIN_VULN_SCAN_TIMEOUT_MS', 300_000, { min: 1 }); },
     get dbUpdateTimeoutMs(): number { return envInt('PLUGIN_GRYPE_DB_UPDATE_TIMEOUT_MS', 600_000, { min: 1 }); },
     get dbUpdateIntervalMs(): number { return envInt('PLUGIN_GRYPE_DB_UPDATE_INTERVAL_MS', 3_600_000, { min: 1 }); },
-    /** In-process `grype db update` (on unless exactly `false`). */
-    get dbAutoUpdate(): boolean { return onUnlessFalse(envStr('PLUGIN_GRYPE_DB_AUTO_UPDATE', 'true')); },
+    /** `grype db status` (reads the local DB's build time; no network). */
+    get dbStatusTimeoutMs(): number { return envInt('PLUGIN_GRYPE_DB_STATUS_TIMEOUT_MS', 30_000, { min: 1_000 }); },
+    /** In-process `grype db update` (default on). */
+    get dbAutoUpdate(): boolean { return envBool('PLUGIN_GRYPE_DB_AUTO_UPDATE', true); },
     /** Oldest grype DB a scan result is trusted from, in ms (env is hours). */
     get dbMaxAgeMs(): number { return envInt('PLUGIN_VULN_DB_MAX_AGE_HOURS', 36, { min: 1 }) * 3_600_000; },
     /** Where grype keeps its DB; empty = a temp dir chosen by the caller. */
@@ -221,11 +241,8 @@ export const config = {
     get dbCacheLimitBytes(): number { return envInt('PLUGIN_GRYPE_DB_CACHE_LIMIT_BYTES', 0); },
     /** Directory of operator OpenVEX documents; empty = none. */
     get vexDir(): string { return envStr('PLUGIN_VULN_VEX_DIR', ''); },
-    /** Longest a risk acceptance may run, in days (1..365; anything else is 90). */
-    get riskAcceptanceMaxDays(): number {
-      const n = envInt('PLUGIN_RISK_ACCEPTANCE_MAX_DAYS', 90);
-      return n >= 1 && n <= 365 ? n : 90;
-    },
+    /** Longest a risk acceptance may run, in days (1..365; outside it is clamped and reported). */
+    get riskAcceptanceMaxDays(): number { return envInt('PLUGIN_RISK_ACCEPTANCE_MAX_DAYS', 90, { min: 1, max: 365 }); },
   },
 
   upload: {
@@ -251,6 +268,8 @@ export const config = {
     get quarantineBucket(): string { return envStr('PLUGIN_QUARANTINE_BUCKET', 'plugin-quarantine'); },
     /** How long (days) a kept setup image waits for promotion. */
     get keptSetupImageTtlDays(): number { return envInt('PLUGIN_KEPT_SETUP_IMAGE_TTL_DAYS', 30, { min: 1 }); },
+    /** image-registry's storage-breakdown / reclaim-plan calls. */
+    get reclaimTimeoutMs(): number { return envInt('PLUGIN_STORAGE_RECLAIM_TIMEOUT_MS', 60_000, { min: 1_000 }); },
   },
 
   registry: {
@@ -286,6 +305,22 @@ export const config = {
     get reviewOrgDailyLimit(): number { return envInt('REVIEW_ORG_DAILY_LIMIT', 20, { min: 1 }); },
     /** Distinct open reports (from outside the listing owner's org) that auto-hold a review. */
     get reviewAutoHoldReports(): number { return envInt('REVIEW_AUTO_HOLD_REPORTS', 3, { min: 1 }); },
+    /** How often (ms) the notification dispatcher flushes due rows to the relay. */
+    get notifyIntervalMs(): number { return envInt('ECOSYSTEM_NOTIFY_INTERVAL_MS', 60_000, { min: 1_000 }); },
+    /** Rows the dispatcher claims per tick (a larger digest flushes over several). */
+    get notifyBatch(): number { return envInt('ECOSYSTEM_NOTIFY_BATCH', 200, { min: 1, max: 5_000 }); },
+    /** Send attempts before a queued notice is given up on. */
+    get notifyMaxAttempts(): number { return envInt('ECOSYSTEM_NOTIFY_MAX_ATTEMPTS', 8, { min: 1, max: 50 }); },
+    /** How often (ms) directory stats (ratings, installs, adoption) are recomputed. */
+    get statsIntervalMs(): number { return envInt('ECOSYSTEM_STATS_INTERVAL_MS', 15 * 60_000, { min: 60_000 }); },
+    /** How often (ms) the upkeep pass (Verified grace periods, re-sign jobs) runs. */
+    get maintenanceIntervalMs(): number { return envInt('ECOSYSTEM_MAINTENANCE_INTERVAL_MS', 15 * 60_000, { min: 60_000 }); },
+    /** How often (ms) approved publish requests due a retry are swept. */
+    get executionIntervalMs(): number { return envInt('ECOSYSTEM_EXECUTION_INTERVAL_MS', 30_000, { min: 5_000 }); },
+    /** How often (ms) the ecosystem gauges are sampled. */
+    get metricsIntervalMs(): number { return envInt('ECOSYSTEM_METRICS_INTERVAL_MS', 60_000, { min: 5_000 }); },
+    /** Delivery timeout (ms) of an org's plugin security webhook. */
+    get securityWebhookTimeoutMs(): number { return envInt('PLUGIN_SECURITY_WEBHOOK_TIMEOUT_MS', 10_000, { min: 1_000, max: 60_000 }); },
   },
 };
 

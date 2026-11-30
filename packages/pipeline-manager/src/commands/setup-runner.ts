@@ -78,9 +78,9 @@ import {
 import { Command } from 'commander';
 import { buildBootstrapCommand } from './bootstrap.js';
 import { buildStepUpProvider, chooseStepUp } from './store-token.js';
-import { APP_VERSION, EVENTS_STACK_NAME } from '../config/cli.constants.js';
+import { APP_VERSION, cliEnv, EVENTS_STACK_NAME } from '../config/cli.constants.js';
 import { auditLog } from '../utils/audit-log.js';
-import { applyAwsProfile, resolveDeployRegion } from '../utils/aws-env.js';
+import { applyAwsProfile, resolveAwsRegion, resolveDeployRegion } from '../utils/aws-env.js';
 import { readBootstrapVersion } from '../utils/cdk-bootstrap.js';
 import { executeCdkShellCommand } from '../utils/cdk-utils.js';
 import { createAuthenticatedClientAsync, printCommandHeader, printSslWarning, withProfileOption, withSslOptions } from '../utils/command-utils.js';
@@ -1293,7 +1293,7 @@ export function setupRunner(program: Command): void {
       try {
         printSslWarning(options.verifySsl);
         // Dry run: no AWS call, not even the profile-region lookup.
-        const region = options.region || (options.dryRun ? (process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1') : await resolveDeployRegion(undefined, options.profile));
+        const region = options.region || (options.dryRun ? resolveAwsRegion() : await resolveDeployRegion(undefined, options.profile));
         const plan = planRunner({
           label: options.label,
           region,
@@ -1330,7 +1330,7 @@ export function setupRunner(program: Command): void {
 
         applyAwsProfile(options.profile);
         await ensurePlatformToken(options);
-        const password = (options.password as string | undefined) || process.env.PLATFORM_PASSWORD;
+        const password = (options.password as string | undefined) || cliEnv('PLATFORM_PASSWORD');
         const method = chooseStepUp({ requested: options.stepUp, password, interactive: !!process.stdin.isTTY && !options.json });
         const client = await createAuthenticatedClientAsync(options);
         const deps: SetupRunnerDeps = {

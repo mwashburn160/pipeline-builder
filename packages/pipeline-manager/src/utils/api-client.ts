@@ -10,7 +10,6 @@ import { NetworkError } from './error-handler.js';
 import { printDebug, printError, printWarning } from './output-utils.js';
 import { requestCorrelationHeaders } from './request-context.js';
 import { platformHttpsAgent } from './tls.js';
-import { TIMEOUTS } from '../config/cli.constants.js';
 import { ApiError } from '../types/index.js';
 
 /**
@@ -48,7 +47,7 @@ export class ApiClient {
 
     this.client = axios.create({
       baseURL: config.api.baseUrl,
-      timeout: config.api.timeout || TIMEOUTS.HTTP_REQUEST,
+      timeout: config.api.timeout,
       httpsAgent,
       headers: { 'Content-Type': 'application/json' },
     });

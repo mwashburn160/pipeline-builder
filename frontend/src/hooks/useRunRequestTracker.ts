@@ -6,7 +6,8 @@ import api from '@/lib/api';
 import type { ApiResponse } from '@/types';
 import type { QueuedRunRequest, RunRequest, RunRequestStatus } from '@/lib/api/domains/pipelines';
 import { isTransient, sleep } from './internal/pollRead';
-import { TERMINAL_RUN_REQUEST_STATUSES, isTerminalExecutionStatus } from '@/lib/pipeline-runners';
+import { isStoppedExecutionStatus, isTerminalExecutionStatus } from '@pipeline-builder/api-core/pipeline-runners';
+import { TERMINAL_RUN_REQUEST_STATUSES } from '@/lib/pipeline-runners';
 
 /** Poll cadence: 1 s, then ×1.5 up to 5 s between reads. A request the server
  *  still reports pending a minute past its `expiresAt` is treated as expired
@@ -51,11 +52,6 @@ type PollResult =
   | { status: 'started' | 'stopped'; executionId: string | null; executionStatus: string | null; runnerLabel: string | null }
   | { status: 'failed'; errorCode: string | null; runnerLabel: string | null }
   | { status: 'lost'; error: unknown; runnerLabel: string | null };
-
-/** An execution state a Stop ends in (normalized like `isTerminalExecutionStatus`). */
-function isStoppedExecutionStatus(s: string): boolean {
-  return ['stopped', 'canceled', 'cancelled'].includes(s.toLowerCase().replace(/[\s_-]/g, ''));
-}
 
 /**
  * Read a run request with backoff until it reaches a terminal state. Resolves

@@ -178,12 +178,18 @@ describe('BillingAdminPage finance summary', () => {
     apiMock.getAdminBillingSummary.mockResolvedValue({ success: true, data: null });
     const { container } = render(<BillingAdminPage />);
     await waitFor(() => expect(apiMock.getAdminBillingSummary).toHaveBeenCalledTimes(1));
-    const fromInput = at(Array.from(container.querySelectorAll('input[type="date"]')), 0);
-    fireEvent.change(fromInput, { target: { value: '2026-01-01' } });
+    const dates = Array.from(container.querySelectorAll('input[type="date"]'));
+    fireEvent.change(at(dates, 0), { target: { value: '2026-01-01' } });
+    fireEvent.change(at(dates, 1), { target: { value: '2026-01-31' } });
     expect(apiMock.getAdminBillingSummary).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /Apply/ }));
+    // An inclusive range of the viewer's LOCAL days: the whole "To" day counts.
     await waitFor(() => expect(apiMock.getAdminBillingSummary).toHaveBeenLastCalledWith(
-      expect.objectContaining({ from: new Date('2026-01-01').toISOString() }), expect.anything(),
+      {
+        from: new Date(2026, 0, 1).toISOString(),
+        to: new Date(2026, 0, 31, 23, 59, 59, 999).toISOString(),
+      },
+      expect.anything(),
     ));
   });
 });

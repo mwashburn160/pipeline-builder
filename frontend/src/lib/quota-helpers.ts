@@ -49,15 +49,30 @@ export const barStyles: Record<StatusColor, string> = {
   purple: 'bg-blue-500',
 };
 
-export function overallHealthColor(quotas: Record<string, { used: number; limit: number }>): string {
+/** An org's overall quota verdict: its worst limited quota's band. */
+export type QuotaHealthLevel = 'critical' | 'warning' | 'healthy';
+
+/**
+ * Each verdict's health dot and its words. The dot alone is colour-only
+ * information, so the label carries the same verdict as text for screen
+ * readers and as the tooltip for everyone.
+ */
+export const QUOTA_HEALTH = {
+  critical: { dot: 'bg-red-500', label: 'Quota critical' },
+  warning: { dot: 'bg-yellow-500', label: 'Approaching a quota limit' },
+  healthy: { dot: 'bg-green-500', label: 'Quotas healthy' },
+} as const satisfies Record<QuotaHealthLevel, { dot: string; label: string }>;
+
+/** The worst band across `quotas`, ignoring unlimited (`-1`) ones. */
+export function overallHealth(quotas: Record<string, { used: number; limit: number }>): QuotaHealthLevel {
   let worst = 0;
   for (const q of Object.values(quotas)) {
     if (q.limit === -1) continue;
     worst = Math.max(worst, pct(q.used, q.limit));
   }
-  if (worst >= QUOTA_CRITICAL_THRESHOLD) return 'bg-red-500';
-  if (worst >= QUOTA_WARNING_THRESHOLD) return 'bg-yellow-500';
-  return 'bg-green-500';
+  if (worst >= QUOTA_CRITICAL_THRESHOLD) return 'critical';
+  if (worst >= QUOTA_WARNING_THRESHOLD) return 'warning';
+  return 'healthy';
 }
 
 /**

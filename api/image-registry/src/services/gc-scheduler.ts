@@ -3,6 +3,7 @@
 
 import { createLogger, errorMessage, createScheduler, createEnvRedisLock, type Scheduler, leaderLockKey } from '@pipeline-builder/api-core';
 import { incCounter } from '@pipeline-builder/api-server';
+import { ORG_PREFIX } from './namespaces.js';
 import { listRepositoriesUnderPrefix } from './registry-client.js';
 import { GC_FAILED_COUNTER, runQuarantineGc, runRegistryGc } from './registry-gc.js';
 import { computeStorageUsage, invalidateStorageCache } from './storage-usage.js';
@@ -10,7 +11,6 @@ import { tunables } from '../config/tunables.js';
 
 const logger = createLogger('gc-scheduler');
 
-const ORG_PREFIX = 'org-';
 
 // Cross-pod leader-lock key + TTL. Without a lock every replica with
 // REGISTRY_GC_ENABLED=true runs the DESTRUCTIVE sweep, so N pods redundantly
@@ -27,8 +27,6 @@ let quarantineScheduler: Scheduler | null = null;
 
 /** Leader-lock key of the quarantine sweep (independent of the org sweep's). */
 const QUARANTINE_LOCK_KEY = leaderLockKey('image-registry', 'quarantine-gc');
-/** The quarantine sweep's cadence — a quarter of a day keeps the 30-day bound tight. */
-const QUARANTINE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 interface SchedulerOptions {
   /** Whether the scheduler should be active. Defaults to false; opt in via env. */
@@ -199,7 +197,7 @@ export function stopGcScheduler(): void {
 
 /**
  * Start the ALWAYS-ON quarantine sweep (anonymous plugin submissions, plugin
- * ecosystem): every 6h, delete `quarantine/*` repos older than 30
+ * ecosystem): every `REGISTRY_QUARANTINE_GC_INTERVAL_MS` (6h), delete `quarantine/*` repos older than 30
  * days (runQuarantineGc). Unlike the org sweep this is not opt-in — quarantined
  * builds are disposable by definition and the 30-day bound is a retention
  * promise, not an operator preference. The plugin service deletes a
@@ -212,7 +210,8 @@ export function startQuarantineGcScheduler(): void {
   const lockClient = createEnvRedisLock();
   quarantineScheduler = createScheduler({
     name: 'quarantine-gc',
-    intervalMs: QUARANTINE_INTERVAL_MS,
+    // Default a quarter of a day; capped at a day so the 30-day bound stays tight.
+    intervalMs: tunables.quarantineGc.intervalMs,
     startupDelayMs: cfg.startupDelayMs,
     // Not caught here: a throw is what keeps the scheduler from stamping a
     // success, so SchedulerJobStale can see a sweep that keeps failing.

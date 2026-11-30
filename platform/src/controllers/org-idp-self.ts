@@ -35,6 +35,7 @@
  */
 
 import { createLogger, getParam, safeFetch, sendSuccess, type SafeFetchResponse, errorMessage } from '@pipeline-builder/api-core';
+import { envLite } from '../config/env-lite.js';
 import { audit } from '../helpers/audit.js';
 import { ensureAuthenticated, withController } from '../helpers/controller-helper.js';
 import { deleteOrgIdp, patchOrgIdp, readOrgIdp, upsertOrgIdp } from '../helpers/org-idp-ops.js';
@@ -120,8 +121,6 @@ export const getOwnOrgIdpSpInfo = withController('Get own-org SSO SP info', asyn
 /** Cap on a fetched (or pasted) metadata document. Real IdP metadata is a few
  *  KB; an aggregate federation feed is not what this form is for. */
 const METADATA_MAX_BYTES = 512 * 1024;
-/** Wall-clock cap on the metadata fetch. */
-const METADATA_FETCH_TIMEOUT_MS = 5_000;
 
 const METADATA_ERROR_MAP = {
   ...SAML_ERROR_MAP,
@@ -141,7 +140,7 @@ async function fetchMetadata(url: string): Promise<string> {
   try {
     resp = await safeFetch(url, {
       headers: { Accept: 'application/samlmetadata+xml, application/xml, text/xml' },
-      timeoutMs: METADATA_FETCH_TIMEOUT_MS,
+      timeoutMs: envLite.samlMetadataFetchTimeoutMs,
       maxResponseBytes: METADATA_MAX_BYTES,
     });
   } catch (err) {

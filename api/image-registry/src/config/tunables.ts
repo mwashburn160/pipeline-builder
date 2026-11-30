@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { DEFAULT_LEADER_LOCK_TTL_MS, envInt, envStr } from '@pipeline-builder/api-core';
+import { DEFAULT_LEADER_LOCK_TTL_MS, envBool, envInt, envList } from '@pipeline-builder/api-core';
 
 /**
  * The image-registry service's operational tunables (timeouts, caches, rate
@@ -14,7 +14,7 @@ import { DEFAULT_LEADER_LOCK_TTL_MS, envInt, envStr } from '@pipeline-builder/ap
  * timeout or a cache TTL import this module directly so they stay loadable on
  * their own.
  *
- * Every value is read through api-core's `envInt` / `envStr` so the docs-drift
+ * Every value is read through api-core's `envInt` / `envBool` / `envList` so the docs-drift
  * guard (`packages/api-core/test/env-documented.test.ts`) sees it. Plain values
  * resolve once at import time. The members declared as getters re-read the
  * environment on every access, as their original call sites did (the
@@ -63,6 +63,17 @@ export interface RegistryTunables {
   publicationCacheTtlMs: number;
   /** TTL (ms) of a public-namespace publisher verification. */
   publicVerifyCacheTtlMs: number;
+  /** Cross-replica lock on one `public/*` repository while a publication mutates it (heartbeated: the crash-recovery window). */
+  publicationLockTtlMs: number;
+  /** Cache of a parent org's `public` plugin names (the parent repos a team may pull). */
+  parentPublicPlugins: {
+    /** TTL (ms) of a successful read. */
+    cacheTtlMs: number;
+    /** TTL (ms) of a failed read (an empty set: parent pulls refused until it expires). */
+    failureTtlMs: number;
+    /** Orgs kept in the cache. */
+    maxEntries: number;
+  };
   /** Registry GC scheduler. Every member is read per access. */
   gc: {
     readonly enabled: boolean;
@@ -70,14 +81,21 @@ export interface RegistryTunables {
     readonly maxAgeDays: number;
     readonly startupDelayMs: number;
     readonly lockTtlMs: number;
-    /** Raw `REGISTRY_GC_PROTECTED_TAGS` ('' when unset). */
-    readonly protectedTags: string;
+    /** `REGISTRY_GC_PROTECTED_TAGS` entries (comma-separated; [] when unset). */
+    readonly protectedTags: string[];
+  };
+  /** The always-on `quarantine/*` age sweep. Read when the scheduler starts. */
+  quarantineGc: {
+    /** Cadence (ms); at most a day, so the 30-day retention bound stays tight. */
+    readonly intervalMs: number;
   };
   /** Storage snapshot scheduler. Every member is read per access. */
   storageSnapshot: {
     readonly intervalMs: number;
     readonly startupDelayMs: number;
     readonly lockTtlMs: number;
+    /** Read-merge-write attempts before one org record write gives up. */
+    readonly mergeAttempts: number;
   };
 }
 
@@ -99,8 +117,9 @@ export const tunables: RegistryTunables = {
     ipMax: envInt('REGISTRY_TOKEN_RATE_LIMIT_IP_MAX', 300, { min: 1 }),
     maxBuckets: envInt('REGISTRY_TOKEN_RATE_LIMIT_MAX_BUCKETS', 10_000, { min: 1 }),
   },
-  // Exact (case-insensitive) `true` only, as before — this is a security escape hatch.
-  storageFailOpen: envStr('QUOTA_STORAGE_FAIL_OPEN', '').toLowerCase() === 'true',
+  // A security escape hatch: off unless set to a boolean true; any other value
+  // is recorded, so the service refuses to boot rather than guess.
+  storageFailOpen: envBool('QUOTA_STORAGE_FAIL_OPEN', false),
   storage: {
     cacheTtlMs: envInt('REGISTRY_STORAGE_CACHE_TTL_MS', 60_000, { min: 1 }),
     breakdownMaxStaleMs: envInt('REGISTRY_STORAGE_BREAKDOWN_MAX_STALE_MS', 600_000, { min: 1 }),
@@ -110,9 +129,15 @@ export const tunables: RegistryTunables = {
   },
   publicationCacheTtlMs: envInt('REGISTRY_PUBLICATION_CACHE_TTL_MS', 60_000, { min: 1 }),
   publicVerifyCacheTtlMs: envInt('PUBLIC_VERIFY_CACHE_TTL_MS', 60_000, { min: 1 }),
+  publicationLockTtlMs: envInt('REGISTRY_PUBLICATION_LOCK_TTL_MS', 60_000, { min: 1000 }),
+  parentPublicPlugins: {
+    cacheTtlMs: envInt('REGISTRY_PARENT_PUBLIC_CACHE_TTL_MS', 60_000, { min: 1 }),
+    failureTtlMs: envInt('REGISTRY_PARENT_PUBLIC_FAILURE_TTL_MS', 10_000, { min: 1 }),
+    maxEntries: envInt('REGISTRY_PARENT_PUBLIC_CACHE_MAX_ENTRIES', 1000, { min: 1 }),
+  },
   gc: {
     get enabled() {
-      return envStr('REGISTRY_GC_ENABLED', '') === 'true';
+      return envBool('REGISTRY_GC_ENABLED', false);
     },
     get intervalHours() {
       return envInt('REGISTRY_GC_INTERVAL_HOURS', 24, { min: 1 });
@@ -127,7 +152,12 @@ export const tunables: RegistryTunables = {
       return envInt('REGISTRY_GC_LOCK_TTL_MS', DEFAULT_LEADER_LOCK_TTL_MS, { min: 1 });
     },
     get protectedTags() {
-      return envStr('REGISTRY_GC_PROTECTED_TAGS', '');
+      return envList('REGISTRY_GC_PROTECTED_TAGS');
+    },
+  },
+  quarantineGc: {
+    get intervalMs() {
+      return envInt('REGISTRY_QUARANTINE_GC_INTERVAL_MS', 6 * 60 * 60 * 1000, { min: 60_000, max: 24 * 60 * 60 * 1000 });
     },
   },
   storageSnapshot: {
@@ -139,6 +169,9 @@ export const tunables: RegistryTunables = {
     },
     get lockTtlMs() {
       return envInt('REGISTRY_STORAGE_SNAPSHOT_LOCK_TTL_MS', DEFAULT_LEADER_LOCK_TTL_MS, { min: 1 });
+    },
+    get mergeAttempts() {
+      return envInt('REGISTRY_STORAGE_SNAPSHOT_MERGE_ATTEMPTS', 5, { min: 1, max: 50 });
     },
   },
 };

@@ -135,6 +135,29 @@ describe('shutdown', () => {
 });
 
 describe('fatal setup', () => {
+  it('REGRESSION: a port already in use rejects startServer instead of throwing an uncaught error event', async () => {
+    const blocker = express().listen(0);
+    await new Promise((r) => blocker.once('listening', r));
+    const taken = (blocker.address() as { port: number }).port;
+    try {
+      await expect(startServer(express(), { port: taken, testDatabase: false })).rejects.toThrow(/EADDRINUSE/);
+    } finally {
+      await new Promise((r) => blocker.close(r));
+    }
+  });
+
+  it('REGRESSION: refuses to start when an env var could not be honoured as written', async () => {
+    const { envInt, resetEnvProblems } = await import('@pipeline-builder/api-core');
+    process.env.T_SUPERVISOR_INT = 'ten';
+    try {
+      envInt('T_SUPERVISOR_INT', 10);
+      await expect(startServer(express(), { port: 0, testDatabase: false })).rejects.toThrow(/T_SUPERVISOR_INT="ten" is not an integer/);
+    } finally {
+      delete process.env.T_SUPERVISOR_INT;
+      resetEnvProblems();
+    }
+  });
+
   it('refuses to start without its signing key; runServer exits 1 on that', async () => {
     const saved = process.env.SERVICE_SIGNING_KEY_FILE;
     delete process.env.SERVICE_SIGNING_KEY_FILE;

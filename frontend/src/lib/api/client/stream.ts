@@ -32,20 +32,47 @@ export class StreamingClient extends RequestClient {
   /**
    * Stream SSE events from a POST endpoint.
    * Yields parsed StreamEvent objects as they arrive.
+   *
+   * `opts.signal` aborts the request from outside. A consumer that stops
+   * iterating (`break`, `.return()`) aborts it too, but a generator acts on
+   * `.return()` only at its next event — so a consumer that must stop a stream
+   * that may be quiet for a long while (a git clone, a slow provider) passes a
+   * signal.
    */
   async *streamRequest(
     endpoint: string,
     body: Record<string, unknown>,
+    opts: { signal?: AbortSignal } = {},
     _refreshed = false,
   ): AsyncGenerator<StreamEvent> {
     await this.ensureFreshToken();
 
-    // Tie the fetch to an AbortController so that when the consumer stops
-    // iterating early — component unmount, route change, an upstream `break` —
-    // the generator's `finally` aborts the request. Without this the SSE
-    // connection (and the server-side work behind it, e.g. a repoToken-
+    // Tie the fetch to an AbortController so that when the consumer stops —
+    // its signal aborts, or it stops iterating (component unmount, route
+    // change, an upstream `break`) — the request is aborted. Without this the
+    // SSE connection (and the server-side work behind it, e.g. a repoToken-
     // authenticated git clone) keeps running after the UI has moved on.
     const controller = new AbortController();
+    const { signal } = opts;
+    const abortFromCaller = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener('abort', abortFromCaller, { once: true });
+    try {
+      yield* this.consumeStream(endpoint, body, opts, _refreshed, controller);
+    } finally {
+      signal?.removeEventListener('abort', abortFromCaller);
+      controller.abort();
+    }
+  }
+
+  /** {@link streamRequest}'s body: the request on `controller`, then its events. */
+  private async *consumeStream(
+    endpoint: string,
+    body: Record<string, unknown>,
+    opts: { signal?: AbortSignal },
+    _refreshed: boolean,
+    controller: AbortController,
+  ): AsyncGenerator<StreamEvent> {
     const response = await fetch(`${API_URL}${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', [CLIENT_TYPE_HEADER]: CLIENT_TYPE, ...this.authHeaders() },
@@ -77,7 +104,7 @@ export class StreamingClient extends RequestClient {
       if (tokenRefused && this.canRefresh() && !endpoint.includes('/auth/refresh') && !_refreshed) {
         const refreshed = await this.refreshAccessToken();
         if (refreshed) {
-          yield* this.streamRequest(endpoint, body, true);
+          yield* this.streamRequest(endpoint, body, opts, true);
           return;
         }
         this.throwIfRefreshUnavailable();

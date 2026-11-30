@@ -42,6 +42,8 @@ import { notifyDecision, titleOfRequest } from './notify.js';
 import { RegistryPublicationError } from './registry.js';
 import { onRemediationRequestPublished } from './remediation-fixes.js';
 import { publishers, requests } from './store.js';
+import { config } from '../../config.js';
+import { DAY_MS } from '../../helpers/time.js';
 import { getHealthRedisConnection } from '../../queue/connections.js';
 
 const logger = createLogger('ecosystem-execution');
@@ -52,7 +54,7 @@ type Req = PluginPublishRequest;
 export const INLINE_BUDGET_MS = 20_000;
 
 /** A transient failure that persists this long is given up on and handed back. */
-export const GIVE_UP_AFTER_MS = 24 * 3_600_000;
+export const GIVE_UP_AFTER_MS = DAY_MS;
 
 /** First retry delay; doubles per attempt up to {@link MAX_RETRY_DELAY_MS}. */
 const FIRST_RETRY_DELAY_MS = 30_000;
@@ -305,11 +307,11 @@ export async function runDueExecutions(signal?: AbortSignal): Promise<{ ran: num
   return { ran, executed };
 }
 
-/** Build (not start) the retry sweep: every 30 seconds, leader-locked on the shared Redis. */
+/** Build (not start) the retry sweep: every `ECOSYSTEM_EXECUTION_INTERVAL_MS` (30 seconds), leader-locked on the shared Redis. */
 export function createEcosystemExecutionScheduler(redis: () => LockRedis): Scheduler {
   return createScheduler({
     name: 'ecosystem-execution',
-    intervalMs: 30_000,
+    intervalMs: config.ecosystem.executionIntervalMs,
     startupDelayMs: 30_000,
     lock: { redis, key: leaderLockKey('plugin', 'ecosystem-execution'), ttlMs: DEFAULT_LEADER_LOCK_TTL_MS },
     run: async (lease?: { signal?: AbortSignal }) => {

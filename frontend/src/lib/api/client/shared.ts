@@ -117,7 +117,7 @@ export interface ApiRequestOptions extends RequestInit {
    */
   replayOnStepUp?: boolean;
   /**
-   * Abort after this many ms (default `API_REQUEST_TIMEOUT_MS`); `null` for no
+   * Abort after this many ms (default `config.apiRequestTimeoutMs`); `null` for no
    * bound — uploads and streamed exports can legitimately run longer. A caller
    * `signal` still cancels either way.
    */

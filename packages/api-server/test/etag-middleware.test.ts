@@ -71,6 +71,24 @@ describe('etagMiddleware', () => {
     expect(res.status).toHaveBeenCalledWith(304);
   });
 
+  it('REGRESSION: returns 304 when the etag is one entry of an If-None-Match list, or its strong form', () => {
+    // RFC 9110 §13.1.2: If-None-Match is a comma-separated list compared with
+    // the WEAK comparison. A cache or proxy that holds several variants sends
+    // them all; an exact-string compare missed every one and resent the body.
+    const middleware = etagMiddleware();
+    const probe = mockRes();
+    middleware(mockReq('GET'), probe, jest.fn());
+    probe.json({ x: 1 });
+    const etag: string = probe.headers.ETag;
+    const strong = etag.replace(/^W\//, '');
+    for (const header of [`W/"other", ${etag}`, strong, '*']) {
+      const res = mockRes();
+      middleware(mockReq('GET', { 'if-none-match': header }), res, jest.fn());
+      res.json({ x: 1 });
+      expect(res.status).toHaveBeenCalledWith(304);
+    }
+  });
+
   it('sends body when If-None-Match does not match', () => {
     const middleware = etagMiddleware();
     const req = mockReq('GET', { 'if-none-match': 'W/"different"' });

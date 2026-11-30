@@ -26,7 +26,8 @@ jest.unstable_mockModule('@pipeline-builder/api-server', () => stubModule('@pipe
 const mockDeprecateListed = jest.fn(async (..._a: unknown[]) => 0);
 jest.unstable_mockModule('../src/services/ecosystem/version-deprecation.js', () => ({ deprecateListedFromSource: mockDeprecateListed }));
 
-const { onPluginDeprecated, renderDeprecationNotice, DEPRECATION_RECIPIENT_CHUNK } = await import('../src/helpers/deprecation-notice.js');
+const { onPluginDeprecated, renderDeprecationNotice } = await import('../src/helpers/deprecation-notice.js');
+const { RELAY_RECIPIENT_CHUNK } = await import('../src/services/ecosystem/util.js');
 const { parseEcosystemNotifyRequest } = await import('@pipeline-builder/api-core');
 
 const plugin = {
@@ -82,11 +83,11 @@ describe('onPluginDeprecated → N14', () => {
   });
 
   it('splits a large audience into relay-sized requests', async () => {
-    const orgs = Array.from({ length: DEPRECATION_RECIPIENT_CHUNK * 2 + 1 }, (_, i) => `org-${i}`);
+    const orgs = Array.from({ length: RELAY_RECIPIENT_CHUNK * 2 + 1 }, (_, i) => `org-${i}`);
     mockFindOrgsUsingVersion.mockResolvedValue(orgs);
     await onPluginDeprecated(plugin, 'u-1');
     expect(mockEnqueue).toHaveBeenCalledTimes(3);
-    expect((mockEnqueue.mock.calls[0]![1] as unknown[]).length).toBe(DEPRECATION_RECIPIENT_CHUNK);
+    expect((mockEnqueue.mock.calls[0]![1] as unknown[]).length).toBe(RELAY_RECIPIENT_CHUNK);
     expect((mockEnqueue.mock.calls[2]![1] as unknown[]).length).toBe(1);
   });
 

@@ -10,6 +10,7 @@ import jwt from 'jsonwebtoken';
 import { platformJwksCache } from '../services/jwks-cache.js';
 import { SERVICE_SUBJECT_PREFIX, isServiceKid, verifyServiceJwt } from '../services/service-keys.js';
 import { AUTH_METHODS, PRINCIPAL_TYPES, TOKEN_USES, type JwtPayload } from '../types/common.js';
+import { envStr } from '../utils/env.js';
 import { USER_TOKEN_ALGORITHM, decodeJwtHeader } from '../utils/jwk.js';
 import { emitCounter } from '../utils/metric-emitter.js';
 /** Thrown when production runs without the issuer/audience every token is pinned to. */
@@ -36,8 +37,8 @@ export class JwtIssuerAudienceConfigError extends Error {
  * {@link assertJwtIssuerAudienceConfigured} lets a service refuse to boot.
  */
 export function issuerAudienceOptions(): { issuer?: string; audience?: string } {
-  const issuer = process.env.JWT_ISSUER || undefined;
-  const audience = process.env.JWT_AUDIENCE || undefined;
+  const issuer = envStr('JWT_ISSUER', '').trim() || undefined;
+  const audience = envStr('JWT_AUDIENCE', '').trim() || undefined;
   if (process.env.NODE_ENV === 'production' && (!issuer || !audience)) {
     throw new JwtIssuerAudienceConfigError([...(issuer ? [] : ['JWT_ISSUER']), ...(audience ? [] : ['JWT_AUDIENCE'])]);
   }

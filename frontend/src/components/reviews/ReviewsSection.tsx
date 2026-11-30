@@ -15,8 +15,9 @@ import api from '@/lib/api';
 import { REVIEW_BLOCKED_COPY, reviewErrorMessage, starsLabel } from '@/lib/plugin-reviews';
 import { getListingReviews } from '@/lib/public-directory/api';
 import { loginHref, pluginPagePath } from '@/lib/public-directory/links';
+import { REVIEW_SORTS, type ReviewSort } from '@pipeline-builder/api-core/wire-vocabulary';
 import {
-  REVIEW_SORTS, REVIEW_SORT_LABELS, type ListingDetail, type PublicReview, type ReviewPage, type ReviewSort,
+  REVIEW_SORT_LABELS, type ListingDetail, type PublicReview, type ReviewPage,
 } from '@/lib/public-directory/types';
 import type { ReviewState } from '@/types/plugin-reviews';
 import { OwnReviewPanel } from './OwnReviewPanel';

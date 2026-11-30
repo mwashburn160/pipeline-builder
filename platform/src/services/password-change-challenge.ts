@@ -26,9 +26,6 @@ import type { AssuranceLevel, AuthMethod } from '@pipeline-builder/api-core';
 import { config } from '../config/index.js';
 import { createPendingStateStore } from '../helpers/pending-state-store.js';
 
-/** Long enough to think of a new password; short enough that a captured handle is worthless. */
-const CHALLENGE_TTL_MS = 10 * 60 * 1000;
-
 /** What a pending forced change remembers about the sign-in that produced it. */
 export interface PendingPasswordChange {
   userId: string;
@@ -50,7 +47,7 @@ export interface PendingPasswordChange {
 
 const challenges = createPendingStateStore<PendingPasswordChange>({
   prefix: 'pwd:change:',
-  ttlMs: CHALLENGE_TTL_MS,
+  ttlMs: config.auth.passwordChangeChallengeTtlMs,
   cleanupIntervalMs: config.oauth.cleanupIntervalMs,
   maxEntries: config.auth.totp.maxPendingChallenges,
 });
@@ -66,7 +63,7 @@ export async function createPasswordChangeChallenge(
   input: Omit<PendingPasswordChange, 'expiresAt'>,
 ): Promise<IssuedPasswordChangeChallenge> {
   const challengeId = crypto.randomBytes(32).toString('base64url');
-  const expiresAt = Math.floor((Date.now() + CHALLENGE_TTL_MS) / 1000);
+  const expiresAt = Math.floor((Date.now() + config.auth.passwordChangeChallengeTtlMs) / 1000);
   await challenges.put(challengeId, { ...input, expiresAt });
   return { challengeId, expiresAt, minLength: input.minLength };
 }

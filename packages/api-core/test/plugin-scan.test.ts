@@ -7,6 +7,7 @@ import {
   asScanFlag, describeFindings, exceedsVulnFloor, gatedFixableCount, isGatedFinding, pluginVulnFailOn, pluginVulnMaxFindings,
   vulnFlaggedMessage, vulnFlaggedWarning, type PluginScanFlag,
 } from '../src/types/plugin-scan.js';
+import { envProblems, resetEnvProblems } from '../src/utils/env.js';
 
 const finding = (id: string, fixedIn: string[] = ['1.0.1']) =>
   ({ id, severity: 'critical' as const, packageName: 'openssl', packageVersion: '1.0.0', fixedIn, packageType: 'deb' as const, purl: 'pkg:deb/debian/openssl@1.0.0', locations: [] });
@@ -39,13 +40,19 @@ describe('PLUGIN_VULN_FAIL_ON', () => {
     expect(gatedFixableCount({ vulnCriticalFixable: null, vulnHighFixable: null })).toBe(0);
   });
 
-  it('an unrecognised value resolves to the STRICTER high, and blank to the default', () => {
+  it('an unrecognised value resolves to the STRICTER high and is recorded; blank is the default', () => {
     for (const v of ['medium', 'crit', 'low']) {
+      resetEnvProblems();
       process.env.PLUGIN_VULN_FAIL_ON = v;
       expect(pluginVulnFailOn()).toBe('high');
+      expect(envProblems().get('PLUGIN_VULN_FAIL_ON')).toBe(`PLUGIN_VULN_FAIL_ON="${v}" must be one of critical, high`);
     }
+    resetEnvProblems();
     process.env.PLUGIN_VULN_FAIL_ON = '  ';
     expect(pluginVulnFailOn()).toBe('critical');
+    process.env.PLUGIN_VULN_FAIL_ON = 'Critical';
+    expect(pluginVulnFailOn()).toBe('critical');
+    expect(envProblems().size).toBe(0);
   });
 
   it('a flag carries a high threshold through asScanFlag and into its message', () => {

@@ -203,9 +203,9 @@ export function isRetryableAIError(error: unknown): boolean {
  */
 export function platformFailoverChain(): string[] {
   const configured = getAvailableProviders().map((p) => p.id);
-  const raw = aiCoreConfig.failoverProviders;
-  if (!raw) return configured;
-  return raw.split(',').map((s) => s.trim()).filter((id) => configured.includes(id));
+  const chain = aiCoreConfig.failoverProviders;
+  if (chain.length === 0) return configured;
+  return chain.filter((id) => configured.includes(id));
 }
 
 /** What {@link runWithFailover} reports about the call that answered. */

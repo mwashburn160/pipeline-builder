@@ -39,11 +39,9 @@ import {
 import { implicitOfficialUsers, installRows, listingSource } from './installs-store.js';
 import { vulnDelta } from './policy.js';
 import { enqueueEcosystemNotification, type EnqueueOptions } from '../ecosystem-notifications.js';
+import { RELAY_RECIPIENT_CHUNK } from './util.js';
 
 const logger = createLogger('ecosystem-install-notify');
-
-/** Recipient rules per relay request (the relay caps a request at 50). */
-export const INSTALLER_RECIPIENT_CHUNK = 50;
 
 /** The org-approvers rule for one installing org. */
 export const orgApprovers = (orgId: string): EcosystemRecipientSpec =>
@@ -95,8 +93,8 @@ export async function sendToOrgs(
   const unique = [...new Set(orgIds)];
   if (unique.length === 0) return 0;
   try {
-    for (let i = 0; i < unique.length; i += INSTALLER_RECIPIENT_CHUNK) {
-      await enqueueEcosystemNotification(event, unique.slice(i, i + INSTALLER_RECIPIENT_CHUNK).map(orgApprovers),
+    for (let i = 0; i < unique.length; i += RELAY_RECIPIENT_CHUNK) {
+      await enqueueEcosystemNotification(event, unique.slice(i, i + RELAY_RECIPIENT_CHUNK).map(orgApprovers),
         { subject: content.subject.slice(0, 500), text: content.text.slice(0, 10_000) }, opts);
     }
     return unique.length;

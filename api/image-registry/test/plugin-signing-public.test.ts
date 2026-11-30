@@ -21,14 +21,15 @@ import { registryClientMock } from './helpers/registry-client-mock.js';
 
 type ExecCb = (err: (Error & { code?: unknown; killed?: boolean }) | null, stdout: string, stderr: string) => void;
 type Reply = { stdout?: string; exitCode?: number | string; killed?: boolean; stderr?: string };
-const execCalls: Array<{ args: string[]; env: Record<string, string | undefined>; dockerConfig?: unknown; keyFileContent?: string }> = [];
+const execCalls: Array<{ args: string[]; env: Record<string, string | undefined>; maxBuffer?: number; dockerConfig?: unknown; keyFileContent?: string }> = [];
 const replies = new Map<string, Reply>();
-const mockExecFile = jest.fn((_file: string, args: string[], opts: { env: Record<string, string | undefined> }, cb: ExecCb) => {
+const mockExecFile = jest.fn((_file: string, args: string[], opts: { env: Record<string, string | undefined>; maxBuffer?: number }, cb: ExecCb) => {
   const cfgDir = opts.env.DOCKER_CONFIG;
   const keyArg = args[args.indexOf('--key') + 1];
   execCalls.push({
     args,
     env: opts.env,
+    maxBuffer: opts.maxBuffer,
     dockerConfig: cfgDir ? JSON.parse(fs.readFileSync(path.join(cfgDir, 'config.json'), 'utf-8')) : undefined,
     keyFileContent: keyArg && fs.existsSync(keyArg) ? fs.readFileSync(keyArg, 'utf-8') : undefined,
   });
@@ -76,7 +77,7 @@ const {
   PUBLISHER_ANNOTATION,
   _resetPluginSigningState,
 } = await import('../src/services/plugin-signing.js');
-const { isPluginRepository, isPublicRepository, parsePublicRepository, PUBLISHER_HANDLE_RE } = await import('../src/services/namespaces.js');
+const { isPluginRepository, isPublicRepository, parsePublicRepository, PUBLISHER_HANDLE_RE } = await import('@pipeline-builder/api-core');
 
 const HEX = 'f'.repeat(64);
 const DIGEST = `sha256:${HEX}`;
@@ -232,6 +233,14 @@ describe('readSignedSbom', () => {
     expect(call.dockerConfig).toEqual({ auths: { 'registry:5000': { registrytoken: `pull-token-for-${SOURCE}` } } });
     // Verification needs no private-key import.
     expect(execCalls.map((c) => c.args[0])).not.toContain('import-key-pair');
+  });
+
+  it('buffers enough stdout for the largest SBOM the attest route accepts (base64 in a DSSE envelope)', async () => {
+    const { tunables } = await import('../src/config/tunables.js');
+    replies.set('verify-attestation', { stdout: envelope({ predicateType: 'https://spdx.dev/Document', predicate: SBOM }) });
+    await readSignedSbom(SOURCE, DIGEST);
+    // An SBOM the attest route took must stay readable at publish time.
+    expect(execCalls[0].maxBuffer).toBeGreaterThan(Math.ceil(tunables.sbomMaxBytes / 3) * 4);
   });
 
   it('derives the public key once per process', async () => {

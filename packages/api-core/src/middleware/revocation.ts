@@ -175,9 +175,22 @@ async function sessionRevocationState(jti: string): Promise<SessionRevocationSta
   }
 }
 
-/** An impersonation session token: it names the operator AND carries its own session id. */
-function isImpersonationSession(decoded: { impersonatorId?: unknown; jti?: unknown }): decoded is { impersonatorId: string; jti: string } {
-  return typeof decoded.impersonatorId === 'string' && typeof decoded.jti === 'string' && decoded.jti.length > 0;
+/**
+ * An impersonation session token, classified by the `impersonatorId` claim ALONE
+ * (as platform's own gate does) — never by whether it also carries a `jti`. A
+ * token that names an operator but no session id names nothing that could be
+ * checked, so it is refused rather than falling through to the ordinary,
+ * fail-open tokenVersion path.
+ */
+function isImpersonationSession(decoded: { impersonatorId?: unknown }): decoded is { impersonatorId: string; jti?: unknown } {
+  return typeof decoded.impersonatorId === 'string' && decoded.impersonatorId.length > 0;
+}
+
+/** The session's revocation state; a missing/empty `jti` is `unavailable` (⇒ refused). */
+function impersonationSessionState(decoded: { jti?: unknown }): Promise<SessionRevocationState> {
+  return typeof decoded.jti === 'string' && decoded.jti.length > 0
+    ? sessionRevocationState(decoded.jti)
+    : Promise.resolve('unavailable');
 }
 
 /**
@@ -202,7 +215,7 @@ export async function isAccessTokenRevoked(
   // An impersonation session is revoked unless the store positively says live —
   // including on this out-of-band path, or a revoked session could still mint
   // registry tokens.
-  if (isImpersonationSession(claims) && await sessionRevocationState(claims.jti) !== 'live') return true;
+  if (isImpersonationSession(claims) && await impersonationSessionState(claims) !== 'live') return true;
   return isTokenRevoked(claims as unknown as JwtPayload);
 }
 
@@ -221,7 +234,7 @@ export function needsRevocationCheck(decoded: JwtPayload): boolean {
  */
 export async function checkRevocation(decoded: JwtPayload): Promise<string | null> {
   if (isImpersonationSession(decoded)) {
-    const state = await sessionRevocationState(decoded.jti);
+    const state = await impersonationSessionState(decoded);
     if (state !== 'live') {
       return state === 'revoked'
         ? 'This impersonation session has been ended'

@@ -17,6 +17,7 @@ import {
 import { withRoute, createAuthenticatedWithOrgRoute } from '@pipeline-builder/api-server';
 import { listActiveSupportContacts, listOrgCases, listQueue, SUPPORT_CASE_PAGE_MAX, type MessageFilter, type SupportCasePageOptions } from '@pipeline-builder/pipeline-data';
 import { Router } from 'express';
+import { config } from '../config.js';
 import { enrichOneWithOrgNames, enrichWithOrgNames } from '../helpers/org-names.js';
 import { listReachableOrgs } from '../helpers/org-reachability.js';
 import { attachmentService } from '../services/attachment-service.js';
@@ -35,10 +36,6 @@ function inboxFiltersOf(v: InboxFilters): InboxFilters {
     ...(v.hidden && { hidden: true }),
   };
 }
-
-/** Most cases one export may carry. Bounded so a file request cannot become a
- *  whole-history scan; an org past it is one that should be asking for a report. */
-const EXPORT_MAX = 5000;
 
 /** `?limit=` / `?cursor=` for the case lists (pipeline-data clamps the limit and ignores a bad cursor). */
 function casePageQuery(query: Record<string, unknown>): SupportCasePageOptions {
@@ -295,8 +292,10 @@ export function createReadMessageRoutes(): Router {
    * invoice actually needs.
    */
   router.get('/support/cases/export', ...protect, requirePermission('messages:read'), withRoute(async ({ res, ctx, orgId }) => {
-    // Walk the pages up to EXPORT_MAX; past it the file says so in a header
-    // rather than ending silently.
+    // Walk the pages up to the export cap (MESSAGE_SUPPORT_EXPORT_MAX_CASES) —
+    // bounded so a file request cannot become a whole-history scan; past it the
+    // file says so in a header rather than ending silently.
+    const exportMax = config.support.caseExportMax;
     const cases: Awaited<ReturnType<typeof listOrgCases>>['cases'] = [];
     let cursor: string | undefined;
     let truncated = false;
@@ -304,10 +303,10 @@ export function createReadMessageRoutes(): Router {
       const page = await listOrgCases(orgId, { limit: SUPPORT_CASE_PAGE_MAX, ...(cursor ? { cursor } : {}) });
       cases.push(...page.cases);
       if (!page.hasMore) break;
-      if (cases.length >= EXPORT_MAX) { truncated = true; break; }
+      if (cases.length >= exportMax) { truncated = true; break; }
       cursor = page.nextCursor;
     }
-    if (cases.length > EXPORT_MAX) { cases.length = EXPORT_MAX; truncated = true; }
+    if (cases.length > exportMax) { cases.length = exportMax; truncated = true; }
     if (truncated) res.setHeader('X-Export-Truncated', 'true');
     const header = [
       'case_number', 'status', 'severity', 'level', 'response_due_at',

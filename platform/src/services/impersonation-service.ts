@@ -19,14 +19,13 @@
 import { createLogger, parsePage } from '@pipeline-builder/api-core';
 import { IMP_NOT_APPROVED, IMP_EXPIRED, IMP_NOT_FOUND, IMP_ALREADY_DECIDED, IMP_NOT_LIVE } from './impersonation-errors.js';
 import { IMPERSONATION_REQUEST_TTL_MS, IMPERSONATION_SESSION_TTL_MS } from '../constants/impersonation.js';
+import { IMPERSONATION_OPEN_STATUSES, type ImpersonationApprovalReason, type ImpersonationApproverMode } from '../constants/vocabulary.js';
 import { toOrgId } from '../helpers/org-id.js';
 import {
   ImpersonationRequest,
   User,
   IMPERSONATION_REASON_MAX,
   type ImpersonationRequestDocument,
-  type ImpersonationApprovalReason,
-  type ImpersonationApproverMode,
 } from '../models/index.js';
 
 const logger = createLogger('impersonation-service');
@@ -97,7 +96,7 @@ export interface CreateImpersonationRequestInput {
  * rewritten the row. Final statuses are returned unchanged.
  */
 export function effectiveStatus(status: string, expiresAt: Date | undefined, now: Date = new Date()): string {
-  if ((status === 'pending' || status === 'approved') && expiresAt && new Date(expiresAt).getTime() <= now.getTime()) {
+  if ((IMPERSONATION_OPEN_STATUSES as readonly string[]).includes(status) && expiresAt && new Date(expiresAt).getTime() <= now.getTime()) {
     return 'expired';
   }
   return status;

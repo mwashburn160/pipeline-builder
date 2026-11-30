@@ -12,7 +12,7 @@ import { reconcileEntitlementDrift } from './entitlement-drift.js';
 import { syncEntitlements } from './entitlement-sync.js';
 import { reconcileUnknownProviderOutcomes } from './provider-reconcile.js';
 import { setMetadataKey } from './subscription-metadata.js';
-import { MANAGEABLE_SUBSCRIPTION_STATUSES } from './subscription-status.js';
+import { ENTITLED_SUBSCRIPTION_STATUSES, MANAGEABLE_SUBSCRIPTION_STATUSES } from './subscription-status.js';
 import { Plan } from '../models/plan.js';
 import { Subscription, type SubscriptionDocument } from '../models/subscription.js';
 import type { EntitlementResult } from '../providers/aws-marketplace-provider.js';
@@ -290,7 +290,7 @@ async function checkExpiredSubscriptions(): Promise<void> {
   // would otherwise keep its paid entitlements forever past the paid-through date.
   // The provider-verify branch below downgrades it when the provider reports it gone.
   const stale = Subscription.find({
-    status: { $in: ['active', 'trialing'] },
+    status: { $in: [...ENTITLED_SUBSCRIPTION_STATUSES] },
     currentPeriodEnd: { $lt: now },
   }).cursor();
 
@@ -495,7 +495,7 @@ async function claimStaleDowngrade(
 ): Promise<boolean> {
   const at = new Date().toISOString();
   const claimed = await Subscription.findOneAndUpdate(
-    { '_id': subscription._id, 'status': { $in: ['active', 'trialing'] }, 'metadata.staleDowngradedAt': { $exists: false } },
+    { '_id': subscription._id, 'status': { $in: [...ENTITLED_SUBSCRIPTION_STATUSES] }, 'metadata.staleDowngradedAt': { $exists: false } },
     { $set: { 'status': 'canceled', 'metadata.staleDowngradedAt': at } },
   );
   if (!claimed) return false;

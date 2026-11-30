@@ -53,5 +53,3 @@ export const SESSIONS_HREF = `${SECURITY_HREF}?tab=sessions`;
 /** Personal + service-account access keys. */
 export const ACCESS_KEYS_HREF = `${SECURITY_HREF}?tab=keys`;
 
-/** The organization's machine identities. */
-export const SERVICE_ACCOUNTS_HREF = `${SECURITY_HREF}?tab=service-accounts`;

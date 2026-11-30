@@ -6,10 +6,9 @@ import * as path from 'path';
 import axios from 'axios';
 import { Command } from 'commander';
 import pico from 'picocolors';
-import { TIMEOUTS } from '../config/cli.constants.js';
 import { assertCredentialTlsAllowed, switchOrganization } from '../utils/auth-utils.js';
 import { printCommandHeader, printExecutionSummary, printSslWarning, validateEntityId, withSslOptions } from '../utils/command-utils.js';
-import { getApiConfig } from '../utils/config-loader.js';
+import { getApiConfig, httpTimeoutMs } from '../utils/config-loader.js';
 import { beginDeviceApproval, pollForDeviceToken } from '../utils/device-auth.js';
 import { ERROR_CODES, handleError } from '../utils/error-handler.js';
 import { printDebug, printError, printInfo, printKeyValue, printSection, printSuccess, printWarning } from '../utils/output-utils.js';
@@ -85,7 +84,7 @@ export function orgExport(program: Command): void {
         });
 
         const httpsAgent = platformHttpsAgent(options.verifySsl);
-        const transport = { url, httpsAgent, timeout: TIMEOUTS.HTTP_REQUEST };
+        const transport = { url, httpsAgent, timeout: httpTimeoutMs() };
 
         // 1) Device sign-in asking for the step-up the export needs.
         const code = await beginDeviceApproval(transport, {
@@ -106,7 +105,7 @@ export function orgExport(program: Command): void {
         let accessToken = session.access_token;
         if (options.org) {
           accessToken = (await switchOrganization({
-            url, orgId: options.org, accessToken, httpsAgent, timeout: TIMEOUTS.HTTP_REQUEST, quiet: false,
+            url, orgId: options.org, accessToken, httpsAgent, timeout: transport.timeout, quiet: false,
           })).accessToken;
         }
 
@@ -126,7 +125,7 @@ export function orgExport(program: Command): void {
           },
           httpsAgent,
           // A long-history org's dump is large: allow far longer than a normal call.
-          timeout: TIMEOUTS.HTTP_REQUEST * 10,
+          timeout: transport.timeout * 10,
         });
         const duration = Date.now() - startTime;
 

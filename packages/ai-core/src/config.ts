@@ -7,11 +7,12 @@
  * The limits are read ONCE when this module is first evaluated (the same timing
  * as the module-level constants they replace; `AI_REQUEST_TIMEOUT_MS`,
  * `AI_MAX_OUTPUT_TOKENS` and `AI_MAX_RETRIES` remain exported as aliases).
- * `failoverProviders` is a getter, read on every call, because the chain is
- * consulted per call and tests change it between cases.
+ * The getters are read on every access: the failover chain and the provider
+ * settings are consulted per call / per registry build, and tests change them
+ * between cases.
  */
 
-import { envInt, envStr } from '@pipeline-builder/api-core';
+import { envBool, envInt, envList, envStr } from '@pipeline-builder/api-core';
 
 export interface AiCoreConfig {
   /** Wall-clock bound on one AI call, retries included, ms (`AI_REQUEST_TIMEOUT_MS`). */
@@ -20,13 +21,22 @@ export interface AiCoreConfig {
   readonly maxOutputTokens: number;
   /** SDK-level retries on the same provider (`AI_MAX_RETRIES`). */
   readonly maxRetries: number;
-  /** Comma-separated provider failover chain; `''` = every configured provider (`AI_FAILOVER_PROVIDERS`). */
-  readonly failoverProviders: string;
+  /** Provider failover chain, in order; empty = every configured provider (`AI_FAILOVER_PROVIDERS`, comma-separated). */
+  readonly failoverProviders: readonly string[];
+  /** Base URL of the self-hosted OpenAI-compatible endpoint; `''` = not configured (`OPENAI_COMPATIBLE_BASE_URL`). */
+  readonly openAiCompatibleBaseUrl: string;
+  /** Key sent to that endpoint; `''` sends a placeholder (`OPENAI_COMPATIBLE_API_KEY`). Secret. */
+  readonly openAiCompatibleApiKey: string;
+  /** Advertise Bedrock on an EC2 instance profile, which has no env marker (`BEDROCK_ENABLED`). */
+  readonly bedrockEnabled: boolean;
 }
 
 export const aiCoreConfig: AiCoreConfig = {
   requestTimeoutMs: envInt('AI_REQUEST_TIMEOUT_MS', 120_000, { min: 1_000 }),
   maxOutputTokens: envInt('AI_MAX_OUTPUT_TOKENS', 8192, { min: 64 }),
   maxRetries: envInt('AI_MAX_RETRIES', 2, { min: 0, max: 5 }),
-  get failoverProviders() { return envStr('AI_FAILOVER_PROVIDERS', ''); },
+  get failoverProviders() { return envList('AI_FAILOVER_PROVIDERS'); },
+  get openAiCompatibleBaseUrl() { return envStr('OPENAI_COMPATIBLE_BASE_URL', '').trim(); },
+  get openAiCompatibleApiKey() { return envStr('OPENAI_COMPATIBLE_API_KEY', ''); },
+  get bedrockEnabled() { return envBool('BEDROCK_ENABLED', false); },
 };

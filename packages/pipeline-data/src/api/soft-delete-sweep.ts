@@ -175,8 +175,8 @@ export interface SoftDeletePurgeSchedulerOptions extends SoftDeletePurgeOptions 
  *   SOFT_DELETE_PURGE_ENABLED           (default true; false ⇒ null, no sweep)
  *   SOFT_DELETE_PURGE_INTERVAL_HOURS    (default 6)
  *   SOFT_DELETE_PURGE_STARTUP_DELAY_MS  (default 120000 — 2 min settle)
- *   SOFT_DELETE_PURGE_LOCK_TTL_MS       (default 900000 — 15 min; outlasts a
- *                                        sweep, stays under the interval)
+ *   SOFT_DELETE_PURGE_LOCK_TTL_MS       (default LEADER_LOCK_DEFAULT_TTL_MS,
+ *                                        120000 — 2 min; stays under the interval)
  *
  * A cross-pod leader lock (when Redis is configured) means only one replica
  * sweeps per window; without Redis it runs on every pod — still safe, since the

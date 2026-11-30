@@ -93,7 +93,7 @@ beforeEach(() => {
   apiFn('listPipelines').mockResolvedValue({ success: true, data: { pipelines: [], pagination: { total: 0, limit: 25, offset: 0, hasMore: false } } });
   apiFn('listPlugins').mockResolvedValue({ success: true, data: { plugins: [SYNTH_PLUGIN], pagination: { hasMore: false } } });
   apiFn('getAllPluginCatalog').mockResolvedValue([]);
-  apiFn('createPipeline').mockResolvedValue({ success: true, data: { inserted: true, pipeline: { id: 'new-1' } } });
+  apiFn('createPipeline').mockResolvedValue({ success: true, data: { pipeline: { id: 'new-1' } } });
 });
 
 describe('pipeline builder — step gates and inline errors', () => {

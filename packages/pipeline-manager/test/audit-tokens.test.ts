@@ -15,7 +15,7 @@ import type { AnyFn } from '@pipeline-builder/api-core/testing';
 
 const listSecrets = jest.fn<AnyFn>();
 const getSecretValue = jest.fn<AnyFn>();
-jest.unstable_mockModule('../src/utils/aws-secrets.js', () => ({ listSecrets, getSecretValue, getSecretArn: jest.fn(), upsertSecret: jest.fn() }));
+jest.unstable_mockModule('../src/utils/aws-secrets.js', () => ({ listSecrets, getSecretValue, getSecretJson: jest.fn(), getSecretArn: jest.fn(), upsertSecret: jest.fn() }));
 
 const { auditTokens } = await import('../src/commands/audit-tokens.js');
 const { Command } = await import('commander');

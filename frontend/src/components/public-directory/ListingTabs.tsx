@@ -12,6 +12,7 @@ import { formatDay } from './ListingCardView';
 import { VersionAdvisoryMarker } from './AdvisoryBanner';
 import { VulnSummary } from '@/components/plugin/VulnSummary';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { SanitizedHtml } from '@/components/ui/SanitizedHtml';
 
 export const LISTING_TABS = ['overview', 'versions', 'configuration', 'supply-chain', 'reviews'] as const;
 export type ListingTab = typeof LISTING_TABS[number];
@@ -28,10 +29,10 @@ function Empty({ children }: { children: string }) {
   return <p className="text-sm text-fg-muted">{children}</p>;
 }
 
-/** README: server-rendered, server-SANITIZED HTML (rehype-sanitize allowlist). Injected as-is. */
+/** README: server-rendered, server-SANITIZED HTML. */
 export function OverviewPanel({ listing }: { listing: ListingDetail }) {
   if (listing.readmeHtml) {
-    return <div className="pb-readme" data-testid="readme" dangerouslySetInnerHTML={{ __html: listing.readmeHtml }} />;
+    return <SanitizedHtml html={listing.readmeHtml} testId="readme" />;
   }
   return <p className="whitespace-pre-line text-sm text-fg">{listing.description || listing.summary}</p>;
 }

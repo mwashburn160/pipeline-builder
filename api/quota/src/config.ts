@@ -1,8 +1,9 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { DEFAULT_LEADER_LOCK_TTL_MS, envBool, envInt, envNameFragment, getTierLimits, VALID_QUOTA_TYPES, QUOTA_RESET_DAYS } from '@pipeline-builder/api-core';
+import { DEFAULT_LEADER_LOCK_TTL_MS, envBool, envInt, envNameFragment, envStr, getTierLimits, isBillingEnabled, STANDARD_TIERS, VALID_QUOTA_TYPES, QUOTA_RESET_DAYS } from '@pipeline-builder/api-core';
 import type { QuotaType } from '@pipeline-builder/api-core';
+import { tunables, type QuotaTunables } from './config/tunables.js';
 
 // Unprovisioned-org fallback = the developer-tier preset, sourced from api-core
 // so it can't drift. Env vars still override per field.
@@ -62,16 +63,30 @@ interface AppConfig {
     /** How long before a still-crossed storage band is re-notified. */
     readonly reminderMs: number;
   };
+  /** Per-pod cache sizes/TTLs, an outbound timeout and a retry budget (see ./config/tunables.ts). */
+  tunables: QuotaTunables;
 }
 
-if (!process.env.MONGODB_URI) {
+const mongoUri = envStr('MONGODB_URI', '');
+if (!mongoUri) {
   throw new Error('MONGODB_URI environment variable is required');
+}
+
+// api-core resolves `DEFAULT_PLAN_TIER` (the tier a new org is seeded with) and
+// silently falls back to `developer` on anything that is not a standard tier.
+// Quota is the service that owns the limits, so it refuses to start on such a
+// value: a typo must not quietly seed every new org on the wrong plan. With
+// billing off the variable is ignored (every org is `unlimited`), so it is not
+// checked then.
+const defaultPlanTier = envStr('DEFAULT_PLAN_TIER', '').trim();
+if (isBillingEnabled() && defaultPlanTier && !(STANDARD_TIERS as readonly string[]).includes(defaultPlanTier)) {
+  throw new Error(`DEFAULT_PLAN_TIER="${defaultPlanTier}" is not a standard plan tier; expected one of: ${STANDARD_TIERS.join(', ')}`);
 }
 
 export const config: AppConfig = {
   port: envInt('PORT', 3000, { min: 1 }),
   mongodb: {
-    uri: process.env.MONGODB_URI,
+    uri: mongoUri,
   },
   quota: {
     // `defaults` (and the `QUOTA_DEFAULT_*` overrides) are the limit for an org
@@ -115,4 +130,5 @@ export const config: AppConfig = {
     get maxOrgs() { return envInt('QUOTA_STORAGE_SWEEP_MAX_ORGS', 200, { min: 1 }); },
     get reminderMs() { return envInt('QUOTA_STORAGE_NOTICE_REMINDER_DAYS', 7, { min: 1 }) * 86_400_000; },
   },
+  tunables,
 };

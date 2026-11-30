@@ -32,42 +32,26 @@ import {
   canQueryCatalogKey,
   type CatalogCaller,
   QUERIES,
-  type RangeKey,
+  parseRangeKey,
+  RANGE_KEYS,
   rangeSeconds,
   stepForRange,
   substituteOrg,
 } from './catalog.js';
 import * as prom from './prometheus-client.js';
 import { sendUpstreamFailure, upstreamFailureResult } from './upstream.js';
+import { REQUEST_LIMITS } from '../config/request-limits.js';
 import { audit } from '../helpers/audit.js';
 import { ensureAuthenticated, forbid, getAdminContext, withController } from '../helpers/controller-helper.js';
 import { queryAuditActivity } from '../services/platform-client.js';
 
-/**
- * Parse the `range` query param.
- *   - missing / undefined  →  '1h' (sensible default for a dashboard load)
- *   - one of '1h'/'6h'/'24h' →  return as-is
- *   - any other value      →  null (caller returns 400 rather than silently
- *                              defaulting and masking a client bug)
- */
-function parseRange(raw: unknown): RangeKey | null {
-  if (raw === undefined) return '1h';
-  if (raw === '1h' || raw === '6h' || raw === '24h') return raw;
-  return null;
-}
-
-/** Audit-trail panel page: 50 by default, at most 500. */
-const AUDIT_PAGE = { def: 50, max: 500 };
-
-/** Most queries one batch may carry — a dashboard's panel count, with headroom. */
-const MAX_BATCH_QUERIES = 50;
-
-/** Most matchers one silence may carry (a real silence has a handful). */
-const MAX_SILENCE_MATCHERS = 32;
-
-/** Mirrors `PLATFORM_INTERNAL.auditActivity`'s per-filter limit. */
-const AUDIT_VAR_MAX_LENGTH = 256;
-const INVALID_RANGE = "Invalid range — must be one of '1h', '6h', '24h'";
+/** The fixed input bounds this controller enforces (see config/request-limits.ts). */
+const { auditPanel: AUDIT, queryBatch: BATCH, silence: SILENCE } = REQUEST_LIMITS;
+const AUDIT_PAGE = { def: AUDIT.defaultLimit, max: AUDIT.maxLimit };
+const AUDIT_VAR_MAX_LENGTH = AUDIT.maxVarChars;
+const MAX_BATCH_QUERIES = BATCH.maxQueries;
+const MAX_SILENCE_MATCHERS = SILENCE.maxMatchers;
+const INVALID_RANGE = `Invalid range — must be one of ${RANGE_KEYS.map((r) => `'${r}'`).join(', ')}`;
 
 const UPSTREAM_MESSAGES = {
   rejected: 'Upstream rejected query (catalog bug)',
@@ -133,7 +117,7 @@ async function runAuditStoreQuery(
   entry: AuditStoreQueryEntry,
   caller: CatalogQueryCaller,
 ): Promise<CatalogQueryOutcome> {
-  const range = parseRange(q.range);
+  const range = parseRangeKey(q.range);
   if (range === null) return fail(400, INVALID_RANGE);
   const pick = (name: 'event' | 'actor' | 'requestId') =>
     (entry.allowedVars?.includes(name) ? parseQueryString(q[name]) : undefined);
@@ -191,7 +175,7 @@ async function runCatalogQuery(q: CatalogQueryRequest, caller: CatalogQueryCalle
       return degradedOutcome(err, { samples: [] });
     }
   }
-  const range = parseRange(q.range);
+  const range = parseRangeKey(q.range);
   if (range === null) return fail(400, INVALID_RANGE);
   const step = stepForRange(range);
   try {
@@ -251,7 +235,7 @@ export const observabilityQueryBatch = withController('Observability batch query
   const ids = new Set<string>();
   for (const q of queries as unknown[]) {
     const id = (q as { id?: unknown } | null)?.id;
-    if (!q || typeof q !== 'object' || !isReasonableString(id, 128) || ids.has(id)) {
+    if (!q || typeof q !== 'object' || !isReasonableString(id, BATCH.maxIdChars) || ids.has(id)) {
       sendError(res, 400, 'Each query needs a unique string id');
       return;
     }
@@ -315,11 +299,18 @@ export const observabilityAlerts = withController('Observability alerts', async 
   const sysadmin = isSystemAdmin(req);
   const orgId = req.user?.organizationId;
 
+  // A non-sysadmin with no org owns no alerts. Asking Alertmanager unfiltered
+  // and keeping `org_id === undefined` (as this once did) handed such a caller
+  // every PLATFORM alert — the fleet-wide ones that carry no org_id at all.
+  if (!sysadmin && !orgId) {
+    sendSuccess(res, 200, { alerts: [] });
+    return;
+  }
+
   try {
     const all = await am.listAlerts(sysadmin ? undefined : orgId);
     // `listAlerts(orgId)` already constrains to the caller's org_id server-side;
-    // the residual client-side equality check just guards the orgId-undefined
-    // edge (a non-sysadmin without an org sees only no-org_id alerts).
+    // the equality check is defence in depth against a filter Alertmanager ignored.
     const visible = sysadmin
       ? all
       : all.filter(a => a.labels.org_id === orgId);
@@ -395,12 +386,12 @@ export const observabilitySilenceCreate = withController('Observability silence 
     sendError(res, 400, `At most ${MAX_SILENCE_MATCHERS} matchers per silence`);
     return;
   }
-  if (typeof body.durationMs !== 'number' || body.durationMs <= 0 || body.durationMs > 7 * 24 * 60 * 60 * 1000) {
+  if (typeof body.durationMs !== 'number' || body.durationMs <= 0 || body.durationMs > SILENCE.maxDurationMs) {
     sendError(res, 400, 'durationMs is required and must be 1ms..7d');
     return;
   }
-  if (!isReasonableString(body.comment, 1024)) {
-    sendError(res, 400, 'comment is required (max 1024 chars)');
+  if (!isReasonableString(body.comment, SILENCE.maxCommentChars)) {
+    sendError(res, 400, `comment is required (max ${SILENCE.maxCommentChars} chars)`);
     return;
   }
 
@@ -410,8 +401,8 @@ export const observabilitySilenceCreate = withController('Observability silence 
   // user-input attack surface).
   const cleanedMatchers: Array<{ name: string; value: string; isRegex: boolean; isEqual: boolean }> = [];
   for (const m of body.matchers) {
-    if (!m || !isReasonableString(m.name, 128) || !isReasonableString(m.value, 256)) {
-      sendError(res, 400, 'Each matcher needs a 1..128 char name and 1..256 char value');
+    if (!m || !isReasonableString(m.name, SILENCE.maxMatcherNameChars) || !isReasonableString(m.value, SILENCE.maxMatcherValueChars)) {
+      sendError(res, 400, `Each matcher needs a 1..${SILENCE.maxMatcherNameChars} char name and 1..${SILENCE.maxMatcherValueChars} char value`);
       return;
     }
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(m.name)) {
@@ -478,7 +469,7 @@ export const observabilitySilenceDelete = withController('Observability silence 
   const orgId = req.user?.organizationId;
 
   const id = req.params.id;
-  if (!isReasonableString(id, 256)) {
+  if (!isReasonableString(id, SILENCE.maxIdChars)) {
     sendError(res, 400, 'Invalid silence id');
     return;
   }

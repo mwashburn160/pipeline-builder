@@ -432,7 +432,7 @@ groups:
 
       # ---- Queue ----
       - alert: PluginQueueStalled
-        expr: sum(plugin_queue_jobs{state="waiting"}) > 50
+        expr: sum(plugin_queue_jobs{state=~"waiting|prioritized"}) > 50
         for: 15m
         labels:
           severity: warning

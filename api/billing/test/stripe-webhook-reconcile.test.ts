@@ -66,7 +66,7 @@ jest.unstable_mockModule('../src/providers/provider-factory.js', () => ({ getPay
 
 const {
   reconcileStripeWebhookEvents, startStripeWebhookReconcile, stopStripeWebhookReconcile,
-  WEBHOOK_EVENTS_MISSING_METRIC, RECONCILE_INTERVAL_MS,
+  WEBHOOK_EVENTS_MISSING_METRIC,
 } = await import('../src/helpers/stripe-webhook-reconcile.js');
 
 const HANDLED = ['customer.subscription.created', 'invoice.payment_succeeded', 'charge.dispute.closed'] as const;
@@ -245,8 +245,8 @@ describe('the reconcile schedule', () => {
   it('is leader-locked, runs on start and re-checks daily', () => {
     startStripeWebhookReconcile(HANDLED);
     expect(start).toHaveBeenCalledTimes(1);
-    expect(RECONCILE_INTERVAL_MS).toBe(24 * 60 * 60 * 1000);
-    expect(schedulerOpts).toMatchObject({ name: 'stripe-webhook-reconcile', intervalMs: RECONCILE_INTERVAL_MS, lock: { key: 'billing:stripe-webhook-reconcile:leader' } });
+    // Default cadence of BILLING_STRIPE_WEBHOOK_RECONCILE_INTERVAL_MS (unset here).
+    expect(schedulerOpts).toMatchObject({ name: 'stripe-webhook-reconcile', intervalMs: 24 * 60 * 60 * 1000, lock: { key: 'billing:stripe-webhook-reconcile:leader' } });
     stopStripeWebhookReconcile();
     expect(stop).toHaveBeenCalledTimes(1);
   });

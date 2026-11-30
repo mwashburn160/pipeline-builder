@@ -20,7 +20,8 @@ import { CategoryGrid } from '@/components/public-directory/CategoryGrid';
 import { ListingGrid } from '@/components/public-directory/ListingCardView';
 import { FacetPanel, SortBar } from '@/components/public-directory/Facets';
 import { Callout } from '@/components/ui/Callout';
-import { resolveSiteUrl, type WithSiteUrl } from '@/lib/site-url';
+import { serverConfig } from '@/lib/config';
+import type { WithSiteUrl } from '@/lib/site-url';
 import { CATEGORY_DISPLAY_NAMES, PLUGIN_CATEGORIES } from '@/lib/plugin-categories';
 import { getCategories, searchListings } from '@/lib/public-directory/api';
 import {
@@ -178,7 +179,7 @@ export default function PluginDirectoryPage(props: DirectoryPageProps) {
 }
 
 export const getServerSideProps: GetServerSideProps<DirectoryPageProps> = async ({ query: raw, res }) => {
-  const siteUrl = resolveSiteUrl();
+  const siteUrl = serverConfig.siteUrl;
   const query = parseDirectoryQuery(raw);
 
   if (isFilteredQuery(query) || query.sort || query.cursor) {

@@ -36,7 +36,7 @@ import {
   securityGroupConfigFromMetadata,
 } from '../core/metadata-builder.js';
 import type { CodeBuildDefaults } from '../core/network-types.js';
-import { resolveNetwork, networkConfigFromEnv } from '../core/network.js';
+import { resolveNetwork } from '../core/network.js';
 import { createCodeBuildStep, curatedSelfMutationImage, getComputeType, resolveDefaultBuildImage } from '../core/pipeline-helpers.js';
 import { PIPELINE_REGISTRATION_SECRET_ENV, PIPELINE_REGISTRATION_SECRET_LEAF } from '../core/pipeline-registration.js';
 import { MetadataKeys, TriggerType } from '../core/pipeline-types.js';
@@ -698,7 +698,7 @@ export class PipelineBuilder extends Construct {
     // CodeBuild runs in the VPC and can reach the private gateway. Unset in
     // public deploys → CodeBuild stays in the AWS-managed network.
     // Precedence: explicit prop > `ec2:network` metadata > env-driven global VPC.
-    const network = defaults?.network ?? networkConfigFromMetadata(this.config.metadata.merged) ?? networkConfigFromEnv();
+    const network = defaults?.network ?? networkConfigFromMetadata(this.config.metadata.merged) ?? Config.get('aws').network;
     const networkProps = network
       ? resolveNetwork(this, id, network)
       : undefined;

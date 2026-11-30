@@ -12,6 +12,7 @@ import { VISIBILITIES } from '@pipeline-builder/api-core';
 import { ALERT_CHANNELS, ALERT_RULE_SEVERITIES } from '@pipeline-builder/api-core/wire-vocabulary';
 import { z } from 'zod';
 import { config } from '../config/index.js';
+import { REQUEST_LIMITS } from '../config/request-limits.js';
 
 // Observability: alert destinations and dashboards
 
@@ -106,9 +107,8 @@ export const updateDashboardSchema = z.object({
 
 // Alert rules
 
-/** Longest alert-rule expression accepted. The PromQL rewriter splices once per
- *  selector, so the expression must be bounded before it is tokenized. */
-const ALERT_RULE_EXPR_MAX = 4096;
+/** Longest alert-rule expression accepted (see config/request-limits.ts). */
+const ALERT_RULE_EXPR_MAX = REQUEST_LIMITS.alertRuleExprMaxChars;
 const alertRuleExpr = z.string({ message: 'is required' }).max(ALERT_RULE_EXPR_MAX, `must be <= ${ALERT_RULE_EXPR_MAX} chars`);
 
 const alertRuleFields = {

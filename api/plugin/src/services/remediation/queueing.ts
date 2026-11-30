@@ -64,6 +64,7 @@ import {
 } from './store.js';
 import { remediationConfig } from '../../config.js';
 import { autoRemovalProtection, recordAutoRemovalSkip } from '../../helpers/auto-removal.js';
+import { LIVE_JOB_STATES } from '../../queue/job-states.js';
 import { remediationOwnership, sendPublisherFixRequest } from '../ecosystem/remediation-fixes.js';
 
 const logger = createLogger('plugin-remediation-queue');
@@ -138,7 +139,7 @@ export const STRANDED_REMEDIATION_AFTER_MS = 3 * 3_600_000;
 /** How many times the sweep re-enqueues one stranded remediation before failing it `STRANDED`. */
 export const MAX_STRANDED_REQUEUES = 3;
 const STRANDED_MARK = 'STRANDED_REQUEUE:';
-const LIVE_JOB_STATES = new Set(['waiting', 'active', 'delayed', 'prioritized', 'waiting-children']);
+const LIVE_STATES: ReadonlySet<string> = new Set(LIVE_JOB_STATES);
 
 /** The job a stranded row needs: its build, or (approved, not yet published) its approved run. */
 function strandedJob(row: PluginRemediation): { jobId: string; priority: number } | null {
@@ -157,7 +158,7 @@ async function liveHasJob(row: PluginRemediation): Promise<boolean> {
   for (const { queue } of getAllTierQueues()) {
     for (const id of ids) {
       const job = await queue.getJob(id);
-      if (job && LIVE_JOB_STATES.has(await job.getState())) return true;
+      if (job && LIVE_STATES.has(await job.getState())) return true;
     }
   }
   return false;

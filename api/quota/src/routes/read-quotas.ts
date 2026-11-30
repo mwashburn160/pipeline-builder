@@ -26,17 +26,12 @@ import { config } from '../config.js';
 import { atRiskPercent } from '../helpers/quota-helpers.js';
 import { authorizeOrg } from '../middleware/authorize-org.js';
 import { QuotaNoticeSettings } from '../models/quota-notice.js';
-import { type AtRiskEntry, type QuotaService, quotaService as defaultQuotaService } from '../services/quota-service.js';
+import { type AtRiskEntry, FIND_ALL_MAX_LIMIT, type QuotaService, quotaService as defaultQuotaService } from '../services/quota-service.js';
 
 interface AtRiskCacheEntry {
   expires: number;
   entries: AtRiskEntry[];
 }
-
-// Page size for the internal full-collection scan in GET /quotas/at-risk. Each
-// `findAtRisk` page is capped here (and by the service's FIND_ALL_MAX_LIMIT)
-// while its loop walks the whole org collection to exhaustion.
-const ORG_SCAN_PAGE_SIZE = 1000;
 
 /** `?threshold=` for both at-risk reads: an integer percent clamped to 1–100, default 80. */
 function parseThreshold(raw: unknown): number {
@@ -198,9 +193,9 @@ export function createReadQuotaRoutes(svc: QuotaService = defaultQuotaService): 
   // non-empty for tier=Pro/Team/Enterprise).
   //
   // The scan walks the ENTIRE org collection to exhaustion (loop-paginated in
-  // ORG_SCAN_PAGE_SIZE chunks) so the returned at-risk set is COMPLETE — an
+  // FIND_ALL_MAX_LIMIT chunks — the service's own page cap) so the returned at-risk set is COMPLETE — an
   // at-risk org past the first page must never be invisible to the alerting
-  // cron. The complete set is memoized for 60s per threshold so the cron and
+  // cron. The complete set is memoized per threshold (QUOTA_AT_RISK_CACHE_TTL_MS) so the cron and
   // the dashboard can hammer it without re-scanning every call.
   //
   // Query params:
@@ -230,7 +225,7 @@ export function createReadQuotaRoutes(svc: QuotaService = defaultQuotaService): 
         // of the subtree's — an account at 95% of its pooled cap looked idle and
         // alerting never fired. The per-org `/quotas/:orgId/at-risk` route
         // already pooled; this is the cross-org scan catching up.
-        const computed = await svc.findAtRisk(threshold, ORG_SCAN_PAGE_SIZE);
+        const computed = await svc.findAtRisk(threshold, FIND_ALL_MAX_LIMIT);
         cached = { expires: now + config.quota.atRiskCacheTtlMs, entries: computed };
         atRiskCache.set(cacheKey, cached);
       }

@@ -173,7 +173,7 @@ describe('queue-status route', () => {
 
   it('should return job counts for admin users', async () => {
     mockGetJobCounts.mockResolvedValue({
-      waiting: 3, active: 1, completed: 10, failed: 2, delayed: 0,
+      waiting: 3, prioritized: 4, active: 1, completed: 10, failed: 2, delayed: 0,
     });
     mockDlqGetJobCounts.mockResolvedValue({
       waiting: 1, active: 0, completed: 0, failed: 1, delayed: 0,
@@ -196,6 +196,7 @@ describe('queue-status route', () => {
       statusCode: 200,
       data: expect.objectContaining({
         waiting: 3,
+        prioritized: 4,
         active: 1,
         completed: 10,
         failed: 2,

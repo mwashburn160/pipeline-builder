@@ -38,6 +38,13 @@ export function useRecheckWhileEnabling(waiting: boolean, refetch: () => unknown
   // Each wait is a round; `stoppedRound` is the round that timed out.
   const [round, setRound] = useState(0);
   const [stoppedRound, setStoppedRound] = useState<number | null>(null);
+  // A wait that starts again (another runner opened after one timed out) is a
+  // new round, so it polls instead of inheriting the old round's "stopped".
+  const [prevWaiting, setPrevWaiting] = useState(waiting);
+  if (waiting !== prevWaiting) {
+    setPrevWaiting(waiting);
+    if (waiting) setRound((r) => r + 1);
+  }
   useEffect(() => {
     if (!waiting) return;
     const timer = setTimeout(() => setStoppedRound(round), ENABLE_DEPLOY_RECHECK_LIMIT_MS);

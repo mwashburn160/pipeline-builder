@@ -30,7 +30,7 @@
  * Bayesian rating and install count when present. Paused listings are hidden.
  */
 
-import type { PublisherTier } from '@pipeline-builder/api-core';
+import { DIRECTORY_SORTS, REVIEW_SORTS, type DirectorySort, type PublisherTier, type ReviewSort } from '@pipeline-builder/api-core';
 import { sql, type SQL } from 'drizzle-orm';
 
 import { advisoryRangeCovers } from './plugin-advisories.js';
@@ -59,15 +59,11 @@ const DIRECTORY_SORT_ORDER = {
   updated: sql`updated_at DESC, name ASC, publisher_handle ASC`,
   name: sql`name ASC, publisher_handle ASC`,
   health: sql`health_score DESC NULLS LAST, install_count DESC, name ASC, publisher_handle ASC`,
-} as const satisfies Record<string, SQL>;
+} as const satisfies Record<DirectorySort, SQL>;
 
-export type DirectorySort = keyof typeof DIRECTORY_SORT_ORDER;
-
-export const DIRECTORY_SORTS: readonly DirectorySort[] = Object.keys(DIRECTORY_SORT_ORDER) as DirectorySort[];
-
-/** A known sort (own keys only, so `constructor` is not one). */
+/** A known sort (api-core's `DIRECTORY_SORTS`). */
 export function isDirectorySort(value: unknown): value is DirectorySort {
-  return typeof value === 'string' && Object.hasOwn(DIRECTORY_SORT_ORDER, value);
+  return typeof value === 'string' && (DIRECTORY_SORTS as readonly string[]).includes(value);
 }
 
 /** Minimum `word_similarity(query, name)` for a fuzzy name match (typo tolerance). */
@@ -222,8 +218,22 @@ export interface DirectoryListingDetail extends DirectoryListingCard {
   successRate30d: number | null;
 }
 
-export type ReviewSort = 'helpful' | 'recent' | 'highest' | 'lowest';
-export const REVIEW_SORTS: readonly ReviewSort[] = ['helpful', 'recent', 'highest', 'lowest'];
+/**
+ * The review sorts — ONE keyed catalog: each sort's ORDER BY. Every order ends on
+ * `id` so OFFSET paging is deterministic. `helpful` is the default sort.
+ */
+const REVIEW_SORT_ORDER = {
+  // Verified use breaks ties: an org that runs the plugin knows it best.
+  helpful: sql`helpful_count DESC, verified_use DESC, created_at DESC, id ASC`,
+  recent: sql`created_at DESC, id ASC`,
+  highest: sql`rating DESC, helpful_count DESC, created_at DESC, id ASC`,
+  lowest: sql`rating ASC, helpful_count DESC, created_at DESC, id ASC`,
+} as const satisfies Record<ReviewSort, SQL>;
+
+/** A known review sort (api-core's `REVIEW_SORTS`). */
+function isReviewSort(value: unknown): value is ReviewSort {
+  return typeof value === 'string' && (REVIEW_SORTS as readonly string[]).includes(value);
+}
 export const REVIEWS_DEFAULT_LIMIT = 10;
 export const REVIEWS_MAX_LIMIT = 50;
 
@@ -757,17 +767,6 @@ type ReviewRow = {
   total: number | string;
 };
 
-function reviewOrder(sort: ReviewSort): SQL {
-  switch (sort) {
-    case 'recent': return sql`created_at DESC, id ASC`;
-    case 'highest': return sql`rating DESC, helpful_count DESC, created_at DESC, id ASC`;
-    case 'lowest': return sql`rating ASC, helpful_count DESC, created_at DESC, id ASC`;
-    case 'helpful':
-    default:
-      // Verified use breaks ties: an org that runs the plugin knows it best.
-      return sql`helpful_count DESC, verified_use DESC, created_at DESC, id ASC`;
-  }
-}
 
 export function toPublicReview(row: Omit<ReviewRow, 'total'>): PublicReviewItem {
   return {
@@ -805,7 +804,7 @@ export async function listPublicReviews(publisherHandle: string, name: string, q
      LIMIT 1`))[0];
   if (!listing) return null;
 
-  const sort = query.sort && REVIEW_SORTS.includes(query.sort) ? query.sort : 'helpful';
+  const sort = isReviewSort(query.sort) ? query.sort : 'helpful';
   const limit = !query.limit || !Number.isFinite(query.limit)
     ? REVIEWS_DEFAULT_LIMIT
     : Math.min(Math.max(Math.trunc(query.limit), 1), REVIEWS_MAX_LIMIT);
@@ -820,7 +819,7 @@ export async function listPublicReviews(publisherHandle: string, name: string, q
            COUNT(*) OVER () AS total
       FROM public_reviews
      WHERE ${sql.join(where, sql` AND `)}
-     ORDER BY ${reviewOrder(sort)}
+     ORDER BY ${REVIEW_SORT_ORDER[sort]}
      LIMIT ${limit} OFFSET ${offset}`));
   const total = rows.length > 0 ? num(rows[0]!.total) : 0;
   return {

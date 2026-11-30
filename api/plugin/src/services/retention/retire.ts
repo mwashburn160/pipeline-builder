@@ -62,6 +62,7 @@ import {
 } from './plan.js';
 import { declaredWithoutResolution, retentionHoldSql, systemPluginNames, type VersionDecision } from './select.js';
 import { isYankedVersion } from '../../helpers/managed-toolchain.js';
+import { DAY_MS } from '../../helpers/time.js';
 import { refreshDeclaredResolutions } from '../declared-resolution-refresh.js';
 import { yankListedVersion } from '../ecosystem/execute.js';
 import { orgApprovers } from '../ecosystem/install-notify.js';
@@ -173,7 +174,7 @@ function deprecationMessage(plan: PluginPlan, d: VersionDecision, yankAfter: Dat
 async function deprecate(plan: PluginPlan, d: VersionDecision, cfg: RetentionConfig, now: Date): Promise<void> {
   const row = await plugins.byId(d.pluginId, SYSTEM_ORG_ID);
   if (!row) throw new Error('the row is gone');
-  const yankAfter = new Date(now.getTime() + cfg.noticeDays * 86_400_000);
+  const yankAfter = new Date(now.getTime() + cfg.noticeDays * DAY_MS);
   const message = deprecationMessage(plan, d, yankAfter);
   const already = row.deprecatedAt !== null;
   if (!already) await pluginService.setDeprecated(row, SYSTEM_ORG_ID, SYSTEM_ACTOR_ID, { deprecated: true, message });
@@ -282,7 +283,7 @@ async function actOn(
       if (d.state === 'deprecate') {
         await deprecate(plan, d, cfg, now);
         actions.set(d.pluginId, { action: 'deprecated' });
-        book.add(orgs, { ref: `${plan.name}@${d.version}`, stage: 'deprecated', yankAfter: new Date(now.getTime() + cfg.noticeDays * 86_400_000), moveTo: moveRef(plan, d.version) });
+        book.add(orgs, { ref: `${plan.name}@${d.version}`, stage: 'deprecated', yankAfter: new Date(now.getTime() + cfg.noticeDays * DAY_MS), moveTo: moveRef(plan, d.version) });
       } else {
         await yank(plan, d, now);
         actions.set(d.pluginId, { action: 'yanked' });
@@ -307,7 +308,15 @@ function moveRef(plan: PluginPlan, version: string): string | null {
 // Collection of the system/<name> copy
 // -----------------------------------------------------------------------------
 
-interface CollectRow { id: string; plugin_id: string; plugin_name: string; version: string; image_digest: string | null; held: string | null; install_held: boolean; digest_in_use: boolean }
+interface CollectRow { id: string; plugin_id: string; plugin_name: string; version: string; image_digest: string | null; yanked_at: Date | string; held: string | null; install_held: boolean; digest_in_use: boolean }
+
+/**
+ * Rows one collection pass may LOOK AT, as a multiple of its batch. Held,
+ * refused and failed rows stay uncollected, so a pass pages past them (oldest
+ * first) to find collectable ones; without the bound a large held backlog
+ * would make every pass read the whole table.
+ */
+export const RETENTION_COLLECT_SCAN_FACTOR = 10;
 
 /**
  * Hand the `system/<name>` digests of retired, PURGED rows to image-registry.
@@ -318,8 +327,8 @@ interface CollectRow { id: string; plugin_id: string; plugin_name: string; versi
  * declaring the plugin without resolution rows.
  */
 export async function collectRetiredImages(opts: { now: Date; limit: number; signal?: AbortSignal }): Promise<RetentionCollection[]> {
-  const rows = await elevatedRead((tx) => executeRows<CollectRow>(tx, sql`
-    SELECT rt.id, rt.plugin_id, rt.plugin_name, rt.version, rt.image_digest,
+  const page = (after: { yankedAt: Date | string; id: string } | null) => elevatedRead((tx) => executeRows<CollectRow>(tx, sql`
+    SELECT rt.id, rt.plugin_id, rt.plugin_name, rt.version, rt.image_digest, rt.yanked_at,
            ${retentionHoldSql({
               name: sql`rt.plugin_name`,
               version: sql`rt.version`,
@@ -335,39 +344,61 @@ export async function collectRetiredImages(opts: { now: Date; limit: number; sig
       LEFT JOIN plugin_listing_versions lv ON lv.id = rt.listing_version_id
      WHERE rt.yanked_at IS NOT NULL AND rt.collected_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM plugins p WHERE p.id = rt.plugin_id)
-     ORDER BY rt.yanked_at
+       ${after ? sql`AND (rt.yanked_at, rt.id) > (${after.yankedAt}::timestamptz, ${after.id}::uuid)` : sql``}
+     ORDER BY rt.yanked_at, rt.id
      LIMIT ${opts.limit}`));
   const out: RetentionCollection[] = [];
   const refreshed = new Map<string, string | null>();
   const R = schema.pluginRetirement;
   const markCollected = (id: string) => elevatedRead((tx) => tx.update(R).set({ collectedAt: opts.now }).where(eq(R.id, id)));
-  for (const r of rows) {
-    if (opts.signal?.aborted) break;
+  // The batch counts images actually handed back (`collected` / `already_gone`).
+  // A held, refused or failed row stays uncollected, so counting it too let a
+  // batch's worth of long-held rows at the head of the queue starve every
+  // later one, pass after pass.
+  let done = 0;
+  let scanned = 0;
+  const maxScan = opts.limit * RETENTION_COLLECT_SCAN_FACTOR;
+  let cursor: { yankedAt: Date | string; id: string } | null = null;
+  while (done < opts.limit && scanned < maxScan && !opts.signal?.aborted) {
+    const rows = await page(cursor);
+    if (rows.length === 0) break;
+    const last = rows[rows.length - 1]!;
+    cursor = { yankedAt: last.yanked_at, id: last.id };
+    for (const r of rows) {
+      if (opts.signal?.aborted || done >= opts.limit || scanned >= maxScan) break;
+      scanned++;
+      const outcome = await collectOne(r);
+      out.push(outcome);
+      if (outcome.outcome === 'collected' || outcome.outcome === 'already_gone') done++;
+    }
+    if (rows.length < opts.limit) break;
+  }
+  return out;
+
+  async function collectOne(r: CollectRow): Promise<RetentionCollection> {
     const base = { name: r.plugin_name, version: r.version, digest: r.image_digest };
     try {
       if (!r.image_digest) {
         await markCollected(r.id);
-        out.push({ ...base, outcome: 'already_gone' });
-        continue;
+        return { ...base, outcome: 'already_gone' };
       }
       const held = r.held ?? (r.install_held ? 'install_pinned' : null) ?? (r.digest_in_use ? 'digest_shared_with_a_plugin_row' : null);
-      if (held) { out.push({ ...base, outcome: 'held', rule: held }); continue; }
+      if (held) return { ...base, outcome: 'held', rule: held };
       if (!refreshed.has(r.plugin_name)) refreshed.set(r.plugin_name, await declaredHold(r.plugin_name));
       const declared = refreshed.get(r.plugin_name)!;
-      if (declared) { out.push({ ...base, outcome: 'held', rule: declared }); continue; }
+      if (declared) return { ...base, outcome: 'held', rule: declared };
       const res = await gcSystemImage({ name: r.plugin_name, version: r.version, digest: r.image_digest, actorId: SYSTEM_ACTOR_ID });
       await markCollected(r.id);
       audit('collect', { pluginId: r.plugin_id, name: r.plugin_name, version: r.version, digest: r.image_digest, rule: 'purged' }, { deleted: res.deleted });
       incCounter(RETIRED_COUNTER, { stage: 'collect' });
-      out.push({ ...base, outcome: res.deleted ? 'collected' : 'already_gone' });
+      return { ...base, outcome: res.deleted ? 'collected' : 'already_gone' };
     } catch (err) {
       const refused = err instanceof RegistryPublicationError && err.status === 409;
       incCounter(FAILED_COUNTER, { stage: 'collect' });
       logger[refused ? 'info' : 'warn']('Retired system image not collected', { ...base, error: errorMessage(err) });
-      out.push({ ...base, outcome: refused ? 'refused_by_registry' : 'failed', error: errorMessage(err) });
+      return { ...base, outcome: refused ? 'refused_by_registry' : 'failed', error: errorMessage(err) };
     }
   }
-  return out;
 }
 
 /** The declared-resolution rule for a plugin with no live rows left: refresh, then any pipeline declaring it without rows holds it. */
@@ -469,7 +500,7 @@ export async function runRetentionPass(opts: { dryRun: boolean; refresh?: boolea
 export function createRetentionScheduler(redis: () => LockRedis): Scheduler {
   return createScheduler({
     name: 'plugin-superseded-retention',
-    intervalMs: 24 * 60 * 60_000,
+    intervalMs: DAY_MS,
     startupDelayMs: 5 * 60_000,
     lock: { redis, key: leaderLockKey('plugin', 'superseded-retention'), ttlMs: DEFAULT_LEADER_LOCK_TTL_MS },
     run: async (lease?: { signal?: AbortSignal }) => {

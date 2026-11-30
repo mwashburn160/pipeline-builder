@@ -22,7 +22,7 @@ jest.unstable_mockModule('@aws-sdk/client-secrets-manager', () => ({
   GetSecretValueCommand: class { constructor(public input: unknown) {} },
 }));
 
-const { listSecrets } = await import('../src/utils/aws-secrets.js');
+const { listSecrets, getSecretJson } = await import('../src/utils/aws-secrets.js');
 
 const opts = { region: 'us-east-1' };
 
@@ -61,5 +61,27 @@ describe('listSecrets pagination', () => {
 
     const { secrets } = await listSecrets('pipeline-builder/', opts, 10);
     expect(secrets.map((s) => s.name)).toEqual(['ok/platform']);
+  });
+});
+
+describe('getSecretJson', () => {
+  beforeEach(() => { mockSend.mockReset(); });
+
+  it('parses a JSON secret', async () => {
+    mockSend.mockResolvedValueOnce({ SecretString: JSON.stringify({ password: 'pb_sa_k' }) } as never);
+    await expect(getSecretJson<{ password: string }>('pb/x', opts)).resolves.toEqual({ password: 'pb_sa_k' });
+  });
+
+  it('refuses a non-JSON secret WITHOUT echoing its value (V8 quotes the input in a SyntaxError)', async () => {
+    mockSend.mockResolvedValueOnce({ SecretString: 'pb_sa_topsecret' } as never);
+    const err = await getSecretJson('pb/x', opts).catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe('Secret "pb/x" is not a JSON object — re-run "pipeline-manager infra store-token"');
+    expect((err as Error).message).not.toContain('topsecret');
+  });
+
+  it('refuses a JSON value that is not an object', async () => {
+    mockSend.mockResolvedValueOnce({ SecretString: '"pb_sa_topsecret"' } as never);
+    await expect(getSecretJson('pb/x', opts)).rejects.toThrow('is not a JSON object');
   });
 });

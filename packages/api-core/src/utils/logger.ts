@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import winston from 'winston';
+import { envOneOf, envStr } from './env.js';
 import { safeCreateRequire } from './safe-require.js';
 import { SENSITIVE_KEY_PATTERN, REDACTED, maskLine } from './sensitive-patterns.js';
 
@@ -115,6 +116,15 @@ function redactDeep(value: unknown, depth = 0): unknown {
   if (depth > 6) return '[TRUNCATED]';
   if (value == null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map((v) => redactDeep(v, depth + 1));
+  // Non-plain values whose `Object.entries` says nothing useful: a Date and an
+  // Error have no enumerable own keys (they would log as `{}`), and a Buffer
+  // has one per byte. Render them as what a reader needs; strings still go
+  // through `maskFormat` afterwards.
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString();
+  if (value instanceof Error) {
+    return redactDeep({ ...value, name: value.name, message: value.message, ...(value.stack ? { stack: value.stack } : {}) }, depth + 1);
+  }
+  if (Buffer.isBuffer(value)) return `[Buffer ${value.length} bytes]`;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     if (SENSITIVE_KEY_PATTERN.test(k)) {
@@ -233,14 +243,14 @@ function maskDeep(value: unknown, depth = 0): unknown {
  *  loggers without depending on winston themselves. */
 export type Logger = winston.Logger;
 
+/** Winston's npm levels, most to least severe (`LOG_LEVEL`). */
+const LOG_LEVELS = ['error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly'] as const;
+/** `LOG_FORMAT`: structured JSON lines, or colourised human-readable text. */
+const LOG_FORMATS = ['json', 'text'] as const;
+
 export function createLogger(serviceName: string): Logger {
-  const logLevel = process.env.LOG_LEVEL || 'info';
-  const logFormat = process.env.LOG_FORMAT || 'json';
-  if (logFormat !== 'json' && logFormat !== 'text') {
-    // eslint-disable-next-line no-console -- startup warning before logger is available
-    console.warn(`Invalid LOG_FORMAT="${logFormat}", expected "json" or "text". Defaulting to "json".`);
-  }
-  const useJson = logFormat !== 'text';
+  const logLevel = envOneOf('LOG_LEVEL', LOG_LEVELS, 'info');
+  const useJson = envOneOf('LOG_FORMAT', LOG_FORMATS, 'json') === 'json';
 
   // Order matters: redact BEFORE serialization so masked keys never reach
   // the output. trace_id and the org/user context are stamped first so they
@@ -281,6 +291,6 @@ export function createLogger(serviceName: string): Logger {
 /**
  * Default logger instance (service name from SERVICE_NAME env var or 'api').
  */
-export const logger = createLogger(process.env.SERVICE_NAME || 'api');
+export const logger = createLogger(envStr('SERVICE_NAME', 'api'));
 
 export default logger;

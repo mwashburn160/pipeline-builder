@@ -62,6 +62,7 @@ import {
 import { sql, type SQL } from 'drizzle-orm';
 
 import { autoRemovalReasonSql, type AutoRemovalProtection } from '../../helpers/auto-removal.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 // -----------------------------------------------------------------------------
 // The pure decision
@@ -157,8 +158,6 @@ export interface PluginDecision {
   /** Set when the plugin is refused this pass (plan.ts: `resolution_refresh_incomplete`). */
   refusedReason?: string;
 }
-
-const DAY_MS = 86_400_000;
 
 const isStable = (v: string): boolean => (parseSemver(v)?.prerelease.length ?? 1) === 0;
 const majorOf = (v: string): number | null => parseSemver(v)?.major ?? null;

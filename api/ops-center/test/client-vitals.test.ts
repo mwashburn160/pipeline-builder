@@ -31,9 +31,10 @@ const {
   clientVitalsSchema,
   clientVitals,
   FRONTEND_ROUTE_PATTERNS,
-  MAX_SAMPLES_PER_BATCH,
   routeLabel,
 } = await import('../src/observability/client-vitals.js');
+const { REQUEST_LIMITS } = await import('../src/config/request-limits.js');
+const MAX_SAMPLES_PER_BATCH = REQUEST_LIMITS.clientVitals.maxSamplesPerBatch;
 
 function mockRes() {
   const r = {

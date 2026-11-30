@@ -33,6 +33,9 @@ const dedupe = {
     fresh.forEach((m) => set.add(m));
     return fresh;
   }),
+  release: jest.fn(async (key: string, members: readonly string[]) => {
+    members.forEach((m) => seen.get(key)?.delete(m));
+  }),
 };
 
 const row = () => (h.db.tables.plugin_security_notification_prefs ?? []).find((r) => r.orgId === ORG);
@@ -211,6 +214,25 @@ describe('external address confirmation', () => {
     expect(h.notify.mock.calls[0]![1]).toContainEqual({ kind: 'address', email: 'sec@example.com' });
   });
 
+  it('REGRESSION: a settings save does not undo a confirmation that landed while it ran (lost update)', async () => {
+    await svc.putSecurityPrefs(ORG, 'u-admin', { externalEmail: 'sec@example.com' });
+    const token = lastConfirmToken();
+    // The admin's save reads the row, then the recipient clicks the link, then the save writes.
+    const original = svc.prefsStore.get.bind(svc.prefsStore);
+    const get = jest.spyOn(svc.prefsStore, 'get').mockImplementationOnce(async (orgId: string) => {
+      const snapshot = await original(orgId);
+      await svc.confirmExternalEmail(token);
+      return snapshot;
+    });
+    await svc.putSecurityPrefs(ORG, 'u-admin', { digestMode: 'daily' });
+    get.mockRestore();
+
+    const prefs = await svc.getSecurityPrefs(ORG, true);
+    expect(prefs.digestMode).toBe('daily');
+    expect(prefs.externalEmail).toEqual({ masked: 's***@example.com', verified: true, pendingExpiresAt: null });
+    expect(row()!.externalVerifyTokenHash).toBeNull();
+  });
+
   it('an expired, unknown or malformed token is refused', async () => {
     await svc.putSecurityPrefs(ORG, 'u', { externalEmail: 'sec@example.com' });
     const token = lastConfirmToken();
@@ -354,6 +376,20 @@ describe('N31 — rescan findings', () => {
     await expect(svc.notifyRescanFindings(notice({ versionKey: 'plugin:p2' }))).resolves.toBe(1);
   });
 
+  it('a notice the relay could not take is NOT remembered: the next rescan sends it', async () => {
+    h.notify.mockRejectedValueOnce(new Error('relay down'));
+    await expect(svc.notifyRescanFindings(notice())).resolves.toBe(0);
+    await expect(svc.notifyRescanFindings(notice())).resolves.toBe(1);
+    expect(h.notify.mock.calls.at(-1)![2]).toMatchObject({ subject: 'Rescan found new Critical/High in plugin lint@1.0.0' });
+  });
+
+  it('a notice that threw before sending is NOT remembered either', async () => {
+    const many = jest.spyOn(svc.prefsStore, 'many').mockRejectedValueOnce(new Error('db down'));
+    await expect(svc.notifyRescanFindings(notice())).resolves.toBe(0);
+    many.mockRestore();
+    await expect(svc.notifyRescanFindings(notice())).resolves.toBe(1);
+  });
+
   it('fails OPEN when the dedupe store is down (a duplicate beats a lost notice)', async () => {
     dedupe.claimNew.mockRejectedValueOnce(new Error('redis down'));
     await expect(svc.notifyRescanFindings(notice())).resolves.toBe(1);
@@ -441,6 +477,24 @@ describe('pipeline-owner notices', () => {
     // A removal attempt reads as such.
     await svc.notifyPipelineVulnerable({ ...n, pipelineId: 'pipe-2', trigger: 'removal', suggestedVersion: null });
     expect((h.notify.mock.calls[1]![2] as { text: string }).text).toContain('cannot be deleted while this pipeline uses it');
+  });
+
+  it('N32 the relay could not take is NOT remembered: the next lookup sends it', async () => {
+    const n = {
+      orgId: ORG,
+      pipelineId: 'pipe-1',
+      pipelineName: 'web',
+      stepKey: 's',
+      plugin: 'lint',
+      version: '1.0.0',
+      severity: 'error' as const,
+      warnings: [],
+      trigger: 'lookup' as const,
+    };
+    h.notify.mockRejectedValueOnce(new Error('relay down'));
+    await svc.notifyPipelineVulnerable(n);
+    await svc.notifyPipelineVulnerable(n);
+    expect(h.notify).toHaveBeenCalledTimes(2);
   });
 
   it('honours the org opt-out (notifyPipelineOwners: false) for N32 and N33', async () => {

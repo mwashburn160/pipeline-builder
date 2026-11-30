@@ -103,3 +103,38 @@ describe('getSslConfig', () => {
     expect(getSslConfig({ rejectUnauthorized: true })).toEqual({ rejectUnauthorized: true });
   });
 });
+
+describe('getSslConfig — strict values and verifying PGSSLMODEs', () => {
+  it('PGSSLMODE=verify-full / verify-ca turn certificate verification ON', () => {
+    process.env.PGSSLMODE = 'verify-full';
+    expect(getSslConfig()).toEqual({ rejectUnauthorized: true });
+    process.env.PGSSLMODE = 'verify-ca';
+    expect(getSslConfig()).toEqual({ rejectUnauthorized: true });
+  });
+
+  it('an explicit DB_SSL_REJECT_UNAUTHORIZED still wins over the PGSSLMODE verification default', () => {
+    process.env.PGSSLMODE = 'verify-full';
+    process.env.DB_SSL_REJECT_UNAUTHORIZED = 'false';
+    expect(getSslConfig()).toEqual({ rejectUnauthorized: false });
+  });
+
+  it('DB_SSL=yes is on and DB_SSL=no is off (the envBool vocabulary)', () => {
+    process.env.DB_SSL = 'yes';
+    expect(getSslConfig()).toEqual({ rejectUnauthorized: false });
+    process.env.NODE_ENV = 'production';
+    process.env.DB_SSL = 'no';
+    expect(getSslConfig()).toBe(false);
+  });
+
+  it('rejects an unrecognised DB_SSL / PGSSLMODE / DB_SSL_REJECT_UNAUTHORIZED, naming the variable', () => {
+    process.env.DB_SSL = 'maybe';
+    expect(() => getSslConfig()).toThrow(/DB_SSL="maybe" is not a boolean/);
+    delete process.env.DB_SSL;
+    process.env.PGSSLMODE = 'required';
+    expect(() => getSslConfig()).toThrow(/PGSSLMODE="required" must be one of disable, allow/);
+    delete process.env.PGSSLMODE;
+    process.env.NODE_ENV = 'production';
+    process.env.DB_SSL_REJECT_UNAUTHORIZED = 'ture';
+    expect(() => getSslConfig()).toThrow(/DB_SSL_REJECT_UNAUTHORIZED="ture" is not a boolean/);
+  });
+});

@@ -13,6 +13,7 @@
  * branch and directory back out of it. Free of React and of the api client.
  */
 
+import { GIT_PROVIDERS, providerForHost } from '@pipeline-builder/api-core/pipeline-source';
 import type { BuilderProps } from '@/types';
 
 /** A draft's source, as the review reads it. */
@@ -62,7 +63,7 @@ function repositoryUrl(gitUrl: string): { host: string; path: string } | null {
   try {
     const url = new URL(trimmed);
     let path = url.pathname.replace(/^\//, '').replace(/\/$/, '').replace(/\.git$/, '');
-    const browse = url.hostname === 'bitbucket.org'
+    const browse = providerForHost(url.hostname) === 'bitbucket'
       ? /^(.+?)\/src\/.*$/.exec(path)
       : /^(.+?)(?:\/-)?\/(?:tree|blob)\/.*$/.exec(path);
     if (browse) path = browse[1]!;
@@ -80,7 +81,10 @@ function repositoryUrl(gitUrl: string): { host: string; path: string } | null {
 export function browseUrl(gitUrl: string, branch: string, subdirectory: string): string {
   const repo = branch.trim() ? repositoryUrl(gitUrl) : null;
   if (!repo) return gitUrl.trim();
-  const marker = repo.host === 'gitlab.com' ? '-/tree' : repo.host === 'bitbucket.org' ? 'src' : 'tree';
-  const dir = subdirectory.trim() ? `/${subdirectory.trim()}` : '';
-  return `https://${repo.host}/${repo.path}/${marker}/${branch.trim()}${dir}`;
+  const marker = GIT_PROVIDERS[providerForHost(repo.host)].browse;
+  // The server reads the ref as the FIRST segment after the marker and decodes
+  // each segment, so a branch holding `/` (`feature/login`) must travel as one
+  // encoded segment — raw, its tail would be read as the directory.
+  const dir = subdirectory.split('/').map((p) => p.trim()).filter(Boolean).map(encodeURIComponent).join('/');
+  return `https://${repo.host}/${repo.path}/${marker}/${encodeURIComponent(branch.trim())}${dir ? `/${dir}` : ''}`;
 }

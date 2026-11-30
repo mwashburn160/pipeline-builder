@@ -20,16 +20,18 @@
 
 import { looksSensitive } from '@pipeline-builder/api-core';
 import { config } from '../config/index.js';
+import { REQUEST_LIMITS } from '../config/request-limits.js';
 
 /** The tenant holding lines with no org: startup, workers, nginx/postgres. Sysadmin-only. */
 export const INFRA_TENANT = '_infra';
 
-/**
- * Most tenants Loki will be asked for in one multi-tenant read. Loki has no
- * "all tenants" wildcard, so a fleet-wide view is an enumeration; past this many
- * the caller must narrow instead of us building an unbounded header.
- */
-export const MAX_TENANTS_PER_QUERY = 100;
+/** The search box's fixed bounds (see config/request-limits.ts). */
+const {
+  maxQueryChars: MAX_QUERY_CHARS,
+  maxRegexChars: MAX_REGEX_LENGTH,
+  maxTerms: MAX_TERMS,
+  maxTenants: MAX_TENANTS_PER_QUERY,
+} = REQUEST_LIMITS.logQuery;
 
 /**
  * Stream labels a filter may constrain. Anything outside this set is rejected
@@ -63,9 +65,6 @@ export class LogQueryError extends Error {}
 
 /** Label VALUES are quoted into LogQL, so reject anything that could escape the quotes. */
 const SAFE_VALUE = /^[A-Za-z0-9_.:@/+-]{1,200}$/;
-/** Cap regex length: RE2 is linear-time (no ReDoS), but an enormous pattern is still work. */
-const MAX_REGEX_LENGTH = 200;
-const MAX_TERMS = 8;
 const SECRET_SEARCH_REFUSED = 'That search term looks like a credential. Searching for secrets is not permitted.';
 
 /** Escape a value for a LogQL double-quoted string. */
@@ -114,7 +113,7 @@ function baseSelector(): string {
 export function parseLogQuery(raw: string | undefined): LogFilter {
   const filter: LogFilter = { labels: {}, fields: {}, terms: [] };
   if (!raw || !raw.trim()) return filter;
-  if (raw.length > 1000) throw new LogQueryError('Query too long');
+  if (raw.length > MAX_QUERY_CHARS) throw new LogQueryError('Query too long');
 
   // field:value | "quoted phrase" | -"excluded phrase" | /regex/ | bare-term
   const TOKEN = /(-?)(?:([A-Za-z_][A-Za-z0-9_]*):)?(?:"([^"]*)"|\/((?:[^/\\]|\\.)+)\/|(\S+))/g;

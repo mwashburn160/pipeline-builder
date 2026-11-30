@@ -1,7 +1,7 @@
 import NextDocument, { Html, Head, Main, NextScript, type DocumentContext, type DocumentInitialProps } from 'next/document';
 import { fontClassNames } from '@/lib/fonts';
 import { requestNonce } from '@/lib/csp';
-import { serverConfig } from '@/lib/server-config';
+import { serverConfig } from '@/lib/config';
 
 /**
  * Custom document, added for one reason: `next/font` exposes each face as a CSS

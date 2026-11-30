@@ -15,7 +15,7 @@ import {
   validateBody,
   PipelineCreateSchema,
 } from '@pipeline-builder/api-core';
-import type { QuotaService } from '@pipeline-builder/api-core';
+import type { PipelineCheckFinding, QuotaService } from '@pipeline-builder/api-core';
 import { createAuthenticatedWithOrgRoute, withRoute } from '@pipeline-builder/api-server';
 import { CoreConstants, describeDeployAttribution, diffStructure, previewStructure } from '@pipeline-builder/pipeline-core';
 import { Router } from 'express';
@@ -24,12 +24,6 @@ import { pipelineService } from '../services/pipeline-service.js';
 
 const complianceClient = createComplianceClient();
 
-/** One reason the create would be refused, tagged with the check that refused it. */
-interface ValidationProblem {
-  stage: 'schema' | 'name' | 'source' | 'template' | 'contract' | 'plugin' | 'compliance' | 'quota';
-  message: string;
-  details?: Record<string, unknown>;
-}
 
 /**
  * `POST /pipelines/validate` — run every create-time check and write NOTHING.
@@ -59,8 +53,8 @@ export function createValidatePipelineRoutes(quotaService: QuotaService): Router
     // and it evaluates the org's compliance rules against a submitted config.
     requirePermission('pipelines:write'),
     withRoute(async ({ req, res, ctx, orgId }) => {
-      const problems: ValidationProblem[] = [];
-      const warnings: ValidationProblem[] = [];
+      const problems: PipelineCheckFinding[] = [];
+      const warnings: PipelineCheckFinding[] = [];
 
       // A body that is not a JSON OBJECT is a client bug, not a config problem —
       // there is nothing to report on, so it is a 400 rather than a 200 report.

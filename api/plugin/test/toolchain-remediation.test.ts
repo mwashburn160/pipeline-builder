@@ -200,16 +200,18 @@ beforeEach(async () => {
 afterAll(async () => { setPluginServiceConfigForTests(); await raw.close(); });
 
 describe('PLUGIN_REMEDIATION_TOOLCHAINS', () => {
-  it('is read through the api-core parser (default propose; invalid → propose with a warning)', () => {
-    const warn = jest.fn();
+  it('is read with envOneOf: default propose; an invalid value falls back AND is recorded (the boot then refuses)', async () => {
+    const { envProblems, resetEnvProblems } = await import('@pipeline-builder/api-core');
+    resetEnvProblems();
     delete process.env.PLUGIN_REMEDIATION_TOOLCHAINS;
-    expect(loadPluginServiceConfig(warn).remediation.toolchains).toBe('propose');
+    expect(loadPluginServiceConfig().remediation.toolchains).toBe('propose');
     process.env.PLUGIN_REMEDIATION_TOOLCHAINS = ' OFF ';
-    expect(loadPluginServiceConfig(warn).remediation.toolchains).toBe('off');
+    expect(loadPluginServiceConfig().remediation.toolchains).toBe('off');
     process.env.PLUGIN_REMEDIATION_TOOLCHAINS = 'apply';
-    expect(loadPluginServiceConfig(warn).remediation.toolchains).toBe('propose');
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(loadPluginServiceConfig().remediation.toolchains).toBe('propose');
+    expect(envProblems().get('PLUGIN_REMEDIATION_TOOLCHAINS')).toMatch(/must be one of propose, off/);
     delete process.env.PLUGIN_REMEDIATION_TOOLCHAINS;
+    resetEnvProblems();
   });
 });
 

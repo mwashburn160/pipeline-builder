@@ -1,32 +1,23 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createLogger, errorMessage, createScheduler, nextCronRun, recordAudit, type Scheduler, SYSTEM_ACTOR_ID, SYSTEM_ORG_ID, leaderLockKey, DEFAULT_LEADER_LOCK_TTL_MS } from '@pipeline-builder/api-core';
-import { Config } from '@pipeline-builder/pipeline-core';
+import { createLogger, errorMessage, createScheduler, nextCronRun, recordAudit, type Scheduler, SYSTEM_ACTOR_ID, SYSTEM_ORG_ID, leaderLockKey } from '@pipeline-builder/api-core';
 import { schema, withTenantTx, runWithTenantContext } from '@pipeline-builder/pipeline-data';
 import { asc, eq, and, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { executeScan, recoverStaleScans } from './scan-executor.js';
+import { config } from '../config.js';
 
 const logger = createLogger('scan-scheduler');
 
-/**
- * How often the scheduler runs (ms). `Config.getAny('compliance')` is loosely
- * typed (returns `unknown`-ish), so we read defensively: every field is
- * defaulted via `??` and coerced with a safe cast rather than asserting the
- * whole shape — a missing or partially-populated config block (e.g. a fresh
- * deploy) should still boot the scheduler with sane defaults.
- */
-const complianceConfig = (Config.getAny('compliance') ?? {}) as Partial<{
-  scanSchedulerIntervalMs: number;
-  scanLockTtlMs: number;
-}>;
-const SCHEDULER_INTERVAL_MS = Number(complianceConfig.scanSchedulerIntervalMs ?? 60_000);
 // Cross-pod single-runner lock so only one replica sweeps per tick (otherwise N
-// pods double-execute the same pending scans). The TTL is a CRASH-RECOVERY
-// window, not a run-duration cover: the holder heartbeats for as long as a cycle
-// runs, so a long sweep keeps its lock (api-core `DEFAULT_LEADER_LOCK_TTL_MS`).
+// pods double-execute the same pending scans). The TTL
+// (`config.scanScheduler.lockTtlMs`) is a CRASH-RECOVERY window, not a
+// run-duration cover: the holder heartbeats for as long as a cycle runs, so a
+// long sweep keeps its lock.
 const LOCK_KEY = leaderLockKey('compliance', 'scan-scheduler');
-const LOCK_TTL_MS = Number(complianceConfig.scanLockTtlMs ?? DEFAULT_LEADER_LOCK_TTL_MS);
+
+/** Fallback cadence for a stored cron that no longer parses (protocol, not sizing). */
+const UNPARSEABLE_CRON_FALLBACK_MS = 60 * 60 * 1000;
 
 /**
  * The actual sweep: recover stale running scans, process pending scans, then
@@ -53,8 +44,8 @@ async function sweep(): Promise<void> {
 // guards in checkDueSchedules keep that safe).
 const scheduler: Scheduler = createScheduler({
   name: 'scan-scheduler',
-  intervalMs: SCHEDULER_INTERVAL_MS,
-  lock: { key: LOCK_KEY, ttlMs: LOCK_TTL_MS },
+  intervalMs: config.scanScheduler.intervalMs,
+  lock: { key: LOCK_KEY, ttlMs: config.scanScheduler.lockTtlMs },
   run: sweep,
 });
 
@@ -77,10 +68,10 @@ async function processPendingScans(): Promise<void> {
     .select({ id: schema.complianceScan.id })
     .from(schema.complianceScan)
     .where(eq(schema.complianceScan.status, 'pending'))
-    // Oldest first: 10 are claimed per tick, and an unordered batch lets a
+    // Oldest first: a batch is claimed per tick, and an unordered batch lets a
     // steady inflow of new scans starve an older one indefinitely.
     .orderBy(asc(schema.complianceScan.createdAt))
-    .limit(10));
+    .limit(config.scanScheduler.batchSize));
 
   for (const scan of pendingScans) {
     try {
@@ -114,9 +105,9 @@ export async function checkDueSchedules(): Promise<void> {
       lte(schema.complianceScanSchedule.nextRunAt, now),
       sql`lower(${schema.complianceScanSchedule.orgId}) <> ${SYSTEM_ORG_ID}`,
     ))
-    // Most-overdue first, so 10 per tick drains the backlog in order.
+    // Most-overdue first, so a batch per tick drains the backlog in order.
     .orderBy(asc(schema.complianceScanSchedule.nextRunAt))
-    .limit(10));
+    .limit(config.scanScheduler.batchSize));
 
   for (const schedule of dueSchedules) {
     try {
@@ -214,5 +205,5 @@ export function calculateNextRun(cronExpression: string, from: Date = new Date()
   const next = nextCronRun(cronExpression, from);
   if (next) return next;
   logger.warn('Unparseable cron expression; falling back to +1h', { cronExpression });
-  return new Date(from.getTime() + 3600000);
+  return new Date(from.getTime() + UNPARSEABLE_CRON_FALLBACK_MS);
 }

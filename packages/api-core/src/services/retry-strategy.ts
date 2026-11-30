@@ -9,10 +9,10 @@ import { apiCoreConfig } from '../config.js';
  */
 export const DEFAULT_MAX_RETRIES = apiCoreConfig.httpClient.maxRetries;
 export const DEFAULT_RETRY_DELAY_MS = apiCoreConfig.httpClient.retryDelayMs;
-export const DEFAULT_MAX_RATE_LIMIT_RETRIES = 4;
+export const DEFAULT_MAX_RATE_LIMIT_RETRIES = apiCoreConfig.httpClient.maxRateLimitRetries;
 
-/** Max Retry-After value we'll honor (60 seconds). */
-const MAX_RETRY_AFTER_MS = 60_000;
+/** Max Retry-After value we'll honor (`HTTP_CLIENT_MAX_RETRY_AFTER_MS`, 60 seconds). */
+const MAX_RETRY_AFTER_MS = apiCoreConfig.httpClient.maxRetryAfterMs;
 
 /** HTTP status codes considered transient server errors eligible for retry. */
 const TRANSIENT_STATUS_CODES = [502, 503, 504];

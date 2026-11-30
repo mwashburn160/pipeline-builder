@@ -23,8 +23,9 @@
  * enrolled yet — including, quite often, the admin who just enabled it.
  */
 
-import { MFA_REQUIRED_FOR_ORG } from '../services/auth-errors.js';
 import { orgDeps } from './org-deps.js';
+import { readOrgPolicyLineage, type LineageDoc } from './org-policy-lineage.js';
+import { MFA_REQUIRED_FOR_ORG } from '../services/auth-errors.js';
 
 /**
  * The model + id caster, loaded ON DEMAND.
@@ -85,33 +86,15 @@ export interface EffectiveMfaPolicy {
   adminActionsInheritedFrom?: string;
 }
 
-/** Depth cap for the ancestor walk — the same defensive bound api-core's
- *  lineage resolver uses, so a mis-parented cycle can't spin here either. */
-const MAX_ANCESTOR_DEPTH = 32;
-
 /**
- * Every ancestor of `orgId`, nearest first. Walks `parentOrgId` one hop at a
- * time (a cycle or a missing document simply ends the walk) and returns the
- * policy fields in the same pass, so the caller needs no second query.
+ * Every ancestor of `orgId` (starting from its parent), nearest first, with the
+ * policy fields — the shared lineage read (helpers/org-policy-lineage.ts), one
+ * query per hop. `orgId` itself is dropped should a mis-parented cycle lead
+ * back to it.
  */
-async function ancestorPolicies(orgId: string): Promise<Array<StoredMfaPolicy & { _id: string }>> {
-  const { Organization, toOrgId } = await orgDeps();
-  const out: Array<StoredMfaPolicy & { _id: string }> = [];
-  const seen = new Set<string>([orgId]);
-  let current = orgId;
-  for (let depth = 0; depth < MAX_ANCESTOR_DEPTH; depth += 1) {
-    const doc = await Organization.findById(toOrgId(current))
-      .select('parentOrgId requireMfa mfaRequiredSince mfaGraceUntil adminActionsRequireMfa').lean();
-    const parent = doc?.parentOrgId;
-    if (!parent || seen.has(String(parent))) return out;
-    seen.add(String(parent));
-    const parentDoc = await Organization.findById(toOrgId(String(parent)))
-      .select('requireMfa mfaRequiredSince mfaGraceUntil adminActionsRequireMfa').lean();
-    if (!parentDoc) return out;
-    out.push({ ...parentDoc, _id: String(parentDoc._id) });
-    current = String(parent);
-  }
-  return out;
+async function ancestorPolicies(orgId: string, parentOrgId: string): Promise<Array<LineageDoc<StoredMfaPolicy>>> {
+  const docs = await readOrgPolicyLineage<StoredMfaPolicy>(parentOrgId, 'requireMfa mfaRequiredSince mfaGraceUntil adminActionsRequireMfa');
+  return docs.filter((doc) => doc._id !== String(orgId));
 }
 
 /** Whether a stored policy is currently ENFORCED (on, and out of grace). */
@@ -146,9 +129,9 @@ export async function resolveEffectiveMfaPolicy(orgId: string, now: Date = new D
   };
   if (!org?.parentOrgId) return base;
 
-  let docs: Array<StoredMfaPolicy & { _id: string }>;
+  let docs: Array<LineageDoc<StoredMfaPolicy>>;
   try {
-    docs = await ancestorPolicies(orgId);
+    docs = await ancestorPolicies(orgId, String(org.parentOrgId));
   } catch {
     return base; // Own setting only (see the JSDoc).
   }

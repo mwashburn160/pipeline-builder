@@ -51,14 +51,15 @@ export function _setKmsClientForTests(override: { client: KmsSigningClient; comm
  * The KMS client, loaded LAZILY. A static import would drag the SDK into the
  * boot graph of every install, including the file-signer ones that never touch
  * KMS. The literal `.js` specifier is required by the CJS/ESM dual build.
+ *
+ * Region comes from the SDK's own provider chain (`AWS_REGION`); `endpoint` is
+ * `config.auth.jwt.signing.kmsEndpoint` (`AWS_KMS_ENDPOINT`), passed in by the
+ * caller so this module stays out of the config graph.
  */
-async function kms(): Promise<{ client: KmsSigningClient; commands: KmsCommands }> {
+async function kms(endpoint: string | undefined): Promise<{ client: KmsSigningClient; commands: KmsCommands }> {
   if (overrideClient) return overrideClient;
   const sdk = await import('@aws-sdk/client-kms');
-  const client = new sdk.KMSClient({
-    ...(process.env.AWS_REGION ? { region: process.env.AWS_REGION } : {}),
-    ...(process.env.AWS_KMS_ENDPOINT ? { endpoint: process.env.AWS_KMS_ENDPOINT } : {}),
-  }) as unknown as KmsSigningClient;
+  const client = new sdk.KMSClient(endpoint ? { endpoint } : {}) as unknown as KmsSigningClient;
   return {
     client,
     commands: { GetPublicKeyCommand: sdk.GetPublicKeyCommand, SignCommand: sdk.SignCommand } as unknown as KmsCommands,
@@ -74,8 +75,8 @@ async function kms(): Promise<{ client: KmsSigningClient; commands: KmsCommands 
  * `canSign: false` yields a verification-only key — a retiring `kid` that stays
  * published for one overlap window.
  */
-export async function loadKmsSigningKey(keyId: string, opts: { canSign: boolean }): Promise<SigningKey> {
-  const { client, commands } = await kms();
+export async function loadKmsSigningKey(keyId: string, opts: { canSign: boolean; endpoint?: string }): Promise<SigningKey> {
+  const { client, commands } = await kms(opts.endpoint);
 
   // NO RETRY HERE, deliberately — a bounded retry was tried and MEASURED USELESS.
   // On EKS this call can fail with `getaddrinfo EAI_AGAIN kms.<region>.amazonaws.com`,

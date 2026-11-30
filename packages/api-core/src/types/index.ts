@@ -198,6 +198,7 @@ export {
 } from './ask-proposals.js';
 export {
   isEcosystemNotificationEvent,
+  MAX_RECIPIENT_RULES,
   parseEcosystemNotifyRequest,
   nextEcosystemDigestTime,
   renderEcosystemManagerChange,

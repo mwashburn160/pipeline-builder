@@ -1,9 +1,9 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { AI_DRAFT_FEATURES, AI_DRAFT_OUTCOMES, type AiDraftFeature, type AiDraftOutcome } from '@pipeline-builder/api-core';
 import mongoose, { Schema } from 'mongoose';
 import { config } from '../config.js';
-import { AI_DRAFT_FEATURES, AI_DRAFT_OUTCOMES, type AiDraftFeature, type AiDraftOutcome } from '../services/ai-draft-catalog.js';
 
 /**
  * One HOURLY bucket of AI-draft outcomes: how many AI-generated drafts one org

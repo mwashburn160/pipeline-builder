@@ -71,6 +71,19 @@ describe('dashboard edit access', () => {
     expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();
   });
 
+  it('offers "Public" only to a sysadmin, since the service refuses it from anyone else', async () => {
+    mockAuthGuard({ user: { id: 'u-author', organizationId: 'org-1' }, can: () => false, isSuperAdmin: false });
+    const { unmount } = render(<DashboardEditPage />);
+    const picker = await screen.findByLabelText('Visibility');
+    expect(Array.from((picker as HTMLSelectElement).options).map((o) => o.value)).toEqual(['private', 'org']);
+    unmount();
+
+    mockAuthGuard({ user: { id: 'u-admin', organizationId: 'system' }, can: () => true, isSuperAdmin: true });
+    render(<DashboardEditPage />);
+    const adminPicker = await screen.findByLabelText('Visibility');
+    expect(Array.from((adminPicker as HTMLSelectElement).options).map((o) => o.value)).toEqual(['private', 'org', 'public']);
+  });
+
   it('mirrors the server rule', () => {
     const viewer = (id: string, can: (p: string) => boolean, extra: Record<string, unknown> = {}) => ({
       user: { id, organizationId: 'org-1', ...extra } as never, can, isReadOnly: false,

@@ -17,24 +17,8 @@ import { formatError } from '@/lib/constants';
 import { triggerBlobDownload } from '@/lib/download';
 import { fmtNum, formatDate } from '@/lib/format';
 import api from '@/lib/api';
-import type { AiCallerType, AiReportFeature, AiUsageInterval, AiUsageReport, AiUsageReportParams } from '@/types/ai-usage';
-
-/** Feature labels — keyed by the server's catalog, so a new key fails to compile here. */
-const AI_FEATURE_LABEL: Record<AiReportFeature, string> = {
-  ask: 'Ask (how-to answers)',
-  agent: 'Ask agent',
-  'agent-tool': 'Ask agent tools',
-  'pipeline-generate': 'Pipeline generation',
-  'plugin-generate': 'Plugin generation',
-  'report-summary': 'Report summary',
-  other: 'Other',
-};
-
-const CALLER_LABEL: Record<AiCallerType, string> = {
-  user: 'User sessions',
-  service_account: 'Service accounts',
-  system: 'System',
-};
+import { AI_CALLER_TYPE_LABELS, AI_REPORT_FEATURES, type AiUsageInterval } from '@pipeline-builder/api-core/ai-catalog';
+import type { AiUsageReport, AiUsageReportParams } from '@/types/ai-usage';
 
 const RANGES = [7, 30, 90] as const;
 
@@ -204,7 +188,7 @@ export function AiUsagePanel({ orgId, isTeam }: {
             rows={report.byFeature}
             rowKey={(f) => f.feature}
             columns={[
-              { label: 'Feature', cell: (f) => AI_FEATURE_LABEL[f.feature] ?? f.feature },
+              { label: 'Feature', cell: (f) => AI_REPORT_FEATURES[f.feature] ?? f.feature },
               { label: 'Calls', cell: (f) => fmtNum(f.calls), numeric: true },
               { label: 'Units', cell: (f) => fmtNum(f.units), numeric: true },
               { label: 'Accepted', cell: (f) => (f.outcomes ? fmtNum(f.accepted) : '—'), numeric: true },
@@ -219,7 +203,7 @@ export function AiUsagePanel({ orgId, isTeam }: {
             rows={report.byCallerType}
             rowKey={(c) => c.callerType}
             columns={[
-              { label: 'Caller', cell: (c) => CALLER_LABEL[c.callerType] ?? c.callerType },
+              { label: 'Caller', cell: (c) => AI_CALLER_TYPE_LABELS[c.callerType] ?? c.callerType },
               { label: 'Calls', cell: (c) => fmtNum(c.calls), numeric: true },
               { label: 'Units', cell: (c) => fmtNum(c.units), numeric: true },
               { label: 'Tokens out', cell: (c) => fmtNum(c.tokensOut), numeric: true },

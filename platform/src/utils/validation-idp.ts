@@ -12,15 +12,17 @@
  * IdP/SAML controllers.
  */
 
+import { IDP_PROTOCOLS, IDP_PROVIDERS } from '@pipeline-builder/api-core/wire-vocabulary';
 import { z } from 'zod';
+import { providerSupportsGroups } from '../helpers/idp-claims.js';
 import { isCustomGoogleDiscoveryUrl, isReservedDiscoveryUrl, isReservedIssuer } from '../helpers/reserved-issuers.js';
 
 // Org IdP (per-org SSO) Schemas
 
-/** Supported IdP (SSO) providers. Mirrors `IdpProvider` in
- *  models/org-idp-config.ts — the OIDC-capable set. `facebook` is deliberately
- *  ABSENT: it is an OAuth2 social login (no OIDC id_token), not an SSO IdP. */
-const idpProviderSchema = z.enum(['generic-oidc', 'cognito', 'google', 'github']);
+/** Supported IdP (SSO) providers — api-core's `IDP_PROVIDERS`, the catalog the
+ *  model's enum is built from too. `facebook` is deliberately ABSENT: it is an
+ *  OAuth2 social login (no OIDC id_token), not an SSO IdP. */
+const idpProviderSchema = z.enum(IDP_PROVIDERS);
 
 /** AWS Cognito user-pool id, e.g. `us-east-1_Ab12Cd34`. NOT an AWS account id. */
 const userPoolIdSchema = z.string().regex(/^[\w-]+_[A-Za-z0-9]+$/, 'Invalid Cognito userPoolId');
@@ -55,9 +57,8 @@ function noReservedIssuer(data: { protocol?: string; provider?: string; discover
   return !isReservedDiscoveryUrl(data.discoveryUrl);
 }
 
-/** Which protocol the org federates over. Mirrors `IdpProtocol` in
- *  models/org-idp-config.ts. */
-const idpProtocolSchema = z.enum(['oidc', 'saml']);
+/** Which protocol the org federates over — api-core's `IDP_PROTOCOLS`. */
+const idpProtocolSchema = z.enum(IDP_PROTOCOLS);
 
 /** A SAML IdP's `entityID`. It is a URI by convention but the spec only says
  *  "a string up to 1024 characters", and real IdPs do emit non-URL values
@@ -155,7 +156,7 @@ export const orgIdpCreateSchema = z.object({
   data => data.protocol === 'saml' || data.provider !== 'cognito' || (!!data.region && !!data.userPoolId),
   { message: 'region and userPoolId are required for cognito provider', path: ['userPoolId'] },
 ).refine(
-  data => !data.groupsClaim || data.protocol === 'saml' || (data.provider !== 'google' && data.provider !== 'github'),
+  data => !data.groupsClaim || data.protocol === 'saml' || !data.provider || providerSupportsGroups(data.provider),
   { message: GOOGLE_GROUPS_MESSAGE, path: ['groupsClaim'] },
 ).refine(
   noReservedIssuer,
@@ -187,7 +188,7 @@ export const orgIdpPatchSchema = z.object({
    *  enabled IdP, a verified domain and a successful test connection. */
   ssoRequired: z.boolean().optional(),
 }).refine(
-  data => !data.groupsClaim || data.protocol === 'saml' || (data.provider !== 'google' && data.provider !== 'github'),
+  data => !data.groupsClaim || data.protocol === 'saml' || !data.provider || providerSupportsGroups(data.provider),
   { message: GOOGLE_GROUPS_MESSAGE, path: ['groupsClaim'] },
 ).refine(
   noReservedIssuer,

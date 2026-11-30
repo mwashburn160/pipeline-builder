@@ -21,6 +21,8 @@ jest.unstable_mockModule('../src/models/quota-notice.js', () => ({
 }));
 jest.unstable_mockModule('../src/helpers/org-hierarchy.js', () => ({ resolveRootOrgId: async (id: string) => (id === 'team-1' ? 'root' : id) }));
 jest.unstable_mockModule('../src/config.js', () => ({ config: { quota: { resetDays: 3 } } }));
+// A tiny memo bound so the eviction is observable.
+jest.unstable_mockModule('../src/config/tunables.js', () => ({ tunables: { cacheMaxEntries: 2, aiControlsCacheTtlMs: 30_000 } }));
 const aiTokensSince = jest.fn<AnyFn>();
 const aiCallsByPrincipalSince = jest.fn<AnyFn>();
 jest.unstable_mockModule('../src/services/usage-ledger.js', () => ({ aiTokensSince, aiCallsByPrincipalSince }));
@@ -39,6 +41,18 @@ beforeEach(() => {
 });
 
 describe('checkAiControls', () => {
+  it('bounds the per-pod controls memo: past cacheMaxEntries the oldest account is evicted and re-read', async () => {
+    findOne.mockResolvedValue({ aiCallsPerMemberPct: null, aiTokenBudget: 10_000 });
+    for (const org of ['org-a', 'org-b']) await checkAiControls(svc() as never, org, 1, USER);
+    // Both memoized: a repeat read hits the memo.
+    await checkAiControls(svc() as never, 'org-a', 1, USER);
+    expect(findOne).toHaveBeenCalledTimes(2);
+    // A third account evicts the oldest entry (org-a), so org-a is read again.
+    await checkAiControls(svc() as never, 'org-c', 1, USER);
+    await checkAiControls(svc() as never, 'org-a', 1, USER);
+    expect(findOne).toHaveBeenCalledTimes(4);
+  });
+
   it('is a no-op (no status or ledger read) when the account set neither control', async () => {
     findOne.mockResolvedValue(null);
     const s = svc();

@@ -18,14 +18,7 @@
 
 import { safeEqual } from '@pipeline-builder/api-core';
 import type { Request } from 'express';
-import { config } from '../config/index.js';
-
-export interface AlertmanagerInstance {
-  id: string;
-  token: string;
-  previousToken?: string;
-  allowedOrgIds?: string[];
-}
+import { config, type AlertWebhookInstance } from '../config/index.js';
 
 /**
  * Every way the check refuses, keyed by the reason callers branch and log on.
@@ -44,7 +37,7 @@ export const ALERTMANAGER_AUTH_FAILURES = {
 export type AlertmanagerAuthFailureReason = keyof typeof ALERTMANAGER_AUTH_FAILURES;
 
 export type AlertmanagerAuthResult =
-  | { ok: true; instance: AlertmanagerInstance }
+  | { ok: true; instance: AlertWebhookInstance }
   | { ok: false; status: 401 | 503; message: string; reason: AlertmanagerAuthFailureReason };
 
 function refuse(reason: AlertmanagerAuthFailureReason): AlertmanagerAuthResult {

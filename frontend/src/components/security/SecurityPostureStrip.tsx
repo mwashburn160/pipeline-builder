@@ -38,16 +38,11 @@ export interface PostureItem {
   detail?: string;
 }
 
-const TONE_ICON: Record<Tone, LucideIcon> = {
-  good: CheckCircle2,
-  warn: AlertTriangle,
-  neutral: CircleDashed,
-};
-
-const TONE_CLASS: Record<Tone, string> = {
-  good: 'text-success',
-  warn: 'text-warning',
-  neutral: 'text-fg-muted',
+/** One tone's icon and text colour. */
+const TONE_VIEW: Record<Tone, { Icon: LucideIcon; text: string }> = {
+  good: { Icon: CheckCircle2, text: 'text-success' },
+  warn: { Icon: AlertTriangle, text: 'text-warning' },
+  neutral: { Icon: CircleDashed, text: 'text-fg-muted' },
 };
 
 interface PostureInputs {
@@ -225,7 +220,7 @@ export function SecurityPostureStrip({ user }: { user: User }) {
     <nav aria-label="Security posture" className="rounded-xl border border-default bg-surface p-2">
       <ul className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1">
         {items.map((item) => {
-          const Icon = TONE_ICON[item.tone];
+          const { Icon } = TONE_VIEW[item.tone];
           return (
             <li key={item.id}>
               <Link
@@ -234,7 +229,7 @@ export function SecurityPostureStrip({ user }: { user: User }) {
                 data-testid={`posture-${item.id}`}
               >
                 <span className="text-2xs font-medium uppercase tracking-wide text-fg-muted">{item.label}</span>
-                <span className={`inline-flex items-center gap-1 text-sm font-semibold ${TONE_CLASS[item.tone]}`}>
+                <span className={`inline-flex items-center gap-1 text-sm font-semibold ${TONE_VIEW[item.tone].text}`}>
                   <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   <span className="text-fg">{item.value}</span>
                 </span>

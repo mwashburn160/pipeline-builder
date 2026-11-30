@@ -48,6 +48,7 @@ import {
 import { ADMIN_ORG_ROLES } from '@pipeline-builder/api-core/wire-vocabulary';
 import type { IntervalSweepDefinition } from './background-sweeps.js';
 import { findUnreadableOrgSecrets } from './secret-reencrypt.js';
+import { config } from '../config/index.js';
 import { recordAuditEvent } from '../helpers/audit.js';
 import { toOrgId } from '../helpers/org-id.js';
 import { Organization, User, UserOrganization } from '../models/index.js';
@@ -55,15 +56,6 @@ import { incCounter } from '../observability/metrics.js';
 import { wrapEncrypted } from '../utils/secret-blob.js';
 
 const logger = createLogger('kms-config-verify');
-
-/** A claimed check's lease: if the claimer dies, the marker comes due again after this. */
-const CLAIM_LEASE_MS = 5 * 60_000;
-
-/** Sweep cadence: a due check runs within this of its due time. */
-const SWEEP_INTERVAL_MS = 60_000;
-
-/** Orgs checked per pass, oldest due first; a backlog drains over passes. */
-const VERIFY_BATCH = 50;
 
 /** Human wording for a field name, for the admins' notice. */
 function describeField(field: string): string {
@@ -133,7 +125,7 @@ async function reportUnreadable(orgId: string, fields: string[]): Promise<void> 
  * check was not ours to report (claim lost, or superseded during the check).
  */
 async function verifyOrg(orgId: string, due: Date): Promise<string[] | null> {
-  const lease = new Date(Date.now() + CLAIM_LEASE_MS);
+  const lease = new Date(Date.now() + config.organization.kmsVerify.leaseMs);
   const claimed = await Organization.updateOne(
     { _id: toOrgId(orgId), kmsVerifyDueAt: due },
     { $set: { kmsVerifyDueAt: lease } },
@@ -165,7 +157,7 @@ export async function runDueKmsVerifications(signal?: AbortSignal): Promise<{ ve
   const due = await Organization.find({ kmsVerifyDueAt: { $lte: new Date() } })
     .select('_id kmsVerifyDueAt')
     .sort({ kmsVerifyDueAt: 1 })
-    .limit(VERIFY_BATCH)
+    .limit(config.organization.kmsVerify.batchSize)
     .lean();
 
   let verified = 0;
@@ -200,7 +192,7 @@ export function kmsConfigVerifySweep(): IntervalSweepDefinition {
   return {
     name: 'kms-config-verify',
     lockKey: leaderLockKey('platform', 'kms-config-verify'),
-    intervalMs: SWEEP_INTERVAL_MS,
+    intervalMs: config.organization.kmsVerify.intervalMs,
     // Every org is claimed by a conditional update on its marker, so replicas
     // racing the same org verify it once.
     concurrencySafe: true,

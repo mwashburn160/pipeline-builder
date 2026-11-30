@@ -7,6 +7,8 @@
  * so they can be tuned in one place.
  */
 
+import type { PluginSecurityDigestMode } from '@pipeline-builder/api-core/wire-vocabulary';
+
 /** Refresh the auth token this many ms before it expires. */
 export const REFRESH_BUFFER_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -42,9 +44,6 @@ export const REFRESH_LOCK_WAIT_MS =
   + REFRESH_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0)
   + 5 * 1000;
 
-/** Module-level plugin cache time-to-live in ms. */
-export const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-
 /**
  * Quota usage percentage thresholds for the dashboard status badge
  * (`statusInfo()` in quota-helpers.ts):
@@ -62,9 +61,6 @@ export const QUOTA_WARNING_THRESHOLD = 80;
 
 /** Maximum character length for AI prompts. */
 export const AI_MAX_PROMPT_LENGTH = 5000;
-
-/** Default fetch request timeout in ms. */
-export const API_REQUEST_TIMEOUT_MS = 30_000; // 30 seconds
 
 /** Maximum stored build events in SSE hook before trimming. */
 export const MAX_BUILD_EVENTS = 1000;
@@ -160,3 +156,14 @@ export const DEFAULT_CLI_NPM_URL = `https://www.npmjs.com/package/${DEFAULT_CLI_
 export function formatJSON(obj: unknown): string {
   return JSON.stringify(obj, null, 2);
 }
+
+/**
+ * What each notification digest cadence is called in a picker — one table for
+ * the compliance and plugin-security notification settings, which share the
+ * cadence vocabulary.
+ */
+export const DIGEST_MODE_LABELS = {
+  immediate: 'Immediately',
+  daily: 'Daily digest',
+  weekly: 'Weekly digest',
+} as const satisfies Record<PluginSecurityDigestMode, string>;

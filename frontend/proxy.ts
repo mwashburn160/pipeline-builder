@@ -10,6 +10,7 @@
  * reads (`_document.getInitialProps`) to stamp the same value on its scripts.
  */
 import { NextResponse, type NextRequest } from 'next/server';
+import { config as appConfig } from '@/lib/config';
 import { buildContentSecurityPolicy, generateNonce, NONCE_HEADER, REPORTING_ENDPOINTS } from '@/lib/csp';
 
 /**
@@ -26,7 +27,7 @@ function viaHttps(request: NextRequest): boolean {
 export function proxy(request: NextRequest): NextResponse {
   const nonce = generateNonce();
   const csp = buildContentSecurityPolicy(nonce, {
-    dev: process.env.NODE_ENV === 'development',
+    dev: appConfig.isDevelopment,
     https: viaHttps(request),
   });
 

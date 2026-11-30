@@ -1,6 +1,6 @@
 // GENERATED FROM docs/pipeline-manager.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 911e24d5b1dbe9093a0bb1144d64b2e4178132cefc69093d326f17b25eb200a8
+// SOURCE-SHA256: cc6e18fe82ab64655e847e874cc43208e44c39d65daf7f2b5924238519bd9e4f
 // SPDX-License-Identifier: Apache-2.0
 import { Terminal } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -918,6 +918,10 @@ export const cliReferenceTopic: HelpTopic = {
         },
         {
           "type": "text",
+          "content": "A config file's api.timeout is the per-request timeout of every platform call the CLI makes (auth login, auth logout, auth pat, org export, the store-token step-up, deploy sessions and the rest). It defaults to 30000 ms and must be a positive whole number of milliseconds; anything else stops the command."
+        },
+        {
+          "type": "text",
           "content": "A config file's api.rejectUnauthorized: false turns TLS verification off for a dev platform, like PLATFORM_TLS_VERIFY=false, and is ignored the same way under NODE_ENV=production (with a warning; verification stays on)."
         },
         {
@@ -971,7 +975,32 @@ export const cliReferenceTopic: HelpTopic = {
             [
               "UPLOAD_TIMEOUT_MS",
               "No",
-              "Override the plugin-upload request timeout (ms)"
+              "Override the plugin-upload request timeout (ms, default 900000). Must be a positive whole number; anything else stops the command"
+            ],
+            [
+              "DEBUG",
+              "No",
+              "true prints debug output"
+            ],
+            [
+              "PLATFORM_IDENTIFIER",
+              "No",
+              "Login identifier for the commands that sign in inline, instead of --identifier"
+            ],
+            [
+              "PLATFORM_PASSWORD",
+              "No",
+              "Login and step-up password for those commands. Prefer it over --password, which lands in shell history"
+            ],
+            [
+              "TOKEN_RENEW_SCHEDULE",
+              "No",
+              "infra store-token --schedule rotation cron when --cron is not given: 5 fields, default 0 0 * * *, at most every 15 minutes"
+            ],
+            [
+              "PIPELINE_ID",
+              "No",
+              "pipeline synth pipeline id when --id is not given (set on the CodeBuild synth step)"
             ],
             [
               "PLATFORM_TLS_VERIFY",

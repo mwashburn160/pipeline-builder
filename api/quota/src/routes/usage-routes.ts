@@ -32,13 +32,27 @@ import { QUOTA_NOTICE_THRESHOLDS, QuotaNoticeSettings, type QuotaNoticeSettingsD
 import { invalidateAiControls } from '../services/ai-controls.js';
 import { aiUsageReportToCsv, queryAiUsageReport } from '../services/ai-usage-report.js';
 import { type QuotaService, quotaService as defaultQuotaService } from '../services/quota-service.js';
+import { forgetNoticeSettings } from '../services/threshold-notifier.js';
 import { queryUsage, usageToCsv } from '../services/usage-ledger.js';
-import { AiUsageQuerySchema, NoticeSettingsSchema, USAGE_MAX_RANGE_DAYS, UsageQuerySchema } from '../validation/schemas.js';
+import { AiUsageQuerySchema, NoticeSettingsSchema, QUOTA_INPUT_LIMITS, UsageQuerySchema } from '../validation/schemas.js';
 
 const DAY_MS = 86_400_000;
 
 /** Default window of the AI usage report. */
 const AI_USAGE_DEFAULT_DAYS = 30;
+
+/**
+ * The `from`/`to` window of a usage read: explicit bounds, else `defaultDays`
+ * back from `to` (default now). An error string when the window is empty or
+ * spans more than `QUOTA_INPUT_LIMITS.usageMaxRangeDays`.
+ */
+function usageWindow(q: { from?: string; to?: string }, defaultDays: number): { from: Date; to: Date } | string {
+  const to = q.to ? new Date(q.to) : new Date();
+  const from = q.from ? new Date(q.from) : new Date(to.getTime() - defaultDays * DAY_MS);
+  if (from >= to) return '`from` must be before `to`.';
+  if (to.getTime() - from.getTime() > QUOTA_INPUT_LIMITS.usageMaxRangeDays * DAY_MS) return `The range may span at most ${QUOTA_INPUT_LIMITS.usageMaxRangeDays} days.`;
+  return { from, to };
+}
 
 /**
  * The account's quota settings as both notice-settings routes answer them. One
@@ -111,15 +125,11 @@ export function createUsageRoutes(svc: QuotaService = defaultQuotaService): Rout
       if (!parsed.ok) return sendBadRequest(res, parsed.error, ErrorCode.VALIDATION_ERROR);
       const q = parsed.value;
 
-      const to = q.to ? new Date(q.to) : new Date();
       // The TYPE's period: `cpuCredits` is monthly, so the global three-day
       // default showed a tenth of its period and read as "barely used".
-      const periodDays = q.type ? periodDaysFor(q.type) : config.quota.resetDays;
-      const from = q.from ? new Date(q.from) : new Date(to.getTime() - periodDays * DAY_MS);
-      if (from >= to) return sendBadRequest(res, '`from` must be before `to`.', ErrorCode.VALIDATION_ERROR);
-      if (to.getTime() - from.getTime() > USAGE_MAX_RANGE_DAYS * DAY_MS) {
-        return sendBadRequest(res, `The range may span at most ${USAGE_MAX_RANGE_DAYS} days.`, ErrorCode.VALIDATION_ERROR);
-      }
+      const window = usageWindow(q, q.type ? periodDaysFor(q.type) : config.quota.resetDays);
+      if (typeof window === 'string') return sendBadRequest(res, window, ErrorCode.VALIDATION_ERROR);
+      const { from, to } = window;
 
       const groups = await queryUsage({ orgId, quotaType: q.type, from, to, groupBy: q.groupBy });
       ctx.log('COMPLETED', 'Read quota usage breakdown', { orgId, groupBy: q.groupBy, type: q.type, groups: groups.length });
@@ -169,12 +179,9 @@ export function createUsageRoutes(svc: QuotaService = defaultQuotaService): Rout
       const weekStart = parseWeekStart(q);
       if (typeof weekStart !== 'string') return sendBadRequest(res, weekStart.error, ErrorCode.VALIDATION_ERROR);
 
-      const to = q.to ? new Date(q.to) : new Date();
-      const from = q.from ? new Date(q.from) : new Date(to.getTime() - AI_USAGE_DEFAULT_DAYS * DAY_MS);
-      if (from >= to) return sendBadRequest(res, '`from` must be before `to`.', ErrorCode.VALIDATION_ERROR);
-      if (to.getTime() - from.getTime() > USAGE_MAX_RANGE_DAYS * DAY_MS) {
-        return sendBadRequest(res, `The range may span at most ${USAGE_MAX_RANGE_DAYS} days.`, ErrorCode.VALIDATION_ERROR);
-      }
+      const window = usageWindow(q, AI_USAGE_DEFAULT_DAYS);
+      if (typeof window === 'string') return sendBadRequest(res, window, ErrorCode.VALIDATION_ERROR);
+      const { from, to } = window;
       const rollup = q.includeDescendants === 'true' && userHasPermission(req, 'reports:rollup');
 
       const report = await queryAiUsageReport({ orgId, rollup, from, to, interval: q.interval, tz, weekStart });
@@ -281,6 +288,7 @@ export function createUsageRoutes(svc: QuotaService = defaultQuotaService): Rout
         { upsert: true, returnDocument: 'after' },
       ).lean();
       invalidateAiControls(orgId);
+      forgetNoticeSettings(orgId);
       ctx.log('COMPLETED', 'Updated quota notice settings', { orgId });
 
       recordAudit({

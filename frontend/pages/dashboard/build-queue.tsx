@@ -1,6 +1,7 @@
+import { config } from '@/lib/config';
 import { useEffect, useState, useCallback } from 'react';
 import { formatError } from '@/lib/constants';
-import { Clock, Loader, CheckCircle2, XCircle, PauseCircle, RefreshCw, Inbox, AlertTriangle } from 'lucide-react';
+import { Clock, Loader, CheckCircle2, XCircle, PauseCircle, RefreshCw, Inbox, AlertTriangle, ListOrdered } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { AccessDenied } from '@/components/ui/AccessDenied';
@@ -28,9 +29,8 @@ import type { DlqJob, FailedJob } from '@/components/build-queue/types';
 import { toServerPage } from '@/components/build-queue/server-page';
 import { useMutation } from '@/hooks/useMutation';
 
-const POLL_INTERVAL = 10_000;
 
-interface TierRow { tier: string; waiting: number; active: number; completed: number; failed: number; delayed: number }
+interface TierRow { tier: string; waiting: number; prioritized?: number; active: number; completed: number; failed: number; delayed: number }
 
 // Muted-zero rendering: a 0 is greyed out so any non-zero count pops — failed in
 // red, delayed in amber. Turns a field of identical black zeros into scannable
@@ -47,6 +47,7 @@ function tierCount(n: number, tone?: 'red' | 'amber') {
 const TIER_COLUMNS: Column<TierRow>[] = [
   { id: 'tier', header: 'Tier', cellClassName: 'font-mono text-xs', render: (r) => r.tier },
   { id: 'waiting', header: 'Waiting', render: (r) => tierCount(r.waiting) },
+  { id: 'prioritized', header: 'Prioritized', render: (r) => tierCount(r.prioritized ?? 0) },
   { id: 'active', header: 'Active', render: (r) => tierCount(r.active) },
   { id: 'completed', header: 'Completed', render: (r) => tierCount(r.completed) },
   { id: 'failed', header: 'Failed', render: (r) => tierCount(r.failed, 'red') },
@@ -75,7 +76,8 @@ interface QueueStatCard {
 function queueHealth(status: QueueStatus | null): { label: string; color: string; badgeColor: 'gray' | 'red' | 'yellow' | 'blue' | 'green' } {
   if (!status) return { label: 'Loading', color: 'bg-gray-400', badgeColor: 'gray' };
   if (status.failed > 0) return { label: 'Failures detected', color: 'bg-red-500', badgeColor: 'red' };
-  if (status.waiting > 5) return { label: 'Backlogged', color: 'bg-yellow-500', badgeColor: 'yellow' };
+  // Prioritized jobs (every remediation build) are queued work too.
+  if (status.waiting + (status.prioritized ?? 0) > 5) return { label: 'Backlogged', color: 'bg-yellow-500', badgeColor: 'yellow' };
   if (status.active > 0) return { label: 'Processing', color: 'bg-blue-500', badgeColor: 'blue' };
   return { label: 'Idle', color: 'bg-green-500', badgeColor: 'green' };
 }
@@ -198,7 +200,7 @@ export default function BuildQueuePage() {
 
   // Poll the aggregate status while the tab is visible (usePolling pauses when
   // hidden and refreshes on return). The first read is useFetch's own.
-  usePolling(fetchStatus, POLL_INTERVAL, { enabled, immediate: false });
+  usePolling(fetchStatus, config.buildQueuePollMs, { enabled, immediate: false });
 
   if (accessDenied) return <AccessDenied denial={accessDenied} />;
   if (!isReady || !user) return <LoadingPage />;
@@ -209,11 +211,13 @@ export default function BuildQueuePage() {
   // Idle = no actionable work in any tier (completed is cumulative history, so
   // it doesn't count toward "busy").
   const tiersIdle = status?.tiers
-    ? Object.values(status.tiers).every((c) => ((c.waiting ?? 0) + (c.active ?? 0) + (c.failed ?? 0) + (c.delayed ?? 0)) === 0)
+    ? Object.values(status.tiers).every((c) => ((c.waiting ?? 0) + (c.prioritized ?? 0) + (c.active ?? 0) + (c.failed ?? 0) + (c.delayed ?? 0)) === 0)
     : false;
 
   const cards: QueueStatCard[] = [
     { label: 'Waiting', value: status?.waiting ?? null, icon: Clock, accentClass: 'bg-yellow-500' },
+    // Where every remediation build waits (BullMQ counts it apart from waiting).
+    { label: 'Prioritized', value: status ? (status.prioritized ?? 0) : null, icon: ListOrdered, accentClass: 'bg-orange-500' },
     { label: 'Active', value: status?.active ?? null, icon: Loader, accentClass: 'bg-blue-500' },
     { label: 'Completed', value: status?.completed ?? null, icon: CheckCircle2, accentClass: 'bg-green-500' },
     { label: 'Failed', value: status?.failed ?? null, icon: XCircle, accentClass: 'bg-red-500', href: '/dashboard/triage' },
@@ -249,13 +253,13 @@ export default function BuildQueuePage() {
         {lastUpdated && (
           <span className="text-xs text-fg-subtle ml-auto flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-            Auto-refresh {POLL_INTERVAL / 1000}s &middot; {formatTime(lastUpdated)}
+            Auto-refresh {Math.round(config.buildQueuePollMs / 1000)}s &middot; {formatTime(lastUpdated)}
           </span>
         )}
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         {cards.map((card) => (
           <StatCard
             key={card.label}
@@ -283,7 +287,7 @@ export default function BuildQueuePage() {
             <div className="flex items-center justify-between gap-3 text-sm text-fg-muted">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-success" />
-                All {Object.keys(status.tiers).length} tiers idle — no waiting, active, failed, or delayed builds.
+                All {Object.keys(status.tiers).length} tiers idle — no waiting, prioritized, active, failed, or delayed builds.
               </span>
               <button
                 type="button"

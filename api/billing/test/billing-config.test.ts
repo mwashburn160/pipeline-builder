@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
-import { VALID_TIERS } from '@pipeline-builder/api-core';
+import { envProblems, resetEnvProblems, VALID_TIERS } from '@pipeline-builder/api-core';
 import { loadBillingConfig, assertBundleRequiresValid, assertCombosValid, DEFAULT_BUNDLE_DIMENSION_MAP } from '../src/config/billing-config.js';
 import type { BundleConfig, ComboDiscountConfig } from '../src/config/billing-types.js';
 
@@ -56,6 +56,7 @@ describe('loadBillingConfig', () => {
 
   beforeEach(() => {
     process.env = { ...originalEnv };
+    resetEnvProblems();
   });
 
   afterAll(() => {
@@ -170,11 +171,12 @@ describe('loadBillingConfig', () => {
     expect(enterprise?.features).toEqual(['Feature A', 'Feature B']);
   });
 
-  it('falls back to default features on invalid JSON', () => {
+  it('falls back to default features on invalid JSON, recorded so the boot refuses it', () => {
     process.env.BILLING_PLAN_DEVELOPER_FEATURES = 'not-valid-json';
 
     const config = loadBillingConfig();
     const developer = config.plans.find((p) => p.id === 'developer');
+    expect(envProblems().get('BILLING_PLAN_DEVELOPER_FEATURES')).toBe('BILLING_PLAN_DEVELOPER_FEATURES is not valid JSON');
 
     // Rate dimensions NAME the window; only `seats` is a stock. An unlabelled
     // cap beside a monthly price reads as monthly and understates the tier 10x.
@@ -182,11 +184,14 @@ describe('loadBillingConfig', () => {
     expect(developer?.features).toContain('Up to 1 seat');
   });
 
-  it('falls back to default features when JSON is not an array', () => {
+  it('falls back to default features when JSON is not an array of strings, recorded', () => {
     process.env.BILLING_PLAN_PRO_FEATURES = '{"key": "value"}';
+    process.env.BILLING_PLAN_TEAM_FEATURES = '["ok", 2]';
 
     const config = loadBillingConfig();
     const pro = config.plans.find((p) => p.id === 'pro');
+    expect(envProblems().get('BILLING_PLAN_PRO_FEATURES')).toBe('BILLING_PLAN_PRO_FEATURES must be a JSON array of strings');
+    expect(envProblems().has('BILLING_PLAN_TEAM_FEATURES')).toBe(true);
 
     expect(pro?.features).toContain('Up to 25 plugin builds every 3 days');
     expect(pro?.features).toContain('Up to 100,000 API calls every 3 days');
@@ -387,8 +392,10 @@ describe('loadBillingConfig', () => {
       ];
       for (const c of cases) {
         process.env.BILLING_BUNDLE_SEAT_VOLUME_TIERS = c;
+        resetEnvProblems();
         const { bundles } = loadBillingConfig();
         expect(bundles.find((x) => x.id === 'seat')?.volumeTiers).toEqual(dflt);
+        expect(envProblems().has('BILLING_BUNDLE_SEAT_VOLUME_TIERS')).toBe(true);
       }
     });
 
@@ -489,6 +496,10 @@ describe('loadBillingConfig', () => {
       expect(bundles.find((x) => x.id === 'plugin_pack')?.availableForTiers).toEqual(paid);
       expect(bundles.find((x) => x.id === 'api_pack')?.availableForTiers).toEqual(paid);
       expect(bundles.find((x) => x.id === 'seat')?.availableForTiers).toEqual(['team', 'business', 'enterprise']);
+      // Each is recorded, so the service refuses to boot on it.
+      expect(envProblems().get('BILLING_BUNDLE_PLUGIN_PACK_TIERS')).toBe('BILLING_BUNDLE_PLUGIN_PACK_TIERS is not valid JSON');
+      expect(envProblems().has('BILLING_BUNDLE_API_PACK_TIERS')).toBe(true);
+      expect(envProblems().get('BILLING_BUNDLE_SEAT_TIERS')).toMatch(/^BILLING_BUNDLE_SEAT_TIERS must be a non-empty JSON array of tier ids/);
     });
 
     it('defines the Analytics Suite combo (DORA + Team Usage + Stakeholder Reports) at $63/$630 (~30% off)', () => {

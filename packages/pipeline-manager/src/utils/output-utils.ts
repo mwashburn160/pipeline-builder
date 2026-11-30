@@ -8,6 +8,7 @@ import pico from 'picocolors';
 import YAML from 'yaml';
 import {
   type OutputFormat,
+  cliEnv,
   formatFileSize,
   TABLE_OPTIONS,
 } from '../config/cli.constants.js';
@@ -90,7 +91,7 @@ export function printWarning(message: string, data?: unknown): void { logOutput(
 export function printError(message: string, data?: unknown): void { logOutput('error', message, data); }
 
 export function printDebug(message: string, data?: unknown): void {
-  if (process.env.DEBUG === 'true') logOutput('debug', message, data);
+  if (cliEnv('DEBUG') === 'true') logOutput('debug', message, data);
 }
 
 // --- Data output ---
@@ -126,7 +127,6 @@ export function outputData(data: unknown, options: OutputOptions = {}): void {
       break;
 
     case 'json':
-    default:
       if (!silent) printInfo('Rendering as JSON');
       output = pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data);
       break;

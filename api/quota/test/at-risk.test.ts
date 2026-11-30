@@ -20,6 +20,7 @@ const findAtRisk = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const findAll = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
 jest.unstable_mockModule('../src/services/quota-service.js', () => ({
+  FIND_ALL_MAX_LIMIT: 1000,
   quotaService: { findAtRisk, findAll, findByOrgId: jest.fn(), getQuotaStatus: jest.fn() },
 }));
 

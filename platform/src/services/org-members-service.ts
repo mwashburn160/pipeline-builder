@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createLogger, errorMessage, parsePage } from '@pipeline-builder/api-core';
+import { isAdminOrgRole, type OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import mongoose from 'mongoose';
 import { revokePendingInvitationsSentBy, type RevokedInvitation } from './inviter-exit.js';
 import { OM_ORG_NOT_FOUND, OM_USER_NOT_FOUND, OM_ALREADY_MEMBER, OM_NOT_A_MEMBER, OM_CANNOT_REMOVE_OWNER, OM_OWNER_MEMBERSHIP_NOT_FOUND, OM_NEW_OWNER_MUST_BE_MEMBER, OM_ALREADY_OWNER, OM_MEMBERSHIP_NOT_FOUND, OM_ALREADY_INACTIVE, OM_ALREADY_ACTIVE, OM_TARGETS_OUT_OF_SCOPE, OM_SEAT_LIMIT } from './org-members-errors.js';
 import type { RoleAssignmentActor } from './role-authority.js';
 import { assertActorMayStripMemberRoles, assertActorMayWieldMemberRoles } from './role-crud.js';
 import { assertActorMayAssignBuiltinAdmin, assignBuiltinAdminRole, ensureBaselineRole, recomputeUserOrgRole } from './roles-service.js';
-import { isAdminOrgRole, type OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
+import { envLite } from '../config/env-lite.js';
 import { assertDirectAddConsented } from '../helpers/account-membership.js';
 import { expandOrgScope } from '../helpers/org-hierarchy.js';
 import { toOrgId } from '../helpers/org-id.js';
@@ -28,9 +29,6 @@ const MEMBER_LIST_MAX_LIMIT = 200;
 /** Longest roster search term honoured; the rest is ignored. Usernames and
  *  emails are far shorter, so this only ever trims a hostile input. */
 const MEMBER_SEARCH_MAX_LENGTH = 100;
-/** Server-side time budget for the joined (search / user-field sort) roster
- *  read, so one pathological query can't hold a connection indefinitely. */
-const MEMBER_SEARCH_MAX_TIME_MS = 5_000;
 
 /**
  * Whitelist of member-roster sort keys → the field they order by and which
@@ -221,7 +219,7 @@ class OrgMembersService {
             total: [{ $count: 'n' }],
           },
         },
-      ]).option({ maxTimeMS: MEMBER_SEARCH_MAX_TIME_MS });
+      ]).option({ maxTimeMS: envLite.memberSearchMaxTimeMs });
       total = facet?.total[0]?.n ?? 0;
       present = (facet?.page ?? []).map((r) => ({
         userId: r.user, role: r.role, isActive: r.isActive, joinedAt: r.joinedAt,

@@ -41,7 +41,7 @@
 import { createLogger, emitCounter } from '@pipeline-builder/api-core';
 import { createBillingEvent, getBundleCatalog } from './billing-helpers.js';
 import { getComboDiscounts } from './combo-pricing.js';
-import { MANAGEABLE_SUBSCRIPTION_STATUSES, isGraceDowngraded } from './subscription-status.js';
+import { isGraceDowngraded, isManageableStatus } from './subscription-status.js';
 import { supportFloorLine } from './support-floor.js';
 import { Plan } from '../models/plan.js';
 import { Subscription, type SubscriptionDocument } from '../models/subscription.js';
@@ -59,7 +59,9 @@ export type SupportFloorChargeOutcome =
 
 /**
  * A claim with no provider reference younger than this may still have its post
- * in flight (a Stripe call is bounded at 12s x 3 attempts), so it is left alone.
+ * in flight (one Stripe call is bounded at `BILLING_STRIPE_TIMEOUT_MS` ×
+ * (`BILLING_STRIPE_MAX_NETWORK_RETRIES` + 1), whose ceilings in config/tunables.ts
+ * keep that under this window), so it is left alone.
  */
 export const SUPPORT_FLOOR_CLAIM_IN_FLIGHT_MS = 5 * 60 * 1000;
 
@@ -84,7 +86,7 @@ export async function chargeSupportFloorForPeriod(
   subscription: SubscriptionDocument,
   periodKey: string,
 ): Promise<SupportFloorChargeOutcome> {
-  if (!(MANAGEABLE_SUBSCRIPTION_STATUSES as readonly string[]).includes(subscription.status)) return { status: 'none' };
+  if (!isManageableStatus(subscription.status)) return { status: 'none' };
   // A lapsed account carries no paid entitlement (support included), so it owes no floor on it.
   if (isGraceDowngraded(subscription)) return { status: 'none' };
   const known = (subscription.supportFloorCharges ?? []).find((c) => c.periodKey === periodKey);

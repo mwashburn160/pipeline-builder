@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { formatError } from '@/lib/constants';
@@ -24,7 +25,7 @@ import { NewOrgWelcome } from '@/components/dashboard/NewOrgWelcome';
 import { SysadminHome } from '@/components/dashboard/SysadminHome';
 import { OrgAdminHome } from '@/components/dashboard/OrgAdminHome';
 import { dismissKey, isFreshAccount, shouldShowOnboarding, visitedPluginsKey } from '@/lib/onboarding';
-import { pluginWarningsToast } from '@/lib/pipeline-security';
+import { pipelineSaveToasts } from '@/lib/pipeline-security';
 import { revealStyle } from '@/components/ui/RevealOnView';
 import { usableRunnerCount } from '@/lib/pipeline-runners';
 
@@ -56,8 +57,7 @@ function staggerReveal() {
  */
 export default function DashboardPage() {
   const { user, isReady, isAuthenticated, isSuperAdmin, isAdmin, can, isReadOnly } = useAuthGuard();
-  // Finish an in-flight AWS Marketplace registration if the purchaser just signed
-  // up / signed in (the fulfillment page stashed a single-use registrationRef).
+  const toast = useToast();
   // Org admin = admin/owner WITHIN their org (not sysadmin). Sysadmin gets
   // a separate, operations-focused home; this gate keeps the org-admin
   // home from displacing the platform-admin one.
@@ -250,8 +250,9 @@ export default function DashboardPage() {
     setCreateSuccess(null);
     try {
       const created = await api.createPipeline({ project: props.project || '', ...(props.organization ? { organization: props.organization } : {}), props, visibility, description, keywords });
-      const pw = pluginWarningsToast(created.data?.pluginWarnings);
-      setCreateSuccess(pw ? `Pipeline created. ${pw.message}` : 'Pipeline created successfully!');
+      setCreateSuccess('Pipeline created successfully!');
+      // Plugin and DORA-attribution warnings never block the save; say them anyway.
+      for (const t of pipelineSaveToasts(created.data)) toast[t.type](t.message, 12000);
       // Stay open on the next step (deploy): a created pipeline is only a config,
       // and nothing runs or reports until it is deployed.
       setCreatedPipelineId(created.data?.pipeline?.id ?? null);
@@ -314,6 +315,7 @@ export default function DashboardPage() {
                     onChange={(e) => setGitUrl(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') handleGenerateFromUrl(); }}
                     placeholder="https://github.com/owner/repo"
+                    aria-label="Repository URL"
                     className="pl-9"
                     disabled={!canCreatePipeline}
                     title={createBlockedReason}

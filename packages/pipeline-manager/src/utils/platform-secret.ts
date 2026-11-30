@@ -17,7 +17,7 @@ import { getApiConfig } from './config-loader.js';
 import { printInfo, printSection, printSuccess, printWarning } from './output-utils.js';
 import { requestCorrelationHeaders } from './request-context.js';
 import { assertSslDisableAllowed, platformHttpsAgent } from './tls.js';
-import { TIMEOUTS } from '../config/cli.constants.js';
+import { cliEnv } from '../config/cli.constants.js';
 
 /** Login/secret options shared across the platform-secret helpers. */
 export interface PlatformSecretOptions {
@@ -95,9 +95,9 @@ function resolveSecretName(token: string): string {
  * putting the password on the command line), log in and set PLATFORM_TOKEN.
  */
 export async function ensurePlatformToken(options: PlatformSecretOptions): Promise<void> {
-  if (process.env.PLATFORM_TOKEN) return;
-  const loginIdentifier = options.identifier || process.env.PLATFORM_IDENTIFIER;
-  const loginPassword = options.password || process.env.PLATFORM_PASSWORD;
+  if (cliEnv('PLATFORM_TOKEN')) return;
+  const loginIdentifier = options.identifier || cliEnv('PLATFORM_IDENTIFIER');
+  const loginPassword = options.password || cliEnv('PLATFORM_PASSWORD');
   if (!loginIdentifier || !loginPassword) return;
 
   if (options.password) {
@@ -127,7 +127,7 @@ export async function ensurePlatformToken(options: PlatformSecretOptions): Promi
       httpsAgent: platformHttpsAgent(rejectUnauthorized),
       // axios has no default timeout: a platform that accepts the connection and
       // never answers would hang store-token / setup-events / provision forever.
-      timeout: apiConfig.api.timeout || TIMEOUTS.HTTP_REQUEST,
+      timeout: apiConfig.api.timeout,
     },
   );
   const loginData = loginResponse.data?.data ?? loginResponse.data;
@@ -145,15 +145,16 @@ export async function ensurePlatformToken(options: PlatformSecretOptions): Promi
  * same token `init-platform.sh` (register) mints, so writer and reader agree.
  */
 export async function resolvePlatformSecretName(options: PlatformSecretOptions): Promise<string> {
-  const explicit = process.env.PLATFORM_SECRET_NAME;
+  const explicit = cliEnv('PLATFORM_SECRET_NAME');
   if (explicit) return explicit;
   await ensurePlatformToken(options);
-  if (!process.env.PLATFORM_TOKEN) {
+  const token = cliEnv('PLATFORM_TOKEN');
+  if (!token) {
     throw new Error(
       'Cannot derive the platform secret name: no PLATFORM_TOKEN and no login creds. '
       + 'Set PLATFORM_SECRET_NAME, or provide login creds '
       + '(--identifier/--password or PLATFORM_IDENTIFIER/PLATFORM_PASSWORD).',
     );
   }
-  return resolveSecretName(process.env.PLATFORM_TOKEN);
+  return resolveSecretName(token);
 }

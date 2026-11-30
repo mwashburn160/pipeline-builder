@@ -8,13 +8,12 @@ import {
 } from '@pipeline-builder/api-core';
 import axios from 'axios';
 import { z } from 'zod';
+import { isOrgId } from './namespaces.js';
 import { verifyQuarantineCredential } from './quarantine-credential.js';
 import { config } from '../config/index.js';
 import { tunables } from '../config/tunables.js';
 
 const logger = createLogger('auth-resolver');
-
-const ORG_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 /**
  * Timeout for the outbound `docker login` → platform `/auth/login` relay.
@@ -277,7 +276,7 @@ async function verifyPlatformJwt(token: string, acceptBootstrap: boolean): Promi
       logger.warn('JWT verified but missing organizationId claim', { sub: decoded.sub });
       return null;
     }
-    if (!ORG_ID_PATTERN.test(decoded.organizationId)) {
+    if (!isOrgId(decoded.organizationId)) {
       logger.warn('JWT organizationId failed format validation', { sub: decoded.sub });
       return null;
     }
@@ -311,7 +310,7 @@ async function verifyPlatformJwt(token: string, acceptBootstrap: boolean): Promi
     }
     // A malformed parent id is dropped rather than failing the whole identity:
     // it only ever WIDENS pull, so losing it degrades to own-namespace access.
-    const parentOrgId = decoded.parentOrganizationId && ORG_ID_PATTERN.test(decoded.parentOrganizationId)
+    const parentOrgId = decoded.parentOrganizationId && isOrgId(decoded.parentOrganizationId)
       ? decoded.parentOrganizationId
       : undefined;
     // Only a SERVICE token names a service; the verifier already bound `sub` to

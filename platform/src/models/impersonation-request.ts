@@ -2,6 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Schema, model, Types, type HydratedDocument, type Model } from 'mongoose';
+import {
+  IMPERSONATION_APPROVAL_REASONS,
+  IMPERSONATION_APPROVER_MODES,
+  IMPERSONATION_REQUEST_STATUSES,
+  type ImpersonationApprovalReason,
+  type ImpersonationApproverMode,
+  type ImpersonationRequestStatus,
+} from '../constants/vocabulary.js';
 
 /**
  * One request to open an impersonation ("view as user") session.
@@ -15,52 +23,6 @@ import { Schema, model, Types, type HydratedDocument, type Model } from 'mongoos
  * Shaped after `JoinRequest` (the org-join approval flow), which solves the same
  * problem: a request someone else decides, with a decision recorded on it.
  */
-
-/**
- * `pending`  — awaiting a decision (a `consent` policy, or a four-eyes break-glass).
- * `approved` — may be redeemed for a token.
- * `denied`   — refused by the approver; terminal.
- * `consumed` — redeemed; the token was issued. Terminal for redemption, which is
- *              what makes an approval single-use.
- * `expired`  — the approval window elapsed unredeemed; terminal.
- * `revoked`  — the session was ended early; terminal.
- * `undeliverable` — nobody could be asked: every challenge notification failed.
- *              Terminal, and deliberately DISTINCT from `expired` — a request
- *              that silently lapsed would read to the operator as a refusal.
- */
-export type ImpersonationRequestStatus =
-  | 'pending' | 'approved' | 'denied' | 'consumed' | 'expired' | 'revoked' | 'undeliverable';
-export const IMPERSONATION_REQUEST_STATUSES: readonly ImpersonationRequestStatus[] =
-  ['pending', 'approved', 'denied', 'consumed', 'expired', 'revoked', 'undeliverable'];
-
-/**
- * Why a request reached `approved`. The audit trail's most load-bearing field:
- * it is the difference between "nobody was asked" and "someone said yes".
- *
- * `policy_open`        — the target org does not require consent.
- * `ancestor_authority` — the requester administers an ancestor of the target's
- *                        org, so no challenge is sent (a parent already manages
- *                        its teams; asking a team to consent to its own parent
- *                        would invert that).
- * `consent`            — a human approved the challenge.
- * `breakglass`         — emergency access taken over a consent requirement.
- */
-export type ImpersonationApprovalReason =
-  | 'policy_open' | 'ancestor_authority' | 'consent' | 'breakglass';
-export const IMPERSONATION_APPROVAL_REASONS: readonly ImpersonationApprovalReason[] =
-  ['policy_open', 'ancestor_authority', 'consent', 'breakglass'];
-
-/**
- * Who the challenge is pointed at.
- *
- * `user`      — the impersonated user themselves. The default: the person with
- *               the most direct interest answers. Also self-approval, which is
- *               why an org can forbid it.
- * `org_admin` — every admin of the pinned org; first to decide wins. For when
- *               the user is unreachable, inactive, or shouldn't be the judge.
- */
-export type ImpersonationApproverMode = 'user' | 'org_admin';
-export const IMPERSONATION_APPROVER_MODES: readonly ImpersonationApproverMode[] = ['user', 'org_admin'];
 
 export interface ImpersonationRequestData {
   /**

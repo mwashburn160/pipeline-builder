@@ -5,7 +5,7 @@ import { Agent } from 'https';
 import type { Readable } from 'stream';
 import { createLogger, ValidationError } from '@pipeline-builder/api-core';
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
-import { isRepositoryName } from './namespaces.js';
+import { isRepositoryName, isTagName } from './namespaces.js';
 import type { RegistryScope } from './scope.js';
 import { authorizeAndIssue } from './token-service.js';
 import { TtlCache } from './ttl-cache.js';
@@ -33,8 +33,6 @@ const protocol = config.registry.http ? 'http': 'https';
 const baseURL = `${protocol}://${config.registry.host}:${config.registry.port}`;
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$|^sha512:[0-9a-f]{128}$/;
-/** A Distribution tag: what a manifest reference is when it is not a digest. */
-const TAG_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
 /**
  * Validate a blob/manifest digest against the OCI distribution form
@@ -62,7 +60,7 @@ function encodeRepoName(name: string): string {
 
 /** A manifest reference (tag or digest) for a URL path; anything else is a 400 (`..` would leave `/manifests/`). */
 function encodeReference(reference: string): string {
-  if (!isValidDigest(reference) && !TAG_PATTERN.test(reference)) {
+  if (!isValidDigest(reference) && !isTagName(reference)) {
     throw new ValidationError(`Invalid manifest reference: ${reference}`);
   }
   return encodeURIComponent(reference);

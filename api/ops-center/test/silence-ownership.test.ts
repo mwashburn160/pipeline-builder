@@ -17,17 +17,18 @@ type Silence = { id: string; matchers: Matcher[] };
 
 const mockListSilences = jest.fn<() => Promise<Silence[]>>();
 const mockDeleteSilence = jest.fn<(id: string) => Promise<void>>();
+const mockListAlerts = jest.fn<(orgId?: string) => Promise<Array<{ labels: Record<string, string> }>>>();
 
 jest.unstable_mockModule('../src/observability/alertmanager-client.js', () => ({
   listSilences: () => mockListSilences(),
   deleteSilence: (id: string) => mockDeleteSilence(id),
   expireSilence: (id: string) => mockDeleteSilence(id),
-  listAlerts: jest.fn(async () => []),
+  listAlerts: (orgId?: string) => mockListAlerts(orgId),
   createSilence: jest.fn(async () => ({ silenceID: 'new' })),
 }));
 jest.unstable_mockModule('../src/helpers/audit.js', () => ({ audit: jest.fn() }));
 
-const { observabilitySilencesList, observabilitySilenceDelete, observabilitySilenceCreate } = await import('../src/observability/controller.js');
+const { observabilityAlerts, observabilitySilencesList, observabilitySilenceDelete, observabilitySilenceCreate } = await import('../src/observability/controller.js');
 const { makeRes } = await import('./helpers/pglite-controller.js');
 
 const m = (value: string, over: Partial<Matcher> = {}): Matcher => ({ name: 'org_id', value, isRegex: false, isEqual: true, ...over });
@@ -102,5 +103,29 @@ describe('silence creation for a non-sysadmin', () => {
       body: { matchers: Array.from({ length: 500 }, (_, i) => ({ name: `l${i}`, value: 'v' })), durationMs: 60_000, comment: 'c' },
     }) as never, res as never);
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('alert listing for a non-sysadmin', () => {
+  // Alertmanager holds every tenant's alerts AND the platform's own (no org_id).
+  const ALERTS: Array<{ labels: Record<string, string> }> = [
+    { labels: { alertname: 'TenantA', org_id: 'org-a' } },
+    { labels: { alertname: 'PlatformDiskFull' } },
+  ];
+  beforeEach(() => { mockListAlerts.mockReset().mockResolvedValue(ALERTS); });
+
+  it('shows a member only its own org\'s alerts', async () => {
+    const res = makeRes();
+    await observabilityAlerts(req() as never, res as never);
+    expect(mockListAlerts).toHaveBeenCalledWith('org-a');
+    expect((res.body?.data?.alerts as typeof ALERTS).map((a) => a.labels.alertname)).toEqual(['TenantA']);
+  });
+
+  it('shows a caller with no organization nothing — never the fleet-wide (no org_id) alerts', async () => {
+    const res = makeRes();
+    await observabilityAlerts(req({ user: { sub: 'u-x', role: 'member' } }) as never, res as never);
+    expect(res.statusCode).toBe(200);
+    expect(res.body?.data?.alerts).toEqual([]);
+    expect(mockListAlerts).not.toHaveBeenCalled();
   });
 });

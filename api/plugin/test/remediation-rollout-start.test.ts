@@ -14,7 +14,8 @@ jest.unstable_mockModule('../src/services/ecosystem/remediation-fixes.js', () =>
   clearedFacts: () => ({ advisoryIds: [], criticalCleared: 0, highCleared: 0, kev: false }),
 }));
 
-const { isPermanentStartStatus, setRolloutClientForTests, startTenantRollout } = await import('../src/services/remediation/rollout.js');
+const { setRolloutClientForTests, startTenantRollout } = await import('../src/services/remediation/rollout.js');
+const { isPermanentRolloutStartStatus: isPermanentStartStatus } = await import('@pipeline-builder/api-core');
 
 const ROW = {
   id: '00000000-0000-4000-8000-000000000001',

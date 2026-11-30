@@ -13,6 +13,7 @@
 
 import { createLogger, parseVulnWaiversVerbose, vulnWaiverLabels } from '@pipeline-builder/api-core';
 import { resetGauge, setGauge } from '@pipeline-builder/api-server';
+import { DAY_MS } from './time.js';
 
 const logger = createLogger('plugin-vuln-waivers');
 
@@ -48,7 +49,7 @@ export function reportVulnWaivers(): void {
   const now = Date.now();
   resetGauge('plugin_vuln_waiver_days_remaining');
   for (const w of waivers) {
-    const days = Math.floor((w.expires.getTime() - now) / 86_400_000);
+    const days = Math.floor((w.expires.getTime() - now) / DAY_MS);
     logger.info('PLUGIN_VULN_WAIVERS entry active', {
       plugin: w.plugin,
       version: w.version ?? '(every version)',

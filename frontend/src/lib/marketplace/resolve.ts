@@ -20,12 +20,7 @@
  * side of the wire and is never logged, not even truncated.
  */
 
-import { serverConfig } from '@/lib/server-config';
-
-/** Upper bound on the exchange. The route makes two AWS calls (ResolveCustomer
- *  + GetEntitlements), so this is well above the happy path and well below a
- *  page request that a buyer would abandon. */
-const RESOLVE_TIMEOUT_MS = 10_000;
+import { serverConfig } from '@/lib/config';
 
 /** What the fulfillment page knows after the exchange. Never carries the token. */
 export type ResolveOutcome =
@@ -59,9 +54,9 @@ export async function resolveRegistrationToken(token: string): Promise<ResolveOu
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), RESOLVE_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), serverConfig.marketplaceResolveTimeoutMs);
   try {
-    const res = await fetch(`${base.replace(/\/$/, '')}/billing/marketplace/resolve`, {
+    const res = await fetch(`${base}/billing/marketplace/resolve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       // The field name AWS uses. The route also accepts `token`, but naming it

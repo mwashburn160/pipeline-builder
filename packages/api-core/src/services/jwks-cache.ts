@@ -27,7 +27,7 @@
  */
 
 import type { KeyObject } from 'crypto';
-import { envInt } from '../utils/env.js';
+import { envInt, envStr } from '../utils/env.js';
 import {
   JWKS_PATH,
   isJwksDocument,
@@ -225,7 +225,7 @@ export class JwksCache {
  * to fetch the keys that verify credentials is a bootstrap cycle.
  */
 async function fetchPlatformJwks(): Promise<JwksDocument> {
-  const absolute = process.env.PLATFORM_JWKS_URL;
+  const absolute = envStr('PLATFORM_JWKS_URL', '').trim();
   const timeout = envInt('JWKS_FETCH_TIMEOUT_MS', 3000, { min: 1 });
   if (absolute) return fetchJwksFromUrl(absolute, timeout);
 

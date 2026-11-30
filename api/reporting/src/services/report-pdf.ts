@@ -156,7 +156,6 @@ export function chromiumArgs(profileDir: string): string[] {
 
 /** Availability, cached — the executable check is a syscall per render otherwise. */
 let availability: { ok: boolean; at: number } | null = null;
-const AVAILABILITY_TTL_MS = 60_000;
 
 /** Clear the cached probe (tests, and a config change). */
 export function resetPdfAvailability(): void {
@@ -173,7 +172,7 @@ export function resetPdfAvailability(): void {
 export async function pdfAvailable(): Promise<boolean> {
   if (!pdfEnabled()) return false;
   const now = Date.now();
-  if (availability && now - availability.at < AVAILABILITY_TTL_MS) return availability.ok;
+  if (availability && now - availability.at < config.pdf.availabilityCacheMs) return availability.ok;
   let ok = false;
   try {
     await access(chromiumPath(), constants.X_OK);

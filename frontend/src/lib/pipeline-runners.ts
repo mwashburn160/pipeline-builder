@@ -20,8 +20,6 @@ import type { PipelineRunner } from '@/lib/api/domains/pipelines';
 import { ApiError } from '@/lib/api/errors';
 import { orgSettingsHref } from '@/lib/org-settings-sections';
 
-export { isTerminalExecutionStatus } from '@pipeline-builder/api-core/pipeline-runners';
-
 /**
  * The one-runner-per-account rule, as every install surface states it. One
  * runner covers every region it lists, so an org never needs a second in the

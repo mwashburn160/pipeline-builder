@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { envBool, envInt, envStr, serviceEndpoint } from '@pipeline-builder/api-core';
+import { envBool, envInt, envJson, envOneOf, envStr, serviceEndpoint } from '@pipeline-builder/api-core';
 import { DEFAULT_BUNDLE_DIMENSION_MAP } from './config/billing-config.js';
 import { BILLING_CURRENCY } from './config/currency.js';
 import { tunables, type BillingTunables } from './config/tunables.js';
@@ -208,47 +208,32 @@ export interface AppConfig {
   tunables: BillingTunables;
 }
 
-/** Safely parse a JSON env var, falling back to a default on parse error. */
-function safeJsonParse<T>(value: string | undefined, fallback: T, envVarName: string): T {
-  if (!value) return fallback;
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    // eslint-disable-next-line no-console -- startup config warning before logger is available
-    console.warn(`Invalid JSON in ${envVarName}, using default:`, value);
-    return fallback;
-  }
-}
-
 /**
- * Strict integer env read that also warns when a value is SET but malformed.
- * `envInt` falls back to the default for anything that isn't a clean integer
- * (a raw `parseInt` yields NaN for `abc`, and a NaN interval makes `setInterval`
- * fire continuously); the warning keeps that fallback from being a silent no-op
- * for the operator who typo'd the value.
+ * A JSON-object env var (every one billing reads is a lookup map). Unset → the
+ * default; malformed JSON, or valid JSON that is not a plain object of
+ * `valueType` values — `null`, an array or a scalar parsed fine and then threw
+ * on the first lookup, inside a checkout or a license event — falls back AND is
+ * recorded, so the service refuses to boot (api-core `assertEnvValid`).
  */
-function intSetting(name: string, def: number, opts?: { min?: number; max?: number }): number {
-  const raw = process.env[name]?.trim();
-  if (raw && !/^[+-]?\d+$/.test(raw)) {
-    // eslint-disable-next-line no-console -- startup config warning before logger is available
-    console.warn(`Invalid integer in ${name}, using default ${def}:`, raw);
-  }
-  return envInt(name, def, opts);
+function envJsonMap<V extends string | number>(name: string, fallback: Record<string, V>, valueType: 'string' | 'number'): Record<string, V> {
+  return envJson(name, fallback, (v) => {
+    if (typeof v !== 'object' || v === null || Array.isArray(v)
+      || !Object.values(v).every((x) => typeof x === valueType && (valueType === 'string' || Number.isFinite(x)))) {
+      throw new Error(`must be a JSON object of ${valueType} values`);
+    }
+    return v as Record<string, V>;
+  });
 }
 
 const PROVIDERS: readonly BillingProviderType[] = ['stub', 'aws-marketplace', 'stripe'];
 
 /**
- * `BILLING_PROVIDER`, validated. The provider factory falls back to the stub
- * provider for an unknown value, so a typo (`strpe`) would silently run billing
- * without charging anyone — warn loudly and report the provider actually used.
+ * `BILLING_PROVIDER`, validated: a typo (`strpe`) would otherwise run billing on
+ * the stub provider without charging anyone, so it is recorded and the service
+ * refuses to boot (api-core `assertEnvValid`).
  */
 function resolveBillingProvider(): BillingProviderType {
-  const raw = envStr('BILLING_PROVIDER', 'stub');
-  if ((PROVIDERS as readonly string[]).includes(raw)) return raw as BillingProviderType;
-  // eslint-disable-next-line no-console -- startup config warning before logger is available
-  console.warn(`BILLING_PROVIDER is not a valid provider (${PROVIDERS.join(', ')}) — falling back to stub:`, raw);
-  return 'stub';
+  return envOneOf('BILLING_PROVIDER', PROVIDERS, 'stub');
 }
 
 const billingEnabled = envBool('BILLING_ENABLED', true);
@@ -296,9 +281,12 @@ const meteringEnabled = envBool('BILLING_METERING_ENABLED', false);
 const billingCurrency = BILLING_CURRENCY;
 const automaticTax = envBool('BILLING_AUTOMATIC_TAX', false);
 
-if (billingEnabled && !process.env.MONGODB_URI) {
+const mongoUri = envStr('MONGODB_URI', '');
+if (billingEnabled && !mongoUri) {
   throw new Error('MONGODB_URI environment variable is required when BILLING_ENABLED=true');
 }
+
+const platformBaseUrl = envStr('PLATFORM_BASE_URL', '').trim().replace(/\/+$/, '');
 
 export const config: AppConfig = {
   enabled: billingEnabled,
@@ -315,7 +303,7 @@ export const config: AppConfig = {
      * cannot distinguish, and the unique `(orgId, period)` index makes the extra
      * passes no-ops anyway.
      */
-    profileIntervalMs: intSetting('OFFERS_PROFILE_INTERVAL_MS', 24 * 60 * 60 * 1000, { min: 60_000 }),
+    profileIntervalMs: envInt('OFFERS_PROFILE_INTERVAL_MS', 24 * 60 * 60 * 1000, { min: 60_000 }),
     /**
      * How often the DECISION cycle runs. Daily as well, and the quiet period
      * (45 days) is what actually bounds how often one account hears anything —
@@ -326,13 +314,13 @@ export const config: AppConfig = {
      * profile to reach the same answer, because the slot is keyed on the
      * profile PERIOD rather than on the cycle.
      */
-    cycleIntervalMs: intSetting('OFFERS_CYCLE_INTERVAL_MS', 24 * 60 * 60 * 1000, { min: 60_000 }),
+    cycleIntervalMs: envInt('OFFERS_CYCLE_INTERVAL_MS', 24 * 60 * 60 * 1000, { min: 60_000 }),
   },
-  port: intSetting('PORT', 3000, { min: 1 }),
+  port: envInt('PORT', 3000, { min: 1 }),
   billingProvider: resolveBillingProvider(),
 
   mongodb: {
-    uri: process.env.MONGODB_URI || '',
+    uri: mongoUri,
   },
 
   quotaService: serviceEndpoint('quota'),
@@ -345,8 +333,8 @@ export const config: AppConfig = {
 
   complianceService: serviceEndpoint('compliance'),
 
-  paymentGracePeriodDays: intSetting('PAYMENT_GRACE_PERIOD_DAYS', 7, { min: 0 }),
-  renewalReminderDays: intSetting('RENEWAL_REMINDER_DAYS', 7, { min: 0 }),
+  paymentGracePeriodDays: envInt('PAYMENT_GRACE_PERIOD_DAYS', 7, { min: 0 }),
+  renewalReminderDays: envInt('RENEWAL_REMINDER_DAYS', 7, { min: 0 }),
   /**
    * ISO currency for every amount this service posts to the provider.
    *
@@ -372,34 +360,26 @@ export const config: AppConfig = {
    * API-created Checkout Sessions or `subscriptions.create`.
    */
   automaticTax,
-  lifecycleCheckIntervalMs: intSetting('BILLING_LIFECYCLE_CHECK_INTERVAL_MS', 3_600_000, { min: 1000 }),
-  entitlementDriftMaxPerTick: intSetting('BILLING_ENTITLEMENT_DRIFT_MAX_PER_TICK', 100, { min: 0 }),
-  entitlementDriftIntervalMs: intSetting('BILLING_ENTITLEMENT_DRIFT_INTERVAL_MS', 86_400_000, { min: 0 }),
+  lifecycleCheckIntervalMs: envInt('BILLING_LIFECYCLE_CHECK_INTERVAL_MS', 3_600_000, { min: 1000 }),
+  entitlementDriftMaxPerTick: envInt('BILLING_ENTITLEMENT_DRIFT_MAX_PER_TICK', 100, { min: 0 }),
+  entitlementDriftIntervalMs: envInt('BILLING_ENTITLEMENT_DRIFT_INTERVAL_MS', 86_400_000, { min: 0 }),
   meteringEnabled,
-  meteringIntervalMs: intSetting('BILLING_METERING_INTERVAL_MS', 3_600_000, { min: 1000 }),
-  frontendUrl: process.env.PLATFORM_FRONTEND_URL || '',
+  meteringIntervalMs: envInt('BILLING_METERING_INTERVAL_MS', 3_600_000, { min: 1000 }),
+  frontendUrl: envStr('PLATFORM_FRONTEND_URL', ''),
 
   marketplace: {
-    productCode: process.env.AWS_MARKETPLACE_PRODUCT_CODE || '',
-    region: process.env.AWS_MARKETPLACE_REGION || process.env.AWS_REGION || 'us-east-1',
-    eventsTopicArn: (process.env.AWS_MARKETPLACE_EVENTS_TOPIC_ARN || '').trim(),
-    dimensionToPlanMap: safeJsonParse(
-      process.env.AWS_MARKETPLACE_DIMENSION_MAP,
-      { developer: 'developer', pro: 'pro', team: 'team', business: 'business', enterprise: 'enterprise' },
+    productCode: envStr('AWS_MARKETPLACE_PRODUCT_CODE', ''),
+    region: envStr('AWS_MARKETPLACE_REGION', envStr('AWS_REGION', 'us-east-1')),
+    eventsTopicArn: envStr('AWS_MARKETPLACE_EVENTS_TOPIC_ARN', '').trim(),
+    dimensionToPlanMap: envJsonMap(
       'AWS_MARKETPLACE_DIMENSION_MAP',
+      { developer: 'developer', pro: 'pro', team: 'team', business: 'business', enterprise: 'enterprise' },
+      'string',
     ),
-    bundleToDimensionMap: safeJsonParse(
-      process.env.AWS_MARKETPLACE_BUNDLE_DIMENSION_MAP,
-      DEFAULT_BUNDLE_DIMENSION_MAP,
-      'AWS_MARKETPLACE_BUNDLE_DIMENSION_MAP',
-    ),
+    bundleToDimensionMap: envJsonMap('AWS_MARKETPLACE_BUNDLE_DIMENSION_MAP', DEFAULT_BUNDLE_DIMENSION_MAP, 'string'),
     // Dimension → local list price in CENTS per metered unit per cycle. Empty by
     // default: an unpriced dimension is never drawn down (reported in full).
-    dimensionPriceMap: safeJsonParse(
-      process.env.AWS_MARKETPLACE_DIMENSION_PRICE_MAP,
-      {} as Record<string, number>,
-      'AWS_MARKETPLACE_DIMENSION_PRICE_MAP',
-    ),
+    dimensionPriceMap: envJsonMap<number>('AWS_MARKETPLACE_DIMENSION_PRICE_MAP', {}, 'number'),
     // Same value as the discount switch — one toggle for both providers.
     creditsEnabled: discountsEnabled,
     // Same single-parsed value as the top-level flag so the provider can enforce
@@ -408,19 +388,13 @@ export const config: AppConfig = {
     drawdownDryRun: envBool('BILLING_METERING_DRAWDOWN_DRYRUN', false),
   },
   stripe: {
-    secretKey: process.env.STRIPE_SECRET_KEY || '',
-    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
-    priceToPlanMap: safeJsonParse(
-      process.env.STRIPE_PRICE_MAP,
-      {} as Record<string, string>,
-      'STRIPE_PRICE_MAP',
-    ),
+    secretKey: envStr('STRIPE_SECRET_KEY', ''),
+    webhookSecret: envStr('STRIPE_WEBHOOK_SECRET', ''),
+    priceToPlanMap: envJsonMap<string>('STRIPE_PRICE_MAP', {}, 'string'),
     currency: billingCurrency,
     automaticTax,
-    webhookEndpointId: (process.env.STRIPE_WEBHOOK_ENDPOINT_ID || '').trim(),
-    webhookUrl: process.env.PLATFORM_BASE_URL
-      ? `${process.env.PLATFORM_BASE_URL.trim().replace(/\/+$/, '')}/api/billing/stripe/webhook`
-      : '',
+    webhookEndpointId: envStr('STRIPE_WEBHOOK_ENDPOINT_ID', '').trim(),
+    webhookUrl: platformBaseUrl ? `${platformBaseUrl}/api/billing/stripe/webhook` : '',
   },
   discounts: {
     // On by default (mirrors BILLING_ENABLED's opt-out style); set
@@ -433,12 +407,12 @@ export const config: AppConfig = {
     // default that is only ever discovered after it is used. 100 is still
     // reachable (`max` is unchanged), but an operator who wants a free-forever
     // code now has to say so explicitly.
-    maxPercent: intSetting('BILLING_DISCOUNT_MAX_PERCENT', 50, { min: 1, max: 100 }),
+    maxPercent: envInt('BILLING_DISCOUNT_MAX_PERCENT', 50, { min: 1, max: 100 }),
     // Mint-time ceiling on a FIXED-amount coupon. $20,000 rather than the old
     // $100,000: the largest plausible single invoice is an annual Enterprise
     // with a large seat count (~$9k + seats), so $20k clears every real case
     // while a fat-fingered extra digit no longer mints a six-figure credit.
-    maxCents: intSetting('BILLING_DISCOUNT_MAX_CENTS', 2_000_000, { min: 1 }),
+    maxCents: envInt('BILLING_DISCOUNT_MAX_CENTS', 2_000_000, { min: 1 }),
     // AGGREGATE floor — the minimum share of list an invoice must still charge
     // once every reduction has been applied. The two ceilings above bound ONE
     // coupon at mint time; nothing bounded the stack, and four reductions
@@ -453,12 +427,12 @@ export const config: AppConfig = {
     // 30% combo plus a 30% volume curve is 60% off, landing on the floor — and
     // a coupon on top of a maxed stack is what gets refused. Raising it
     // tightens coupons first, which is the intended order.
-    floorPercent: intSetting('BILLING_DISCOUNT_FLOOR_PERCENT', 40, { min: 0, max: 100 }),
+    floorPercent: envInt('BILLING_DISCOUNT_FLOOR_PERCENT', 40, { min: 0, max: 100 }),
   },
   promotions: {
     enabled: promotionsEnabled,
-    backfillIntervalMs: intSetting('BILLING_PROMOTION_BACKFILL_INTERVAL_MS', 3_600_000, { min: 1000 }),
-    clawbackWindowMs: intSetting('BILLING_PROMOTION_CLAWBACK_WINDOW_MS', 7 * 24 * 3600 * 1000, { min: 0 }),
+    backfillIntervalMs: envInt('BILLING_PROMOTION_BACKFILL_INTERVAL_MS', 3_600_000, { min: 1000 }),
+    clawbackWindowMs: envInt('BILLING_PROMOTION_CLAWBACK_WINDOW_MS', 7 * 24 * 3600 * 1000, { min: 0 }),
   },
   tunables,
 };

@@ -61,7 +61,9 @@ interface DoraReportProps {
  */
 function isTruncated(requestedFrom: string | undefined, windowFrom: string): boolean {
   if (!requestedFrom) return false;
-  const req = new Date(`${requestedFrom}T00:00:00`);
+  // The UTC day, as the server reads the same `from` (a local-midnight parse
+  // shifted it by the viewer's offset and missed a one-day clip west of UTC).
+  const req = new Date(`${requestedFrom}T00:00:00Z`);
   const eff = new Date(windowFrom);
   if (Number.isNaN(req.getTime()) || Number.isNaN(eff.getTime())) return false;
   // Compare at day granularity (a few hours of clock skew isn't a truncation).

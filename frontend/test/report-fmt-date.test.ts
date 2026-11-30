@@ -10,12 +10,10 @@
  * engine-defined. Both are calendar dates and must render as that date.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { describe, it, expect } from '@jest/globals';
 import { fmtDate } from '@/components/reports/ReportHelpers';
 
-const originalTz = process.env.TZ;
-beforeAll(() => { process.env.TZ = 'America/Chicago'; });
-afterAll(() => { process.env.TZ = originalTz; });
+// The run's time zone is pinned to America/Chicago by test/jest.global-setup.js.
 
 const year = new Date().getFullYear();
 

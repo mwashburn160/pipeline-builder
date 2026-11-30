@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { isSystemOrgId, DEFAULT_TIER, PLAN_TIERS, SYSTEM_ORG_SLUG, pipelineOrganizationIdentity, tierAllowsTeams } from '@pipeline-builder/api-core';
+import { isSystemOrgId, DEFAULT_TIER, MAX_ORG_DEPTH, PLAN_TIERS, SYSTEM_ORG_SLUG, pipelineOrganizationIdentity, tierAllowsTeams } from '@pipeline-builder/api-core';
 import type { ClientSession, Types } from 'mongoose';
 import { RESERVED_ORG_NAME } from './auth-errors.js';
 import { ORG_NOT_FOUND, ORG_RESTORE_PLATFORM_DELETED, SYSTEM_ORG_DELETE_FORBIDDEN, ORG_SLUG_IMMUTABLE } from './org-errors.js';
@@ -468,8 +468,8 @@ class OrganizationService {
     if (!org || org.deletedAt || !org.slug) return null;
     let rootSlug: string | null = null;
     let parent = org.parentOrgId ? String(org.parentOrgId) : null;
-    // Bounded: nesting is one level today; the cap only guards a cycle.
-    for (let depth = 0; parent && depth < 10; depth++) {
+    // Bounded by the fleet's hierarchy ceiling; the cap only guards a cycle.
+    for (let depth = 0; parent && depth < MAX_ORG_DEPTH; depth++) {
       const ancestor = await read(parent);
       if (!ancestor?.slug) return null;
       rootSlug = ancestor.slug;

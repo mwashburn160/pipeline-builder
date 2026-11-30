@@ -68,6 +68,16 @@ describe('startQueueMetricsScraper', () => {
     }
   });
 
+  it('reports the PRIORITIZED backlog (every remediation job waits there, not in waiting)', async () => {
+    const q = makeQueue({ waiting: 0, prioritized: 5, active: 0, completed: 0, failed: 0, delayed: 0 });
+    startQueueMetricsScraper([{ name: 'plugin-build', queue: q }], 15_000);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(q.getJobCounts).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything());
+    expect(mockSetGauge).toHaveBeenCalledWith('plugin_queue_jobs', { queue: 'plugin-build', state: 'prioritized' }, 5);
+  });
+
   it('labels a tier queue with its TIER, which the autoscaler divides by', async () => {
     // The scaling signal is `jobs / plugin_build_tier_concurrency` joined `on(tier)`:
     // one replica clears a tier's concurrency, not a flat number of jobs. Without

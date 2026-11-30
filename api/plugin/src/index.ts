@@ -6,6 +6,7 @@ import { createApp, runServer, attachRequestContext, postgresHealthCheck, redisH
 import { createSoftDeletePurgeScheduler } from '@pipeline-builder/pipeline-data';
 
 import { mountRoutes } from './app-routes.js';
+import { pluginServiceConfig } from './config.js';
 import { reportVulnWaivers } from './helpers/waiver-report.js';
 import { getHealthRedisConnection } from './queue/connections.js';
 import { startWorker, waitForWorkerReady, shutdownQueue } from './queue/plugin-build-queue.js';
@@ -24,6 +25,10 @@ import { createRetentionScheduler } from './services/retention/retire.js';
 import { createTidyScheduler } from './services/tidy/pass.js';
 
 const logger = createLogger('plugin');
+
+// Read (and validate) the cached remediation config now, before anything is
+// served: a bad PLUGIN_REMEDIATION_SEVERITIES throws here and stops the boot.
+pluginServiceConfig();
 
 const quotaService = createQuotaService();
 const { app, sseManager } = createApp({

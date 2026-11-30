@@ -41,6 +41,7 @@
 
 import { AppError, createLogger, emitCounter, enforcedQuotaLimit, ErrorCode, VALID_QUOTA_TYPES, nextQuotaResetDate } from '@pipeline-builder/api-core';
 import type { QuotaType, PlanTier } from '@pipeline-builder/api-core';
+import { tunables } from '../config/tunables.js';
 import { config } from '../config.js';
 import { expandOrgScope, findOrgWithHierarchy, getParentOrgId, resolveRootOrgId } from '../helpers/org-hierarchy.js';
 import type { OrgHierarchyLookup } from '../helpers/org-hierarchy.js';
@@ -145,12 +146,9 @@ interface PoolCacheEntry {
   expires: number;
 }
 
-/**
- * Bound on the fallback cache. One entry per (pooled org × quota type); the
- * eviction below keeps a huge fleet from growing the map without limit.
- */
-const POOL_CACHE_MAX_ENTRIES = 10_000;
-
+// The fallback cache holds one entry per (pooled org × quota type); the
+// eviction below (bounded by `tunables.cacheMaxEntries`) keeps a huge fleet
+// from growing the map without limit.
 const poolStatusCache = new Map<string, PoolCacheEntry>();
 
 function poolCacheKey(orgId: string, quotaType: QuotaType): string {
@@ -165,11 +163,11 @@ function poolCacheKey(orgId: string, quotaType: QuotaType): string {
 function rememberPoolStatus(orgId: string, quotaType: QuotaType, status: QuotaStatus): void {
   const ttl = config.quota.poolFallbackTtlMs;
   if (!(ttl > 0)) return; // disabled (or unset) — every failure then denies
-  if (poolStatusCache.size >= POOL_CACHE_MAX_ENTRIES) {
+  if (poolStatusCache.size >= tunables.cacheMaxEntries) {
     const now = Date.now();
     for (const [k, v] of poolStatusCache) if (v.expires <= now) poolStatusCache.delete(k);
     // Map preserves insertion order, so the first key is the oldest write.
-    if (poolStatusCache.size >= POOL_CACHE_MAX_ENTRIES) {
+    if (poolStatusCache.size >= tunables.cacheMaxEntries) {
       const oldest = poolStatusCache.keys().next();
       if (!oldest.done) poolStatusCache.delete(oldest.value);
     }

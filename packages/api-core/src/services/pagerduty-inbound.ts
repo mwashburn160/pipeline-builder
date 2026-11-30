@@ -31,7 +31,7 @@
  */
 
 import { createHmac, timingSafeEqual } from 'crypto';
-import { envInt, envStr } from '../utils/env.js';
+import { envInt, envList, envStr } from '../utils/env.js';
 import { createLogger } from '../utils/logger.js';
 import { errorMessage } from '../utils/response.js';
 import { safeFetch } from '../utils/ssrf.js';
@@ -98,8 +98,7 @@ export function onCallInboundConfig(): OnCallInboundConfig {
     // 48 hours: far enough to catch a hole over a weekend on the Friday, and
     // short enough that a rota maintained a week out does not alert forever.
     lookaheadHours: envInt('ONCALL_SCHEDULE_GAP_LOOKAHEAD_HOURS', 48, { min: 1, max: 2160 }),
-    escalationPolicyIds: envStr('PAGERDUTY_ESCALATION_POLICY_IDS', '')
-      .split(',').map((x) => x.trim()).filter(Boolean),
+    escalationPolicyIds: envList('PAGERDUTY_ESCALATION_POLICY_IDS'),
     timeoutMs: envInt('ONCALL_EVENTS_TIMEOUT_MS', 5000, { min: 1 }),
   };
 }

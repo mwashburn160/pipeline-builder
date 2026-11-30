@@ -18,14 +18,13 @@ import {
 } from '@aws-sdk/client-codepipeline';
 import { PIPELINE_ID_TAG } from '@pipeline-builder/api-core/pipeline-runners';
 import { Command } from 'commander';
+import { REGISTRY_PAGE_LIMIT } from './audit-stacks.js';
 import { readPipelineIdTag, type Sender } from '../lambda/pipeline-tag.js';
 import { applyAwsProfile, resolveDeployRegion } from '../utils/aws-env.js';
 import { createAuthenticatedClientAsync, printCommandHeader, printSslWarning, validateEntityId, withProfileOption, withSslOptions } from '../utils/command-utils.js';
 import { ERROR_CODES, handleError, ValidationError } from '../utils/error-handler.js';
 import { printInfo, printSuccess } from '../utils/output-utils.js';
 import { extractListPage } from '../utils/response-utils.js';
-
-const REGISTRY_PAGE_LIMIT = 500;
 
 export type { Sender };
 

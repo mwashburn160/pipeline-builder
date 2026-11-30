@@ -164,7 +164,8 @@
           "Variables": {
             "PLATFORM_BASE_URL": { "Ref": "PlatformBaseUrl" },
             "PLATFORM_SECRET_NAME": { "Ref": "PlatformSecretName" },
-            "DORA_ENABLED": { "Ref": "DoraEnabled" }
+            "DORA_ENABLED": { "Ref": "DoraEnabled" },
+            "EVENT_DLQ_ARN": { "Fn::GetAtt": ["DeadLetterQueue", "Arn"] }
           }
         }
       }

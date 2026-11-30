@@ -58,6 +58,7 @@ import { claimEmailMatch, submissionReview } from './submission-moderation.js';
 import { isOfficialPublisher, optionalText, requiredText } from './util.js';
 import { assertVerifiedEligible, checkVerifiedEligibility } from './verified-eligibility.js';
 import { listingView, publisherView, queueItemView, ruleView } from './views.js';
+import { DAY_MS } from '../../helpers/time.js';
 import { listingTargets, notifyWithdrawal, withdrawalImpact } from '../version-withdrawal.js';
 
 const logger = createLogger('ecosystem-console');
@@ -534,7 +535,7 @@ function parseName(raw: unknown): string {
 }
 
 async function ruleViewOf(r: EcosystemAutoApprovalRule) {
-  const since = new Date(Date.now() - 24 * 3_600_000);
+  const since = new Date(Date.now() - DAY_MS);
   const conditions = (r.conditions ?? {}) as AutoRuleConditions;
   return ruleView(r, { approvedToday: (await requests.autoApprovedSince(r.id, since)).length, flagDisabled: !ruleFlagOn(conditions) });
 }

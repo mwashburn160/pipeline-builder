@@ -16,12 +16,7 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   createScheduler: (opts: { run: () => Promise<void> }) => { sweep = opts.run; return { start: jest.fn(), stop: jest.fn() }; },
 }));
 
-// Provide minimal Config + db + schema so the module loads.
-jest.unstable_mockModule('@pipeline-builder/pipeline-core', () => stubModule('@pipeline-builder/pipeline-core', {
-  Config: {
-    getAny: () => ({ scanSchedulerIntervalMs: 60000 }),
-  },
-}));
+// Provide minimal db + schema so the module loads.
 // The REAL schema (compiled table module, imported before the package is
 // mocked), so the due-schedule WHERE renders to the SQL the database would run.
 const { schema } = await import('@pipeline-builder/pipeline-data/lib/database/drizzle-schema.js');

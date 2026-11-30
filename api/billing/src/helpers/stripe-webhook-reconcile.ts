@@ -33,6 +33,7 @@
 import { createLogger, createScheduler, errorMessage, leaderLockKey, DEFAULT_LEADER_LOCK_TTL_MS, type Scheduler } from '@pipeline-builder/api-core';
 import { resetGauge, setGauge } from '@pipeline-builder/api-server';
 import { config } from '../config.js';
+import { tunables } from '../config/tunables.js';
 import { getPaymentProvider } from '../providers/provider-factory.js';
 import { StripeProvider, type WebhookEndpointView } from '../providers/stripe-provider.js';
 
@@ -40,9 +41,6 @@ const logger = createLogger('stripe-webhook-reconcile');
 
 /** Handled events the endpoint is not confirmed to deliver. 0 = complete. */
 export const WEBHOOK_EVENTS_MISSING_METRIC = 'billing_stripe_webhook_events_missing';
-
-/** Re-check cadence: catches a Dashboard edit that drops an event within a day. */
-export const RECONCILE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** The provider surface the reconcile needs. */
 export type WebhookEndpointClient = Pick<StripeProvider,
@@ -169,7 +167,9 @@ export function startStripeWebhookReconcile(handledEvents: readonly string[]): v
   if (scheduler) return;
   scheduler = createScheduler({
     name: 'stripe-webhook-reconcile',
-    intervalMs: RECONCILE_INTERVAL_MS,
+    // Default daily (`BILLING_STRIPE_WEBHOOK_RECONCILE_INTERVAL_MS`): catches a
+    // Dashboard edit that drops an event within a day.
+    intervalMs: tunables.stripeWebhookReconcileIntervalMs,
     lock: { key: leaderLockKey('billing', 'stripe-webhook-reconcile'), ttlMs: DEFAULT_LEADER_LOCK_TTL_MS },
     run: async () => {
       const provider = getPaymentProvider();

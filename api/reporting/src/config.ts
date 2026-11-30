@@ -47,6 +47,16 @@ export interface ReportingConfig {
     readonly settleHours: number;
     readonly jitterMs: number;
   };
+  delivery: {
+    /** Per-destination (Slack / Teams / webhook) budget: a slow one must not hold up the next run. */
+    readonly destinationTimeoutMs: number;
+    /** In-app notices posted at once. */
+    readonly inAppConcurrency: number;
+    /** How long a `delivering` record blocks a redelivery before the attempt is presumed dead. */
+    readonly staleMs: number;
+    /** How long the instance-wide email switch is cached. */
+    readonly emailStatusCacheMs: number;
+  };
   pdf: {
     readonly enabled: boolean;
     readonly chromiumPath: string;
@@ -56,6 +66,8 @@ export interface ReportingConfig {
     readonly queueWaitMs: number;
     readonly heapMb: number;
     readonly scratchDir: string;
+    /** How long the "can this instance render a PDF?" probe is cached. */
+    readonly availabilityCacheMs: number;
   };
 }
 
@@ -95,6 +107,13 @@ export const config: ReportingConfig = {
     get settleHours() { return envInt('REPORT_SETTLE_HOURS', 6, { min: 0 }); },
     get jitterMs() { return envInt('REPORT_JITTER_MS', 1_800_000, { min: 0 }); },
   },
+  delivery: {
+    get destinationTimeoutMs() { return envInt('REPORT_DELIVERY_TIMEOUT_MS', 5_000, { min: 500 }); },
+    get inAppConcurrency() { return envInt('REPORT_DELIVERY_IN_APP_CONCURRENCY', 10, { min: 1, max: 100 }); },
+    // At least a minute: a live attempt is never presumed dead while it still runs.
+    get staleMs() { return envInt('REPORT_DELIVERY_STALE_MS', 15 * 60_000, { min: 60_000 }); },
+    get emailStatusCacheMs() { return envInt('REPORT_EMAIL_STATUS_CACHE_MS', 60_000, { min: 0 }); },
+  },
   pdf: {
     get enabled() { return envBool('REPORT_PDF_ENABLED', true); },
     get chromiumPath() { return envStr('REPORT_PDF_CHROMIUM_PATH', '/usr/bin/chromium-browser'); },
@@ -104,5 +123,6 @@ export const config: ReportingConfig = {
     get queueWaitMs() { return envInt('REPORT_PDF_QUEUE_WAIT_MS', 5_000, { min: 0 }); },
     get heapMb() { return envInt('REPORT_PDF_HEAP_MB', 256, { min: 64 }); },
     get scratchDir() { return envStr('REPORT_PDF_SCRATCH_DIR', '/tmp/report-pdf'); },
+    get availabilityCacheMs() { return envInt('REPORT_PDF_AVAILABILITY_CACHE_MS', 60_000, { min: 0 }); },
   },
 };

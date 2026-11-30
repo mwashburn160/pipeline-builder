@@ -3,7 +3,7 @@
 
 /**
  * The pipeline editor's plugin sources, read through the shared query cache:
- * concurrent mounts share one request, the answer is kept for `CACHE_TTL_MS`,
+ * concurrent mounts share one request, the answer is kept for `config.queryCacheLongStaleMs`,
  * `invalidate.plugins()` re-reads every mounted consumer, and the identity-
  * boundary reset (`clearQueryCache`) drops it with everything else.
  */

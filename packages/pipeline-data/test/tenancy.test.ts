@@ -178,10 +178,10 @@ describe('withTenantTx', () => {
       expect(mockTransaction).toHaveBeenCalledTimes(1);
     });
 
-    it('unknown mode value falls back to warn (non-production)', async () => {
+    it('an unknown mode value is refused, naming the variable (a typo never silently means warn)', async () => {
       process.env.RLS_CONTEXT_MODE = 'something-else';
-      await withTenantTx(async () => 'ok');
-      expect(mockTransaction).toHaveBeenCalledTimes(1);
+      await expect(withTenantTx(async () => 'ok')).rejects.toThrow(/RLS_CONTEXT_MODE="something-else" must be one of silent, warn, strict/);
+      expect(mockTransaction).not.toHaveBeenCalled();
     });
 
     it('no override + NODE_ENV=production defaults to strict (throws)', async () => {

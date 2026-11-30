@@ -6,7 +6,7 @@
  * Public rows only — never tenant fields.
  */
 
-import type { HealthComponentScore, ListingState as WireListingState, PublisherTier } from '@pipeline-builder/api-core';
+import type { DirectorySort, HealthComponentScore, ListingState as WireListingState, PublisherTier, ReviewSort } from '@pipeline-builder/api-core';
 
 type IconKind = 'vendor' | 'uploaded' | 'monogram' | 'category';
 /** The listing states the PUBLIC directory serves (a transferred listing is not shown). */
@@ -185,10 +185,7 @@ export interface ReviewPage {
   nextCursor: string | null;
 }
 
-/** Sorts the public reviews API accepts. */
-export const REVIEW_SORTS = ['helpful', 'recent', 'highest', 'lowest'] as const;
-export type ReviewSort = typeof REVIEW_SORTS[number];
-
+/** Labels for the public reviews API's sorts (api-core `REVIEW_SORTS`). */
 export const REVIEW_SORT_LABELS: Record<ReviewSort, string> = {
   helpful: 'Most helpful',
   recent: 'Newest',
@@ -196,11 +193,8 @@ export const REVIEW_SORT_LABELS: Record<ReviewSort, string> = {
   lowest: 'Lowest rated',
 };
 
-/** Sorts the search API accepts. */
-export const SEARCH_SORTS = ['relevance', 'rating', 'installs', 'health', 'updated', 'name'] as const;
-export type SearchSort = typeof SEARCH_SORTS[number];
-
-export const SORT_LABELS: Record<SearchSort, string> = {
+/** Labels for the search API's sorts (api-core `DIRECTORY_SORTS`). */
+export const SORT_LABELS: Record<DirectorySort, string> = {
   relevance: 'Relevance',
   rating: 'Rating',
   installs: 'Most installed',

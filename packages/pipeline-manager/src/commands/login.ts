@@ -4,10 +4,9 @@
 import axios from 'axios';
 import { Command } from 'commander';
 import pico from 'picocolors';
-import { TIMEOUTS } from '../config/cli.constants.js';
 import { assertCredentialTlsAllowed, switchOrganization } from '../utils/auth-utils.js';
 import { printCommandHeader, withSslOptions } from '../utils/command-utils.js';
-import { getApiConfig } from '../utils/config-loader.js';
+import { getApiConfig, httpTimeoutMs } from '../utils/config-loader.js';
 import { credentialStorePath, saveSession, setActivePlatform } from '../utils/credential-store.js';
 import { beginDeviceApproval, DeviceAuthError, pollForDeviceToken } from '../utils/device-auth.js';
 import { ERROR_CODES, handleError, resolveExitCode } from '../utils/error-handler.js';
@@ -79,7 +78,7 @@ export function login(program: Command): void {
         const transport = {
           url,
           httpsAgent: platformHttpsAgent(options.verifySsl),
-          timeout: TIMEOUTS.HTTP_REQUEST,
+          timeout: httpTimeoutMs(),
         };
 
         const code = await beginDeviceApproval(transport, {
@@ -104,7 +103,7 @@ export function login(program: Command): void {
             orgId: options.org,
             accessToken,
             httpsAgent: transport.httpsAgent,
-            timeout: TIMEOUTS.HTTP_REQUEST,
+            timeout: transport.timeout,
             quiet,
           });
           accessToken = switched.accessToken;

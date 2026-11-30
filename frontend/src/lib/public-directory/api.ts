@@ -14,11 +14,10 @@
  * and are indexable), where the base is the internal platform URL.
  */
 import { API_URL } from '@/lib/api/util';
+import { serverConfig } from '@/lib/config';
 import { toSearchString, type DirectoryQuery } from './query';
-import type { CategorySummary, ListingDetail, ReviewPage, ReviewSort, SearchResult, SitemapListing } from './types';
-
-/** Upper bound on one directory request, so a slow API can't hang page renders. */
-const PUBLIC_API_TIMEOUT_MS = 8_000;
+import type { ReviewSort } from '@pipeline-builder/api-core/wire-vocabulary';
+import type { CategorySummary, ListingDetail, ReviewPage, SearchResult, SitemapListing } from './types';
 
 /** The outcome of a public API call: the data, "not listed / directory off", or a failure. */
 export type PublicResult<T> =
@@ -36,7 +35,7 @@ const PUBLIC_REQUEST_HEADERS: Readonly<Record<string, string>> = Object.freeze({
  */
 async function publicGet<T>(path: string, opts: { fresh?: boolean } = {}): Promise<PublicResult<T>> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PUBLIC_API_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), serverConfig.publicDirectoryTimeoutMs);
   try {
     const url = `${API_URL}/api/public${path}${opts.fresh ? `${path.includes('?') ? '&' : '?'}fresh=1` : ''}`;
     const res = await fetch(url, {

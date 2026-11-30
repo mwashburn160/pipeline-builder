@@ -41,6 +41,17 @@ function failureCode(error: Error): { code?: string; details?: Record<string, un
 
 const logger = createLogger('plugin-build-queue');
 
+/**
+ * How long a build handed to the DLQ waits before it is re-queued: the base
+ * (`PLUGIN_DLQ_BACKOFF_BASE_MS`) on the first main-queue exhaustion, then 3x
+ * per later cycle (5m, 15m, 45m at the default). The cycle is counted from the
+ * attempts already spent, `maxAttempts` per main-queue run.
+ */
+export function dlqCycleDelayMs(totalAttempts: number, maxAttempts: number, baseMs: number): number {
+  const cycle = Math.max(0, Math.ceil(totalAttempts / Math.max(1, maxAttempts)) - 1);
+  return baseMs * 3 ** cycle;
+}
+
 export function createBuildFailedHandler(sseManager: SSEManager, quotaService: QuotaService) {
   return (job: Job<PluginBuildJobData> | undefined, error: Error) => {
     if (!job) return;
@@ -237,6 +248,10 @@ export function createBuildFailedHandler(sseManager: SSEManager, quotaService: Q
         .then(() => getDeadLetterQueue().add(dlqJobId(job.queueName, String(job.id)), dlqData, {
           jobId: dlqJobId(job.queueName, String(job.id)),
           attempts: cfg.dlqMaxAttempts,
+          // The cool-down between cycles. `backoff` alone never applied: it
+          // only spaces retries of the DLQ PROCESSOR itself, and the processor
+          // re-queues at once, so an outage burned the whole budget in minutes.
+          delay: dlqCycleDelayMs(totalAttempts, maxAttempts, cfg.dlqBackoffBaseMs),
           backoff: { type: 'exponential', delay: cfg.dlqBackoffBaseMs },
         }))
         .then(async () => {

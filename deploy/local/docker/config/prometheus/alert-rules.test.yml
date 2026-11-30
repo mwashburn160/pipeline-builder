@@ -432,3 +432,36 @@ tests:
       - eval_time: 90m
         alertname: FrontendWebVitalsPoor
         exp_alerts: []
+
+  # PluginQueueStalled: a job added with a priority sits in BullMQ's
+  # `prioritized` state, not `waiting`, and still counts toward the backlog —
+  # 30 waiting + 30 prioritized is 60 > 50 and fires after 15m ...
+  - interval: 1m
+    input_series:
+      - series: 'plugin_queue_jobs{queue="plugin-build-pro",state="waiting",service="plugin",pod="plugin-aaa"}'
+        values: '30x30'
+      - series: 'plugin_queue_jobs{queue="plugin-build-pro",state="prioritized",service="plugin",pod="plugin-aaa"}'
+        values: '30x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PluginQueueStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: plugin
+              tenancy: platform
+            exp_annotations:
+              summary: "Plugin build queue depth above 50"
+              description: "60 jobs waiting for 15+ minutes — check worker health."
+
+  # ... while 30 waiting alone stays under the threshold.
+  - interval: 1m
+    input_series:
+      - series: 'plugin_queue_jobs{queue="plugin-build-pro",state="waiting",service="plugin",pod="plugin-aaa"}'
+        values: '30x30'
+      - series: 'plugin_queue_jobs{queue="plugin-build-pro",state="active",service="plugin",pod="plugin-aaa"}'
+        values: '30x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PluginQueueStalled
+        exp_alerts: []

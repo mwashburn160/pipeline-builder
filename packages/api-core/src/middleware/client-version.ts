@@ -3,6 +3,7 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { ErrorCode } from '../types/error-codes.js';
+import { envStr } from '../utils/env.js';
 import { emitCounter } from '../utils/metric-emitter.js';
 import { sendError } from '../utils/response.js';
 import { compareSemver, isSemver } from '../utils/semver.js';
@@ -79,7 +80,7 @@ export function clientVersionOf(req: Pick<Request, 'headers'>): string | undefin
  * - A malformed header value passes too (nothing to compare), but a malformed
  *   MINIMUM throws at startup: a typo must not silently disable the gate.
  */
-export function clientVersionGate(minVersion: string | undefined = process.env.PIPELINE_MANAGER_MIN_VERSION): RequestHandler {
+export function clientVersionGate(minVersion: string | undefined = envStr('PIPELINE_MANAGER_MIN_VERSION', '')): RequestHandler {
   const min = minVersion?.trim() || undefined;
   if (min && !isSemver(min)) throw new Error(`PIPELINE_MANAGER_MIN_VERSION is not a semver version: ${min}`);
 

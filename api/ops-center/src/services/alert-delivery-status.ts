@@ -9,9 +9,11 @@
  *      stamp the destination's last outcome. Best-effort: a status write that
  *      fails must never fail the delivery it describes.
  *   2. The org is TOLD. When a destination fails
- *      {@link DESTINATION_FAILURE_NOTIFY_THRESHOLD} times in a row, the org's
- *      owners and admins get one email (and nothing more until it delivers
- *      again) — an org whose only destination is broken can't be told through it.
+ *      `config.observability.alertDelivery.failureNotifyThreshold` times in a
+ *      row, the org's owners and admins get one email (and nothing more until
+ *      it delivers again) — an org whose only destination is broken can't be
+ *      told through it. A notice platform could not send is retried on the
+ *      next failure rather than counted as sent.
  *   3. {@link publishDeliveryHealth} — a sweep publishes, per channel, how many
  *      ORGS attempted delivery in the last hour and how many of those are
  *      failing (`alert_destination_orgs{channel,state}`). The platform alert
@@ -33,8 +35,8 @@ const logger = createLogger('alert-delivery-status');
 export const DELIVERY_ERROR_KINDS = ['timeout', 'rejected', 'unreachable', 'unknown-channel'] as const;
 export type DeliveryErrorKind = typeof DELIVERY_ERROR_KINDS[number];
 
-/** A destination nothing has tried to reach for this long drops out (retention sweep). */
-export const DESTINATION_STATUS_TTL_MS = 30 * 86_400_000;
+/** Streak threshold, health window/cadence and retention: operator-sized, see config. */
+const tunables = () => config.observability.alertDelivery;
 
 /** Read lazily so importing this module touches no schema (suites stub pipeline-data). */
 const T = () => schema.alertDestinationStatus;
@@ -47,15 +49,6 @@ const T = () => schema.alertDestinationStatus;
 function asSystem<R>(fn: () => Promise<R>): Promise<R> {
   return runWithTenantContext({ isSuperAdmin: true }, fn);
 }
-
-/** Consecutive failures before the org's admins are emailed. */
-export const DESTINATION_FAILURE_NOTIFY_THRESHOLD = 3;
-
-/** The window `publishDeliveryHealth` counts orgs over. */
-export const DELIVERY_HEALTH_WINDOW_MS = 60 * 60 * 1000;
-
-/** How often the health gauges are recomputed. */
-export const DELIVERY_HEALTH_INTERVAL_MS = 5 * 60 * 1000;
 
 /** The destination fields the status needs. */
 export interface StatusDestination {
@@ -124,14 +117,21 @@ export async function recordDeliveryOutcome(
         consecutiveFailures: sql`${T().consecutiveFailures} + 1`,
       },
     }).returning({ consecutiveFailures: T().consecutiveFailures, notifiedAt: T().notifiedAt })));
-    if (!updated || updated.consecutiveFailures < DESTINATION_FAILURE_NOTIFY_THRESHOLD || updated.notifiedAt) return;
+    if (!updated || updated.consecutiveFailures < tunables().failureNotifyThreshold || updated.notifiedAt) return;
     // Claim the notice atomically so two relays crossing the threshold together send one email.
     const claimed = await asSystem(() => withTenantTx((tx) => tx.update(T())
       .set({ notifiedAt: now })
       .where(and(eq(T().destinationId, d.id), isNull(T().notifiedAt)))
       .returning({ destinationId: T().destinationId })));
     if (claimed.length === 0) return;
-    await notifyOrgOfFailingDestination(d, updated.consecutiveFailures, outcome.kind);
+    if (await notifyOrgOfFailingDestination(d, updated.consecutiveFailures, outcome.kind)) return;
+    // Not sent (platform down, no admins reachable): release OUR claim so the
+    // next failure retries. Kept, it read as "told" and the org never heard
+    // about the streak at all. Only our own stamp is cleared, so a success
+    // (which nulls it) or a newer claim is never overwritten.
+    await asSystem(() => withTenantTx((tx) => tx.update(T())
+      .set({ notifiedAt: null })
+      .where(and(eq(T().destinationId, d.id), eq(T().notifiedAt, now)))));
   } catch (err) {
     logger.warn('Could not record alert delivery status', { destinationId: d.id, error: errorMessage(err) });
   }
@@ -154,16 +154,18 @@ export function failingDestinationText(d: StatusDestination, failures: number, k
 
 /**
  * Tell the org's active owners/admins that a destination keeps failing. Never
- * throws. Platform resolves the recipients (it owns the member directory).
+ * throws; resolves whether the notice went out. Platform resolves the
+ * recipients (it owns the member directory).
  */
-async function notifyOrgOfFailingDestination(d: StatusDestination, failures: number, kind: DeliveryErrorKind): Promise<void> {
+async function notifyOrgOfFailingDestination(d: StatusDestination, failures: number, kind: DeliveryErrorKind): Promise<boolean> {
   const sent = await notifyOrgAdmins({
     orgId: d.orgId,
     subject: `Alert destination "${d.label ?? d.channel}" is failing`,
     text: failingDestinationText(d, failures, kind),
   });
   if (sent) logger.info('Told the org its alert destination keeps failing', { orgId: d.orgId, destinationId: d.id, failures });
-  else logger.warn('Failing-destination notice was not sent', { orgId: d.orgId, destinationId: d.id });
+  else logger.warn('Failing-destination notice was not sent; retrying on the next failure', { orgId: d.orgId, destinationId: d.id });
+  return sent;
 }
 
 function iso(d: Date | null | undefined): string | null {
@@ -195,7 +197,7 @@ export async function deliveryStatusesFor(destinationIds: readonly string[]): Pr
  * the scheduler must see it).
  */
 export async function publishDeliveryHealth(now: Date = new Date()): Promise<Record<string, { attempted: number; failing: number }>> {
-  const since = new Date(now.getTime() - DELIVERY_HEALTH_WINDOW_MS);
+  const since = new Date(now.getTime() - tunables().healthWindowMs);
   // One row per (channel, org): failing when ANY of the org's destinations on
   // that channel last failed.
   const rows = await asSystem(() => withTenantTx((tx) => tx
@@ -226,7 +228,7 @@ export async function publishDeliveryHealth(now: Date = new Date()): Promise<Rec
  * exporting whatever they last computed (a former leader's stale "failing"),
  * and the reading is one cheap aggregate over a small collection.
  */
-export function deliveryHealthSweep(intervalMs: number = DELIVERY_HEALTH_INTERVAL_MS): IntervalSweepDefinition {
+export function deliveryHealthSweep(intervalMs: number = tunables().healthIntervalMs): IntervalSweepDefinition {
   return {
     name: 'alert-delivery-health',
     intervalMs,
@@ -234,9 +236,9 @@ export function deliveryHealthSweep(intervalMs: number = DELIVERY_HEALTH_INTERVA
   };
 }
 
-/** Drop status rows nothing has tried to reach within {@link DESTINATION_STATUS_TTL_MS}. */
+/** Drop status rows nothing has tried to reach within `alertDelivery.statusTtlMs`. */
 export async function pruneStaleDeliveryStatus(now: Date = new Date()): Promise<number> {
-  const cutoff = new Date(now.getTime() - DESTINATION_STATUS_TTL_MS);
+  const cutoff = new Date(now.getTime() - tunables().statusTtlMs);
   const removed = await asSystem(() => withTenantTx((tx) => tx.delete(T())
     .where(lt(T().lastAttemptAt, cutoff))
     .returning({ destinationId: T().destinationId })));
@@ -244,7 +246,7 @@ export async function pruneStaleDeliveryStatus(now: Date = new Date()): Promise<
 }
 
 /** The retention half of the status table (Mongo's TTL index did this before the move). */
-export function deliveryStatusRetentionSweep(intervalMs: number = 6 * 60 * 60 * 1000): IntervalSweepDefinition {
+export function deliveryStatusRetentionSweep(intervalMs: number = tunables().statusRetentionIntervalMs): IntervalSweepDefinition {
   return {
     name: 'alert-delivery-status-retention',
     lockKey: leaderLockKey('ops-center', 'alert-delivery-status-retention'),

@@ -20,8 +20,8 @@ import { useTempHome } from './helpers/temp-home.js';
 const HOME = useTempHome('pm-api-client-');
 process.env.CLI_CONFIG_PATH = join(HOME, 'missing-config.yml');
 
-const getSecretValue = jest.fn<AnyFn>();
-jest.unstable_mockModule('../src/utils/aws-secrets.js', () => ({ getSecretValue }));
+const getSecretJson = jest.fn<AnyFn>();
+jest.unstable_mockModule('../src/utils/aws-secrets.js', () => ({ getSecretJson }));
 
 type Handler = (req: IncomingMessage, body: string, res: ServerResponse) => void;
 let handler: Handler = (_req, _body, res) => { res.end('{}'); };
@@ -293,12 +293,12 @@ describe('credential resolution', () => {
     store.saveSession(baseUrl, { accessToken: 'laptop', refreshToken: 'r', expiresAt: Date.now() + 600_000 });
     await expect(resolveToken({ storeTokens: true })).rejects.toThrow('PLATFORM_SECRET_NAME env var is required');
     process.env.PLATFORM_SECRET_NAME = 'pb/token';
-    getSecretValue.mockResolvedValueOnce(JSON.stringify({ username: 'org-1' }));
+    getSecretJson.mockResolvedValueOnce({ username: 'org-1' });
     await expect(resolveToken({ storeTokens: true, region: 'us-east-1' })).rejects.toThrow('Secret missing password');
-    getSecretValue.mockResolvedValueOnce(JSON.stringify({ username: 'org-1', password: 'pb_sa_key' }));
+    getSecretJson.mockResolvedValueOnce({ username: 'org-1', password: 'pb_sa_key' });
     await expect(createAuthenticatedClientAsync({ storeTokens: true })).resolves.toBeInstanceOf(ApiClient);
     expect(process.env.PLATFORM_TOKEN).toBe('pb_sa_key');
-    expect(getSecretValue).toHaveBeenLastCalledWith('pb/token', { region: undefined, profile: undefined });
+    expect(getSecretJson).toHaveBeenLastCalledWith('pb/token', { region: undefined, profile: undefined });
   });
 
   it('the sync client needs a token', () => {

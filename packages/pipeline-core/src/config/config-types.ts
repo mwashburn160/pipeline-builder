@@ -1,7 +1,8 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { BuildClass } from '@pipeline-builder/api-core';
+import type { BuildClass, ComputeType } from '@pipeline-builder/api-core';
+import type { NetworkConfig } from '../core/network-types.js';
 
 /**
  * Type-safe configuration interface
@@ -14,7 +15,6 @@ export interface AppConfig {
   readonly pluginBuild: PluginBuildConfig;
   readonly dockerConfig: BuildConfig;
   readonly observability: ObservabilityConfig;
-  readonly compliance: ComplianceConfig;
   readonly aws: AWSConfig;
   readonly rateLimit: RateLimitConfig;
 }
@@ -150,6 +150,12 @@ export interface RegistryConfig {
    * the in-cluster registry has no TLS).
    */
   readonly http: boolean;
+  /**
+   * Let a synthesized CodeBuild image URI name an in-cluster/local registry
+   * host (env: `ALLOW_INCLUSTER_PULL_HOST`, default false). Optional because a
+   * platform-sourced override may omit it; absent means false.
+   */
+  readonly allowInClusterPullHost?: boolean;
 }
 
 export interface PluginBuildConfig {
@@ -229,16 +235,6 @@ export interface ObservabilityConfig {
   };
 }
 
-export interface ComplianceConfig {
-  readonly scanSchedulerIntervalMs: number;
-  /** Cross-pod leader-lock TTL for the scan scheduler (ms). Default: 300000. */
-  readonly scanLockTtlMs: number;
-  /** How often the digest scheduler checks for due digests (ms). Default: 3600000. */
-  readonly digestSchedulerIntervalMs: number;
-  /** Cross-pod leader-lock TTL for the digest scheduler (ms). Default: 300000. */
-  readonly digestLockTtlMs: number;
-}
-
 /**
  * AWS infrastructure configuration.
  *
@@ -256,8 +252,13 @@ export interface AWSConfig {
   };
   readonly codeBuild: {
     /** CodeBuild compute type name, e.g. `'SMALL'` (env: `CODEBUILD_COMPUTE_TYPE`). */
-    readonly computeType: string;
+    readonly computeType: ComputeType;
   };
+  /**
+   * The deployment-wide VPC every pipeline's CodeBuild joins, when configured
+   * (env: `PIPELINE_VPC_ID` / `PIPELINE_SUBNET_IDS` / `PIPELINE_SECURITY_GROUP_IDS`).
+   */
+  readonly network: NetworkConfig | undefined;
 }
 
 /** Express rate limiting configuration. */

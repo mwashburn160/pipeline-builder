@@ -898,16 +898,42 @@ export interface RemediationRolloutStart {
   lastStatus: string | null;
 }
 
+/**
+ * Why a rollout start failed, when it was not an HTTP status: the phrase the
+ * card and the N37 notice show ("Rollout didn't start: <text>"), and whether
+ * retrying can ever help (`permanent` stops the nightly retry).
+ */
+export const ROLLOUT_START_FAILURES = {
+  unreachable: { text: 'the pipeline service could not be reached', permanent: false },
+  invalid_response: { text: 'the pipeline service gave an answer that could not be read', permanent: false },
+  request_invalid: { text: 'the start request was invalid', permanent: true },
+  not_startable: { text: 'the fix version is not available', permanent: true },
+} as const satisfies Record<string, { text: string; permanent: boolean }>;
+
+/** A non-HTTP rollout start failure (`RemediationRolloutStart.lastStatus`). */
+export type RolloutStartFailure = keyof typeof ROLLOUT_START_FAILURES;
+
+function isRolloutStartFailure(status: string): status is RolloutStartFailure {
+  return Object.prototype.hasOwnProperty.call(ROLLOUT_START_FAILURES, status);
+}
+
+/**
+ * Whether a failed start's status is permanent: a 4xx other than 408/429, or a
+ * {@link ROLLOUT_START_FAILURES} entry marked `permanent`.
+ */
+export function isPermanentRolloutStartStatus(status: string): boolean {
+  if (/^\d{3}$/.test(status)) {
+    const code = Number(status);
+    return code >= 400 && code < 500 && code !== 408 && code !== 429;
+  }
+  return isRolloutStartFailure(status) && ROLLOUT_START_FAILURES[status].permanent;
+}
+
 /** The last failed start as one phrase ("Rollout didn't start: <this>"), for the card and the N37 notice. */
 export function rolloutStartFailureText(lastStatus: string | null | undefined): string {
   if (lastStatus && /^\d{3}$/.test(lastStatus)) return `the pipeline service answered HTTP ${lastStatus}`;
-  switch (lastStatus) {
-    case 'unreachable': return 'the pipeline service could not be reached';
-    case 'invalid_response': return 'the pipeline service gave an answer that could not be read';
-    case 'request_invalid': return 'the start request was invalid';
-    case 'not_startable': return 'the fix version is not available';
-    default: return 'the pipeline service did not accept it';
-  }
+  if (lastStatus && isRolloutStartFailure(lastStatus)) return ROLLOUT_START_FAILURES[lastStatus].text;
+  return 'the pipeline service did not accept it';
 }
 
 /** Up to this many pipelines in the canary wave, preferring ones that ran successfully in the last {@link REMEDIATION_CANARY_RECENT_DAYS} days. */
@@ -972,32 +998,6 @@ export function remediationQueuePriority(p: RemediationPriorityInput): number {
 export const REMEDIATION_SEVERITIES = ['critical', 'high'] as const;
 export type RemediationSeverity = typeof REMEDIATION_SEVERITIES[number];
 export const DEFAULT_REMEDIATION_SEVERITIES: readonly RemediationSeverity[] = ['critical'];
-
-/**
- * PLUGIN_REMEDIATION_SEVERITIES: a comma list of `critical` / `high`
- * (case-insensitive, whitespace and duplicates ignored), in catalog order.
- * Unset or blank → the default (critical; KEV-listed findings are targeted
- * regardless). Any unknown entry, or a list with no
- * valid entry, → the default plus ONE `warn` call naming the value.
- */
-export function parseRemediationSeverities(
-  raw: string | undefined | null,
-  warn: (message: string) => void = (m) => console.warn(m),
-): RemediationSeverity[] {
-  if (raw === undefined || raw === null || raw.trim() === '') return [...DEFAULT_REMEDIATION_SEVERITIES];
-  const parts = raw.split(',').map((p) => p.trim().toLowerCase()).filter((p) => p !== '');
-  const valid = parts.every((p) => isOneOf(REMEDIATION_SEVERITIES, p));
-  if (!valid || parts.length === 0) {
-    warn(`PLUGIN_REMEDIATION_SEVERITIES=${JSON.stringify(raw)} is not a comma list of critical, high; using ${DEFAULT_REMEDIATION_SEVERITIES.join(',')}`);
-    return [...DEFAULT_REMEDIATION_SEVERITIES];
-  }
-  return REMEDIATION_SEVERITIES.filter((s) => parts.includes(s));
-}
-
-/** PLUGIN_REMEDIATION_ENABLED: on unless the value is exactly `false` (trimmed, case-insensitive). */
-export function parseRemediationEnabled(raw: string | undefined | null): boolean {
-  return (raw ?? '').trim().toLowerCase() !== 'false';
-}
 
 /**
  * Whether remediation targets a finding: it has a fixed version and its

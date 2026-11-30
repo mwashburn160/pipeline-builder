@@ -4,7 +4,7 @@
 import { createLogger, errorMessage } from '@pipeline-builder/api-core';
 import { setGauge } from '@pipeline-builder/api-server';
 import { mapWithConcurrency, type Limiter } from './concurrency.js';
-import { inPublicNamespace, inQuarantineNamespace, PUBLIC_PREFIX } from './namespaces.js';
+import { inPublicNamespace, inQuarantineNamespace, orgNamespace, PUBLIC_PREFIX, repoTenant } from './namespaces.js';
 import { publicRepositoriesOwnedBy } from './public-publications.js';
 import {
   listRepositoriesUnderPrefix,
@@ -419,7 +419,7 @@ async function orgScanRepositories(orgId: string): Promise<{ repos: string[]; re
   }
   // `org-<id>/` can never match `quarantine/*`, and publication records only
   // name `public/*` repos — anonymous-submission bytes are never billed to a tenant.
-  const own = `org-${orgId}/`;
+  const own = orgNamespace(orgId);
   return { repos: [...catalog.filter((r) => r.startsWith(own)), ...published], recordsComplete };
 }
 
@@ -662,8 +662,8 @@ export function invalidateStorageCache(prefix: string): void {
   // An org namespace's bytes are also part of that org's combined rollup AND
   // its per-version breakdown — the prune view would otherwise keep offering
   // the versions just deleted until the breakdown's TTL ran out.
-  const org = /^org-([a-z0-9-]+)\/$/.exec(prefix);
-  if (org) invalidateOrgStorageCache(org[1]!);
+  const org = repoTenant(prefix);
+  if (org && prefix === orgNamespace(org)) invalidateOrgStorageCache(org);
 }
 
 /** Called with an org id whenever that org's stored bytes may have changed. */

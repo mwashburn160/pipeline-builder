@@ -3,6 +3,7 @@
 
 import { withTimeout } from '@pipeline-builder/api-core';
 import { getConnection } from '@pipeline-builder/pipeline-data';
+import { apiServerConfig } from '../config.js';
 
 type HealthStatus = 'connected' | 'disconnected' | 'unknown';
 type HealthResult = Record<string, HealthStatus>;
@@ -19,7 +20,7 @@ type HealthResult = Record<string, HealthStatus>;
  * `checkDependencies` option of `createApp()` for any service backed by the
  * shared pipeline-data Drizzle connection.
  */
-export async function postgresHealthCheck(timeoutMs = 3000): Promise<HealthResult> {
+export async function postgresHealthCheck(timeoutMs = apiServerConfig.health.postgresTimeoutMs): Promise<HealthResult> {
   try {
     await withTimeout(getConnection().testConnection(), timeoutMs, 'postgres testConnection');
     return { postgres: 'connected' };
@@ -49,7 +50,7 @@ type RedisClientSource = RedisLike | (() => RedisLike | Promise<RedisLike>);
  * The PING is time-boxed so a down redis (whose offline queue would otherwise
  * buffer the command) reports `disconnected` quickly instead of hanging.
  */
-export function redisHealthCheck(source: RedisClientSource, timeoutMs = 2000): () => Promise<HealthResult> {
+export function redisHealthCheck(source: RedisClientSource, timeoutMs = apiServerConfig.health.redisTimeoutMs): () => Promise<HealthResult> {
   return async () => {
     try {
       const client = typeof source === 'function' ? await source() : source;

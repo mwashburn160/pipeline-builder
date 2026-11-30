@@ -2,28 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { WeekStart } from '@pipeline-builder/api-core';
+import type { AiCallerType, AiReportFeature, AiUsageInterval } from '@pipeline-builder/api-core/ai-catalog';
 
 /**
  * The AI assistant usage report (`GET /api/quota/:orgId/ai-usage` → `data.report`).
  *
  * Copies of the quota service's wire shapes (api/quota/src/services/ai-usage-report.ts),
  * which the client cannot import; kept identical by test/wire-type-drift.test.ts.
- * Never per person: a caller is a TYPE, a team is an org.
+ * Never per person: a caller is a TYPE, a team is an org. The draft, feature,
+ * caller-type and interval catalogs are api-core's
+ * (`@pipeline-builder/api-core/ai-catalog`), imported rather than copied.
  */
-
-/** What a user did with one AI-generated draft. */
-export type AiDraftOutcome = 'accepted' | 'edited_accepted' | 'discarded';
-
-/** The features that produce a draft to accept or discard. */
-export type AiDraftFeature = 'agent' | 'pipeline-generate' | 'plugin-generate';
-
-/** The report's feature dimension (the server folds every ledger feature onto one). */
-export type AiReportFeature = 'ask' | 'agent' | 'agent-tool' | 'pipeline-generate' | 'plugin-generate' | 'report-summary' | 'other';
-
-/** Who made the call, by type only. */
-export type AiCallerType = 'user' | 'service_account' | 'system';
-
-export type AiUsageInterval = 'day' | 'week';
 
 /** One time bucket: usage plus the draft outcomes recorded in it. */
 interface AiUsageBucketRow {

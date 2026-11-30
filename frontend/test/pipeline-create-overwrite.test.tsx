@@ -81,7 +81,7 @@ describe('pipelines — post-create next step', () => {
   it('a new pipeline keeps the dialog open on its deploy next step (no auto-close)', async () => {
     jest.useFakeTimers();
     try {
-      createPipeline.mockResolvedValue({ success: true, data: { inserted: true, pipeline: { id: 'p-new' } } });
+      createPipeline.mockResolvedValue({ success: true, data: { pipeline: { id: 'p-new' } } });
       render(<PipelinesPage />);
       fireEvent.click(at(await screen.findAllByRole('button', { name: /create pipeline/i }), 0));
       fireEvent.click(await screen.findByRole('button', { name: 'stub-submit' }));
@@ -98,7 +98,7 @@ describe('pipelines — post-create auto-close', () => {
   it('a create modal reopened after closing by hand is not shut by the earlier auto-close', async () => {
     jest.useFakeTimers();
     try {
-      createPipeline.mockResolvedValue({ success: true, data: { inserted: true } });
+      createPipeline.mockResolvedValue({ success: true, data: {} });
       render(<PipelinesPage />);
       fireEvent.click(at(await screen.findAllByRole('button', { name: /create pipeline/i }), 0));
       fireEvent.click(await screen.findByRole('button', { name: 'stub-submit' }));
@@ -116,5 +116,22 @@ describe('pipelines — post-create auto-close', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('pipelines — reopening the create modal', () => {
+  it('every entry point opens a clean form: a failed create\'s error does not reappear', async () => {
+    createPipeline.mockRejectedValueOnce(new Error('Quota exceeded'));
+    render(<PipelinesPage />);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /create pipeline/i }).length).toBeGreaterThan(1));
+    fireEvent.click(at(screen.getAllByRole('button', { name: /create pipeline/i }), 0));
+    fireEvent.click(await screen.findByRole('button', { name: 'stub-submit' }));
+    expect(await screen.findByText('form-error: Quota exceeded')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'stub-close' }));
+
+    // The empty state's own "Create pipeline", not the header's.
+    fireEvent.click(at(screen.getAllByRole('button', { name: /create pipeline/i }), -1));
+    expect(await screen.findByRole('button', { name: 'stub-submit' })).toBeInTheDocument();
+    expect(screen.queryByText(/form-error/)).not.toBeInTheDocument();
   });
 });

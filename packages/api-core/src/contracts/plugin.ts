@@ -19,20 +19,20 @@
 import { z } from 'zod';
 import { CASCADE_LEG_AUTH, CascadeOrgParams, CascadeUserParams, OrgPurgeResponse } from './cascade.js';
 import { defineInternalEndpoint } from './define.js';
+import { REGISTRY_ORG_ID_RE } from './image-registry.js';
 import { REMEDIATION_ROLLOUT_PAUSE_REASONS, REMEDIATION_ROLLOUT_STATUSES } from '../types/plugin-remediation.js';
 
 /** Digests one image-pipeline-references read may ask about (the caller chunks). */
 export const MAX_REFERENCE_DIGESTS = 50;
 
 const ORG_ID_MESSAGE = 'orgId is required';
-const ORG_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
 
 /** `?orgId=`, lowercased; one message for absent and malformed alike. */
 const OrgIdQuery = z.object({
   orgId: z.string({ error: ORG_ID_MESSAGE })
     .transform((s) => s.toLowerCase())
-    .refine((s) => ORG_ID_PATTERN.test(s) && s.length <= 255, ORG_ID_MESSAGE),
+    .refine((s) => REGISTRY_ORG_ID_RE.test(s) && s.length <= 255, ORG_ID_MESSAGE),
 });
 
 const DIGESTS_MESSAGE = `digests must be 1-${MAX_REFERENCE_DIGESTS} comma-separated sha256 digests`;

@@ -17,7 +17,8 @@ export function ruleTargetsOf(target: ComplianceScanTarget): readonly RuleTarget
   return target === 'all' ? RULE_TARGETS : [target];
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** One day in ms — the unit of the digest windows, exemption warnings and retention cutoffs. */
+export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Notification digest modes, keyed to how long a digest window lasts (`0` =

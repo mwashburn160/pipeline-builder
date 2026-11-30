@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { envList } from './env.js';
 import { SYSTEM_ORG_ID } from '../middleware/system-org.js';
 
 /** Lazily-cached set of support aliases, parsed from SUPPORT_ALIASES on first access. */
@@ -8,13 +9,7 @@ let _supportAliases: Set<string> | undefined;
 
 function getSupportAliases(): Set<string> {
   if (!_supportAliases) {
-    const raw = process.env.SUPPORT_ALIASES || '';
-    _supportAliases = new Set(
-      raw
-        .split(',')
-        .map(alias => alias.trim().toLowerCase())
-        .filter(alias => alias.length > 0),
-    );
+    _supportAliases = new Set(envList('SUPPORT_ALIASES').map((alias) => alias.toLowerCase()));
   }
   return _supportAliases;
 }

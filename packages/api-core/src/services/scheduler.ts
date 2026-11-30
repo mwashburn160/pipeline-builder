@@ -116,16 +116,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     emitGauge(SCHEDULER_LAST_SUCCESS_METRIC, metricLabels, Date.now() / 1000);
   };
 
+  /** One cycle. Only `runCycle` calls it, and only when none is running. */
   const cycle = async (): Promise<void> => {
-    // Same-pod re-entrancy guard: setInterval doesn't await the async cycle, so
-    // a cycle slower than intervalMs would otherwise overlap ITSELF on this pod
-    // (double-processing, duplicate side effects). The optional leader lock only
-    // guards CROSS-pod overlap; this guards same-pod. A skipped tick just runs on
-    // the next interval.
-    if (running) {
-      log.debug('Cycle skipped — previous cycle still running (same-pod re-entrancy)');
-      return;
-    }
     running = true;
     const signal = shutdown.signal;
     try {
@@ -155,8 +147,23 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     }
   };
 
-  /** Run a cycle and publish it as `inFlight` so `stop()` can await it. */
+  /**
+   * Run a cycle and publish it as `inFlight` so `stop()` can await it.
+   *
+   * Same-pod re-entrancy guard: setInterval doesn't await the async cycle, so a
+   * cycle slower than intervalMs would otherwise overlap ITSELF on this pod
+   * (double-processing, duplicate side effects). The optional leader lock only
+   * guards CROSS-pod overlap; this guards same-pod. A skipped tick just runs on
+   * the next interval. It is skipped HERE, before anything
+   * is published: letting it through would replace `inFlight` with its own
+   * instantly-settled no-op, and `stop()` would then close the shared client
+   * under the cycle that is actually running.
+   */
   const runCycle = (): void => {
+    if (running) {
+      log.debug('Cycle skipped — previous cycle still running (same-pod re-entrancy)');
+      return;
+    }
     const p = cycle().finally(() => { if (inFlight === p) inFlight = null; });
     inFlight = p;
   };

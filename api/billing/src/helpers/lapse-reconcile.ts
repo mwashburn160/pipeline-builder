@@ -24,13 +24,11 @@ import { createLogger } from '@pipeline-builder/api-core';
 import { recordReactivatePlanMissing } from './billing-helpers.js';
 import { syncEntitlements } from './entitlement-sync.js';
 import { setMetadataKey } from './subscription-metadata.js';
-import { isGraceDowngraded } from './subscription-status.js';
+import { isEntitledStatus, isGraceDowngraded } from './subscription-status.js';
 import { Plan } from '../models/plan.js';
 import type { SubscriptionDocument } from '../models/subscription.js';
 
 const logger = createLogger('billing-lapse-reconcile');
-
-const ENTITLED_STATUSES: readonly string[] = ['active', 'trialing'];
 
 type LapseSubscription = Pick<SubscriptionDocument, '_id' | 'orgId' | 'planId' | 'status' | 'addons' | 'metadata'>;
 
@@ -47,7 +45,7 @@ export function prepareLapseReconcile(
   subscription: LapseSubscription,
   source: string,
 ): (() => Promise<void>) | null {
-  if (!ENTITLED_STATUSES.includes(subscription.status)) return null;
+  if (!isEntitledStatus(subscription.status)) return null;
   if (!isGraceDowngraded(subscription)) return null;
 
   const cleared = subscription.metadata?.gracePeriodDowngradedAt;

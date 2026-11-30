@@ -9,7 +9,7 @@
  * viewer in Chicago, and a week ending Sunday read as ending Monday.
  */
 
-import { describe, it, expect, jest, beforeAll, afterAll } from '@jest/globals';
+import { describe, it, expect, jest } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen } from '@testing-library/react';
 
@@ -25,9 +25,7 @@ jest.mock('@/lib/api', () => ({
 
 import { ReportReview } from '@/components/reports/stakeholder/ReportReview';
 
-const originalTz = process.env.TZ;
-beforeAll(() => { process.env.TZ = 'America/Chicago'; });
-afterAll(() => { process.env.TZ = originalTz; });
+// The run's time zone is pinned to America/Chicago by test/jest.global-setup.js.
 
 const run = (over: Record<string, unknown>) => ({
   id: 'r1', status: 'ready_for_review', version: 1, leadNotes: '',

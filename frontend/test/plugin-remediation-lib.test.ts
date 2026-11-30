@@ -4,7 +4,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { PIPELINE_REMEDIATION_UPGRADE_STATES, PLUGIN_REMEDIATION_STAGES } from '@pipeline-builder/api-core/plugin-scan';
 import {
-  PIPELINE_UPGRADE_STATE_CATALOG, PIPELINE_UPGRADE_STATE_LABELS, REMEDIATION_STAGE_COLORS, REMEDIATION_STAGE_FILTERS, pipelineUpgradeState, findingRemediationMarker, lowestFixVersion, packageTypeLabel,
+  PIPELINE_UPGRADE_STATE_CATALOG, REMEDIATION_STAGE_COLORS, REMEDIATION_STAGE_FILTERS, pipelineUpgradeState, findingRemediationMarker, lowestFixVersion, packageTypeLabel,
   remainingReasonLabel, shortLayer,
 } from '../src/lib/plugin-remediation';
 import { remediationHref } from '../src/lib/remediation-basics';
@@ -47,7 +47,6 @@ describe('plugin remediation copy', () => {
 
   it('catalogs every pipeline upgrade state once, and shows an unknown one as sent, in no section', () => {
     expect(Object.keys(PIPELINE_UPGRADE_STATE_CATALOG).sort()).toEqual([...PIPELINE_REMEDIATION_UPGRADE_STATES].sort());
-    expect(PIPELINE_UPGRADE_STATE_LABELS.skipped_runner).toBe('Skipped (runner unhealthy)');
     expect(pipelineUpgradeState('skipped_runner')).toEqual({ label: 'Skipped (runner unhealthy)', color: 'gray', section: 'wave' });
     expect(pipelineUpgradeState('rollback_blocked').section).toBe('history');
     expect(pipelineUpgradeState('waiting_change_request')).toEqual({ label: 'Waiting for a change request', color: 'yellow', section: 'wave' });

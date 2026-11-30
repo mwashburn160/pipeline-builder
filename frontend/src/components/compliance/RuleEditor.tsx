@@ -324,6 +324,7 @@ export default function RuleEditor({ rule, onSave, onCancel }: RuleEditorProps) 
           notEvaluated: res.data.notEvaluated,
           fieldAbsent: res.data.fieldAbsent,
           samples: res.data.samples,
+          truncated: res.data.truncated,
         });
       } else {
         setError(res.message || 'Failed to preview impact');

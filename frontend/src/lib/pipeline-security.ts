@@ -100,6 +100,24 @@ export function pluginWarningsToast(warnings: ReadonlyArray<{ severity?: string;
   };
 }
 
+/**
+ * Every non-blocking toast a pipeline save answers: the plugin-warnings summary
+ * ({@link pluginWarningsToast}), then each `warnings` line — why the config's
+ * DORA deploy attribution may be wrong, told at save time rather than found
+ * later in a report that credits the wrong stage. Every page that saves a
+ * pipeline shows the same set.
+ */
+export function pipelineSaveToasts(data: {
+  pluginWarnings?: ReadonlyArray<{ severity?: string; message: string; stepKey?: string }>;
+  warnings?: readonly string[];
+} | undefined): Array<{ type: 'info' | 'warning'; message: string }> {
+  const pw = pluginWarningsToast(data?.pluginWarnings);
+  return [
+    ...(pw ? [pw] : []),
+    ...(data?.warnings ?? []).map((message) => ({ type: 'warning' as const, message })),
+  ];
+}
+
 /** What the Build image row says about how the release was chosen. */
 export const RESOLVED_VIA_LABELS: Record<string, string> = {
   pin: 'Pinned by this pipeline',

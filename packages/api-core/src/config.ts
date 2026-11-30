@@ -48,6 +48,10 @@ export interface ApiCoreConfig {
     maxRetries: number;
     /** Base backoff between retries, ms (`HTTP_CLIENT_RETRY_DELAY_MS`). */
     retryDelayMs: number;
+    /** Retries on a `429` answer (`HTTP_CLIENT_MAX_RATE_LIMIT_RETRIES`). */
+    maxRateLimitRetries: number;
+    /** Longest `Retry-After` honoured before giving up, ms (`HTTP_CLIENT_MAX_RETRY_AFTER_MS`). */
+    maxRetryAfterMs: number;
   };
   /** Per-target S2S circuit breaker defaults. */
   circuitBreaker: {
@@ -68,6 +72,8 @@ export interface ApiCoreConfig {
     incrementFlushMs: number;
     /** Most attribution groups buffered between flushes (`QUOTA_INCREMENT_BUFFER_MAX`). */
     incrementBufferMax: number;
+    /** Concurrent metered-increment POSTs per flush (`QUOTA_INCREMENT_FLUSH_CONCURRENCY`). */
+    incrementFlushConcurrency: number;
     /** Period every flow counter rolls over on, days (`QUOTA_RESET_DAYS`). */
     resetDays: number;
     /** The `cpuCredits` period, days (`QUOTA_CPU_CREDITS_PERIOD_DAYS`). */
@@ -93,6 +99,49 @@ export interface ApiCoreConfig {
     accessTtlMs: number;
     /** A decrypted org key, ms; `0` disables caching (`ORG_AI_KEY_TTL_MS`). */
     keyTtlMs: number;
+  };
+  /** Durable event bus (Redis Streams) defaults; a bus / subscription option wins. */
+  eventBus: {
+    /** Approximate per-topic stream cap, entries (`EVENT_BUS_STREAM_MAXLEN`). */
+    streamMaxLen: number;
+    /** Entries read per `XREADGROUP` (`EVENT_BUS_BATCH_SIZE`). */
+    batchSize: number;
+    /** How long one read blocks waiting for entries, ms (`EVENT_BUS_BLOCK_MS`). */
+    blockMs: number;
+    /** Idle time before a peer's pending entry is claimed, ms (`EVENT_BUS_MIN_IDLE_MS`). */
+    minIdleMs: number;
+    /** Deliveries before an entry is dead-lettered (`EVENT_BUS_MAX_DELIVERIES`). */
+    maxDeliveries: number;
+    /** How often a consumer checks its group's lag against the cap, ms (`EVENT_BUS_LAG_CHECK_INTERVAL_MS`). */
+    lagCheckIntervalMs: number;
+  };
+  /** Each service's durable Redis audit spool (`remote-audit-client`). */
+  auditSpool: {
+    /** Most events spooled before the oldest are dropped (`AUDIT_SPOOL_MAX_DEPTH`). */
+    maxDepth: number;
+    /** Heartbeat age after which a pod's in-progress batch is reclaimed, ms (`AUDIT_SPOOL_STALE_OWNER_MS`). */
+    staleOwnerMs: number;
+    /** How often the spool is drained to platform, ms (`AUDIT_SPOOL_DRAIN_INTERVAL_MS`). */
+    drainIntervalMs: number;
+  };
+  /** Redis leader locks (`withLeaderLock`). */
+  leaderLock: {
+    /** Lock TTL when a job names none, ms (`LEADER_LOCK_DEFAULT_TTL_MS`). */
+    defaultTtlMs: number;
+    /** Longest wait for the Redis connection before skipping a cycle, ms (`LEADER_LOCK_READY_TIMEOUT_MS`). */
+    readyTimeoutMs: number;
+  };
+  /** Shared env-Redis client. */
+  redis: {
+    /** Request-path wait for a cold connection to become ready, ms (`REDIS_REQUEST_READY_TIMEOUT_MS`). */
+    requestReadyTimeoutMs: number;
+  };
+  /** Access-key → token exchange cache (`api-key-exchange`). */
+  apiKeyExchange: {
+    /** Most distinct keys cached per process (`API_KEY_EXCHANGE_CACHE_MAX`). */
+    cacheMax: number;
+    /** How long a platform rejection of a key is remembered, ms (`API_KEY_EXCHANGE_NEGATIVE_TTL_MS`). */
+    negativeTtlMs: number;
   };
   /** Request-body size limits enforced by the shared schemas. */
   limits: {
@@ -143,6 +192,8 @@ export const apiCoreConfig: ApiCoreConfig = lazyTree<ApiCoreConfig>({
     maxResponseBytes: () => envInt('HTTP_CLIENT_MAX_RESPONSE_BYTES', 10 * 1024 * 1024, { min: 1 }),
     maxRetries: () => envInt('HTTP_CLIENT_MAX_RETRIES', 2, { min: 0 }),
     retryDelayMs: () => envInt('HTTP_CLIENT_RETRY_DELAY_MS', 200, { min: 0 }),
+    maxRateLimitRetries: () => envInt('HTTP_CLIENT_MAX_RATE_LIMIT_RETRIES', 4, { min: 0 }),
+    maxRetryAfterMs: () => envInt('HTTP_CLIENT_MAX_RETRY_AFTER_MS', 60_000, { min: 1 }),
   },
   circuitBreaker: {
     failureThreshold: () => envInt('S2S_BREAKER_THRESHOLD', 5, { min: 1 }),
@@ -154,6 +205,7 @@ export const apiCoreConfig: ApiCoreConfig = lazyTree<ApiCoreConfig>({
     reserveFailOpen: () => envBool('QUOTA_RESERVE_FAIL_OPEN', false),
     incrementFlushMs: () => envInt('QUOTA_INCREMENT_FLUSH_MS', 1000, { min: 0, max: 60_000 }),
     incrementBufferMax: () => envInt('QUOTA_INCREMENT_BUFFER_MAX', 10_000, { min: 1 }),
+    incrementFlushConcurrency: () => envInt('QUOTA_INCREMENT_FLUSH_CONCURRENCY', 8, { min: 1 }),
     resetDays: () => envInt('QUOTA_RESET_DAYS', 3, { min: 1 }),
     cpuCreditsPeriodDays: () => envInt('QUOTA_CPU_CREDITS_PERIOD_DAYS', 30, { min: 1 }),
     gracePct: {
@@ -168,6 +220,30 @@ export const apiCoreConfig: ApiCoreConfig = lazyTree<ApiCoreConfig>({
   orgAi: {
     accessTtlMs: () => envInt('ORG_AI_ACCESS_TTL_MS', 30_000, { min: 0 }),
     keyTtlMs: () => envInt('ORG_AI_KEY_TTL_MS', 60_000, { min: 0, max: 300_000 }),
+  },
+  eventBus: {
+    streamMaxLen: () => envInt('EVENT_BUS_STREAM_MAXLEN', 100_000, { min: 1 }),
+    batchSize: () => envInt('EVENT_BUS_BATCH_SIZE', 16, { min: 1 }),
+    blockMs: () => envInt('EVENT_BUS_BLOCK_MS', 5_000, { min: 0 }),
+    minIdleMs: () => envInt('EVENT_BUS_MIN_IDLE_MS', 60_000, { min: 0 }),
+    maxDeliveries: () => envInt('EVENT_BUS_MAX_DELIVERIES', 10, { min: 1 }),
+    lagCheckIntervalMs: () => envInt('EVENT_BUS_LAG_CHECK_INTERVAL_MS', 60_000, { min: 1 }),
+  },
+  auditSpool: {
+    maxDepth: () => envInt('AUDIT_SPOOL_MAX_DEPTH', 10_000, { min: 1 }),
+    staleOwnerMs: () => envInt('AUDIT_SPOOL_STALE_OWNER_MS', 10 * 60_000, { min: 1 }),
+    drainIntervalMs: () => envInt('AUDIT_SPOOL_DRAIN_INTERVAL_MS', 30_000, { min: 1 }),
+  },
+  leaderLock: {
+    defaultTtlMs: () => envInt('LEADER_LOCK_DEFAULT_TTL_MS', 120_000, { min: 1_000 }),
+    readyTimeoutMs: () => envInt('LEADER_LOCK_READY_TIMEOUT_MS', 10_000, { min: 1 }),
+  },
+  redis: {
+    requestReadyTimeoutMs: () => envInt('REDIS_REQUEST_READY_TIMEOUT_MS', 2_000, { min: 1 }),
+  },
+  apiKeyExchange: {
+    cacheMax: () => envInt('API_KEY_EXCHANGE_CACHE_MAX', 1000, { min: 1 }),
+    negativeTtlMs: () => envInt('API_KEY_EXCHANGE_NEGATIVE_TTL_MS', 30_000, { min: 0 }),
   },
   limits: {
     maxPromptLength: () => envInt('MAX_PROMPT_LENGTH', 5000, { min: 1 }),

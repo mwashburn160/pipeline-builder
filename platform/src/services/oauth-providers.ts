@@ -108,10 +108,6 @@ interface OAuthProvider {
 
 const callbackUrlFor = (provider: OAuthProviderName) => `${config.oauth.callbackBaseUrl}/auth/callback/${provider}`;
 
-/** How long any one call to an OAuth provider (token exchange, user info) may
- *  take — headers AND body — before it is abandoned as a provider failure. */
-const PROVIDER_FETCH_TIMEOUT_MS = 10_000;
-
 /**
  * `fetch` against an OAuth provider, bounded by {@link PROVIDER_FETCH_TIMEOUT_MS}.
  * Without a deadline a hung provider pins the sign-in request (and its socket)
@@ -119,7 +115,7 @@ const PROVIDER_FETCH_TIMEOUT_MS = 10_000;
  * provider failure, exactly like any other transport error.
  */
 function providerFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(PROVIDER_FETCH_TIMEOUT_MS) });
+  return fetch(url, { ...init, signal: AbortSignal.timeout(config.oauth.providerFetchTimeoutMs) });
 }
 
 /**

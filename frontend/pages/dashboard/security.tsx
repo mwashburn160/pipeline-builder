@@ -516,8 +516,19 @@ function CurrentTokenSection() {
   const [expanded, setExpanded] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
 
-  // The token lives in the api client, which is browser-only state.
-  useEffect(() => { setToken(api.getAccessToken()); }, []);
+  // The token lives in the api client, which is browser-only state. It is
+  // replaced on every silent refresh, so follow it: a snapshot taken at mount
+  // would soon show "Expired" and copy a dead token.
+  useEffect(() => {
+    setToken(api.getAccessToken());
+    return api.onAccessTokenChange(setToken);
+  }, []);
+  // Re-render on a clock so the validity badge and time-left stay true between refreshes.
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
 
   const decoded = useMemo(() => (token ? decodeJwt(token) : null), [token]);
 
@@ -568,7 +579,7 @@ function CurrentTokenSection() {
         }
         actions={
           <>
-            <button onClick={() => setShowRaw(!showRaw)} className="action-link text-xs">
+            <button type="button" onClick={() => setShowRaw(!showRaw)} className="action-link text-xs">
               {showRaw ? 'Decoded' : 'Raw'}
             </button>
             <CopyButton text={token} />
@@ -582,6 +593,7 @@ function CurrentTokenSection() {
             <div>
               <button
                 onClick={() => setExpanded(!expanded)}
+                aria-expanded={expanded}
                 className="flex items-center text-xs font-semibold text-fg-muted uppercase tracking-wider hover:text-fg transition-colors"
               >
                 <ChevronRight className={`w-3.5 h-3.5 mr-1 transition-transform ${expanded ? 'rotate-90' : ''}`} />

@@ -27,6 +27,8 @@ jest.unstable_mockModule('../src/observability/metrics.js', () => ({ incCounter:
 jest.unstable_mockModule('../src/config/index.js', () => mockConfig({ app: { frontendUrl: 'https://app.test' } }));
 
 const svc = await import('../src/services/alert-delivery-status.js');
+const { config } = await import('../src/config/index.js');
+const delivery = config.observability.alertDelivery as { statusTtlMs: number; healthIntervalMs: number };
 
 let tdb: TenantTestDb;
 const ORG = 'org-a';
@@ -82,11 +84,22 @@ describe('recordDeliveryOutcome', () => {
     expect(notifyOrgAdmins.mock.calls[0]![0].subject).toBe('Alert destination "webhook" is failing');
   });
 
-  it('records the streak even when the notice could not be sent', async () => {
+  it('records the streak when the notice could not be sent, and retries the notice on the next failure', async () => {
     notifyOrgAdmins.mockResolvedValue(false);
     for (let i = 0; i < 3; i++) await svc.recordDeliveryOutcome(dest, { ok: false, kind: 'rejected' });
     expect(await row()).toMatchObject({ consecutive_failures: 3 });
+    // The claim is released: an unsent notice must not count as "told".
+    expect((await row())!.notified_at).toBeNull();
+    expect(notifyOrgAdmins).toHaveBeenCalledTimes(1);
+
+    // Platform is back: the next failure sends the notice — once.
+    notifyOrgAdmins.mockResolvedValue(true);
+    await svc.recordDeliveryOutcome(dest, { ok: false, kind: 'rejected' });
+    expect(notifyOrgAdmins).toHaveBeenCalledTimes(2);
+    expect(notifyOrgAdmins.mock.calls[1]![0].text).toContain('the last 4 times');
     expect((await row())!.notified_at).not.toBeNull();
+    await svc.recordDeliveryOutcome(dest, { ok: false, kind: 'rejected' });
+    expect(notifyOrgAdmins).toHaveBeenCalledTimes(2);
   });
 
   it('never throws when the status write fails', async () => {
@@ -133,7 +146,7 @@ describe('publishDeliveryHealth', () => {
 describe('retention', () => {
   it('drops a status nothing has tried for 30 days, keeping the rest', async () => {
     const now = new Date('2026-06-01T00:00:00.000Z');
-    await svc.recordDeliveryOutcome({ id: 'old', orgId: ORG, channel: 'slack' }, { ok: true }, new Date(now.getTime() - svc.DESTINATION_STATUS_TTL_MS - 1000));
+    await svc.recordDeliveryOutcome({ id: 'old', orgId: ORG, channel: 'slack' }, { ok: true }, new Date(now.getTime() - delivery.statusTtlMs - 1000));
     await svc.recordDeliveryOutcome({ id: 'fresh', orgId: ORG, channel: 'slack' }, { ok: true }, now);
     expect(await svc.pruneStaleDeliveryStatus(now)).toBe(1);
     expect(await row('old')).toBeUndefined();
@@ -144,7 +157,7 @@ describe('retention', () => {
 describe('sweep definitions', () => {
   it('the health sweep runs on every replica and publishes', async () => {
     const def = svc.deliveryHealthSweep();
-    expect(def).toMatchObject({ name: 'alert-delivery-health', intervalMs: svc.DELIVERY_HEALTH_INTERVAL_MS });
+    expect(def).toMatchObject({ name: 'alert-delivery-health', intervalMs: delivery.healthIntervalMs });
     expect('lockKey' in def && def.lockKey).toBeFalsy();
     await def.run({ signal: new AbortController().signal });
     expect(setGauge).toHaveBeenCalled();

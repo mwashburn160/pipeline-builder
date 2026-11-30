@@ -213,7 +213,17 @@ describe('SourceBuilder', () => {
 
       it('refuses a chosen token secret that is not this org\'s GitHub token', () => {
         expect(() => synthSource({ type: 'github', options: { repo: 'acme/checkout' } }, undefined, 'org-abc-123', 'pipeline-builder/other-org/github-token'))
-          .toThrow(/not this org's GitHub token secret/);
+          .toThrow(/not this source's GitHub token secret/);
+      });
+
+      it('refuses another owner\'s token secret in the same org', () => {
+        expect(() => synthSource({ type: 'github', options: { repo: 'acme/checkout' } }, undefined, 'org-abc-123', 'pipeline-builder/org-abc-123/github-token/globex'))
+          .toThrow(/not this source's GitHub token secret/);
+      });
+
+      it('refuses a nested path under the org default that no store command writes', () => {
+        expect(() => synthSource({ type: 'github', options: { repo: 'acme/checkout' } }, undefined, 'org-abc-123', 'pipeline-builder/org-abc-123/github-token/acme/extra'))
+          .toThrow(/not this source's GitHub token secret/);
       });
 
       it('refuses a token-less GitHub source when the synth has no org id', () => {

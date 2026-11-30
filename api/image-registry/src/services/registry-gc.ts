@@ -5,7 +5,7 @@ import { SYSTEM_ACTOR_ID, createLogger, errorMessage, SYSTEM_ORG_ID, recordAudit
 import { incCounter, setGauge } from '@pipeline-builder/api-server';
 import { cosignCompanionSubject, cosignCompanionTags, isCosignCompanionTag } from './cosign-tags.js';
 import { INDEX_MEDIA_TYPES, isIndex } from './manifest.js';
-import { inPublicNamespace, inQuarantineNamespace, inRegistryMetaNamespace, QUARANTINE_PREFIX, repoOwnerOrgId } from './namespaces.js';
+import { inPublicNamespace, inQuarantineNamespace, inRegistryMetaNamespace, orgNamespace, QUARANTINE_PREFIX, repoOwnerOrgId } from './namespaces.js';
 import { pluginImageReferences } from './plugin-image-references.js';
 import { protectedTagNames } from './protected-tags.js';
 import {
@@ -705,7 +705,7 @@ export interface OrgNamespaceDeleteResult {
  * immediately is every reference, so nothing is served and nothing is counted.
  */
 export async function deleteOrgNamespace(orgId: string): Promise<OrgNamespaceDeleteResult> {
-  const prefix = `org-${orgId.toLowerCase()}/`;
+  const prefix = orgNamespace(orgId.toLowerCase());
   const repositories = await listRepositoriesUnderPrefix(prefix);
   const result: OrgNamespaceDeleteResult = { repositories: 0, deleted: 0, failed: [] };
   for (const repository of repositories) {

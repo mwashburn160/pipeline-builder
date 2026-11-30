@@ -552,6 +552,26 @@ describe('SSEManager', () => {
       }
     });
 
+    it('REGRESSION: does not attach a client whose connection closed while the ticket was redeemed', async () => {
+      // The ticket is redeemed with an await (a Redis round-trip in a multi-pod
+      // deploy). A browser that navigates away in that window has already fired
+      // 'close' — registering the client afterwards hung a 'close' listener that
+      // never fires, so the entry (and its per-org slot) lived until the idle
+      // timeout or the next cleanup sweep.
+      const ticket = ((await mintOwned(manager, 'org-a', REQ_ID)) as { ok: true; ticket: string }).ticket;
+      const res = mockMwRes();
+      const consume = manager.consumeTicket.bind(manager);
+      manager.consumeTicket = async (t: string, r: string) => {
+        const out = await consume(t, r);
+        res.destroyed = true; // the client went away mid-redeem
+        return out;
+      };
+      await manager.middleware()({ params: { requestId: REQ_ID }, query: { ticket } }, res);
+      expect(res.flushed).toBe(false);
+      expect(manager.getClientCount(REQ_ID)).toBe(0);
+      expect(manager.getOrgClientCount('org-a')).toBe(0);
+    });
+
     it('closes the dangling response when addClient is rejected after headers flush', async () => {
       // The middleware pre-flight checks per-request + per-org caps but NOT the
       // process-wide total-clients cap; addClient enforces that one. Fill the

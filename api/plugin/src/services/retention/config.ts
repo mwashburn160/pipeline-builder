@@ -14,7 +14,7 @@
  * | `PLUGIN_RETENTION_MAX_FRACTION` | `0.5`, in (0, 1] | Per plugin per pass, at most this share of its live versions (at least one) is newly deprecated, oldest first; the rest wait for a later pass. |
  */
 
-import { envBool, envInt, envStr } from '@pipeline-builder/api-core';
+import { envBool, envFloatStrict, envInt } from '@pipeline-builder/api-core';
 
 export interface RetentionConfig {
   enabled: boolean;
@@ -24,10 +24,16 @@ export interface RetentionConfig {
   maxFraction: number;
 }
 
-/** A share in (0, 1]; anything else (unset, unparseable, out of range) is the default. */
+/**
+ * A share in (0, 1]; unset is the default. Anything else THROWS, naming the
+ * variable: this is the safety limit on how much of a plugin one pass may
+ * retire, and quietly running on the default hid an operator's typo. The pass
+ * config is read at boot (index.ts), so a bad value stops the start.
+ */
 function fraction(name: string, def: number): number {
-  const n = Number(envStr(name, String(def)).trim());
-  return Number.isFinite(n) && n > 0 && n <= 1 ? n : def;
+  const n = envFloatStrict(name, def, { max: 1 });
+  if (n <= 0) throw new Error(`${name}="${process.env[name]}" must be greater than 0 and at most 1`);
+  return n;
 }
 
 /** The current settings (read per call, so a test or an operator override applies at once). */

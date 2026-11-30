@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Tests for the per-Alertmanager-instance binding config parser. The parser
- * tolerates missing/malformed input — service must NOT crash on bad
- * ALERT_WEBHOOK_INSTANCES; it should fall back to single-token mode.
+ * The per-Alertmanager-instance binding config. Unset → single-token mode. A
+ * value that is malformed, not an array, or holds ANY invalid entry leaves the
+ * relay unconfigured and is RECORDED, so the service refuses to boot naming the
+ * variable and entry index — never the token.
  */
 
 import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
@@ -12,11 +13,16 @@ import type { AlertWebhookInstance } from '../src/config/index.js';
 
 const ORIGINAL_INSTANCES = process.env.ALERT_WEBHOOK_INSTANCES;
 
+let problem: string | undefined;
+
 async function loadConfig(): Promise<{ instances: AlertWebhookInstance[] }> {
   // Clear the ESM module registry so the freshly-imported config module
   // re-runs its top-level env read with whatever we set in this test.
   jest.resetModules();
+  const env = await import('@pipeline-builder/api-core');
+  env.resetEnvProblems();
   const mod = await import('../src/config/index.js');
+  problem = env.envProblems().get('ALERT_WEBHOOK_INSTANCES');
   return mod.config.alertWebhook;
 }
 
@@ -53,30 +59,20 @@ describe('parseAlertWebhookInstances', () => {
     ]);
   });
 
-  it('drops entries missing id or token rather than throwing', async () => {
-    process.env.ALERT_WEBHOOK_INSTANCES = JSON.stringify([
-      { id: 'good', token: 'good-tok' },
-      { id: '', token: 'no-id' },
-      { id: 'no-tok', token: '' },
-      { token: 'no-id-field' },
-      { id: 'no-tok-field' },
-      'not-an-object',
-      null,
-    ]);
-    expect((await loadConfig()).instances).toEqual([{ id: 'good', token: 'good-tok' }]);
-  });
-
-  it('ignores allowedOrgIds when it is not an array of strings', async () => {
-    process.env.ALERT_WEBHOOK_INSTANCES = JSON.stringify([
-      { id: 'mixed', token: 't', allowedOrgIds: ['org-a', 42, 'org-c'] },
-      { id: 'object', token: 't', allowedOrgIds: { not: 'an array' } },
-    ]);
-    const out = (await loadConfig()).instances;
-    // Both entries pass the id+token check; allowedOrgIds is silently
-    // dropped when not a clean string[].
-    expect(out).toHaveLength(2);
-    expect(out[0].allowedOrgIds).toBeUndefined();
-    expect(out[1].allowedOrgIds).toBeUndefined();
+  it.each([
+    [[{ id: 'good', token: 'good-tok' }, { id: '', token: 'no-id' }], '[1] is missing "id"'],
+    [[{ id: 'no-tok', token: '' }], '[0] is missing "token"'],
+    [[{ token: 'secret-tok' }], '[0] is missing "id"'],
+    [['not-an-object'], '[0] is not an object'],
+    [[null], '[0] is not an object'],
+    [[{ id: 'mixed', token: 'secret-tok', allowedOrgIds: ['org-a', 42] }], '[0] has an "allowedOrgIds" that is not an array of strings'],
+    [[{ id: 'object', token: 'secret-tok', allowedOrgIds: { not: 'an array' } }], '[0] has an "allowedOrgIds" that is not an array of strings'],
+    [[{ id: 'wrong-type', token: 'secret-tok', previousToken: 42 }], '[0] has a non-string "previousToken"'],
+  ])('refuses the whole value at boot when an entry is invalid (%j)', async (value, why) => {
+    process.env.ALERT_WEBHOOK_INSTANCES = JSON.stringify(value);
+    expect((await loadConfig()).instances).toEqual([]);
+    expect(problem).toBe(`ALERT_WEBHOOK_INSTANCES ${why}`);
+    expect(problem).not.toContain('secret-tok');
   });
 
   it('keeps a non-empty previousToken (rotation overlap) and drops an empty one', async () => {
@@ -85,22 +81,23 @@ describe('parseAlertWebhookInstances', () => {
     process.env.ALERT_WEBHOOK_INSTANCES = JSON.stringify([
       { id: 'rotating', token: 'new-tok', previousToken: 'old-tok' },
       { id: 'settled', token: 'new-tok', previousToken: '' },
-      { id: 'wrong-type', token: 'new-tok', previousToken: 42 },
     ]);
     expect((await loadConfig()).instances).toEqual([
       { id: 'rotating', token: 'new-tok', previousToken: 'old-tok' },
       { id: 'settled', token: 'new-tok' },
-      { id: 'wrong-type', token: 'new-tok' },
     ]);
+    expect(problem).toBeUndefined();
   });
 
-  it('returns [] when env contains malformed JSON (falls back to single-token mode)', async () => {
-    process.env.ALERT_WEBHOOK_INSTANCES = 'this-is-not-json';
+  it('refuses malformed JSON at boot without echoing the value', async () => {
+    process.env.ALERT_WEBHOOK_INSTANCES = '[{"id":"a","token":"secret-tok"';
     expect((await loadConfig()).instances).toEqual([]);
+    expect(problem).toBe('ALERT_WEBHOOK_INSTANCES is not valid JSON');
   });
 
-  it('returns [] when env contains a JSON non-array (e.g. an object)', async () => {
-    process.env.ALERT_WEBHOOK_INSTANCES = JSON.stringify({ id: 'a', token: 'b' });
+  it('refuses a JSON non-array (e.g. an object) at boot', async () => {
+    process.env.ALERT_WEBHOOK_INSTANCES = JSON.stringify({ id: 'a', token: 'secret-tok' });
     expect((await loadConfig()).instances).toEqual([]);
+    expect(problem).toBe('ALERT_WEBHOOK_INSTANCES must be a JSON array of {id, token} objects');
   });
 });

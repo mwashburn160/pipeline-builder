@@ -26,23 +26,6 @@ export const REMEDIATION_TOOLCHAIN_MODES = ['propose', 'off'] as const;
 export type RemediationToolchainMode = typeof REMEDIATION_TOOLCHAIN_MODES[number];
 export const DEFAULT_REMEDIATION_TOOLCHAINS: RemediationToolchainMode = 'propose';
 
-/**
- * PLUGIN_REMEDIATION_TOOLCHAINS: `propose` (default) or `off`, trimmed and
- * case-insensitive. Unset or blank → the default, silently. Anything else —
- * `apply` included: a toolchain release is never published automatically —
- * → the default plus ONE `warn` call naming the value.
- */
-export function parseRemediationToolchains(
-  raw: string | undefined | null,
-  warn: (message: string) => void = (m) => console.warn(m),
-): RemediationToolchainMode {
-  if (raw === undefined || raw === null || raw.trim() === '') return DEFAULT_REMEDIATION_TOOLCHAINS;
-  const v = raw.trim().toLowerCase();
-  if ((REMEDIATION_TOOLCHAIN_MODES as readonly string[]).includes(v)) return v as RemediationToolchainMode;
-  warn(`PLUGIN_REMEDIATION_TOOLCHAINS=${JSON.stringify(raw)} is not propose or off; using ${DEFAULT_REMEDIATION_TOOLCHAINS}`);
-  return DEFAULT_REMEDIATION_TOOLCHAINS;
-}
-
 // -- what a toolchain image carries -----------------------------------------------------
 
 /**

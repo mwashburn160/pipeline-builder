@@ -16,7 +16,7 @@
  *    script as "your sign-in was refused".
  */
 
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -60,6 +60,7 @@ afterAll(async () => {
 });
 
 const { createPat } = await import('../src/commands/create-pat.js');
+const { default: axios } = await import('axios');
 const { Command } = await import('commander');
 
 const stdout: string[] = [];
@@ -106,5 +107,22 @@ describe('auth pat', () => {
   it('a 401 on the key create still exits AUTHENTICATION (4)', async () => {
     keyStatus = 401;
     expect(await run([])).toBe(4);
+  });
+
+  it('every platform call uses config.yml api.timeout', async () => {
+    const configPath = join(HOME, 'timeout-config.yml');
+    writeFileSync(configPath, 'api:\n  timeout: 4321\n');
+    const saved = process.env.CLI_CONFIG_PATH;
+    process.env.CLI_CONFIG_PATH = configPath;
+    const post = jest.spyOn(axios, 'post');
+    try {
+      expect(await run([])).toBeUndefined();
+      const timeouts = post.mock.calls.map((c) => (c[2] as { timeout?: number } | undefined)?.timeout);
+      expect(timeouts.length).toBeGreaterThanOrEqual(3); // device code, device token, key create
+      expect(new Set(timeouts)).toEqual(new Set([4321]));
+    } finally {
+      post.mockRestore();
+      process.env.CLI_CONFIG_PATH = saved;
+    }
   });
 });

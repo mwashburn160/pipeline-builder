@@ -88,6 +88,15 @@ Shared server/auth/DB settings (`PORT`, `DB_*`, `PLATFORM_BASE_URL`) are read vi
 | `SCAN_LOCK_TTL_MS` | Scan scheduler cross-pod leader-lock TTL (ms) | `120000` |
 | `DIGEST_SCHEDULER_INTERVAL_MS` | Notification digest scheduler tick interval (ms) | `3600000` |
 | `DIGEST_LOCK_TTL_MS` | Digest scheduler cross-pod leader-lock TTL (ms) | `120000` |
+| `COMPLIANCE_SCAN_SWEEP_BATCH_SIZE` | Pending scans executed, and due schedules claimed, per scan-scheduler tick (max 1000) | `10` |
+| `COMPLIANCE_DIGEST_PAGE_SIZE` | Parked notifications per digest message (max 10000) | `500` |
+| `COMPLIANCE_DIGEST_MAX_PAGES_PER_FLUSH` | Digest messages one org's flush may send per tick | `20` |
+| `COMPLIANCE_PREVIEW_ENTITY_CAP` | Entities a rule impact preview evaluates; past it the response says `truncated` (max 100000) | `1000` |
+| `COMPLIANCE_PREVIEW_CONCURRENCY` | Concurrent evaluations in a rule impact preview (max 200) | `20` |
+| `COMPLIANCE_AUDIT_PRUNE_INTERVAL_MS` | Cadence of the history-table retention prune (min 60000) | `86400000` |
+| `COMPLIANCE_AUDIT_PRUNE_STARTUP_DELAY_MS` | Delay before the first prune after boot | `60000` |
+| `COMPLIANCE_EXEMPTION_EXPIRY_INTERVAL_MS` | Cadence of the exemption expiry/warning sweep (min 60000) | `86400000` |
+| `COMPLIANCE_EXEMPTION_EXPIRY_STARTUP_DELAY_MS` | Delay before the first expiry sweep after boot | `90000` |
 | `PLATFORM_SERVICE_HOST` | Platform service host for email delivery | `platform` |
 | `PLATFORM_SERVICE_PORT` | Platform service port | `3000` |
 

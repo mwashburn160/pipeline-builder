@@ -63,10 +63,9 @@ interface MdsSnapshot {
 
 let snapshot: MdsSnapshot | null = null;
 let inflight: Promise<MdsSnapshot | null> | null = null;
-/** When the last load FAILED — loads are not retried for {@link RETRY_AFTER_FAILURE_MS}
+/** When the last load FAILED — loads are not retried for `config.auth.webauthn.mds.retryAfterFailureMs`
  *  after one, so an unreachable MDS costs one timeout per window, not one per request. */
 let lastFailureAt = 0;
-const RETRY_AFTER_FAILURE_MS = 5 * 60 * 1000;
 
 /** Read the raw blob JWT from the configured source. */
 async function readBlob(): Promise<{ blob: string; source: MdsSnapshot['source'] } | null> {
@@ -134,7 +133,7 @@ async function load(): Promise<MdsSnapshot | null> {
 export async function ensureMds(): Promise<MdsSnapshot | null> {
   const fresh = snapshot && Date.now() - snapshot.loadedAt < config.auth.webauthn.mds.refreshMs;
   if (fresh) return snapshot;
-  if (Date.now() - lastFailureAt < RETRY_AFTER_FAILURE_MS) return snapshot;
+  if (Date.now() - lastFailureAt < config.auth.webauthn.mds.retryAfterFailureMs) return snapshot;
   if (!inflight) inflight = load().finally(() => { inflight = null; });
   return inflight;
 }

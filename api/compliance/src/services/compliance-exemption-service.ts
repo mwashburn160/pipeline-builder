@@ -7,15 +7,38 @@ import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { paginatedList } from './paginated-list.js';
 import type { ActiveExemption } from '../engine/rule-engine.js';
 
-export const CE_NOT_FOUND = 'CE_NOT_FOUND';
-export const CE_SELF_APPROVE = 'CE_SELF_APPROVE';
-export const CE_ALREADY_EXISTS = 'CE_ALREADY_EXISTS';
-/** The exemption is not approved-and-in-force, or has no expiry to extend. */
-export const CE_NOT_EXTENDABLE = 'CE_NOT_EXTENDABLE';
-/** The requested expiry is not in the future, or not later than the current one. */
-export const CE_EXPIRY_NOT_LATER = 'CE_EXPIRY_NOT_LATER';
-/** A pending request whose `expiresAt` passed before anyone reviewed it — approving it would waive nothing. */
-export const CE_LAPSED = 'CE_LAPSED';
+/**
+ * The refusals the exemption service throws (as `new Error(code)`), one list.
+ * The routes map each to its HTTP answer through a `Record` keyed by this type,
+ * so a new refusal cannot ship without a response.
+ *
+ * - `CE_NOT_FOUND` — no such exemption in the org (or not in the state the call needs).
+ * - `CE_SELF_APPROVE` — the reviewer is the requester (two-person rule).
+ * - `CE_ALREADY_EXISTS` — a live request already holds the (org, rule, entity) index.
+ * - `CE_NOT_EXTENDABLE` — not approved-and-in-force, or has no expiry to extend.
+ * - `CE_EXPIRY_NOT_LATER` — the requested expiry is not in the future, or not later than the current one.
+ * - `CE_LAPSED` — a pending request whose `expiresAt` passed before anyone reviewed it.
+ */
+export const EXEMPTION_REFUSALS = [
+  'CE_NOT_FOUND',
+  'CE_SELF_APPROVE',
+  'CE_ALREADY_EXISTS',
+  'CE_NOT_EXTENDABLE',
+  'CE_EXPIRY_NOT_LATER',
+  'CE_LAPSED',
+] as const;
+export type ExemptionRefusal = typeof EXEMPTION_REFUSALS[number];
+
+/** The refusal error for `code` — typed, so a misspelt code does not compile. */
+function refuse(code: ExemptionRefusal): Error {
+  return new Error(code);
+}
+
+/** The refusal an error carries, or null for any other error. */
+export function exemptionRefusalOf(err: unknown): ExemptionRefusal | null {
+  const message = err instanceof Error ? err.message : '';
+  return (EXEMPTION_REFUSALS as readonly string[]).includes(message) ? message as ExemptionRefusal : null;
+}
 
 /** Entity ids per batched exemption lookup — far under Postgres's bind-parameter cap. */
 export const EXEMPTION_LOOKUP_CHUNK = 5000;
@@ -189,7 +212,7 @@ class ComplianceExemptionService {
       })
       .onConflictDoUpdate(reopenClosedRequest(new Date()))
       .returning());
-    if (!exemption) throw new Error(CE_ALREADY_EXISTS);
+    if (!exemption) throw refuse('CE_ALREADY_EXISTS');
     return exemption;
   }
 
@@ -260,12 +283,12 @@ class ComplianceExemptionService {
           eq(schema.complianceExemption.status, 'pending'),
         ));
 
-      if (!existing) throw new Error(CE_NOT_FOUND);
+      if (!existing) throw refuse('CE_NOT_FOUND');
       if (decision === 'approved' && existing.createdBy === reviewerId) {
-        throw new Error(CE_SELF_APPROVE);
+        throw refuse('CE_SELF_APPROVE');
       }
       if (decision === 'approved' && existing.expiresAt && existing.expiresAt.getTime() <= now.getTime()) {
-        throw new Error(CE_LAPSED);
+        throw refuse('CE_LAPSED');
       }
 
       const [updated] = await tx
@@ -284,7 +307,7 @@ class ComplianceExemptionService {
         ))
         .returning();
 
-      if (!updated) throw new Error(CE_NOT_FOUND);
+      if (!updated) throw refuse('CE_NOT_FOUND');
       return updated;
     });
   }
@@ -305,7 +328,7 @@ class ComplianceExemptionService {
    */
   async extendExpiry(id: string, orgId: string, reviewerId: string, expiresAt: Date) {
     const now = new Date();
-    if (!(expiresAt.getTime() > now.getTime())) throw new Error(CE_EXPIRY_NOT_LATER);
+    if (!(expiresAt.getTime() > now.getTime())) throw refuse('CE_EXPIRY_NOT_LATER');
     return withTenantTx(async (tx) => {
       const [existing] = await tx
         .select({
@@ -319,13 +342,13 @@ class ComplianceExemptionService {
           eq(schema.complianceExemption.orgId, orgId),
         ));
 
-      if (!existing) throw new Error(CE_NOT_FOUND);
+      if (!existing) throw refuse('CE_NOT_FOUND');
       const current = existing.expiresAt;
       if (existing.status !== 'approved' || !current || current.getTime() <= now.getTime()) {
-        throw new Error(CE_NOT_EXTENDABLE);
+        throw refuse('CE_NOT_EXTENDABLE');
       }
-      if (existing.createdBy === reviewerId) throw new Error(CE_SELF_APPROVE);
-      if (expiresAt.getTime() <= current.getTime()) throw new Error(CE_EXPIRY_NOT_LATER);
+      if (existing.createdBy === reviewerId) throw refuse('CE_SELF_APPROVE');
+      if (expiresAt.getTime() <= current.getTime()) throw refuse('CE_EXPIRY_NOT_LATER');
 
       // Guarded on the expiry read above: a concurrent extension, revoke or
       // the expiry sweep turns this into a no-match instead of a lost write.
@@ -346,7 +369,7 @@ class ComplianceExemptionService {
         ))
         .returning();
 
-      if (!updated) throw new Error(CE_NOT_EXTENDABLE);
+      if (!updated) throw refuse('CE_NOT_EXTENDABLE');
       return { exemption: updated, previousExpiresAt: current };
     });
   }

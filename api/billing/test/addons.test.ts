@@ -182,7 +182,7 @@ const mockAuditRecord = jest.fn<AnyFn>();
 
 // Every priced response names its currency (BILLING_CURRENCY, lower-cased).
 const priorCurrency = process.env.BILLING_CURRENCY;
-process.env.BILLING_CURRENCY = ' JPY ';
+process.env.BILLING_CURRENCY = ' CAD ';
 const { createAddonRoutes } = await import('../src/routes/addons.js');
 // Read once at import; restored so no later suite in this worker inherits it.
 if (priorCurrency === undefined) delete process.env.BILLING_CURRENCY; else process.env.BILLING_CURRENCY = priorCurrency;
@@ -283,11 +283,11 @@ describe('GET /bundles', () => {
     await handler(mockReq(), mockRes());
     const [, , payload] = mockSendSuccess.mock.calls[0];
     expect(payload.comboDiscounts).toEqual([
-      { id: 'demo', name: 'Demo Suite', bundleIds: ['seat_pack', 'free_feature'], savings: { monthly: 500, annual: 5000 }, currency: 'jpy' },
+      { id: 'demo', name: 'Demo Suite', bundleIds: ['seat_pack', 'free_feature'], savings: { monthly: 500, annual: 5000 }, currency: 'cad' },
     ]);
     // Bundle prices, like combo savings, name the billing currency.
     expect(payload.bundles.length).toBeGreaterThan(0);
-    for (const b of payload.bundles) expect(b.currency).toBe('jpy');
+    for (const b of payload.bundles) expect(b.currency).toBe('cad');
   });
 
   it('omits a combo when a member is not offered on the account tier', async () => {
@@ -310,7 +310,7 @@ describe('GET /bundles', () => {
     await handler(mockReq(), mockRes());
     const [, , payload] = mockSendSuccess.mock.calls[0];
     expect(payload.comboDiscounts).toEqual([
-      { id: 'demo', name: 'Demo', bundleIds: ['seat_pack', 'free_feature'], minQuantities: { seat_pack: 2 }, savings: { monthly: 1500, annual: 15000 }, currency: 'jpy' },
+      { id: 'demo', name: 'Demo', bundleIds: ['seat_pack', 'free_feature'], minQuantities: { seat_pack: 2 }, savings: { monthly: 1500, annual: 15000 }, currency: 'cad' },
     ]);
   });
 
@@ -528,7 +528,7 @@ describe('POST /subscriptions/:id/addons (add)', () => {
     expect(status).toBe(200);
     expect(payload.addons).toEqual([{ bundleId: 'seat_pack', quantity: 3 }]);
     expect(payload.priceBreakdown.totalCents).toBe(4000 + 1000 * 3); // Pro base + 3× seat pack
-    expect(payload.priceBreakdown.currency).toBe('jpy');
+    expect(payload.priceBreakdown.currency).toBe('cad');
   });
 
   it('stamps providerAddonSyncPending transactionally with the add-on commit (crash-durability)', async () => {
@@ -1019,7 +1019,7 @@ describe('GET /charges', () => {
 
   it('names the currency of its amounts', async () => {
     withActiveSub(makeSubscription({ addons: [{ bundleId: 'support_standard', quantity: 3 }] }));
-    expect((await charges()).priceBreakdown).toMatchObject({ currency: 'jpy' });
+    expect((await charges()).priceBreakdown).toMatchObject({ currency: 'cad' });
   });
 
   it('returns NULL rather than erroring when there is nothing to bill', async () => {
@@ -1057,7 +1057,7 @@ describe('GET /crossover — currency', () => {
   it('names the currency of the compared amounts', async () => {
     withActiveSub(makeSubscription());
     await handler(mockReq(), mockRes());
-    expect(mockSendSuccess.mock.calls.at(-1)?.[2]).toMatchObject({ currency: 'jpy' });
+    expect(mockSendSuccess.mock.calls.at(-1)?.[2]).toMatchObject({ currency: 'cad' });
   });
 });
 
@@ -1086,7 +1086,7 @@ describe('GET /plan-preview — interval', () => {
 
   it('names the currency of its amounts', async () => {
     withActiveSub(makeSubscription({ interval: 'monthly' }));
-    expect((await preview({ tier: 'business' }))?.preview).toMatchObject({ currency: 'jpy' });
+    expect((await preview({ tier: 'business' }))?.preview).toMatchObject({ currency: 'cad' });
   });
 
   it('refuses an unknown interval', async () => {

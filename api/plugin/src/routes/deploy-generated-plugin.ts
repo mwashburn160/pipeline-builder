@@ -40,6 +40,7 @@ import { BUILD_TEMP_ROOT } from '../helpers/docker-build.js';
 import { enforceNameShadowingPolicy } from '../helpers/name-shadowing-gate.js';
 import { createBuildJobData } from '../helpers/plugin-helpers.js';
 import { pluginIdentityProblem } from '../helpers/plugin-identity.js';
+import { isPluginNameLocked, pluginNameLockedError } from '../helpers/plugin-name-lock.js';
 import { validateBuildArgs } from '../helpers/plugin-spec.js';
 import { admitBuildOnCredits } from '../queue/build-credits.js';
 import { getOrgTier } from '../queue/connections.js';
@@ -109,6 +110,10 @@ export function createDeployGeneratedPluginRoutes( quotaService: QuotaService,
       // deployVersion re-checks under its lock with the same snapshot.
       const access = { isSystemAdmin: isSystemAdmin(req), canPublish: userHasPermission(req, 'plugins:publish') };
       await pluginService.assertDeployable(orgId, name, version, userId || SYSTEM_ACTOR_ID, access);
+      // A by-name delete / restore / purge of this name is running: nothing new
+      // may land under it until that finishes (409 PLUGIN_NAME_LOCKED, as the
+      // ZIP upload answers) — refused before credits, the claim and the quota.
+      if (await isPluginNameLocked(orgId, name)) throw pluginNameLockedError(name);
 
       // The org's name-shadowing policy — the SAME gate the ZIP upload applies
       // (helpers/name-shadowing-gate.ts). Without it a `deny` org could deploy
@@ -117,6 +122,29 @@ export function createDeployGeneratedPluginRoutes( quotaService: QuotaService,
       // reservation, so a refusal holds nothing.
       const shadowing = await enforceNameShadowingPolicy(req, res, { orgId, userId, name, version });
       if (shadowing.refused) return;
+
+      // CPU-CREDIT ADMISSION and the build shape, before the idempotency claim
+      // and the plugins reservation (as upload-plugin.ts orders them): a refusal
+      // here holds nothing, so the same-key retry once credits return (or with
+      // an admitted size) really queues the build instead of being answered
+      // "already queued" with nothing behind it. Credits fail CLOSED — a build
+      // whose budget could not be confirmed is not admitted, because an
+      // unmetered build pool is otherwise discovered from a bill.
+      const logWarn = ctx.log.bind(null, 'WARN');
+      const credits = await admitBuildOnCredits(quotaService, orgId, { orgId });
+      if (!credits.admitted) {
+        ctx.log('WARN', 'CPU credit budget exhausted or unconfirmable', { orgId, used: credits.used, limit: credits.limit });
+        return sendQuotaExceeded(res, 'cpuCredits', { type: 'cpuCredits', used: credits.used ?? 0, limit: credits.limit ?? 0, remaining: 0 }, credits.resetAt);
+      }
+      // Scheduling class + machine size. Resolved with the same rules
+      // the upload route uses, and refused rather than downgraded above the
+      // tier's ceiling — two routes that answered differently would be two
+      // different stories about what the tier includes.
+      const tier = await getOrgTier(quotaService, orgId, authHeader);
+      const shape = resolveBuildShape(tier, validation.value);
+      if (!shape.ok) {
+        return sendError(res, 403, shape.error, ErrorCode.INSUFFICIENT_PERMISSIONS);
+      }
 
       // -- Idempotency guard (Redis IdempotencyStore) -----------------------
       // The auto-plugin-creation path sends `Idempotency-Key: <requestId>:<name>`
@@ -189,27 +217,7 @@ export function createDeployGeneratedPluginRoutes( quotaService: QuotaService,
       // ownership to the build job (which refunds on permanent failure). The
       // outer try only guards a throw out of the guard itself, so it can never
       // strand the idempotency claim for its TTL (a false 202 + no build on retry).
-      const logWarn = ctx.log.bind(null, 'WARN');
       let outcome;
-      // CPU-CREDIT ADMISSION, before the plugins reservation: an org out of build
-      // compute is told at submission rather than discovering it when a build
-      // that looked accepted never produces an image. Fails CLOSED — a
-      // build whose budget could not be confirmed is not admitted, because an
-      // unmetered build pool is otherwise discovered from a bill.
-      const credits = await admitBuildOnCredits(quotaService, orgId, { orgId });
-      if (!credits.admitted) {
-        ctx.log('WARN', 'CPU credit budget exhausted or unconfirmable', { orgId, used: credits.used, limit: credits.limit });
-        return sendQuotaExceeded(res, 'cpuCredits', { type: 'cpuCredits', used: credits.used ?? 0, limit: credits.limit ?? 0, remaining: 0 }, credits.resetAt);
-      }
-      // Scheduling class + machine size. Resolved with the same rules
-      // the upload route uses, and refused rather than downgraded above the
-      // tier's ceiling — two routes that answered differently would be two
-      // different stories about what the tier includes.
-      const tier = await getOrgTier(quotaService, orgId, authHeader);
-      const shape = resolveBuildShape(tier, validation.value);
-      if (!shape.ok) {
-        return sendError(res, 403, shape.error, ErrorCode.INSUFFICIENT_PERMISSIONS);
-      }
       try {
         outcome = await withQuotaReservation(
           { quotaService, orgId, type: 'plugins', serviceName: 'plugin', logWarn },

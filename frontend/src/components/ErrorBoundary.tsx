@@ -1,6 +1,7 @@
 import { Component, createContext, useContext, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { config } from '@/lib/config';
 import { reportClientError } from '@/lib/error-reporter';
 import { reportBoundaryError, type ErrorBoundaryName } from '@/lib/telemetry/web-vitals';
 
@@ -89,7 +90,7 @@ class ErrorBoundaryInner extends Component<InnerProps, State> {
     if (this.props.fallback) return this.props.fallback;
 
     const { compact, label, className = '', onDismiss } = this.props;
-    const details = this.state.error && process.env.NODE_ENV !== 'production' && (
+    const details = this.state.error && !config.isProduction && (
       <details className="mt-3 text-left text-sm text-fg-muted">
         <summary className="cursor-pointer hover:text-fg">Error details</summary>
         <pre className="mt-2 overflow-auto rounded bg-surface-muted p-2 text-xs">

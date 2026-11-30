@@ -1,6 +1,8 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { Badge } from '@/components/ui/Badge';
+import { visibilityColor, visibilityRung } from '@/components/ui/visibility-rungs';
 import { useState, useEffect, useCallback, useId } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/router';
@@ -27,7 +29,7 @@ import { ResourceList } from '@/components/ui/ResourceList';
 import { TabBar } from '@/components/ui/TabBar';
 import api from '@/lib/api';
 import type { PipelineTemplate, TemplateInput, Visibility } from '@/types';
-import { pluginWarningsToast } from '@/lib/pipeline-security';
+import { pipelineSaveToasts } from '@/lib/pipeline-security';
 import { useMutation } from '@/hooks/useMutation';
 import { FormField } from '@/components/ui/FormField';
 import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
@@ -40,21 +42,7 @@ const EditTemplateModal = dynamic(() => import('@/components/pipeline/EditTempla
 const ImportTemplateModal = dynamic(() => import('@/components/pipeline/ImportTemplateModal').then((m) => m.ImportTemplateModal), { ssr: false });
 
 /** Gallery page size (the server pages the catalog; this is the first page's size). */
-export const TEMPLATE_PAGE_SIZE = 24;
-
-/** Badge tint per visibility rung — widest reach is the most prominent. */
-const VISIBILITY_BADGE: Record<string, string> = {
-  private: 'bg-surface-muted/50 text-fg-muted',
-  org: 'bg-success-bg text-success-strong',
-  public: 'bg-info-bg text-info-strong',
-};
-
-/** Hover text spelling out who each rung actually reaches. */
-const VISIBILITY_TITLE: Record<string, string> = {
-  private: 'Private — only you can see this draft',
-  org: 'Org — everyone in your organization can see this',
-  public: 'Public — shared with your organization and its teams',
-};
+const TEMPLATE_PAGE_SIZE = 24;
 
 /** Coerce a form value (always a string from inputs) to its declared type.
  *  Empty values are filtered out by the caller before this runs. */
@@ -201,8 +189,7 @@ export default function TemplatesPage() {
     toast: { error: true },
     onSuccess: (created) => {
       toast.success('Pipeline created from template');
-      const pw = pluginWarningsToast(created.pluginWarnings);
-      if (pw) toast.toast(pw.type, pw.message, 12000);
+      for (const t of pipelineSaveToasts(created)) toast[t.type](t.message, 12000);
       setSelected(null);
       void router.push(`/dashboard/pipelines/${created.pipeline.id}`);
     },
@@ -330,11 +317,9 @@ export default function TemplatesPage() {
                   <h3 className="font-semibold text-fg">{t.name}</h3>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span className="text-2xs px-2 py-0.5 rounded bg-surface-muted/50 text-fg-muted">{t.category}</span>
-                    <span
-                      className={`text-2xs px-2 py-0.5 rounded ${VISIBILITY_BADGE[t.visibility] ?? VISIBILITY_BADGE.private}`}
-                      title={VISIBILITY_TITLE[t.visibility] ?? VISIBILITY_TITLE.private}
-                    >
-                      {t.visibility}
+                    {/* The one visibility ladder (tint and who it reaches), as every other surface reads it. */}
+                    <span title={`${visibilityRung(t.visibility)?.label ?? t.visibility} — ${visibilityRung(t.visibility)?.meaning ?? 'unknown visibility'}`}>
+                      <Badge color={visibilityColor(t.visibility)} className="text-2xs">{t.visibility}</Badge>
                     </span>
                     {canManage(t) && (
                       <IconButton

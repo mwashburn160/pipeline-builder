@@ -21,6 +21,7 @@ import {
 } from '@pipeline-builder/api-core';
 import { incCounter, withRoute } from '@pipeline-builder/api-server';
 import { type RequestHandler, type Router } from 'express';
+import { callerOrg } from './internal-caller.js';
 
 import {
   PluginSigningError,
@@ -59,11 +60,6 @@ export const PUBLICATION_TIMEOUT_MS = 600_000;
 // The request bodies (and their messages) are the contracts' — api-core
 // `IMAGE_REGISTRY_INTERNAL` — so the plugin service's client validates against
 // exactly what these routes accept.
-
-/** The calling service token's org (lowercased), or '' when the token names none. */
-function callerOrg(user: { organizationId?: string } | undefined): string {
-  return user?.organizationId?.toLowerCase() ?? '';
-}
 
 /**
  * Every `public/*` mutation is a system-org decision (an approval, a tier

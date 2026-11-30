@@ -25,16 +25,10 @@
  */
 
 import { readFile } from 'fs/promises';
+import { config } from '../config/index.js';
 
 /** Where the kubelet projects the pod's ServiceAccount token. */
 const SA_DIR = '/var/run/secrets/kubernetes.io/serviceaccount';
-
-/**
- * Per-request bound (headers AND body). The callers run inside an Alertmanager
- * webhook holding a Redis cooldown; a stalled API server must fail the call,
- * not park the handler indefinitely.
- */
-export const K8S_REQUEST_TIMEOUT_MS = 10_000;
 
 export interface K8sWrite {
   method: string;
@@ -57,8 +51,7 @@ export interface K8sWrite {
  * means the Role is missing a verb, and that message is the whole diagnosis.
  */
 export async function k8sRequest(path: string, init?: K8sWrite): Promise<unknown> {
-  const host = process.env.KUBERNETES_SERVICE_HOST;
-  const port = process.env.KUBERNETES_SERVICE_PORT || '443';
+  const { serviceHost: host, servicePort: port, requestTimeoutMs } = config.kubernetes;
   // Named explicitly rather than left to a connect error: on the docker target
   // there is no API server at all, and "not running in a Kubernetes pod" is the
   // answer, not a timeout.
@@ -73,7 +66,10 @@ export async function k8sRequest(path: string, init?: K8sWrite): Promise<unknown
     method: init?.method ?? 'GET',
     headers,
     body: init?.body,
-    signal: AbortSignal.timeout(K8S_REQUEST_TIMEOUT_MS),
+    // Per-request bound (headers AND body). The callers run inside an
+    // Alertmanager webhook holding a Redis cooldown; a stalled API server must
+    // fail the call, not park the handler indefinitely.
+    signal: AbortSignal.timeout(requestTimeoutMs),
   });
   if (!res.ok) {
     throw new Error(`k8s ${init?.method ?? 'GET'} ${path} -> ${res.status} ${(await res.text()).slice(0, 300)}`);

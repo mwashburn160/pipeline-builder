@@ -6,6 +6,7 @@ import type { BuildClass, PlanTier } from '@pipeline-builder/api-core';
 import { incCounter } from '@pipeline-builder/api-server';
 
 import { getAllTierQueues, getBuildCfg, getConnectionForDb, getDeadLetterQueue } from './connections.js';
+import { LIVE_JOB_STATES } from './job-states.js';
 import { config } from '../config.js';
 
 const logger = createLogger('plugin-build-queue');
@@ -443,7 +444,7 @@ export async function orgSlotsBackedByLiveBuilds(orgId: string, buildClass: Buil
 
 /**
  * Reconcile slot counters against live BullMQ state. For each owner entry
- * whose jobId is no longer in any active/waiting/delayed set across the tier
+ * whose jobId is no longer in any live (queued or running) set across the tier
  * queues and DLQ, decrement the org's counter and drop the owner record.
  * Protects against worker crashes that leak slots until TTL expiry.
  */
@@ -454,7 +455,7 @@ export async function scrubOrgSlots(): Promise<void> {
     const ownerEntries = Object.entries(owners);
     if (ownerEntries.length === 0) return;
 
-    const activeStates = ['active', 'waiting', 'delayed'] as const;
+    const activeStates = LIVE_JOB_STATES;
     // Qualify each live job id by its queue name. BullMQ job ids are
     // per-queue-monotonic, so the per-tier queues (+ DLQ) mint colliding
     // bare ids; a bare-id set would treat a job in one queue as "live" for a

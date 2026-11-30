@@ -273,6 +273,22 @@ describe('PromptGenerateTab reports what became of its draft', () => {
     await Promise.resolve();
     expect(recordAiDraftOutcome.mock.calls).toEqual([['pipeline-generate', 'discarded', 'p'.repeat(32)]]);
   });
+
+  it('a refined draft is a new draft: the first is discarded and the refined one is accepted under its own id', async () => {
+    const { ref } = await generate();
+    const refined = { ...props, stages: [{ stageName: 'Build', steps: [] }] };
+    streamPipelineFromPrompt.mockImplementation(async function* () { yield { type: 'done', data: { props: refined, draftId: 'r'.repeat(32) } }; });
+    const box = await screen.findByLabelText('Refine');
+    fireEvent.change(box, { target: { value: 'add a build stage' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refine' }));
+    await waitFor(() => expect(streamPipelineFromPrompt).toHaveBeenCalledTimes(2));
+    await waitFor(async () => expect((await ref.current!.getProps())?.stages).toHaveLength(1));
+    act(() => { ref.current!.markAccepted(); });
+    expect(recordAiDraftOutcome.mock.calls).toEqual([
+      ['pipeline-generate', 'discarded', 'p'.repeat(32)],
+      ['pipeline-generate', 'accepted', 'r'.repeat(32)],
+    ]);
+  });
 });
 
 describe('PromptGenerateTab — a draft without a project', () => {

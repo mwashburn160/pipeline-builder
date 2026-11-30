@@ -15,6 +15,7 @@ import { fmtNum } from '@/lib/format';
 import { QUOTA_CATALOG } from '@pipeline-builder/api-core/quota-catalog';
 import { QUOTA_TYPE_LABEL } from '@/lib/quota-pressure';
 import api from '@/lib/api';
+import { AI_REPORT_FEATURES } from '@pipeline-builder/api-core/ai-catalog';
 import type { QuotaType, QuotaUsageGroup, QuotaUsageGroupBy, QuotaUsageParams } from '@/types';
 
 /**
@@ -47,18 +48,10 @@ const GROUP_LABEL: Record<QuotaUsageGroupBy, string> = {
 /** Groupings only AI calls carry — offered for `aiCalls` alone, where they mean something. */
 const AI_ONLY_GROUPS: ReadonlySet<QuotaUsageGroupBy> = new Set<QuotaUsageGroupBy>(['feature', 'model']);
 
-const FEATURE_LABEL: Record<string, string> = {
-  ask: 'Ask',
-  agent: 'Ask agent',
-  'pipeline-generate': 'Pipeline generation',
-  'plugin-generate': 'Plugin generation',
-  'report-summary': 'Report summary',
-};
-
 /** Human name for an AI feature key; `agent-tool:<name>` is one of the agent's tools. */
 function featureLabel(feature: string): string {
   if (feature.startsWith('agent-tool:')) return `Ask agent tool: ${feature.slice('agent-tool:'.length)}`;
-  return FEATURE_LABEL[feature] ?? feature;
+  return (AI_REPORT_FEATURES as Record<string, string | undefined>)[feature] ?? feature;
 }
 
 /** True for a row served on the org's or the caller's own key — recorded, not charged. */

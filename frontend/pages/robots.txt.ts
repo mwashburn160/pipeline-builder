@@ -6,14 +6,14 @@
  * line carries this deployment's absolute origin (`APP_SITE_URL`).
  */
 import type { GetServerSideProps } from 'next';
-import { resolveSiteUrl } from '@/lib/site-url';
+import { serverConfig } from '@/lib/config';
 import { PUBLIC_CACHE_CONTROL } from '@/lib/public-directory/server';
 import { renderRobots } from '@/lib/public-directory/robots';
 
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.setHeader('Cache-Control', PUBLIC_CACHE_CONTROL);
-  res.write(renderRobots(resolveSiteUrl()));
+  res.write(renderRobots(serverConfig.siteUrl));
   res.end();
   return { props: {} };
 };

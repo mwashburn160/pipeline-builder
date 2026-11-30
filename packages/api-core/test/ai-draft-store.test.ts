@@ -9,7 +9,6 @@
 import { describe, it, expect, afterEach, jest } from '@jest/globals';
 import { makeFakeRedis } from './helpers/fake-redis.js';
 import { realRedisUrl, redisSuite } from './helpers/redis-gate.js';
-import { AI_DRAFT_FEATURES, AI_DRAFT_ID_PATTERN, AI_DRAFT_ID_TTL_MS, AI_DRAFT_OUTCOMES } from '../src/constants/ai-draft.js';
 import {
   _setAiDraftStoreForTests,
   createEnvAiDraftStore,
@@ -21,6 +20,7 @@ import {
   type AiDraftStore,
   type AiDraftStoreConfig,
 } from '../src/services/ai-draft-store.js';
+import { AI_DRAFT_FEATURES, AI_DRAFT_ID_PATTERN, AI_DRAFT_ID_TTL_MS, AI_DRAFT_OUTCOMES } from '../src/types/ai-catalog.js';
 
 const stores: AiDraftStore[] = [];
 afterEach(() => { while (stores.length) stores.pop()!.stop(); });

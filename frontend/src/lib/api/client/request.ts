@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { ASK_AGENT_PROPOSER } from '@pipeline-builder/api-core/ask-proposals';
-import { API_REQUEST_TIMEOUT_MS } from '../../constants';
+import { config } from '../../config';
 import { ApiError, MfaRequiredError, QuotaExceededError, StepUpRequiredError } from '../errors';
 import { API_URL, isAccessTokenRefusal, isMfaErrorCode, isStepUpErrorCode, parseRetryAfterSeconds, type ProposedByOptions } from '../util';
 import { ImpersonatingClient } from './impersonation';
@@ -136,7 +136,7 @@ export class RequestClient extends ImpersonatingClient {
     // `AbortSignal.any` because that is missing from the jsdom build the suites
     // run under.
     const controller = new AbortController();
-    const timeoutMs = options.timeoutMs === undefined ? API_REQUEST_TIMEOUT_MS : options.timeoutMs;
+    const timeoutMs = options.timeoutMs === undefined ? config.apiRequestTimeoutMs : options.timeoutMs;
     const timeoutId = timeoutMs === null
       ? undefined
       : setTimeout(() => controller.abort(`Request timeout after ${timeoutMs}ms`), timeoutMs);

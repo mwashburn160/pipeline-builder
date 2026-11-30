@@ -27,11 +27,13 @@
  * string, all decoding to the same id). At coupon volumes the 96-bit random-IV
  * birthday bound is never approached, so a single active key is safe.
  *
- * This module has NO api-core / model dependency on purpose — it is a pure
- * codec, unit-testable without mocks.
+ * This module has NO model or service dependency on purpose — it is a pure
+ * codec, unit-testable without mocks. Its one environment read, the default key
+ * ring, goes through `config/tunables.ts` (which has no required variables).
  */
 
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { tunables } from '../config/tunables.js';
 
 // ─── Domain vocabulary ──────────────────────────────────────────────
 
@@ -156,11 +158,12 @@ interface KeyRing {
  * exactly 32 bytes — a misconfigured signing key must fail fast at boot, never
  * silently mint undecodable tokens.
  */
-export function loadKeyRing(raw: string | undefined = process.env.BILLING_DISCOUNT_KEYS): KeyRing {
+export function loadKeyRing(raw: string | undefined = tunables.discountKeys): KeyRing {
   if (!raw || raw.trim().length === 0) {
     throw new Error('BILLING_DISCOUNT_KEYS is not configured');
   }
   const keys = new Map<string, Buffer>();
+  const seen = new Set<number>();
   let activeNum = -1;
   let active: KeyRing['active'] | undefined;
   for (const entry of raw.split(',')) {
@@ -175,8 +178,13 @@ export function loadKeyRing(raw: string | undefined = process.env.BILLING_DISCOU
     if (key.length !== KEY_BYTES) {
       throw new Error(`BILLING_DISCOUNT_KEYS key "${version}" must decode to ${KEY_BYTES} bytes`);
     }
-    keys.set(version, key);
+    // One key per version NUMBER: a repeated `v1` (or `v1` beside `v01`) would
+    // silently replace a key tokens were minted under, or leave the active key
+    // to the order the entries happen to be listed in.
     const num = Number(m[1]);
+    if (seen.has(num)) throw new Error(`BILLING_DISCOUNT_KEYS lists key version ${num} more than once`);
+    seen.add(num);
+    keys.set(version, key);
     if (num > activeNum) { activeNum = num; active = { version, key }; }
   }
   if (!active) throw new Error('BILLING_DISCOUNT_KEYS contained no usable keys');

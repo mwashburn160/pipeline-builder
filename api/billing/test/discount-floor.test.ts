@@ -87,7 +87,7 @@ describe('aggregate discount floor', () => {
     // without MONGODB_URI (it validates at module load), and booting Mongo to
     // read one integer default would make this suite slow and flaky for nothing.
     const src = readFileSync(new URL('../src/config.ts', import.meta.url), 'utf-8');
-    const found = /floorPercent: intSetting\('BILLING_DISCOUNT_FLOOR_PERCENT', (\d+)/.exec(src);
+    const found = /floorPercent: envInt\('BILLING_DISCOUNT_FLOOR_PERCENT', (\d+)/.exec(src);
     // Pinned so the comments quoting "60% off is exactly reachable" stay true.
     expect(found?.[1]).toBe(String(FLOOR));
   });

@@ -61,6 +61,12 @@ describe('otel-bootstrap', () => {
     expect(register).not.toHaveBeenCalled();
   });
 
+  it.each(['1', 'on', 'YES'])('reads OTEL_TRACING_ENABLED=%s as on, the same boolean vocabulary as the config object', async (value) => {
+    process.env.OTEL_TRACING_ENABLED = value;
+    await import('../src/otel-bootstrap.js');
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the SDK with the service identity, endpoint and fs spans off; shuts down on a signal', async () => {
     process.env.OTEL_TRACING_ENABLED = 'true';
     process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://jaeger:4318/v1/traces';

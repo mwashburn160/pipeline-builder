@@ -12,9 +12,6 @@ import { AskDraftOutcomeSchema } from '../request-schema.js';
 
 const logger = createLogger('ask-draft-outcome');
 
-/** Timeout for the one quota write (the user's flow never waits on it for long). */
-const FORWARD_TIMEOUT_MS = 3000;
-
 /**
  * Count one draft outcome in the quota service (`POST /quotas/:orgId/increment`
  * with `draftOutcome` — the same internal route the AI usage reports ride, so no
@@ -25,7 +22,7 @@ const FORWARD_TIMEOUT_MS = 3000;
  */
 async function forwardDraftOutcome(orgId: string, feature: string, outcome: string): Promise<boolean> {
   const { quotaHost, quotaPort } = Config.get('server').services;
-  const http = new InternalHttpClient({ host: quotaHost, port: quotaPort, timeout: FORWARD_TIMEOUT_MS });
+  const http = new InternalHttpClient({ host: quotaHost, port: quotaPort, timeout: config.http.draftOutcomeTimeoutMs });
   try {
     const res = await http.post(
       `/quotas/${encodeURIComponent(orgId)}/increment`,

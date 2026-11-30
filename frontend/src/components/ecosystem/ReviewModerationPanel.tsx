@@ -14,7 +14,8 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { SegmentedFilter } from '@/components/ui/SegmentedFilter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
-import { ReplyBlock, SanitizedBody, VerifiedUseBadge } from '@/components/reviews/ReviewItem';
+import { ReplyBlock, VerifiedUseBadge } from '@/components/reviews/ReviewItem';
+import { SanitizedHtml } from '@/components/ui/SanitizedHtml';
 import { Stars } from '@/components/reviews/StarRating';
 import { useFetch } from '@/hooks/useFetch';
 import api from '@/lib/api';
@@ -201,7 +202,7 @@ export function ReviewModerationPanel({ can }: Props) {
                   <span>· {r.helpfulCount} helpful</span>
                 </p>
                 {r.title && <p className="text-sm font-semibold text-fg">{r.title}</p>}
-                {r.bodyHtml && <SanitizedBody html={r.bodyHtml} />}
+                {r.bodyHtml && <SanitizedHtml html={r.bodyHtml} className="text-sm" />}
                 {r.moderationReason && <p className="text-xs text-fg-muted">Moderation reason: {r.moderationReason}</p>}
                 {r.reports.length > 0 && (
                   <div className="space-y-1">

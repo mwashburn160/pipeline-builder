@@ -43,6 +43,9 @@ jest.unstable_mockModule('../src/models/quota-notice.js', () => ({
   },
 }));
 
+const forgetNoticeSettings = jest.fn<AnyFn>();
+jest.unstable_mockModule('../src/services/threshold-notifier.js', () => ({ forgetNoticeSettings }));
+
 const resolveRootOrgId = jest.fn<(id: string) => Promise<string>>();
 jest.unstable_mockModule('../src/helpers/org-hierarchy.js', () => ({ resolveRootOrgId }));
 
@@ -321,6 +324,8 @@ describe('notice settings', () => {
     expect(update.$set).not.toHaveProperty('enabled');
     expect(assertSafeUrl).not.toHaveBeenCalled();
     expect(recordAudit).toHaveBeenCalledWith(expect.objectContaining({ details: { webhookConfigured: false } }));
+    // This pod's notifier forgets the memoized settings, so the change applies at once.
+    expect(forgetNoticeSettings).toHaveBeenCalledWith('root');
     // The write answers the SAME shape as the read — it had dropped the
     // instance switch and re-spelled the thresholds.
     expect(res.json.mock.calls[0][0].data.settings).toMatchObject({

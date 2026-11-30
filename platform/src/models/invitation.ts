@@ -1,9 +1,9 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { ORG_ROLES, type OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import { Schema, model, Types, type HydratedDocument, type Model } from 'mongoose';
 import { config } from '../config/index.js';
-import { ORG_ROLES, type OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import { INVITATION_STATUSES, INVITATION_TYPES, type InvitationStatus, type InvitationType } from '../constants/vocabulary.js';
 import { type OAuthProviderName, OAUTH_PROVIDER_NAMES } from '../types/oauth-provider.js';
 

@@ -29,9 +29,10 @@ import { compareSemverLenient, isManagedToolchainPlugin, parseSemver, TERMINAL_R
 import { executeRows, schema, versionReferencedPredicate, type Plugin } from '@pipeline-builder/pipeline-data';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { DAY_MS, TIDY_WARN_DAYS } from './config.js';
+import { TIDY_WARN_DAYS } from './config.js';
 import { staleAt, type TidyClock, type TidySkipReason } from './decide.js';
 import type { TidySettings } from './settings.js';
+import { DAY_MS } from '../../helpers/time.js';
 import { elevated } from '../ecosystem/store.js';
 import { pluginService } from '../plugin-service.js';
 

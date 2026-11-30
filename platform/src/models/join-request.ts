@@ -9,8 +9,8 @@ import { Schema, model, Types, type HydratedDocument } from 'mongoose';
  * approves (→ creates the membership) or denies. Unique per (organizationId, userId) so a
  * user can't stack duplicate pending requests against the same org.
  */
-export type JoinRequestStatus = 'pending' | 'approved' | 'denied';
-const JOIN_REQUEST_STATUSES: readonly JoinRequestStatus[] = ['pending', 'approved', 'denied'];
+const JOIN_REQUEST_STATUSES = ['pending', 'approved', 'denied'] as const;
+export type JoinRequestStatus = (typeof JOIN_REQUEST_STATUSES)[number];
 
 export interface JoinRequestData {
   organizationId: Types.ObjectId;

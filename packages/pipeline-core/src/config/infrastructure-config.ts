@@ -1,9 +1,10 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { envBool, envInt, envStr } from '@pipeline-builder/api-core';
 import path from 'path';
-import type { AWSConfig, BuildConfig, ComplianceConfig, DatabaseConfig, ObservabilityConfig, PluginBuildConfig, RegistryConfig } from './config-types.js';
+import { envBool, envInt, envIntStrict, envList, envStr, normalizeComputeType } from '@pipeline-builder/api-core';
+import type { AWSConfig, BuildConfig, DatabaseConfig, ObservabilityConfig, PluginBuildConfig, RegistryConfig } from './config-types.js';
+import type { NetworkConfig } from '../core/network-types.js';
 
 /**
  * Load Docker registry configuration from environment variables.
@@ -19,26 +20,81 @@ import type { AWSConfig, BuildConfig, ComplianceConfig, DatabaseConfig, Observab
  * - `DOCKER_NETWORK` — Docker network for build/push (default: `''`)
  * - `IMAGE_REGISTRY_HTTP` — Use plain HTTP instead of HTTPS (default: `true`,
  *   the in-cluster registry has no TLS).
+ * - `ALLOW_INCLUSTER_PULL_HOST` — Let a synthesized CodeBuild image URI name an
+ *   in-cluster/local registry host (default: `false`; for CodeBuild in a VPC
+ *   whose private DNS resolves it).
+ *
+ * Both ports are validated: a value that is not a TCP port (1-65535) throws
+ * instead of silently becoming the default — a typo'd pull port would bake an
+ * image URI CodeBuild cannot pull from into every synthesized pipeline.
  *
  * @returns Registry configuration
  */
 export function loadRegistryConfig(): RegistryConfig {
   const host = envStr('IMAGE_REGISTRY_HOST', 'registry');
-  const port = envInt('IMAGE_REGISTRY_PORT', 5_000);
+  const port = envPort('IMAGE_REGISTRY_PORT', 5_000);
   // When no explicit pull host is set, derive it from PLATFORM_BASE_URL — the
   // public platform endpoint an out-of-cluster client (AWS CodeBuild) can
   // resolve, unlike the in-cluster `registry` ClusterIP. Only falls back to the
   // in-cluster host when PLATFORM_BASE_URL is unset/unparseable (e.g. local).
-  const platform = parsePlatformBaseUrl(process.env.PLATFORM_BASE_URL);
+  const platform = parsePlatformBaseUrl(envStr('PLATFORM_BASE_URL', ''));
   return {
     host,
     port,
-    pullHost: process.env.IMAGE_REGISTRY_PULL_HOST || platform?.host || host,
-    pullPort: process.env.IMAGE_REGISTRY_PULL_PORT
-      ? envInt('IMAGE_REGISTRY_PULL_PORT', port)
-      : (platform?.port ?? port),
+    pullHost: envStr('IMAGE_REGISTRY_PULL_HOST', platform?.host || host),
+    pullPort: envPort('IMAGE_REGISTRY_PULL_PORT', platform?.port ?? port),
     network: envStr('DOCKER_NETWORK', ''),
     http: envBool('IMAGE_REGISTRY_HTTP', true),
+    allowInClusterPullHost: envBool('ALLOW_INCLUSTER_PULL_HOST', false),
+  };
+}
+
+/**
+ * A TCP port env var (1-65535), through api-core's strict reader: unset / blank
+ * → `def`; anything else throws naming the variable — see {@link loadRegistryConfig}.
+ */
+function envPort(name: string, def: number): number {
+  return envIntStrict(name, def, { min: 1, max: 65_535 });
+}
+
+/**
+ * The deployment-wide VPC every synthesized pipeline's CodeBuild joins (the EC2
+ * "internal" / inside-AWS-only mode), or undefined when it is not configured —
+ * public/default deployments run CodeBuild in the AWS-managed network.
+ *
+ * Environment variables (set on the pipeline service in internal mode):
+ * - `PIPELINE_VPC_ID` — VPC the CodeBuild projects join
+ * - `PIPELINE_SUBNET_IDS` — comma-separated private subnet IDs
+ * - `PIPELINE_SECURITY_GROUP_IDS` — comma-separated security group IDs (optional)
+ *
+ * The VPC and the subnets are required TOGETHER: one without the other throws.
+ * Ignoring a half-set pair (as this once did) silently synthesized pipelines
+ * whose CodeBuild ran OUTSIDE the VPC and could not reach the private gateway.
+ * Security groups without a VPC throw for the same reason.
+ */
+export function loadPipelineNetworkConfig(): NetworkConfig | undefined {
+  const vpcId = envStr('PIPELINE_VPC_ID', '').trim();
+  const subnetIds = envList('PIPELINE_SUBNET_IDS');
+  const securityGroupIds = envList('PIPELINE_SECURITY_GROUP_IDS');
+  if (!vpcId && subnetIds.length === 0) {
+    if (securityGroupIds.length > 0) {
+      throw new Error('PIPELINE_SECURITY_GROUP_IDS is set but PIPELINE_VPC_ID and PIPELINE_SUBNET_IDS are not — set all of the VPC network or none of it');
+    }
+    return undefined;
+  }
+  if (!vpcId || subnetIds.length === 0) {
+    throw new Error(
+      `PIPELINE_VPC_ID and PIPELINE_SUBNET_IDS are required together (${vpcId ? 'PIPELINE_SUBNET_IDS' : 'PIPELINE_VPC_ID'} is missing) — `
+      + 'with only one set, CodeBuild would run outside the VPC',
+    );
+  }
+  return {
+    type: 'subnetIds',
+    options: {
+      vpcId,
+      subnetIds,
+      ...(securityGroupIds.length > 0 && { securityGroupIds }),
+    },
   };
 }
 
@@ -115,16 +171,6 @@ export function loadObservabilityConfig(): ObservabilityConfig {
   };
 }
 
-export function loadComplianceConfig(): ComplianceConfig {
-  return {
-    scanSchedulerIntervalMs: envInt('SCAN_SCHEDULER_INTERVAL_MS', 60_000),
-    // Crash-recovery window, not a run-duration cover: the lock heartbeats.
-    scanLockTtlMs: envInt('SCAN_LOCK_TTL_MS', 120_000),
-    digestSchedulerIntervalMs: envInt('DIGEST_SCHEDULER_INTERVAL_MS', 3_600_000),
-    digestLockTtlMs: envInt('DIGEST_LOCK_TTL_MS', 120_000),
-  };
-}
-
 /**
  * Load plugin build configuration. Builds run against a rootless `moby/buildkit`
  * sidecar — see `BUILDKIT_HOST`.
@@ -140,7 +186,7 @@ export function loadComplianceConfig(): ComplianceConfig {
  */
 export function loadDockerConfig(): BuildConfig {
   return {
-    tempRoot: process.env.DOCKER_BUILD_TEMP_ROOT || path.join(process.cwd(), 'tmp'),
+    tempRoot: envStr('DOCKER_BUILD_TEMP_ROOT', path.join(process.cwd(), 'tmp')),
     timeoutMs: envInt('DOCKER_BUILD_TIMEOUT_MS', 900_000),
     pushTimeoutMs: envInt('DOCKER_PUSH_TIMEOUT_MS', 300_000),
     buildkitAddr: envStr('BUILDKIT_HOST', 'unix:///run/buildkit/buildkitd.sock'),
@@ -153,18 +199,29 @@ export function loadDockerConfig(): BuildConfig {
  *
  * Environment variables:
  * - `LOG_GROUP_NAME` — CloudWatch log group (default: `'/pipeline-builder/logs'`)
- * - `CODEBUILD_COMPUTE_TYPE` — CodeBuild compute type (default: `'SMALL'`)
+ * - `CODEBUILD_COMPUTE_TYPE` — CodeBuild compute type (default: `'SMALL'`):
+ *   `SMALL`/`MEDIUM`/`LARGE`/`X2_LARGE` or AWS's `BUILD_GENERAL1_*` spelling,
+ *   stored as ours. Anything else throws (it used to warn and build on SMALL).
+ * - `PIPELINE_VPC_ID` / `PIPELINE_SUBNET_IDS` / `PIPELINE_SECURITY_GROUP_IDS` —
+ *   see {@link loadPipelineNetworkConfig}.
  *
  * @returns AWS infrastructure configuration
  */
 export function loadAWSConfig(): AWSConfig {
+  const rawComputeType = envStr('CODEBUILD_COMPUTE_TYPE', 'SMALL').trim();
+  const computeType = normalizeComputeType(rawComputeType);
+  if (!computeType) {
+    throw new Error(`CODEBUILD_COMPUTE_TYPE must be SMALL, MEDIUM, LARGE or X2_LARGE (got "${rawComputeType}")`);
+  }
   return {
     logging: {
       groupName: envStr('LOG_GROUP_NAME', '/pipeline-builder/logs'),
     },
 
     codeBuild: {
-      computeType: (envStr('CODEBUILD_COMPUTE_TYPE', 'SMALL')).toUpperCase(),
+      computeType,
     },
+
+    network: loadPipelineNetworkConfig(),
   };
 }

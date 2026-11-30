@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { errorMessage } from '@pipeline-builder/api-core';
 import { formatSynthFailure, synthFailure } from '@pipeline-builder/pipeline-core';
 import { Command } from 'commander';
-import { assertShellSafe, shellQuote } from '../config/cli.constants.js';
+import { assertShellSafe, cliEnv, shellQuote } from '../config/cli.constants.js';
 import type { ApiClient } from '../utils/api-client.js';
 import { auditLog } from '../utils/audit-log.js';
 import { executeCdkShellCommand, resolveBoilerplatePath } from '../utils/cdk-utils.js';
@@ -121,7 +121,7 @@ export function synth(program: Command): void {
       const executionId = printCommandHeader('CDK Synthesis', undefined, { quiet: options.json });
 
       try {
-        const pipelineId = options.id || process.env.PIPELINE_ID;
+        const pipelineId = options.id || cliEnv('PIPELINE_ID');
         // Every platform call below carries it, so the usage ledger can say which
         // pipeline's synth spent the calls.
         setPipelineId(pipelineId);

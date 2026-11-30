@@ -96,6 +96,7 @@ const REGISTERED: ReadonlyArray<readonly [string, string, string]> = [
   // A version in the fleet / moderation vulnerability attention lists (api/plugin, not importable).
   ['PostureVersion', 'frontend/src/lib/api/plugin-vulnerability-types.ts', 'api/plugin/src/services/plugin-vuln-posture.ts'],
   ['PromotionResult', 'frontend/src/lib/api/pipeline-security-types.ts', 'api/plugin/src/services/kept-setup-images.ts'],
+  // Both sides alias api-core's AuditActivityRange; registered so the two names stay one vocabulary.
   ['RangeKey', 'frontend/src/types/observability.ts', 'api/ops-center/src/observability/catalog.ts'],
   ['ReportSnapshot', 'frontend/src/lib/api/domains/stakeholder-reports.ts', 'packages/pipeline-data/src/api/reporting/stakeholder/compose.ts'],
   ['Scope', 'frontend/src/lib/templates.ts', 'packages/pipeline-core/src/template/evaluator.ts'],

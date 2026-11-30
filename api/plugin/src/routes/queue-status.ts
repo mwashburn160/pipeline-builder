@@ -6,7 +6,7 @@ import {
   ErrorCode, audited, getParam, isSystemAdmin, isSystemOrgRequest, parsePage, parseQueryInt, refuseWeakSession, requireStepUp, requireSystemOrgPermission, sendError, sendPaginatedNested, sendSuccess, actorId, tagRouteGate, userHasPermission,
   recordAudit, recordAuthzDenial, SYSTEM_ORG_ID, VALID_TIERS,
 } from '@pipeline-builder/api-core';
-import type { PlanTier, QuotaService } from '@pipeline-builder/api-core';
+import type { BuildTriageCategory, PlanTier, QuotaService } from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
 import type { Job } from 'bullmq';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
@@ -99,7 +99,7 @@ interface TriageSample {
   source: 'queue' | 'dlq';
 }
 interface TriageGroup {
-  category: string;
+  category: BuildTriageCategory;
   count: number;
   pluginNames: string[];
   samples: TriageSample[];
@@ -298,17 +298,20 @@ export function createQueueStatusRoutes(quotaService: QuotaService): Router {
       orgSlotSnapshot().catch(() => []),
     ]);
 
-    const sum = (key: 'waiting' | 'active' | 'completed' | 'failed' | 'delayed') =>
+    const sum = (key: 'waiting' | 'prioritized' | 'active' | 'completed' | 'failed' | 'delayed') =>
       tierCounts.reduce((acc, { counts }) => acc + (counts[key] ?? 0), 0);
 
     return sendSuccess(res, 200, {
       waiting: sum('waiting'),
+      // Jobs added with a priority (every remediation) wait here, not in `waiting`.
+      prioritized: sum('prioritized'),
       active: sum('active'),
       completed: sum('completed'),
       failed: sum('failed'),
       delayed: sum('delayed'),
       tiers: Object.fromEntries(tierCounts.map(({ tier, counts }) => [tier, {
         waiting: counts.waiting ?? 0,
+        prioritized: counts.prioritized ?? 0,
         active: counts.active ?? 0,
         completed: counts.completed ?? 0,
         failed: counts.failed ?? 0,
@@ -697,7 +700,8 @@ export function createQueueStatusRoutes(quotaService: QuotaService): Router {
   router.get('/triage', requireQueueAccess, withRoute(async ({ req, res, orgId }) => {
     const everyOrg = seesEveryOrg(req);
 
-    const sampleLimit = Math.min(parseQueryInt(req.query.samples, 5), 20);
+    // Clamped both ways: the value is part of the memo key below.
+    const sampleLimit = Math.max(0, Math.min(parseQueryInt(req.query.samples, 5), 20));
 
     // Short-TTL memo (see TRIAGE_CACHE_TTL_MS): collapse a dashboard's repeated
     // polls into one scan. Scope the key by visibility so a
@@ -725,14 +729,14 @@ export function createQueueStatusRoutes(quotaService: QuotaService): Router {
     ]);
 
     interface Bucket {
-      category: string;
+      category: BuildTriageCategory;
       count: number;
       pluginNames: Set<string>;
       samples: TriageSample[];
     }
 
-    const buckets = new Map<string, Bucket>();
-    const bucketFor = (key: string): Bucket => {
+    const buckets = new Map<BuildTriageCategory, Bucket>();
+    const bucketFor = (key: BuildTriageCategory): Bucket => {
       const existing = buckets.get(key);
       if (existing) return existing;
       const fresh: Bucket = { category: key, count: 0, pluginNames: new Set(), samples: [] };
@@ -740,7 +744,7 @@ export function createQueueStatusRoutes(quotaService: QuotaService): Router {
       return fresh;
     };
 
-    const classify = (err: string | null): string => {
+    const classify = (err: string | null): BuildTriageCategory => {
       if (!err) return 'unknown';
       const lower = err.toLowerCase();
       if (lower.includes('docker') || lower.includes('dockerfile')) return 'docker-build';
@@ -755,8 +759,9 @@ export function createQueueStatusRoutes(quotaService: QuotaService): Router {
 
     const ingest = (job: Job<PluginBuildJobData>, source: 'queue' | 'dlq') => {
       const err = job.data?.lastError ?? job.failedReason ?? null;
-      const category = job.data?.failureCategory ?? classify(err);
-      const bucket = bucketFor(category);
+      // Always from the error text: `job.data.failureCategory` is the retry
+      // class (retryable / permanent), not a triage bucket.
+      const bucket = bucketFor(classify(err));
       bucket.count++;
       const pluginName = job.data?.pluginRecord?.name ?? null;
       if (pluginName) bucket.pluginNames.add(pluginName);

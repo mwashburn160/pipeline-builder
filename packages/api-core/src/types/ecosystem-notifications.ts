@@ -209,7 +209,8 @@ export interface EcosystemNotifyRequest {
 /** Hard caps, matching the message service's own limits. */
 export const ECOSYSTEM_NOTIFY_SUBJECT_MAX = 500;
 export const ECOSYSTEM_NOTIFY_TEXT_MAX = 10000;
-const MAX_RECIPIENT_RULES = 50;
+/** Most recipient rules one relay request may carry; a fan-out sends in chunks of this size. */
+export const MAX_RECIPIENT_RULES = 50;
 
 /** At most this many users in one `org_members` rule. */
 export const ECOSYSTEM_ORG_MEMBERS_MAX = 100;

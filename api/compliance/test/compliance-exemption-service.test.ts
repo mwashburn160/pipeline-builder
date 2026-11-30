@@ -53,7 +53,7 @@ jest.unstable_mockModule('@pipeline-builder/pipeline-data', () => stubModule('@p
   buildComplianceExemptionConditions: (f: unknown, o: string) => buildComplianceExemptionConditions(f, o),
 }));
 
-const { complianceExemptionService, CE_NOT_FOUND, CE_SELF_APPROVE, CE_ALREADY_EXISTS, CE_NOT_EXTENDABLE, CE_EXPIRY_NOT_LATER, EXEMPTION_LOOKUP_CHUNK } =
+const { complianceExemptionService, EXEMPTION_LOOKUP_CHUNK } =
   await import('../src/services/compliance-exemption-service.js');
 
 describe('ComplianceExemptionService', () => {
@@ -125,7 +125,7 @@ describe('ComplianceExemptionService', () => {
       selectResults = [[{ createdBy: 'u1' }]];
       await expect(
         complianceExemptionService.review('ex-1', 'org-1', 'u1', 'approved'),
-      ).rejects.toThrow(CE_SELF_APPROVE);
+      ).rejects.toThrow('CE_SELF_APPROVE');
       // Guard fires BEFORE any write.
       expect(tx.update).not.toHaveBeenCalled();
     });
@@ -141,7 +141,7 @@ describe('ComplianceExemptionService', () => {
       selectResults = [[]];
       await expect(
         complianceExemptionService.review('ex-1', 'other-org', 'approver', 'approved'),
-      ).rejects.toThrow(CE_NOT_FOUND);
+      ).rejects.toThrow('CE_NOT_FOUND');
     });
 
     it('throws CE_NOT_FOUND when the update matches nothing (lost race)', async () => {
@@ -149,7 +149,7 @@ describe('ComplianceExemptionService', () => {
       returningResults = [[]];
       await expect(
         complianceExemptionService.review('ex-1', 'org-1', 'approver', 'approved'),
-      ).rejects.toThrow(CE_NOT_FOUND);
+      ).rejects.toThrow('CE_NOT_FOUND');
     });
   });
 
@@ -174,14 +174,14 @@ describe('ComplianceExemptionService', () => {
 
     it('refuses the requester extending their own exemption (two-person rule), before any write', async () => {
       selectResults = [[{ createdBy: 'u1', status: 'approved', expiresAt: current() }]];
-      await expect(complianceExemptionService.extendExpiry('ex-1', 'org-1', 'u1', later())).rejects.toThrow(CE_SELF_APPROVE);
+      await expect(complianceExemptionService.extendExpiry('ex-1', 'org-1', 'u1', later())).rejects.toThrow('CE_SELF_APPROVE');
       expect(tx.update).not.toHaveBeenCalled();
     });
 
     it('refuses an expiry in the past without touching the database', async () => {
       await expect(
         complianceExemptionService.extendExpiry('ex-1', 'org-1', 'approver', new Date(Date.now() - day)),
-      ).rejects.toThrow(CE_EXPIRY_NOT_LATER);
+      ).rejects.toThrow('CE_EXPIRY_NOT_LATER');
       expect(tx.select).not.toHaveBeenCalled();
     });
 
@@ -190,7 +190,7 @@ describe('ComplianceExemptionService', () => {
       selectResults = [[{ createdBy: 'requester', status: 'approved', expiresAt: cur }]];
       await expect(
         complianceExemptionService.extendExpiry('ex-1', 'org-1', 'approver', new Date(cur.getTime() - day)),
-      ).rejects.toThrow(CE_EXPIRY_NOT_LATER);
+      ).rejects.toThrow('CE_EXPIRY_NOT_LATER');
       expect(tx.update).not.toHaveBeenCalled();
     });
 
@@ -200,19 +200,19 @@ describe('ComplianceExemptionService', () => {
       ['open-ended', { status: 'approved', expiresAt: null }],
     ])('refuses a %s exemption (CE_NOT_EXTENDABLE)', async (_label, row) => {
       selectResults = [[{ createdBy: 'requester', ...row }]];
-      await expect(complianceExemptionService.extendExpiry('ex-1', 'org-1', 'approver', later())).rejects.toThrow(CE_NOT_EXTENDABLE);
+      await expect(complianceExemptionService.extendExpiry('ex-1', 'org-1', 'approver', later())).rejects.toThrow('CE_NOT_EXTENDABLE');
       expect(tx.update).not.toHaveBeenCalled();
     });
 
     it('throws CE_NOT_FOUND for an id outside the org', async () => {
       selectResults = [[]];
-      await expect(complianceExemptionService.extendExpiry('ex-1', 'org-1', 'approver', later())).rejects.toThrow(CE_NOT_FOUND);
+      await expect(complianceExemptionService.extendExpiry('ex-1', 'org-1', 'approver', later())).rejects.toThrow('CE_NOT_FOUND');
     });
 
     it('a concurrent change (guarded update matches nothing) is CE_NOT_EXTENDABLE, not a silent success', async () => {
       selectResults = [[{ createdBy: 'requester', status: 'approved', expiresAt: current() }]];
       returningResults = [[]];
-      await expect(complianceExemptionService.extendExpiry('ex-1', 'org-1', 'approver', later())).rejects.toThrow(CE_NOT_EXTENDABLE);
+      await expect(complianceExemptionService.extendExpiry('ex-1', 'org-1', 'approver', later())).rejects.toThrow('CE_NOT_EXTENDABLE');
     });
   });
 
@@ -267,7 +267,7 @@ describe('ComplianceExemptionService', () => {
       returningResults = [[]]; // the conflict's WHERE skipped the live duplicate
       await expect(
         complianceExemptionService.create(input, 'org-1', 'u-1'),
-      ).rejects.toThrow(CE_ALREADY_EXISTS);
+      ).rejects.toThrow('CE_ALREADY_EXISTS');
     });
   });
 

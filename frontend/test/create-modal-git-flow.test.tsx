@@ -239,6 +239,19 @@ describe('Edit JSON and Refine', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(at(onSubmit.mock.calls, 0)[0]).toMatchObject({ stages: [], synth: { source: { options: { connectionArn: ARN } } } });
   });
+
+  it('a refined draft is tracked under its own draft id (reported when a later refinement replaces it)', async () => {
+    await generate();
+    const refineTo = async (draftId: string, instruction: string) => {
+      apiFn('streamPipelineFromPrompt').mockImplementation(() => stream([{ type: 'done', data: { props: { ...GENERATED, stages: [] }, draftId } }]));
+      fireEvent.change(await screen.findByLabelText('Refine'), { target: { value: instruction } });
+      fireEvent.click(screen.getByRole('button', { name: 'Refine' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create only' })).toBeEnabled());
+    };
+    await refineTo('draft-refined', 'drop the test stage');
+    await refineTo('draft-refined-2', 'add a lint stage');
+    await waitFor(() => expect(apiFn('recordAiDraftOutcome')).toHaveBeenCalledWith('pipeline-generate', 'discarded', 'draft-refined'));
+  });
 });
 
 describe('after the create', () => {

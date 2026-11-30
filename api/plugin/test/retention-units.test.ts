@@ -29,9 +29,14 @@ describe('retentionConfig', () => {
     expect(retentionConfig()).toEqual({ enabled: true, keep: 1, noticeDays: 0, batch: 7, maxFraction: 1 });
   });
 
-  it.each(['0', '1.5', '-0.2', 'half'])('falls back to 0.5 for a max fraction outside (0, 1]: %s', (raw) => {
+  it.each(['0', '1.5', '-0.2', 'half'])('refuses a max fraction outside (0, 1], naming the variable: %s', (raw) => {
     process.env.PLUGIN_RETENTION_MAX_FRACTION = raw;
-    expect(retentionConfig().maxFraction).toBe(0.5);
+    expect(() => retentionConfig()).toThrow(/PLUGIN_RETENTION_MAX_FRACTION/);
+  });
+
+  it('a fractional share in range is read as is', () => {
+    process.env.PLUGIN_RETENTION_MAX_FRACTION = '0.25';
+    expect(retentionConfig().maxFraction).toBe(0.25);
   });
 });
 

@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { config } from '@/lib/config';
 import { useState, useId } from 'react';
 import { AlertTriangle, BellOff, CheckCircle2, RefreshCw, Volume2 } from 'lucide-react';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
@@ -25,27 +26,19 @@ import { formatRelativeTime } from '@/lib/relative-time';
 import { formatError } from '@/lib/constants';
 import { useMutation } from '@/hooks/useMutation';
 
-interface SeverityStyle { bg: string; text: string; chip: string }
+interface SeverityMeta { rank: number; bg: string; text: string; chip: string }
 
-const INFO_STYLE: SeverityStyle = {
-  bg: 'border-info-border bg-info-bg',
-  text: 'text-info-strong',
-  chip: 'bg-blue-500 text-white',
-};
+type AlertSeverity = 'critical' | 'warning' | 'info';
 
-const SEVERITY_STYLES: Record<string, SeverityStyle> = {
-  critical: {
-    bg: 'border-danger-border bg-danger-bg',
-    text: 'text-danger-strong',
-    chip: 'bg-red-600 text-white',
-  },
-  warning: {
-    bg: 'border-warning-border bg-warning-bg',
-    text: 'text-warning-strong',
-    chip: 'bg-yellow-500 text-white',
-  },
-  info: INFO_STYLE,
-};
+/** Each alert severity's sort rank (loudest first) and look. Anything else reads as info. */
+const SEVERITY_META = {
+  critical: { rank: 0, bg: 'border-danger-border bg-danger-bg', text: 'text-danger-strong', chip: 'bg-red-600 text-white' },
+  warning: { rank: 1, bg: 'border-warning-border bg-warning-bg', text: 'text-warning-strong', chip: 'bg-yellow-500 text-white' },
+  info: { rank: 2, bg: 'border-info-border bg-info-bg', text: 'text-info-strong', chip: 'bg-blue-500 text-white' },
+} as const satisfies Record<AlertSeverity, SeverityMeta>;
+
+/** A severity label outside the catalog ranks after every known one. */
+const UNKNOWN_SEVERITY_RANK = 99;
 
 const DURATIONS = [
   { label: '1 hour', ms: 60 * 60 * 1000 },
@@ -58,8 +51,12 @@ function severityOf(a: Alert): string {
   return a.labels.severity || 'info';
 }
 
-function styleFor(a: Alert): SeverityStyle {
-  return SEVERITY_STYLES[severityOf(a)] || INFO_STYLE;
+function metaFor(severity: string): SeverityMeta | undefined {
+  return Object.hasOwn(SEVERITY_META, severity) ? SEVERITY_META[severity as AlertSeverity] : undefined;
+}
+
+function styleFor(a: Alert): SeverityMeta {
+  return metaFor(severityOf(a)) ?? SEVERITY_META.info;
 }
 
 export default function AlertsPage() {
@@ -108,12 +105,12 @@ export default function AlertsPage() {
   const silences: Silence[] = data?.silences ?? [];
   const degraded = data?.degraded ?? false;
 
-  // Poll once a minute while the tab is visible. Each tick is two reads
-  // (alerts + silences), and every request spends one `apiCalls`, so a 30 s
-  // cadence cost an open tab 240 calls an hour; firing alerts reach people
+  // Poll at the observability cadence while the tab is visible. Each tick is
+  // two reads (alerts + silences), and every request spends one `apiCalls`, so
+  // a 30 s cadence cost an open tab 240 calls an hour; firing alerts reach people
   // through their destinations (and paging), not through this page being
   // seconds-fresh. The first read is useFetch's own.
-  usePolling(refetch, 60_000, { enabled: ready, immediate: false });
+  usePolling(refetch, config.observabilityRefreshMs, { enabled: ready, immediate: false });
 
   if (accessDenied) return <AccessDenied denial={accessDenied} />;
   if (!isReady || !isAuthenticated) return <LoadingPage />;
@@ -122,9 +119,8 @@ export default function AlertsPage() {
 
   // Sort: critical > warning > info > other; within severity, newest first.
   const sortedAlerts = [...alerts].sort((a, b) => {
-    const order = { critical: 0, warning: 1, info: 2 } as Record<string, number>;
-    const da = order[severityOf(a)] ?? 99;
-    const db = order[severityOf(b)] ?? 99;
+    const da = metaFor(severityOf(a))?.rank ?? UNKNOWN_SEVERITY_RANK;
+    const db = metaFor(severityOf(b))?.rank ?? UNKNOWN_SEVERITY_RANK;
     if (da !== db) return da - db;
     return b.startsAt.localeCompare(a.startsAt);
   });

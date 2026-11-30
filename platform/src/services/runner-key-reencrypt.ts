@@ -27,9 +27,6 @@ import { config } from '../config/index.js';
 
 const REENCRYPT = PIPELINE_INTERNAL.reencryptRunnerSigningKeys;
 
-/** The job rewrites every non-retired key row, one transaction each. */
-const REENCRYPT_TIMEOUT_MS = 120_000;
-
 export interface RunnerKeyReencryptCounts {
   scanned: number;
   reencrypted: number;
@@ -58,7 +55,7 @@ export async function reencryptRunnerSigningKeys(
     const client = createSafeClient({
       host: config.pipeline.serviceHost,
       port: config.pipeline.servicePort,
-      timeout: REENCRYPT_TIMEOUT_MS,
+      timeout: config.pipeline.runnerKeyReencryptTimeoutMs,
     });
     const result = await callInternal(client, REENCRYPT, {
       body,

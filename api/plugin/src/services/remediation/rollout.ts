@@ -14,10 +14,12 @@ import {
   createLogger,
   getServiceAuthHeader,
   InternalHttpClient,
+  isPermanentRolloutStartStatus,
   isSystemOrgId,
   PIPELINE_INTERNAL,
   SYSTEM_ORG_ID,
   type ContractHttpClient,
+  type RolloutStartFailure,
 } from '@pipeline-builder/api-core';
 import { Config } from '@pipeline-builder/pipeline-core';
 import type { PluginRemediation } from '@pipeline-builder/pipeline-data';
@@ -50,16 +52,7 @@ export type RolloutStartResult =
   | { ok: true }
   | { ok: false; status: string; permanent: boolean };
 
-/** Whether a failed start's `status` is permanent (see {@link RolloutStartResult}). */
-export function isPermanentStartStatus(status: string): boolean {
-  if (/^\d{3}$/.test(status)) {
-    const code = Number(status);
-    return code >= 400 && code < 500 && code !== 408 && code !== 429;
-  }
-  return status === 'request_invalid' || status === 'not_startable';
-}
-
-const failed = (status: string): RolloutStartResult => ({ ok: false, status, permanent: isPermanentStartStatus(status) });
+const failed = (status: RolloutStartFailure | `${number}`): RolloutStartResult => ({ ok: false, status, permanent: isPermanentRolloutStartStatus(status) });
 
 /**
  * Start the tenant rollout of a published fix (or, with `toVersion` overriding
@@ -86,7 +79,7 @@ export async function startTenantRollout(row: PluginRemediation, override?: { to
     });
     if (res.ok) return { ok: true };
     logger.warn('Remediation rollout not started', { remediationId: row.id, reason: res.reason, ...(res.reason === 'status' ? { status: res.status } : {}) });
-    if (res.reason === 'status') return failed(String(res.status));
+    if (res.reason === 'status') return failed(`${res.status}`);
     return failed(res.reason === 'invalid-response' ? 'invalid_response' : 'unreachable');
   } catch (err) {
     logger.warn('Remediation rollout not started', { remediationId: row.id, error: (err as Error).name });

@@ -18,6 +18,7 @@ import { metricsMiddleware, metricsHandler, incCounter, setGauge } from './metri
 import { createSharedRateLimitStore } from './rate-limit-store.js';
 import { readinessGuard, withReadinessState } from './readiness.js';
 import { currentTraceId } from './tracing.js';
+import { apiServerConfig } from '../config.js';
 import { SSEManager, SSE_REQUEST_ID_RE } from '../http/sse-connection-manager.js';
 import { createEnvRedisSSERelay } from '../http/sse-relay.js';
 import { SSE_TICKET_REFUSALS } from '../http/sse-ticket-broker.js';
@@ -239,7 +240,7 @@ function mountInfraEndpoints(app: Express, options: CreateAppOptions, serviceNam
   // coordinated change rather than a silent monitoring outage — tenant ids stay
   // out of the output regardless, because the per-org label defaults OFF (see
   // HTTP_METRICS_ORG_SAMPLE_RATE in metrics.ts).
-  const metricsToken = process.env.METRICS_SCRAPE_TOKEN;
+  const metricsToken = apiServerConfig.metrics.scrapeToken;
   app.get('/metrics', (req: Request, res: Response, next: NextFunction) => {
     if (!metricsToken) {
       next();
@@ -314,7 +315,7 @@ function mountRateLimiter(app: Express, serviceName: string): void {
  * must stay under the Lambda's 30s, and the two have nothing else in common.
  * Answering does not cancel the handler, so its work may still complete.
  */
-export const REQUEST_TIMEOUT_MS = 25_000;
+export const REQUEST_TIMEOUT_MS = apiServerConfig.server.requestTimeoutMs;
 
 /** Request timeout, duration logging and HTTP metrics. */
 function applyRequestTelemetry(app: Express): void {
@@ -447,7 +448,7 @@ export function createApp(options: CreateAppOptions = {}): CreateAppResult {
     enableOpenApi = process.env.NODE_ENV !== 'production',
   } = options;
 
-  const serviceName = process.env.SERVICE_NAME || 'api';
+  const serviceName = apiServerConfig.server.serviceName;
 
   // A caller-supplied `sseManager` skips the default construction entirely.
   const sseManager = options.sseManager ?? createDefaultSseManager(serviceName, logStream);

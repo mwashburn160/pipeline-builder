@@ -24,14 +24,13 @@
 import { createLogger, errorMessage, type EcosystemRecipientSpec } from '@pipeline-builder/api-core';
 import { incCounter } from '@pipeline-builder/api-server';
 
+import { RELAY_RECIPIENT_CHUNK } from '../services/ecosystem/util.js';
 import { deprecateListedFromSource } from '../services/ecosystem/version-deprecation.js';
 import { enqueueEcosystemNotification } from '../services/ecosystem-notifications.js';
 import { pluginService } from '../services/plugin-service.js';
 
 const logger = createLogger('plugin-deprecation');
 
-/** Recipient rules per relay request (the relay caps a request at 50). */
-export const DEPRECATION_RECIPIENT_CHUNK = 50;
 
 /** The deprecated version, as the notice needs it. */
 export interface DeprecatedPlugin {
@@ -84,8 +83,8 @@ export async function onPluginDeprecated(plugin: DeprecatedPlugin, actor: string
     const orgs = await pluginService.findOrgsUsingVersion(plugin);
     if (orgs.length === 0) return;
     const content = renderDeprecationNotice(plugin);
-    for (let i = 0; i < orgs.length; i += DEPRECATION_RECIPIENT_CHUNK) {
-      const recipients: EcosystemRecipientSpec[] = orgs.slice(i, i + DEPRECATION_RECIPIENT_CHUNK).map((orgId) => ({
+    for (let i = 0; i < orgs.length; i += RELAY_RECIPIENT_CHUNK) {
+      const recipients: EcosystemRecipientSpec[] = orgs.slice(i, i + RELAY_RECIPIENT_CHUNK).map((orgId) => ({
         kind: 'org_permission', orgId, permission: 'plugin_installs:manage', inheritFromRoot: true,
       }));
       await enqueueEcosystemNotification('N14', recipients, content);

@@ -20,14 +20,13 @@
  * that traffic.
  */
 
-import { attachmentDisposition, ErrorCode, PUBLISHER_TIERS, sendBadRequest, sendError, sendSuccess } from '@pipeline-builder/api-core';
+import { attachmentDisposition, DIRECTORY_SORTS, ErrorCode, PUBLISHER_TIERS, REVIEW_SORTS, sendBadRequest, sendError, sendSuccess } from '@pipeline-builder/api-core';
 import { rateLimitByOrg, withRoute } from '@pipeline-builder/api-server';
 import { Config } from '@pipeline-builder/pipeline-core';
 import {
   db, getPublicListedVersion, getPublicListing, isPublicReaderConfigured, listPublicCategories,
   listPublicListingsForSitemap, listPublicReviews, normalizeQuery, schema, searchPublicListings,
-  DIRECTORY_SORTS, REVIEW_SORTS,
-  type DirectorySearchParams, type DirectorySort, type ReviewSort,
+  type DirectorySearchParams,
 } from '@pipeline-builder/pipeline-data';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -72,14 +71,14 @@ const SearchQuerySchema = z.object({
   computeType: token.optional(),
   needsSecrets: z.enum(['true', 'false']).optional(),
   minRating: z.coerce.number().int().min(1).max(5).optional(),
-  sort: z.enum(DIRECTORY_SORTS as unknown as [DirectorySort, ...DirectorySort[]]).optional(),
+  sort: z.enum(DIRECTORY_SORTS).optional(),
   cursor: z.string().max(512).regex(/^[A-Za-z0-9_\-=.]+$/).optional(),
   // Oversized limits are capped by the query layer rather than refused.
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
 
 const ReviewQuerySchema = z.object({
-  sort: z.enum(REVIEW_SORTS as unknown as [ReviewSort, ...ReviewSort[]]).optional(),
+  sort: z.enum(REVIEW_SORTS).optional(),
   rating: z.coerce.number().int().min(1).max(5).optional(),
   cursor: z.string().max(512).regex(/^[A-Za-z0-9_\-=.]+$/).optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),

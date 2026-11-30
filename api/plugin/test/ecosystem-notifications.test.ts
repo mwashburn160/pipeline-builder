@@ -6,7 +6,7 @@
  * immediate events go straight to the relay (queued for retry when it is
  * down); digest events send in-app now and queue the email; the dispatcher
  * coalesces due rows by digest_key into one email, backs off on failure and
- * gives up after MAX_ATTEMPTS.
+ * gives up after ECOSYSTEM_NOTIFY_MAX_ATTEMPTS.
  *
  * The queue is an in-memory table behind a fake drizzle transaction.
  */
@@ -83,8 +83,10 @@ jest.unstable_mockModule('@pipeline-builder/api-server', () => stubModule('@pipe
 const mod = await import('../src/services/ecosystem-notifications.js');
 const {
   enqueueEcosystemNotification, dispatchDueEcosystemNotifications, setEcosystemNotifyClientForTests,
-  createEcosystemNotificationScheduler, backoffMs, MAX_ATTEMPTS,
+  createEcosystemNotificationScheduler, backoffMs,
 } = mod;
+const { config } = await import('../src/config.js');
+const MAX_ATTEMPTS = config.ecosystem.notifyMaxAttempts;
 
 const mockSend = jest.fn<(...a: unknown[]) => Promise<{ ok: boolean }>>();
 const mods = [{ kind: 'moderators' as const, permission: 'plugins:moderate' as const }];

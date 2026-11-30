@@ -402,6 +402,19 @@ describe('scrubOrgSlots — queue-qualified reconciliation', () => {
     expect(owners()).toEqual({ 'plugin-build-developer:job-1': 'org-a|standard' });
   });
 
+  it('counts a PRIORITIZED job as live (remediation jobs wait there, not in waiting)', async () => {
+    await acquire('org-p', 'plugin-build-team:job-9');
+    const byState = (states: string[]) => (states.includes('prioritized') ? [{ id: 'job-9' }] : []);
+    mockGetAllTierQueues.mockReturnValueOnce([
+      { tier: 'team', queue: { name: 'plugin-build-team', getJobs: async (states: string[]) => byState(states) } },
+    ]);
+    mockGetDeadLetterQueue.mockReturnValueOnce({ name: 'plugin-build-dlq', getJobs: async () => [] });
+
+    await scrubOrgSlots();
+
+    expect(count('org-p')).toBe(1);
+  });
+
   it('keeps an owner whose job is live in its own queue', async () => {
     await acquire('org-c', 'plugin-build-team:job-5');
     mockGetAllTierQueues.mockReturnValueOnce([

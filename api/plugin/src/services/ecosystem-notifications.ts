@@ -42,15 +42,10 @@ import {
 import { incCounter } from '@pipeline-builder/api-server';
 import { runWithTenantContext, schema, withTenantTx } from '@pipeline-builder/pipeline-data';
 import { and, asc, inArray, isNull, lte } from 'drizzle-orm';
+import { config } from '../config.js';
 
 const logger = createLogger('ecosystem-notifications');
 
-/** How often the dispatcher looks for due rows. */
-export const DISPATCH_INTERVAL_MS = 60_000;
-/** Rows claimed per tick (a digest larger than this flushes over two ticks). */
-export const DISPATCH_BATCH = 200;
-/** Send attempts before a row is given up on (dropped, counted, logged). */
-export const MAX_ATTEMPTS = 8;
 const LOCK_KEY = leaderLockKey('plugin', 'ecosystem-notifications');
 const LOCK_TTL_MS = DEFAULT_LEADER_LOCK_TTL_MS;
 
@@ -207,7 +202,7 @@ export interface DispatchResult { groups: number; delivered: number; retried: nu
 /**
  * One dispatcher tick: claim due, undelivered rows; coalesce rows sharing a
  * `digest_key` (and event) into one notice; send; mark delivered, or back off
- * and retry, dropping after {@link MAX_ATTEMPTS}. Exported for tests.
+ * and retry, dropping after `config.ecosystem.notifyMaxAttempts`. Exported for tests.
  */
 export async function dispatchDueEcosystemNotifications(now: Date = new Date()): Promise<DispatchResult> {
   const q = schema.ecosystemNotificationQueue;
@@ -217,7 +212,7 @@ export async function dispatchDueEcosystemNotifications(now: Date = new Date()):
     const due: QueueRow[] = await withTenantTx((tx) => tx.select().from(q)
       .where(and(isNull(q.deliveredAt), lte(q.deliverAfter, now)))
       .orderBy(asc(q.deliverAfter))
-      .limit(DISPATCH_BATCH));
+      .limit(config.ecosystem.notifyBatch));
 
     const groups = new Map<string, QueueRow[]>();
     for (const row of due) {
@@ -260,7 +255,7 @@ export async function dispatchDueEcosystemNotifications(now: Date = new Date()):
         await markDelivered(ids, now);
         result.delivered += rows.length;
         incCounter('ecosystem_notifications_dispatched_total', { event });
-      } else if (attempts >= MAX_ATTEMPTS) {
+      } else if (attempts >= config.ecosystem.notifyMaxAttempts) {
         logger.error('Giving up on an ecosystem notification after repeated failures', { event, ids, attempts });
         await markDelivered(ids, now);
         result.dropped += rows.length;
@@ -292,7 +287,7 @@ async function markDelivered(ids: string[], at: Date): Promise<void> {
 export function createEcosystemNotificationScheduler(redis: () => LockRedis): Scheduler {
   return createScheduler({
     name: 'ecosystem-notifications',
-    intervalMs: DISPATCH_INTERVAL_MS,
+    intervalMs: config.ecosystem.notifyIntervalMs,
     startupDelayMs: 30_000,
     lock: { redis, key: LOCK_KEY, ttlMs: LOCK_TTL_MS },
     run: async () => { await dispatchDueEcosystemNotifications(); },

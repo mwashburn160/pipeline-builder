@@ -4,7 +4,7 @@
 import { isOpaqueApiKey } from '@pipeline-builder/api-core';
 import axios from 'axios';
 import { Command } from 'commander';
-import { ENV_VARS, TIMEOUTS } from '../config/cli.constants.js';
+import { cliEnv, TIMEOUTS } from '../config/cli.constants.js';
 import { decodeTokenPayload } from '../utils/auth-guard.js';
 import { checkCdkAvailable } from '../utils/cdk-utils.js';
 import { printCommandHeader } from '../utils/command-utils.js';
@@ -17,7 +17,7 @@ import { httpsAgentForUrl, platformHttpsAgent } from '../utils/tls.js';
 
 /** Which credential later commands would use, in `resolveToken`'s order. */
 function credentialSource(baseUrl: string): { label: string; token?: string; expiresAt?: number } {
-  const envToken = process.env[ENV_VARS.PLATFORM_TOKEN];
+  const envToken = cliEnv('PLATFORM_TOKEN');
   if (envToken) return { label: 'PLATFORM_TOKEN (environment)', token: envToken };
   const stored = loadSession(baseUrl);
   if (!stored) return { label: 'none — run "pipeline-manager auth login"' };
@@ -55,7 +55,7 @@ export function status(program: Command): void {
 
         const credential = credentialSource(baseUrl);
         results.Credential = credential.label;
-        results.PLATFORM_SECRET_NAME = process.env.PLATFORM_SECRET_NAME || 'not set';
+        results.PLATFORM_SECRET_NAME = cliEnv('PLATFORM_SECRET_NAME') ?? 'not set';
         results['CDK Available'] = checkCdkAvailable() ? 'yes' : 'no';
 
         // The credential-free reachability probe skips cert verification for

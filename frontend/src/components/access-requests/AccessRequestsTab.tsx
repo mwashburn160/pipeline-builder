@@ -59,7 +59,7 @@ const SESSION_MINUTES = 15;
 const isStale = (e: unknown) => e instanceof ApiError && e.statusCode === 409;
 
 /** Plain-language request states for the requester. */
-const STATUS_LABEL: Record<string, string> = {
+const STATUS_LABEL: Record<ImpersonationRequestDto['status'], string> = {
   pending: 'Waiting for approval',
   approved: 'Approved — ready to open',
   denied: 'Denied',

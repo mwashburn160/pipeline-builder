@@ -138,3 +138,30 @@ export function requireTarget(
   const rootEntries = root ?? [];
   return { rootEntries, dirEntries: target.subdirectory ? (dir ?? []) : rootEntries };
 }
+
+/**
+ * Everything an analyzer reads below the repository metadata, on one
+ * provider's `list` / `read`: the root and analyzed-directory listings
+ * ({@link requireTarget}), the GitHub Actions workflows when the root has a
+ * `.github` directory, and the build/CI files ({@link filesToRead},
+ * {@link readRepoFiles}). `detectedFiles` is the analyzed directory's entry
+ * names, plus {@link WORKFLOWS_DIR} when workflows were listed.
+ */
+export async function readRepoContents(opts: {
+  branch: string;
+  defaultBranch: string;
+  subdirectory: string;
+  /** A directory's entries; null when it is not there (404). */
+  list: (path: string) => Promise<DirEntry[] | null>;
+  /** A file's text; null when it cannot be read. */
+  read: (path: string) => Promise<string | null>;
+}): Promise<{ detectedFiles: string[]; files: RepoFile[] }> {
+  const { branch, defaultBranch, subdirectory, list, read } = opts;
+  const { rootEntries, dirEntries } = requireTarget(await list(''), subdirectory ? await list(subdirectory) : undefined, { branch, defaultBranch, subdirectory });
+  const hasGithubDir = rootEntries.some((e) => e.type === 'dir' && e.name === '.github');
+  const workflowEntries = hasGithubDir ? (await list(WORKFLOWS_DIR) ?? []) : [];
+  const files = await readRepoFiles(filesToRead({ subdirectory, dirEntries, rootEntries, workflowEntries }), read);
+  const detectedFiles = dirEntries.map((e) => e.name);
+  if (workflowEntries.length > 0) detectedFiles.push(WORKFLOWS_DIR);
+  return { detectedFiles, files };
+}

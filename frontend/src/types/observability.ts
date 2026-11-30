@@ -1,12 +1,14 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import type { AuditActivityRange } from '@pipeline-builder/api-core';
 import type { AlertChannel, AlertRuleSeverity } from '@pipeline-builder/api-core/wire-vocabulary';
 
-/** Quick-pick window for observability panels. The catalog/backend accepts these
- *  literal strings, and `RangePicker` keys its buttons off this union, so adding
- *  one here is a compile error there rather than a window with no button. */
-export type RangeKey = '1h' | '6h' | '24h';
+/** Quick-pick window for observability panels: api-core's `AUDIT_ACTIVITY_RANGES`,
+ *  the vocabulary ops-center's catalog accepts. `RangePicker` keys its buttons off
+ *  this union, so adding a range is a compile error there rather than a window
+ *  with no button. */
+export type RangeKey = AuditActivityRange;
 
 /** Time-value point in a Prometheus or audit-trail series. */
 interface DataPoint {
@@ -270,6 +272,32 @@ export interface DashboardPanel {
   position: number;
 }
 
+/**
+ * Who can see a dashboard, with its picker copy. `public` (every authenticated
+ * user, across orgs) is a sysadmin-only choice: the service refuses it from
+ * anyone else, so the pickers offer it only to a sysadmin.
+ */
+export const DASHBOARD_VISIBILITIES = {
+  private: { label: 'Private (only me)', sysadminOnly: false },
+  org: { label: 'Org (anyone in my organization)', sysadminOnly: false },
+  public: { label: 'Public (every authenticated user)', sysadminOnly: true },
+} as const satisfies Record<string, { label: string; sysadminOnly: boolean }>;
+
+export type DashboardVisibility = keyof typeof DASHBOARD_VISIBILITIES;
+
+/**
+ * The visibilities a viewer may pick: every non-sysadmin one, the sysadmin-only
+ * ones for a sysadmin, and always the `current` value (so an existing public
+ * dashboard still shows what it is).
+ */
+export function pickableDashboardVisibilities(isSuperAdmin: boolean, current: DashboardVisibility): DashboardVisibility[] {
+  return (Object.keys(DASHBOARD_VISIBILITIES) as DashboardVisibility[])
+    .filter((v) => isSuperAdmin || !DASHBOARD_VISIBILITIES[v].sysadminOnly || v === current);
+}
+
+/** How a dashboard panel renders its query (the panel renderer switches on it). */
+export const PANEL_VIZ_KINDS = ['stat', 'line', 'table', 'stacked-bar'] as const;
+
 /** A DB-stored, user-editable dashboard. */
 export interface Dashboard {
   id: string;
@@ -281,7 +309,7 @@ export interface Dashboard {
   name: string;
   description: string | null;
   layoutJson: Record<string, { x: number; y: number; w: number; h: number; minW?: number; minH?: number }>;
-  visibility: 'private' | 'org' | 'public';
+  visibility: DashboardVisibility;
   /** Set only on rows from the deleted listing (soft-delete tombstones). */
   deletedAt?: string | null;
   deletedBy?: string | null;
@@ -306,7 +334,7 @@ export interface DashboardResponse {
 export interface DashboardWrite {
   name?: string;
   description?: string | null;
-  visibility?: 'private' | 'org' | 'public';
+  visibility?: DashboardVisibility;
   layoutJson?: Record<string, { x: number; y: number; w: number; h: number; minW?: number; minH?: number }>;
   panels?: Array<{
     queryKey: string;

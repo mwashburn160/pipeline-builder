@@ -14,7 +14,7 @@
  * reload. Documented in docs/environment-variables.md with the rest.
  */
 
-import { envBool, envInt, envStr } from '@pipeline-builder/api-core';
+import { envBool, envInt, envList, envStr } from '@pipeline-builder/api-core';
 
 export const envLite = {
   /**
@@ -70,9 +70,34 @@ export const envLite = {
    * environments, where the set is empty and nobody is authorized.
    */
   get bootstrapSuperAdminEmails(): Set<string> {
-    return new Set(
-      envStr('BOOTSTRAP_SUPERADMIN_EMAILS', '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
-    );
+    return new Set(envList('BOOTSTRAP_SUPERADMIN_EMAILS').map((e) => e.toLowerCase()));
+  },
+
+  /** Requests the impersonation reaper expires per pass (bounds the per-row
+   *  audit fan-out; a backlog drains over successive sweeps). */
+  get impersonationReapBatchSize(): number {
+    return envInt('IMPERSONATION_REAP_BATCH_SIZE', 500, { min: 1 });
+  },
+
+  /** Most domains one org may register for domain-join (abuse / squatting bound). */
+  get orgMaxDomains(): number {
+    return envInt('ORG_MAX_DOMAINS', 20, { min: 1 });
+  },
+
+  /** Bound on the domain-ownership DNS TXT lookup, so a slow or hostile
+   *  resolver cannot hang the verify request. */
+  get domainDnsTimeoutMs(): number {
+    return envInt('DOMAIN_DNS_TIMEOUT_MS', 4000, { min: 500 });
+  },
+
+  /** Mongo `maxTimeMS` on the member-roster search aggregation. */
+  get memberSearchMaxTimeMs(): number {
+    return envInt('ORG_MEMBER_SEARCH_MAX_TIME_MS', 5000, { min: 500 });
+  },
+
+  /** Wall-clock cap on fetching an org's SAML IdP metadata URL in self-setup. */
+  get samlMetadataFetchTimeoutMs(): number {
+    return envInt('SAML_METADATA_FETCH_TIMEOUT_MS', 5000, { min: 500 });
   },
 
   /** `BOOTSTRAP_SETUP_WINDOW_MS`, or undefined when unset / not a positive integer. */

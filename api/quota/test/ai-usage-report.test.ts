@@ -34,8 +34,9 @@ jest.unstable_mockModule('../src/models/organization.js', () => ({
 }));
 jest.unstable_mockModule('../src/config.js', () => ({ config: { quota: { usageEventRetentionDays: 90 } } }));
 
+const { AI_DRAFT_OUTCOMES, AI_REPORT_FEATURES, reportFeatureOf } = await import('@pipeline-builder/api-core');
 const {
-  AI_DRAFT_OUTCOMES, AI_REPORT_FEATURES, reportFeatureOf, recordDraftOutcome, queryAiUsageReport, aiUsageReportToCsv, acceptanceRate,
+  recordDraftOutcome, queryAiUsageReport, aiUsageReportToCsv, acceptanceRate,
 } = await import('../src/services/ai-usage-report.js');
 
 const from = new Date('2026-10-01T00:00:00Z');

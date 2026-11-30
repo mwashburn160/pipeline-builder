@@ -19,10 +19,11 @@ const {
   buildLogVolumeQL,
   INFRA_TENANT,
   LogQueryError,
-  MAX_TENANTS_PER_QUERY,
   parseLogQuery,
   resolveTenants,
 } = await import('../src/observability/log-query.js');
+const { REQUEST_LIMITS } = await import('../src/config/request-limits.js');
+const MAX_TENANTS_PER_QUERY = REQUEST_LIMITS.logQuery.maxTenants;
 
 describe('resolveTenants', () => {
   it('confines a member to their own org', () => {

@@ -10,7 +10,7 @@ import { useFeatures } from '@/hooks/useFeatures';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { LoadingPage } from '@/components/ui/Loading';
 import { useToast } from '@/components/ui/Toast';
-import { overallHealthColor } from '@/lib/quota-helpers';
+import { overallHealth, type QuotaHealthLevel } from '@/lib/quota-helpers';
 import { DISPLAYED_QUOTA_TYPES } from '@/types';
 import type { OrgQuotaResponse, PlanTier, DisplayedQuotaType } from '@/types';
 import { QUOTA_KEYS, buildTierPresets } from '@/components/quotas/constants';
@@ -66,7 +66,7 @@ export default function QuotasTab() {
   // Org the admin is switching to while the current one has unsaved edits.
   const [pendingOrgSwitch, setPendingOrgSwitch] = useState<string | null>(null);
   const [searchFilter, setSearchFilter] = useState('');
-  const [orgHealthColors, setOrgHealthColors] = useState<Record<string, string>>({});
+  const [orgHealth, setOrgHealth] = useState<Record<string, QuotaHealthLevel>>({});
 
   const [seededOrgData, setOrgData] = useState<OrgQuotaResponse | null>(null);
 
@@ -173,7 +173,7 @@ export default function QuotasTab() {
   /** Apply a write's response — into the editor only if its org is still the one selected. */
   const applyWriteResult = (written: OrgQuotaResponse, from: OrgQuotaResponse) => {
     if (selectedQuotaOrgRef.current !== from.orgId) {
-      setOrgHealthColors((prev) => ({ ...prev, [from.orgId]: overallHealthColor(written.quotas) }));
+      setOrgHealth((prev) => ({ ...prev, [from.orgId]: overallHealth(written.quotas) }));
       return;
     }
     applyOrgData(written, { orgId: from.orgId, sidebarName: from.name, sidebarSlug: from.slug, keepPool: from.pool });
@@ -213,7 +213,7 @@ export default function QuotasTab() {
     ) as Record<DisplayedQuotaType, number>);
     setEditTier(resolved.tier || 'developer');
     setDirty(false);
-    setOrgHealthColors((prev) => ({ ...prev, [resolved.orgId]: overallHealthColor(resolved.quotas) }));
+    setOrgHealth((prev) => ({ ...prev, [resolved.orgId]: overallHealth(resolved.quotas) }));
   }
 
   function handleEditChange(key: DisplayedQuotaType, value: number) {
@@ -344,7 +344,7 @@ export default function QuotasTab() {
       orgTotal={orgTotal}
       searchFilter={searchFilter}
       selectedOrgId={selectedOrgId}
-      orgHealthColors={orgHealthColors}
+      orgHealth={orgHealth}
       atRisk={atRisk}
       atRiskThreshold={atRiskThreshold}
       setAtRiskThreshold={setAtRiskThreshold}

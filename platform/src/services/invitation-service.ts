@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createLogger } from '@pipeline-builder/api-core';
+import { isAdminOrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import mongoose from 'mongoose';
 import { INV_ORG_NOT_FOUND, INV_UNAUTHORIZED, INV_ADMIN_REQUIRES_ADMIN, INV_ALREADY_MEMBER, INV_ALREADY_SENT, INV_MAX_REACHED, INV_SEAT_LIMIT, INV_INVITER_NOT_FOUND, INV_NOT_FOUND, INV_ACCEPTED, INV_EXPIRED, INV_REVOKED, INV_USER_NOT_FOUND, INV_EMAIL_MISMATCH, INV_OAUTH_NOT_ALLOWED, INV_EMAIL_NOT_ALLOWED, INV_NOT_PENDING } from './invitation-errors.js';
 import { rolePermissionsFor } from './role-permissions.js';
 import { assignBuiltinAdminRole, assignRoles, ensureBaselineRole, partitionAssignableRoles, recomputeUserOrgRole } from './roles-service.js';
 import { config } from '../config/index.js';
-import { isAdminOrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import { GRANTABLE_ORG_ROLES } from '../constants/member-roles.js';
 import { INVITATION_STATUSES, INVITATION_TYPES, type InvitationStatus } from '../constants/vocabulary.js';
 import { resolveOrgAuthority } from '../helpers/org-authority.js';

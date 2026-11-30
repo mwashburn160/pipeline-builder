@@ -59,8 +59,9 @@ import { notifySlaBreaches } from './sla.js';
 import { recoverStalledPublishes } from './stalled.js';
 import { atomically, publishers, settings } from './store.js';
 import { expireSubmissions, purgeSubmitterEmails, resendPendingReceivedNotices } from './submissions.js';
-import { DAY_MS } from './util.js';
 import { planIncludesVerified } from './verified-eligibility.js';
+import { config } from '../../config.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 const logger = createLogger('ecosystem-maintenance');
 
@@ -251,11 +252,11 @@ export async function runEcosystemMaintenance(now: Date = new Date(), signal?: A
   return result;
 }
 
-/** Build (not start) the scheduler: every 15 minutes, leader-locked on the shared Redis. */
+/** Build (not start) the scheduler: every `ECOSYSTEM_MAINTENANCE_INTERVAL_MS` (15 minutes), leader-locked on the shared Redis. */
 export function createEcosystemMaintenanceScheduler(redis: () => LockRedis): Scheduler {
   return createScheduler({
     name: 'ecosystem-maintenance',
-    intervalMs: 15 * 60_000,
+    intervalMs: config.ecosystem.maintenanceIntervalMs,
     startupDelayMs: 60_000,
     lock: { redis, key: leaderLockKey('plugin', 'ecosystem-maintenance'), ttlMs: DEFAULT_LEADER_LOCK_TTL_MS },
     // The lock hands the run an abort signal that fires when the lease is

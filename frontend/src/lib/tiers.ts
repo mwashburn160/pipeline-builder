@@ -10,6 +10,7 @@
 import type { BadgeColor } from '@/components/ui/Badge';
 import type { PlanTier } from '@pipeline-builder/api-core';
 import type { SeatRemedy } from '@pipeline-builder/api-core/tier-limits';
+import { BUILD_TIER_LADDER } from '@pipeline-builder/api-core/build-catalog';
 
 /** The plan tiers, straight from the backend's own enum — never a local copy,
  *  which is how `unlimited` kept getting dropped from tier unions around the
@@ -107,7 +108,7 @@ export const TIER_META: Record<TierKey, TierMeta> = {
 // The selectable/displayed tiers — excludes `unlimited`, which is never sold.
 // A surface that must NAME the tier an org is actually on wants ALL_TIER_KEYS;
 // this list is for pickers, which must not offer it.
-export const TIER_KEYS: readonly TierKey[] = ['developer', 'pro', 'team', 'business', 'enterprise'];
+export const TIER_KEYS: readonly TierKey[] = BUILD_TIER_LADDER.filter((t) => t !== 'unlimited');
 
 export function getTierMeta(tier: string | undefined | null): TierMeta {
   if (tier && tier in TIER_META) return TIER_META[tier as TierKey];

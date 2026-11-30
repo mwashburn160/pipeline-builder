@@ -7,6 +7,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useBillingEnabled } from '@/hooks/useBillingEnabled';
 import { useDialogBehavior } from '@/hooks/useDialogBehavior';
+import { useBackdropDismiss } from './backdrop-dismiss';
 import { hasPermission, isMutationPermission } from '@/lib/auth-helpers';
 import { NAV_SECTIONS, QUICK_ACTIONS, isNavItemVisible, navItemLockedFeature } from '@/lib/nav';
 import { isSystemOrgActive } from '@/lib/ecosystem-access';
@@ -280,11 +281,13 @@ export function CommandPaletteDialog({
     el?.scrollIntoView({ block: 'nearest' });
   }, [selectedIndex]);
 
+  const backdrop = useBackdropDismiss(onClose);
 
   return (
     <div
       className="overlay-fade-in fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-start justify-center pt-[20vh]"
-      onClick={onClose}
+      onMouseDown={backdrop.onMouseDown}
+      onClick={backdrop.onClick}
       role="presentation"
     >
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the dialog's own key handling and a stopPropagation for the backdrop, as in Modal */}

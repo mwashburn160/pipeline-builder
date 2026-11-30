@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useDialogBehavior } from '@/hooks/useDialogBehavior';
+import { useBackdropDismiss } from './backdrop-dismiss';
 
 interface SideDrawerProps {
   /** Heading shown in the drawer header. */
@@ -36,11 +37,12 @@ export function SideDrawer({ title, subtitle, onClose, children, ariaLabel }: Si
 
   // Escape / Tab trap / focus-in / focus-restore / scroll-lock (shared hook).
   useDialogBehavior({ panelRef, onClose, initialFocusRef: closeRef, active: mounted });
+  const backdrop = useBackdropDismiss(onClose);
 
   if (!mounted) return null;
 
   return createPortal(
-      <div className="fixed inset-0 z-40" role="presentation" onClick={onClose}>
+      <div className="fixed inset-0 z-40" role="presentation" onMouseDown={backdrop.onMouseDown} onClick={backdrop.onClick}>
         <div className="absolute inset-0 bg-black/30" />
         {/* A <div>: `dialog` is not an allowed role on <aside> (a complementary landmark). */}
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- stopPropagation only, see onClick */}

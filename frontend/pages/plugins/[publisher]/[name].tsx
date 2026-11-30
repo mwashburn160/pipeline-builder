@@ -27,7 +27,8 @@ import {
 import { TabBar } from '@/components/ui/TabBar';
 import { Callout } from '@/components/ui/Callout';
 import { CodeBlock } from '@/components/ui/CodeBlock';
-import { resolveSiteUrl, type WithSiteUrl } from '@/lib/site-url';
+import { serverConfig } from '@/lib/config';
+import type { WithSiteUrl } from '@/lib/site-url';
 import { getListing, getListingReviews } from '@/lib/public-directory/api';
 import { DEFAULT_REVIEW_SORT, REVIEWS_PAGE_SIZE } from '@/components/reviews/ReviewsSection';
 import { cachePublicly, markUnavailable } from '@/lib/public-directory/server';
@@ -229,7 +230,7 @@ export const getServerSideProps: GetServerSideProps<PluginPageProps> = async ({ 
   if (typeof publisher !== 'string' || typeof name !== 'string' || !SEGMENT_RE.test(publisher) || !SEGMENT_RE.test(name)) {
     return { notFound: true };
   }
-  const siteUrl = resolveSiteUrl();
+  const siteUrl = serverConfig.siteUrl;
   const tab = parseTab(query.tab);
   const result = await getListing(publisher, name);
   if (!result.ok && result.notFound) return { notFound: true };

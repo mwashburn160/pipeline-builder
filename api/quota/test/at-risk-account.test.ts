@@ -30,6 +30,7 @@ const findByOrgId = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const getQuotaStatus = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
 jest.unstable_mockModule('../src/services/quota-service.js', () => ({
+  FIND_ALL_MAX_LIMIT: 1000,
   quotaService: { findAll: jest.fn(), findByOrgId, getQuotaStatus },
 }));
 

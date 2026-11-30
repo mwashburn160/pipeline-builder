@@ -18,11 +18,18 @@ interface QueueCounts {
   delayed: number;
 }
 
-export interface QueueStatus extends QueueCounts {
+/** A build queue's counts plus `prioritized`: BullMQ's own state for jobs
+ *  added with a priority, which is where every remediation build waits. They
+ *  are queued work just like `waiting`, but BullMQ does not count them there. */
+interface PrioritizedQueueCounts extends QueueCounts {
+  prioritized?: number;
+}
+
+export interface QueueStatus extends PrioritizedQueueCounts {
   dlq?: QueueCounts;
-  /** Per-tier breakdown of waiting/active/etc. counts. Aggregate fields on
-   *  the root object are the sum across all tier queues. */
-  tiers?: Record<string, QueueCounts>;
+  /** Per-tier breakdown of waiting/prioritized/active/etc. counts. Aggregate
+   *  fields on the root object are the sum across all tier queues. */
+  tiers?: Record<string, PrioritizedQueueCounts>;
 }
 
 /**

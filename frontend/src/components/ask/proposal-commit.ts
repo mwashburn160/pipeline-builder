@@ -63,13 +63,12 @@
 import { orgSettingRequests } from '@pipeline-builder/api-core/ask-proposals';
 import api from '@/lib/api';
 import { isConcurrencyConflict } from '@/lib/api/concurrency';
-import type { ProposedByOptions } from '@/lib/api/util';
 import { invalidate } from '@/lib/api-cache';
 import type { BuilderProps } from '@/types';
 import { commitPayload, staleFields } from './proposal-diff';
 import type { Proposal } from './proposal';
 import { appliableOrgSettingChanges, orgSettingsReview, proposalDiff, proposalSides } from './proposal';
-import { applyOrgSettingRequests, readOrgSettings } from './org-settings-client';
+import { applyOrgSettingRequests, PROPOSED_BY_AGENT, readOrgSettings } from './org-settings-client';
 
 /**
  * The live state moved after the draft was rendered, so the diff the user
@@ -103,17 +102,13 @@ function incomplete(what: string): Error {
   return new Error(`Draft is incomplete (${what}).`);
 }
 
-/**
- * Rule 6's marker, on every write this module makes. It is a constant, not a
- * parameter: there is no path through `commitProposal` that is not an agent
- * draft the user reviewed and applied.
- *
- * The two QUEUE kinds are the exception and deliberately do not use it — their
- * provenance is the sentence in the `note` / `reason` the approver reads (see
- * the module note above), and a duplicate in `details` would add nothing the
- * queue row does not already say.
- */
-const PROPOSED_BY_AGENT: ProposedByOptions = { proposedByAgent: true };
+// Rule 6's marker, PROPOSED_BY_AGENT, is on every write this module makes. It
+// is a constant, not a parameter: there is no path through `commitProposal`
+// that is not an agent draft the user reviewed and applied. The two QUEUE kinds
+// are the exception and deliberately do not use it — their provenance is the
+// sentence in the `note` / `reason` the approver reads (see the module note
+// above), and a duplicate in `details` would add nothing the queue row does not
+// already say.
 
 type Row = Record<string, unknown>;
 

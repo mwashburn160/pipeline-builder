@@ -17,6 +17,8 @@
  * client (via {@link REPORTING_STATE_HEADER}) to stop sending for the session.
  */
 
+import { serverConfig } from '@/lib/config';
+
 /** Public, same-origin path the browser posts to (rewritten to the API route). */
 export const CLIENT_ERROR_PATH = '/client-errors';
 
@@ -97,7 +99,7 @@ export async function relayClientError(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(report),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 3_000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? serverConfig.errorReportTimeoutMs),
     });
     return res.ok ? 'forwarded' : 'failed';
   } catch {

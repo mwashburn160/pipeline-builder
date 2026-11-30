@@ -26,7 +26,7 @@ import { type PluginSubmission } from '@pipeline-builder/pipeline-data';
 
 import { EcosystemError } from './context.js';
 import { submissionConfig } from './submission-config.js';
-import { DAY_MS } from './util.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 const logger = createLogger('ecosystem-submission-guards');
 

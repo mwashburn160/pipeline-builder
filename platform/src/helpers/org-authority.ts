@@ -27,9 +27,10 @@
  * over it from the parent.
  */
 
+import { MAX_ORG_DEPTH } from '@pipeline-builder/api-core';
+import { ADMIN_ORG_ROLES, isAdminOrgRole, type AdminOrgRole, type OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import { getParentOrgId } from './org-hierarchy.js';
 import { toOrgId } from './org-id.js';
-import { ADMIN_ORG_ROLES, isAdminOrgRole, type AdminOrgRole, type OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import { Organization, UserOrganization } from '../models/index.js';
 
 export interface OrgAuthority {
@@ -40,10 +41,6 @@ export interface OrgAuthority {
   /** Orgs whose Role assignments make up the session's permissions. */
   permissionOrgIds: string[];
 }
-
-/** Hard cap on the upward walk — nesting is one level deep today; the cap only
- *  bounds a corrupted (cyclic) chain. */
-const MAX_ANCESTOR_DEPTH = 8;
 
 /**
  * The nearest LIVE ancestor of `orgId` in which `userId` holds an active
@@ -56,7 +53,7 @@ export async function findAncestorAdminMembership(
 ): Promise<{ ancestorOrgId: string; role: AdminOrgRole } | undefined> {
   const seen = new Set<string>([String(orgId)]);
   let current = await getParentOrgId(orgId);
-  for (let depth = 0; current && !seen.has(current) && depth < MAX_ANCESTOR_DEPTH; depth++) {
+  for (let depth = 0; current && !seen.has(current) && depth < MAX_ORG_DEPTH; depth++) {
     seen.add(current);
     const membership = await UserOrganization.findOne({
       userId,

@@ -19,11 +19,41 @@ import {
 const logger = createLogger('compliance-notifier');
 
 /** Per-channel delivery timeout. Tight on purpose — a slow webhook receiver
- *  shouldn't hold up the (fire-and-forget) notification. Guarded parse: a NaN
- *  override would make `setTimeout` fire after ~1ms and abort every delivery. */
+ *  shouldn't hold up the (fire-and-forget) notification. */
 const DELIVERY_TIMEOUT_MS = config.notifyTimeoutMs;
 
-type NotificationKind = 'block' | 'warning';
+/**
+ * The two compliance notification kinds and everything that differs between
+ * them — priority, copy, the payload event and the key the items ride under.
+ * Keyed so the builder below has one shape and a third kind is one entry.
+ */
+const NOTIFICATION_KINDS = {
+  block: {
+    priority: 'high',
+    event: 'compliance.block',
+    itemsKey: 'violations',
+    subject: (target: string, entityName: string) => `Compliance violation: ${target} "${entityName}" blocked`,
+    lead: (target: string) => `A ${target} operation was blocked by compliance rules.`,
+    itemsHeading: 'Violations',
+  },
+  warning: {
+    priority: 'normal',
+    event: 'compliance.warning',
+    itemsKey: 'warnings',
+    subject: (target: string, entityName: string) => `Compliance warnings: ${target} "${entityName}"`,
+    lead: (target: string) => `A ${target} operation raised compliance warnings (not blocked).`,
+    itemsHeading: 'Warnings',
+  },
+} as const satisfies Record<string, {
+  priority: NotificationMessage['priority'];
+  event: string;
+  itemsKey: string;
+  subject: (target: string, entityName: string) => string;
+  lead: (target: string) => string;
+  itemsHeading: string;
+}>;
+
+type NotificationKind = keyof typeof NOTIFICATION_KINDS;
 
 /** Build the in-app/webhook/email notification for a compliance result. */
 function buildNotification(
@@ -33,39 +63,22 @@ function buildNotification(
   entityName: string,
   violations: Violation[],
 ): NotificationMessage {
+  const k = NOTIFICATION_KINDS[kind];
   const summary = violations
     .map((v) => `- ${v.ruleName}: ${v.message} (${v.severity})`)
     .join('\n');
-
-  if (kind === 'block') {
-    return {
-      recipientOrgId: orgId,
-      messageType: 'conversation',
-      priority: 'high',
-      subject: `Compliance violation: ${target} "${entityName}" blocked`,
-      body: `A ${target} operation was blocked by compliance rules.\n\n**Entity:** ${entityName}\n**Violations:**\n${summary}`,
-      payload: {
-        event: 'compliance.block',
-        orgId,
-        target,
-        entityName,
-        violations: violations.map((v) => ({ ruleId: v.ruleId, ruleName: v.ruleName, message: v.message, severity: v.severity })),
-      },
-    };
-  }
-
   return {
     recipientOrgId: orgId,
     messageType: 'conversation',
-    priority: 'normal',
-    subject: `Compliance warnings: ${target} "${entityName}"`,
-    body: `A ${target} operation raised compliance warnings (not blocked).\n\n**Entity:** ${entityName}\n**Warnings:**\n${summary}`,
+    priority: k.priority,
+    subject: k.subject(target, entityName),
+    body: `${k.lead(target)}\n\n**Entity:** ${entityName}\n**${k.itemsHeading}:**\n${summary}`,
     payload: {
-      event: 'compliance.warning',
+      event: k.event,
       orgId,
       target,
       entityName,
-      warnings: violations.map((v) => ({ ruleId: v.ruleId, ruleName: v.ruleName, message: v.message, severity: v.severity })),
+      [k.itemsKey]: violations.map((v) => ({ ruleId: v.ruleId, ruleName: v.ruleName, message: v.message, severity: v.severity })),
     },
   };
 }

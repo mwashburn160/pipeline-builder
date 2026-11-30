@@ -13,8 +13,16 @@ const { printWarning } = await import('../src/utils/output-utils.js');
 
 describe('resolveAwsRegion', () => {
   const saved = { ...process.env };
-  beforeEach(() => { delete process.env.AWS_REGION; delete process.env.CDK_DEFAULT_REGION; });
+  beforeEach(() => { delete process.env.AWS_REGION; delete process.env.AWS_DEFAULT_REGION; delete process.env.CDK_DEFAULT_REGION; });
   afterEach(() => { process.env = { ...saved }; });
+
+  it('reads AWS_DEFAULT_REGION (the AWS CLI convention) like resolveDeployRegion does', () => {
+    process.env.AWS_DEFAULT_REGION = 'eu-west-2';
+    process.env.CDK_DEFAULT_REGION = 'ap-south-1';
+    expect(resolveAwsRegion()).toBe('eu-west-2');
+    process.env.AWS_REGION = 'eu-central-1';
+    expect(resolveAwsRegion()).toBe('eu-central-1');
+  });
 
   it('prefers the explicit override', () => {
     process.env.AWS_REGION = 'eu-west-1';

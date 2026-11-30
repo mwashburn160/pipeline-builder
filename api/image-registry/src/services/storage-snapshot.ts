@@ -55,6 +55,7 @@ import {
 } from '@pipeline-builder/api-core';
 import { incCounter, observe, setGauge } from '@pipeline-builder/api-server';
 import { createLimiter, mapWithConcurrency } from './concurrency.js';
+import { orgNamespace, repoTenant } from './namespaces.js';
 import { readPublicationOwners } from './public-publications.js';
 import { listRepositoriesUnderPrefix } from './registry-client.js';
 import {
@@ -303,8 +304,6 @@ function parse<T>(raw: string | null): T | null {
   }
 }
 
-/** Read-merge-write attempts before an org record write gives up (contention is rare: two writers at most). */
-const MERGE_ATTEMPTS = 5;
 
 /**
  * Store one org's record as `build(stored)`, against what is stored at the
@@ -314,12 +313,14 @@ const MERGE_ATTEMPTS = 5;
  */
 async function storeMergedOrgRecord(s: SnapshotStore, orgId: string, build: (stored: OrgRecord | null) => OrgRecord): Promise<OrgRecord> {
   const key = orgKey(orgId);
-  for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
+  // Contention is rare (two writers at most): REGISTRY_STORAGE_SNAPSHOT_MERGE_ATTEMPTS, default 5.
+  const attempts = tunables.storageSnapshot.mergeAttempts;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const raw = await s.get(key);
     const record = build(parse<OrgRecord>(raw));
     if (await s.setIfUnchanged(key, raw, JSON.stringify(record), RECORD_TTL_SECONDS)) return record;
   }
-  throw new Error(`org record still contended after ${MERGE_ATTEMPTS} attempts`);
+  throw new Error(`org record still contended after ${attempts} attempts`);
 }
 
 /** Publish the fleet's liveness gauges from a run marker. */
@@ -360,7 +361,7 @@ export function maxSnapshotAgeMs(meta: Pick<SnapshotMeta, 'intervalMs' | 'durati
  */
 export async function readOrgStorageUsage(orgId: string): Promise<StorageUsage> {
   const id = orgId.toLowerCase();
-  const prefix = `org-${id}/`;
+  const prefix = orgNamespace(id);
   const s = getStore();
   const [metaRaw, recordRaw] = await Promise.all([s.get(META_KEY), s.get(orgKey(id))]);
   const meta = parse<SnapshotMeta>(metaRaw);
@@ -441,8 +442,8 @@ export async function runStorageSnapshot(opts: { intervalMs: number; signal?: Ab
     else orgRepos.set(orgId, [repo]);
   };
   for (const repo of catalog) {
-    const m = /^org-([^/]+)\//.exec(repo);
-    if (m) add(m[1]!.toLowerCase(), repo);
+    const orgId = repoTenant(repo);
+    if (orgId) add(orgId, repo);
   }
   for (const [publicRepo, owner] of owners) {
     if (owner) add(owner.toLowerCase(), publicRepo);

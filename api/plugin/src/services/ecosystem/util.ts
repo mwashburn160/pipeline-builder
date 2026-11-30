@@ -3,13 +3,19 @@
 
 /** Small shared helpers of the ecosystem services (no I/O). */
 
-import { isSystemOrgId, ErrorCode, type ListingState } from '@pipeline-builder/api-core';
+import { isSystemOrgId, ErrorCode, MAX_RECIPIENT_RULES, type ListingState } from '@pipeline-builder/api-core';
 import type { PluginListing } from '@pipeline-builder/pipeline-data';
 import { z } from 'zod';
 
 import { EcosystemError } from './context.js';
+import { DAY_MS } from '../../helpers/time.js';
 
-export const DAY_MS = 24 * 3_600_000;
+/**
+ * Recipient rules per relay request: the notification relay refuses a request
+ * with more than api-core's `MAX_RECIPIENT_RULES` (`parseEcosystemNotifyRequest`),
+ * so every fan-out sends in chunks of that size — the one constant, not a copy.
+ */
+export const RELAY_RECIPIENT_CHUNK = MAX_RECIPIENT_RULES;
 
 /** The first row, or null. */
 export const first = <T>(rows: T[]): T | null => rows[0] ?? null;

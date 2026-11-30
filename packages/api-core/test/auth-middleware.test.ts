@@ -775,6 +775,12 @@ describe('requireAuth — impersonation session revocation (cross-service)', () 
     expect((await runAuth(await impersonation())).passed).toBe(false);
   });
 
+  it('REJECTS an impersonation token that carries no jti', async () => {
+    setTokenRevocationStore(revocationStore({ getCurrentVersion: async () => 1, getSessionRevocation: async () => 'live' }));
+    const out = await runAuth(await tokenReq({ impersonatorId: 'sysadmin', impersonationReadOnly: true }));
+    expect(out).toEqual({ status: 401, passed: false });
+  });
+
   it('REJECTS when NO store is registered — unlike ordinary sessions, which pass', async () => {
     // For an ordinary token, no store means no check. For an impersonation
     // session that would silently mean "can never be revoked".
@@ -904,6 +910,13 @@ describe('isAccessTokenRevoked — impersonation sessions (out-of-band mint path
   it('reports a live session as not revoked', async () => {
     setTokenRevocationStore(revocationStore({ getCurrentVersion: async () => 1, getSessionRevocation: async () => 'live' }));
     await expect(isAccessTokenRevoked({ sub: 't', tokenVersion: 1, jti: 's', impersonatorId: 'op' })).resolves.toBe(false);
+  });
+
+  it('reports an impersonation token WITHOUT a jti as revoked — it names no session that could be checked', async () => {
+    // Platform's own gate refuses this shape (no jti → SESSION_INVALID); the
+    // shared check used to fall through to the ordinary, fail-open path.
+    setTokenRevocationStore(revocationStore({ getCurrentVersion: async () => 1, getSessionRevocation: async () => 'live' }));
+    await expect(isAccessTokenRevoked({ sub: 't', tokenVersion: 1, impersonatorId: 'op' })).resolves.toBe(true);
   });
 });
 

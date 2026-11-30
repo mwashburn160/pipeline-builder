@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { readFileSync } from 'fs';
-import { envInt, serviceEndpoint } from '@pipeline-builder/api-core';
+import { envBool, envInt, envOneOf, envStr, serviceEndpoint } from '@pipeline-builder/api-core';
 import { tunables, type RegistryTunables } from './tunables.js';
-
-export { tunables, type RegistryTunables } from './tunables.js';
 
 /**
  * Resolve an env-supplied secret material to its raw value. The convention
@@ -14,8 +12,8 @@ export { tunables, type RegistryTunables } from './tunables.js';
  * acceptable; both cannot be set.
  */
 function resolveSecretValue(name: string, required = true): string {
-  const direct = process.env[name];
-  const filePath = process.env[`${name}_FILE`];
+  const direct = envStr(name, '');
+  const filePath = envStr(`${name}_FILE`, '');
 
   if (direct && filePath) {
     throw new Error(`${name} and ${name}_FILE both set — pick one`);
@@ -30,6 +28,23 @@ function resolveSecretValue(name: string, required = true): string {
     throw new Error(`${name} (or ${name}_FILE) must be set`);
   }
   return '';
+}
+
+const PLUGIN_SIGNING_MODES = ['local', 'kms'] as const;
+type PluginSigningMode = (typeof PLUGIN_SIGNING_MODES)[number];
+
+/**
+ * `PLUGIN_SIGNING_MODE` (default `local`). An unknown mode is recorded by
+ * `envOneOf`, so the service refuses to boot (api-core `assertEnvValid`) rather
+ * than sign with whatever key file is mounted; `kms` without an alias key id
+ * throws here.
+ */
+function pluginSigningMode(kmsKeyId: string): PluginSigningMode {
+  const mode = envOneOf('PLUGIN_SIGNING_MODE', PLUGIN_SIGNING_MODES, 'local');
+  if (mode === 'kms' && !kmsKeyId.startsWith('alias/')) {
+    throw new Error('PLUGIN_SIGNING_MODE=kms requires PLUGIN_SIGNING_KMS_KEY_ID as a KMS alias (alias/<name>); a key ARN embeds the AWS account id');
+  }
+  return mode;
 }
 
 export interface AppConfig {
@@ -95,7 +110,7 @@ export interface AppConfig {
    *             (env: `PLUGIN_SIGNING_KMS_KEY_ID`); an ARN embeds the account id.
    */
   readonly pluginSigning: {
-    readonly mode: 'local' | 'kms';
+    readonly mode: PluginSigningMode;
     readonly keyFile: string;
     readonly kmsKeyId: string;
     /** Upper bound on one cosign invocation (env: `PLUGIN_SIGNING_TIMEOUT_MS`). */
@@ -115,34 +130,36 @@ export interface AppConfig {
 }
 
 export function loadConfig(): AppConfig {
-  if (!process.env.IMAGE_REGISTRY_HOST) {
+  const host = envStr('IMAGE_REGISTRY_HOST', '');
+  if (!host) {
     throw new Error('IMAGE_REGISTRY_HOST environment variable is required');
   }
 
+  const kmsKeyId = envStr('PLUGIN_SIGNING_KMS_KEY_ID', '');
   return {
     port: envInt('PORT', 3000, { min: 1, max: 65535 }),
 
     registry: {
-      host: process.env.IMAGE_REGISTRY_HOST,
+      host,
       port: envInt('IMAGE_REGISTRY_PORT', 5000, { min: 1, max: 65535 }),
-      http: process.env.IMAGE_REGISTRY_HTTP === 'true',
-      insecure: process.env.IMAGE_REGISTRY_INSECURE === 'true',
+      http: envBool('IMAGE_REGISTRY_HTTP', false),
+      insecure: envBool('IMAGE_REGISTRY_INSECURE', false),
     },
 
     tokenSigning: {
       privateKeyPem: resolveSecretValue('REGISTRY_TOKEN_PRIVATE_KEY'),
       certificatePem: resolveSecretValue('REGISTRY_TOKEN_CERTIFICATE'),
-      issuer: process.env.REGISTRY_TOKEN_ISSUER || 'platform',
-      service: process.env.REGISTRY_TOKEN_SERVICE || 'pipeline-image-registry',
+      issuer: envStr('REGISTRY_TOKEN_ISSUER', 'platform'),
+      service: envStr('REGISTRY_TOKEN_SERVICE', 'pipeline-image-registry'),
       expiresInSeconds: envInt('REGISTRY_TOKEN_EXPIRES_IN', 300, { min: 1 }),
     },
 
     platformService: serviceEndpoint('platform'),
 
     pluginSigning: {
-      mode: process.env.PLUGIN_SIGNING_MODE === 'kms' ? 'kms' : 'local',
-      keyFile: process.env.PLUGIN_SIGNING_KEY_FILE || '/etc/pipeline-builder/plugin-signing/plugin-signing.key',
-      kmsKeyId: process.env.PLUGIN_SIGNING_KMS_KEY_ID || '',
+      mode: pluginSigningMode(kmsKeyId),
+      keyFile: envStr('PLUGIN_SIGNING_KEY_FILE', '/etc/pipeline-builder/plugin-signing/plugin-signing.key'),
+      kmsKeyId,
       timeoutMs: envInt('PLUGIN_SIGNING_TIMEOUT_MS', 120_000, { min: 1 }),
       /**
        * How many signing operations run AT ONCE in this process.

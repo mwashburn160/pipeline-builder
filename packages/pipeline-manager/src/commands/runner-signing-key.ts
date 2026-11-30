@@ -23,6 +23,7 @@ import {
 import { Command } from 'commander';
 import { refusalUnavailableReason, runnersUnavailableMessage } from './setup-runner.js';
 import { buildStepUpProvider, chooseStepUp } from './store-token.js';
+import { cliEnv } from '../config/cli.constants.js';
 import { auditLog } from '../utils/audit-log.js';
 import { createAuthenticatedClientAsync, printCommandHeader, printSslWarning, withSslOptions } from '../utils/command-utils.js';
 import { ERROR_CODES, handleError } from '../utils/error-handler.js';
@@ -163,7 +164,7 @@ function signingKeyCommand(parent: Command, action: SigningKeyAction, descriptio
     try {
       printSslWarning(options.verifySsl);
       const client = await createAuthenticatedClientAsync(options);
-      const password = (options.password as string | undefined) || process.env.PLATFORM_PASSWORD;
+      const password = (options.password as string | undefined) || cliEnv('PLATFORM_PASSWORD');
       const stepUp: StepUpProvider = async () => buildStepUpProvider(
         chooseStepUp({ requested: options.stepUp, password, interactive: !!process.stdin.isTTY && !options.json }),
         client,

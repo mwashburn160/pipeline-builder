@@ -34,12 +34,14 @@ import {
 const SERVICE = 'ops-center';
 const logger = createLogger('platform-client');
 
-/** Per-call timeout. Every caller is on a request path or a best-effort notice. */
-const PLATFORM_TIMEOUT_MS = 5000;
-
+/**
+ * The platform client. Its per-call timeout is the shared internal-client
+ * deadline (`HTTP_CLIENT_TIMEOUT_MS`, 5 s by default) — every caller is on a
+ * request path or a best-effort notice, which is exactly what that knob sizes.
+ */
 function client() {
   const { host, port } = serviceEndpoint('platform');
-  return createSafeClient({ host, port, timeout: PLATFORM_TIMEOUT_MS });
+  return createSafeClient({ host, port });
 }
 
 function headers(orgId: string): Record<string, string> {

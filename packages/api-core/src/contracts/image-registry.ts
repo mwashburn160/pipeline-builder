@@ -29,9 +29,14 @@ import { PUBLISHER_TIERS } from '../types/wire-vocabulary.js';
  * component grammar): `public/<handle>/…`, and the org id in `org-<id>/…`.
  */
 export const PUBLISHER_HANDLE_RE = /^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$/;
+/** An org id as it appears in `org-<orgId>/…` and in a registry token's `organizationId` claim. */
+export const REGISTRY_ORG_ID_SOURCE = '[a-z0-9][a-z0-9-]*';
+export const REGISTRY_ORG_ID_RE = new RegExp(`^${REGISTRY_ORG_ID_SOURCE}$`);
+/** A Distribution tag: a manifest reference that is not a digest. */
+export const REGISTRY_TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 const PLUGIN_NAME_PATTERN = '[a-z0-9][a-z0-9._-]*';
 const PLUGIN_REPO_RE = new RegExp(
-  `^(system|org-[a-z0-9][a-z0-9-]*|quarantine|public/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)/${PLUGIN_NAME_PATTERN}$`,
+  `^(system|org-${REGISTRY_ORG_ID_SOURCE}|quarantine|public/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)/${PLUGIN_NAME_PATTERN}$`,
 );
 const QUARANTINE_REPO_RE = /^quarantine\/[a-z0-9][a-z0-9-]{0,127}$/;
 const PUBLIC_REPO_RE = new RegExp(`^public/([a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)/(${PLUGIN_NAME_PATTERN})$`);
@@ -80,10 +85,10 @@ const requiredDigest = z.string({ error: DIGEST_MESSAGE }).regex(DIGEST_RE, DIGE
 const handle = z.string().max(64).regex(PUBLISHER_HANDLE_RE, 'publisherHandle must be one lowercase registry path component');
 const pluginName = z.string().max(128).regex(/^[a-z0-9][a-z0-9._-]*$/, 'name must be a lowercase plugin name');
 /** A Distribution tag — and never a cosign companion (`sha256-….sig`). */
-const version = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/, 'version must be a registry tag')
+const version = z.string().regex(REGISTRY_TAG_RE, 'version must be a registry tag')
   .refine((v) => !/^sha256-/.test(v), 'version must not look like a cosign signature tag');
 const tier = z.enum(PUBLISHER_TIERS);
-const publisherOrgId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/i, 'publisherOrgId must be an org id');
+const publisherOrgId = z.string().regex(new RegExp(REGISTRY_ORG_ID_RE.source, 'i'), 'publisherOrgId must be an org id');
 const PUBLIC_REPO_MESSAGE = 'imageRepository must be public/<publisherHandle>/<name>';
 const publicRepository = z.string().refine(isPublicRepository, PUBLIC_REPO_MESSAGE);
 const requiredPublicRepository = z.string({ error: PUBLIC_REPO_MESSAGE }).refine(isPublicRepository, PUBLIC_REPO_MESSAGE);

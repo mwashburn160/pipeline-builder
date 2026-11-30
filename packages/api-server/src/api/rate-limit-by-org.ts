@@ -5,6 +5,7 @@ import { createLogger, errorMessage, sendError, ErrorCode, verifyServicePrincipa
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { createSharedRateLimitStore } from './rate-limit-store.js';
+import { apiServerConfig } from '../config.js';
 
 const logger = createLogger('rate-limit-by-org');
 
@@ -91,7 +92,7 @@ export function rateLimitByOrg(opts: OrgRateLimitOptions): RequestHandler {
   // configured, else per-process memory. Namespaced by service AND limiter name so
   // distinct limiters — or same-named limiters in different services — never
   // share a counter.
-  options.store = createSharedRateLimitStore(`${process.env.SERVICE_NAME || 'api'}:${name}`);
+  options.store = createSharedRateLimitStore(`${apiServerConfig.server.serviceName}:${name}`);
 
   const limiter = rateLimit(options);
   if (!failClosed) return limiter;

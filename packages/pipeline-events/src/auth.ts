@@ -14,14 +14,13 @@
  */
 
 import { createPlatformCredential } from '@pipeline-builder/pipeline-core/runtime';
+import { loadEventsConfig, PLATFORM_ACCESS_KEY_ENV } from './config.js';
 import { fetchWithTimeout, log } from './util.js';
 
 /** Refresh at this fraction of the token's life — never at the last moment. */
 const TOKEN_REFRESH_FRACTION = 0.8;
 // No floor on the cached lifetime: a floor longer than the token's own life
 // would serve a dead token. The cache always expires strictly inside it.
-/** Per-request timeout for the exchange call. */
-const EXCHANGE_TIMEOUT_MS = 5000;
 
 /**
  * The service-account key: `PLATFORM_ACCESS_KEY` if set, otherwise the
@@ -30,8 +29,8 @@ const EXCHANGE_TIMEOUT_MS = 5000;
  * opaque 401 from the reporting API.
  */
 const credential = createPlatformCredential({
-  secretName: () => process.env.PLATFORM_SECRET_NAME,
-  envKeyVar: 'PLATFORM_ACCESS_KEY',
+  secretName: () => loadEventsConfig().platformSecretName,
+  envKeyVar: PLATFORM_ACCESS_KEY_ENV,
 });
 
 let cachedToken: string | null = null;
@@ -45,18 +44,17 @@ let cachedTokenExpiresAt = 0;
 export async function getAuthToken(): Promise<string> {
   if (cachedToken && Date.now() < cachedTokenExpiresAt) return cachedToken;
 
-  const baseUrl = (process.env.PLATFORM_BASE_URL || '').replace(/\/+$/, '');
+  const baseUrl = loadEventsConfig().platformBaseUrl;
   if (!baseUrl) throw new Error('PLATFORM_BASE_URL environment variable is required');
   const key = await credential.getKey();
 
-  // Same deadline as before, through the package's one bounded-fetch helper: a manual
-  // controller plus a timer it has to remember to clear is a leak waiting for an early
-  // `return`, and two spellings of "time this out" is how one of them ends up missing.
+  // The reporting budget (REPORTING_FETCH_TIMEOUT_MS): the exchange is a call to our
+  // own platform, like every other non-forge call in this package.
   const res = await fetchWithTimeout(`${baseUrl}/api/auth/token/exchange`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
     body: JSON.stringify({ key }),
-  }, EXCHANGE_TIMEOUT_MS);
+  });
 
   if (!res.ok) {
     // A rejected key is the one failure an operator has to act on, and platform

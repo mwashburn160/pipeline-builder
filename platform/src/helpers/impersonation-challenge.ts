@@ -9,10 +9,10 @@
  */
 
 import { createLogger } from '@pipeline-builder/api-core';
+import { ADMIN_ORG_ROLES } from '@pipeline-builder/api-core/wire-vocabulary';
 import { sendInAppNotificationConfirmed } from './in-app-notify.js';
 import { describeDuration, IMPERSONATION_REQUEST_TTL_MS, IMPERSONATION_SESSION_TTL_MS } from '../constants/impersonation.js';
-import { ADMIN_ORG_ROLES } from '@pipeline-builder/api-core/wire-vocabulary';
-import type { ImpersonationApproverMode } from '../models/index.js';
+import type { ImpersonationApproverMode } from '../constants/vocabulary.js';
 import { User, UserOrganization } from '../models/index.js';
 import { CHALLENGE_SELF_APPROVAL_FORBIDDEN } from '../services/impersonation-errors.js';
 

@@ -15,7 +15,8 @@ import { ListingGrid } from '@/components/public-directory/ListingCardView';
 import { FacetPanel, SortBar } from '@/components/public-directory/Facets';
 import { CategoryTile } from '@/components/public-directory/PluginIcon';
 import { Callout } from '@/components/ui/Callout';
-import { resolveSiteUrl, type WithSiteUrl } from '@/lib/site-url';
+import { serverConfig } from '@/lib/config';
+import type { WithSiteUrl } from '@/lib/site-url';
 import {
   CATEGORY_DESCRIPTIONS, CATEGORY_DISPLAY_NAMES, CATEGORY_STAGES, isPluginCategory, type PluginCatalogCategory,
 } from '@/lib/plugin-categories';
@@ -121,7 +122,7 @@ export const getServerSideProps: GetServerSideProps<CategoryPageProps> = async (
   const query = parseDirectoryQuery(raw);
   delete query.category;
   delete query.q;
-  const siteUrl = resolveSiteUrl();
+  const siteUrl = serverConfig.siteUrl;
 
   const results = await searchListings({ ...query, category }, PAGE_SIZE);
   if (!results.ok && results.notFound) return { notFound: true };

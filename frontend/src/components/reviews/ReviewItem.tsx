@@ -12,6 +12,7 @@ import { FormField } from '@/components/ui/FormField';
 import { Textarea } from '@/components/ui/Textarea';
 import { formatDay } from '@/components/public-directory/ListingCardView';
 import { READ_ONLY_REASON } from '@/components/ui/ReadOnlyNotice';
+import { SanitizedHtml } from '@/components/ui/SanitizedHtml';
 import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import { REPLY_BODY_MAX, reviewErrorMessage } from '@/lib/plugin-reviews';
@@ -19,11 +20,6 @@ import type { PublicReview, ReviewReply } from '@/lib/public-directory/types';
 import { MarkdownNote } from './ReviewForm';
 import { ReportReviewDialog } from './ReportReviewDialog';
 import { Stars } from './StarRating';
-
-/** Server-rendered, server-SANITIZED review / reply HTML (the README's pattern). Injected as-is. */
-export function SanitizedBody({ html, testId }: { html: string; testId?: string }) {
-  return <div className="pb-readme text-sm" data-testid={testId} dangerouslySetInnerHTML={{ __html: html }} />;
-}
 
 /** "Verified use": the reviewer's org ran the plugin recently. The org itself is never shown. */
 export function VerifiedUseBadge() {
@@ -41,7 +37,7 @@ export function ReplyBlock({ reply }: { reply: ReviewReply }) {
       <p className="text-xs text-fg-muted">
         <span className="font-medium text-fg">{reply.publisherDisplayName}</span> · Publisher response · {formatDay(reply.createdAt)}
       </p>
-      <SanitizedBody html={reply.bodyHtml} />
+      <SanitizedHtml html={reply.bodyHtml} className="text-sm" />
     </div>
   );
 }
@@ -128,7 +124,7 @@ export function ReviewItem({
         <span>{formatDay(review.createdAt)}</span>
         {review.edited && <span>(edited)</span>}
       </p>
-      {review.bodyHtml && <SanitizedBody html={review.bodyHtml} testId="review-body" />}
+      {review.bodyHtml && <SanitizedHtml html={review.bodyHtml} testId="review-body" className="text-sm" />}
 
       <div className="flex flex-wrap items-center gap-3 text-xs text-fg-muted">
         <span data-testid="helpful-count">{review.helpfulCount} found this helpful</span>

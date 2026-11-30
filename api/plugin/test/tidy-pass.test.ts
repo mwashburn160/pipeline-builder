@@ -207,6 +207,27 @@ describe('notify mode (the default): warn only', () => {
     expect(audits('plugin.tidy.deactivated')).toEqual([]);
   });
 
+  it('REGRESSION: one version whose warn mark fails is reported failed; the org\'s report and the other versions survive', async () => {
+    await raw.exec(`
+      CREATE OR REPLACE FUNCTION tidy_test_fail_mark() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.id = '${ids['1.0.0']}'::uuid AND NEW.tidy_warned_at IS NOT NULL THEN RAISE EXCEPTION 'disk full'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER tidy_test_fail_mark BEFORE UPDATE ON plugins FOR EACH ROW EXECUTE FUNCTION tidy_test_fail_mark();`);
+    try {
+      const result = await run(0);
+      const report = orgReport(result);
+      expect(report).toBeDefined();
+      expect(entryOf(report, ids['1.0.0']!)).toMatchObject({ action: 'failed' });
+      expect(entryOf(report, ids['0.7.0']!).action).toBe('warned');
+      expect((await rowOf(ids['0.7.0']!)).tidy_warned_at).not.toBeNull();
+      expect(counted('plugin_tidy_failed_total', { stage: 'warn' })).toBe(1);
+    } finally {
+      await raw.exec('DROP TRIGGER tidy_test_fail_mark ON plugins; DROP FUNCTION tidy_test_fail_mark();');
+    }
+  });
+
   it('sends nothing to an org with nothing stale', async () => {
     await raw.query('UPDATE plugins SET created_at = $1', [at(-5)]);
     await run(0);
@@ -334,6 +355,11 @@ describe('the clock restarts', () => {
     expect((await readTidySettings(A)).neverTidy).toEqual(['keepme']);
   });
 
+  it('REGRESSION: concurrent never-tidy additions both land (no lost update)', async () => {
+    await Promise.all([setNeverTidy(A, 'lint', true, 'u-1'), setNeverTidy(A, 'solo', true, 'u-2')]);
+    expect((await readTidySettings(A)).neverTidy).toEqual(['keepme', 'lint', 'solo']);
+  });
+
   it('never-tidy names must be lowercase, name a plugin of the org, and stay within 500 (400 otherwise)', async () => {
     await expect(setNeverTidy(A, 'Lint', true, 'u-1')).rejects.toMatchObject({ statusCode: 400, code: 'VALIDATION_ERROR' });
     await expect(setNeverTidy(A, 'no-such-plugin', true, 'u-1')).rejects.toMatchObject({ statusCode: 400, code: 'VALIDATION_ERROR' });
@@ -382,7 +408,7 @@ describe('the digest', () => {
 });
 
 describe('the operator switch', () => {
-  it('PLUGIN_AUTO_TIDY_ENABLED=false: the scheduled job does no work; only "false" (any case) disables', async () => {
+  it('PLUGIN_AUTO_TIDY_ENABLED=false: the scheduled job does no work; a boolean, so 0/no/off disable as well', async () => {
     process.env.PLUGIN_AUTO_TIDY_ENABLED = 'false';
     const result = await run(0);
     expect(result).toMatchObject({ operatorEnabled: false, orgs: [] });
@@ -390,13 +416,13 @@ describe('the operator switch', () => {
     expect((await rowOf(ids['1.0.0']!)).tidy_warned_at).toBeNull();
     // The preview still answers (and says the job is off).
     expect(await tidyPreview(A, { now: T0 })).toMatchObject({ operatorEnabled: false, totals: { warn: 2 } });
-    // Case and surrounding space don't matter (the PLUGIN_REMEDIATION_ENABLED parsing).
+    // A boolean (envBool): case and surrounding space don't matter, 0/no/off disable too.
     process.env.PLUGIN_AUTO_TIDY_ENABLED = ' FALSE ';
     expect((await run(0)).operatorEnabled).toBe(false);
     process.env.PLUGIN_AUTO_TIDY_ENABLED = 'False';
     expect((await run(0)).operatorEnabled).toBe(false);
     process.env.PLUGIN_AUTO_TIDY_ENABLED = '0';
-    expect((await run(0)).operatorEnabled).toBe(true);
+    expect((await run(0)).operatorEnabled).toBe(false);
   });
 
   it('builds a leader-locked daily scheduler', () => {

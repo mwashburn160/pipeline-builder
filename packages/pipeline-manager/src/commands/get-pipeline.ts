@@ -5,7 +5,7 @@ import { Command } from 'commander';
 import pico from 'picocolors';
 import { runGetEntity } from './entity-get.js';
 import { type Pipeline } from '../types/index.js';
-import { withSslOptions } from '../utils/command-utils.js';
+import { formatOption, withSslOptions } from '../utils/command-utils.js';
 import { pipelineExportIdentity } from '../utils/local-spec-identity.js';
 
 const { bold, green } = pico;
@@ -30,7 +30,7 @@ export function getPipeline(program: Command): void {
       .command('get')
       .description('Get a single pipeline by ID')
       .requiredOption('-i, --id <id>', 'Pipeline ID')
-      .option('-f, --format <format>', 'Output format (json, yaml, table)', 'json')
+      .addOption(formatOption(['json', 'yaml', 'table'], 'json'))
       .option('-o, --output <file>', 'Save output to file'),
   )
     .option('--show-props', 'Show full pipeline properties in table format', false)

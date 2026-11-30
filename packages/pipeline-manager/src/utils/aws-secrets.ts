@@ -104,6 +104,29 @@ export async function getSecretValue(
   return response.SecretString;
 }
 
+/**
+ * Get a secret's JSON object value. A value that is not a JSON object is refused
+ * with a message naming only the secret: V8's `SyntaxError` quotes the input it
+ * failed on, so letting `JSON.parse`'s error through would print a raw key
+ * stored in the wrong shape into the terminal, a CI log or a warning.
+ */
+export async function getSecretJson<T extends Record<string, unknown>>(
+  secretName: string,
+  options: SecretsOptions,
+): Promise<T> {
+  const raw = await getSecretValue(secretName, options);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = undefined;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Secret "${secretName}" is not a JSON object — re-run "pipeline-manager infra store-token"`);
+  }
+  return parsed as T;
+}
+
 /** Minimal secret summary returned by listSecrets. */
 export interface SecretSummary {
   name: string;

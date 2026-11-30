@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import crypto from 'crypto';
-import { ANONYMOUS_ACTOR_ID, assertJwtIssuerAudienceConfigured, JWKS_PATH, clientVersionGate, auditContextFromRequest, runWithAuditContext, sanitizeCorrelationId, createHealthRouter, createLogger, installCrashHandlers, setCounterEmitter, setGaugeEmitter, mongoSanitize, resolveRedisConnection, errorMessage, retryForever, type Scheduler, sleep } from '@pipeline-builder/api-core';
+import { ANONYMOUS_ACTOR_ID, assertEnvValid, assertJwtIssuerAudienceConfigured, JWKS_PATH, clientVersionGate, auditContextFromRequest, runWithAuditContext, sanitizeCorrelationId, createHealthRouter, createLogger, installCrashHandlers, setCounterEmitter, setGaugeEmitter, mongoSanitize, resolveRedisConnection, errorMessage, retryForever, type Scheduler, sleep } from '@pipeline-builder/api-core';
 import { withTenantContext, readinessGuard, setReady, isReady, mongoHealthCheck, registerSecretRotationGauge, installGracefulShutdown, withReadinessState } from '@pipeline-builder/api-server';
 import cors from 'cors';
 import express, { type Request, type Response, type NextFunction } from 'express';
@@ -287,9 +287,6 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 
-const MONGO_RETRY_BASE_MS = 1000;
-const MONGO_RETRY_MAX_MS = 10000;
-
 /**
  * Establish MongoDB + run the post-connect bootstraps in the BACKGROUND, then
  * flip readiness. Retries a cold Mongo with capped backoff instead of
@@ -312,8 +309,8 @@ async function initDependencies(): Promise<void> {
   await retryForever(
     () => mongoose.connect(config.mongodb.uri, { maxPoolSize, minPoolSize, serverSelectionTimeoutMS }),
     {
-      baseMs: MONGO_RETRY_BASE_MS,
-      maxMs: MONGO_RETRY_MAX_MS,
+      baseMs: config.mongodb.connectRetryBaseMs,
+      maxMs: config.mongodb.connectRetryMaxMs,
       onAttemptFailed: (err, delayMs) => logger.warn(`MongoDB connect failed, retrying in ${delayMs}ms`, {
         error: errorMessage(err),
       }),
@@ -440,6 +437,12 @@ async function initDependencies(): Promise<void> {
  */
 async function startServer(): Promise<void> {
   logger.info('Starting platform microservice...');
+
+  // Refuse to start on any environment variable api-core's readers could not
+  // honour as written (malformed, out of range, not an allowed value) — the
+  // same check api-server's startServer runs for every other service. The
+  // config modules were evaluated at import, so this sees the whole set.
+  assertEnvValid();
 
   // Configure Mongoose + connection event handlers.
   mongoose.set('strictQuery', true);

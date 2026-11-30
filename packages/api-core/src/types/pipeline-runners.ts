@@ -496,12 +496,25 @@ export type RunnerDeliveryFailureClass = (typeof RUNNER_DELIVERY_FAILURE_CLASSES
 // Executions (CodePipeline's own states, as a started run reports them)
 // -----------------------------------------------------------------------------
 
+/** The execution states a Stop ends in (normalized: lower-case, no separators). */
+export const STOPPED_EXECUTION_STATUSES = ['stopped', 'canceled', 'cancelled'] as const;
+
 /** Execution states nothing further happens after (normalized: lower-case, no separators). */
-export const TERMINAL_EXECUTION_STATUSES = ['succeeded', 'failed', 'stopped', 'canceled', 'cancelled', 'superseded'] as const;
+export const TERMINAL_EXECUTION_STATUSES = ['succeeded', 'failed', ...STOPPED_EXECUTION_STATUSES, 'superseded'] as const;
+
+/** An execution state, normalized as both lists spell them. */
+function normalizeExecutionStatus(s: string): string {
+  return s.toLowerCase().replace(/[\s_-]/g, '');
+}
 
 /** Whether a started run's `executionStatus` is final (case/dash-insensitive). */
 export function isTerminalExecutionStatus(s: string | null | undefined): boolean {
-  return !!s && (TERMINAL_EXECUTION_STATUSES as readonly string[]).includes(s.toLowerCase().replace(/[\s_-]/g, ''));
+  return !!s && (TERMINAL_EXECUTION_STATUSES as readonly string[]).includes(normalizeExecutionStatus(s));
+}
+
+/** Whether a started run's `executionStatus` is one a Stop ends in (case/dash-insensitive). */
+export function isStoppedExecutionStatus(s: string | null | undefined): boolean {
+  return !!s && (STOPPED_EXECUTION_STATUSES as readonly string[]).includes(normalizeExecutionStatus(s));
 }
 
 // -----------------------------------------------------------------------------

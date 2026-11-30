@@ -391,10 +391,21 @@ describe('StakeholderReportStore', () => {
       await expect(store.completeRun(ORG, 'gone', {})).rejects.toThrow('not found');
     });
 
+    it('completeRun never rewrites a published run (its numbers are frozen)', async () => {
+      tx.queue([], [run({ status: 'published', publishedAt: NOW })]);
+      await expect(store.completeRun(ORG, 'run-1', { sections: [2] })).rejects.toThrow(/already been published/);
+    });
+
     it('failRun records the reason so an empty history is explained', async () => {
       tx.queue([]);
       await store.failRun(ORG, 'run-1', 'no data');
       expect(tx.of('update')[0].arg('set')).toMatchObject({ status: 'failed', failureReason: 'no data' });
+    });
+
+    it('failRun never marks a published run failed (a racing compose failure cannot un-publish it)', async () => {
+      tx.queue([]);
+      await store.failRun(ORG, 'run-1', 'no data');
+      expect(tx.of('update')[0].whereSql()).toMatch(/"published_at" is null/i);
     });
 
     /**
@@ -407,6 +418,19 @@ describe('StakeholderReportStore', () => {
       await expect(store.setRunNotes(ORG, 'run-1', { leadNotes: 'after the fact' }))
         .rejects.toThrow(/already been published[\s\S]*Regenerate/);
       expect(tx.of('update')).toHaveLength(0);
+    });
+
+    it('refuses the edit when a publish lands between the read and the write (the update is conditional)', async () => {
+      // requireRun sees it unpublished; the conditional update matches nothing
+      // because a concurrent publish won; the re-read shows why.
+      tx.queue([run()], [], [run({ status: 'published', publishedAt: NOW })]);
+      await expect(store.setRunNotes(ORG, 'run-1', { leadNotes: 'raced' }))
+        .rejects.toThrow(/already been published/);
+    });
+
+    it('answers not-found (never undefined) when the run is deleted between the read and the write', async () => {
+      tx.queue([run()], [], []);
+      await expect(store.setRunNotes(ORG, 'run-1', { leadNotes: 'x' })).rejects.toThrow('Report run not found');
     });
 
     it('edits the notes of an unpublished run', async () => {

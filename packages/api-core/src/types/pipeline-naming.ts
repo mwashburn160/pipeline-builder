@@ -168,3 +168,18 @@ export function pipelineNameError(name: string): string | null {
   }
   return null;
 }
+
+/**
+ * The create-time checks `POST /pipelines/validate` runs, in the order it runs
+ * them — the `stage` each problem or warning in its report names. The pipeline
+ * service tags its findings with these and the create modal's Check reads them.
+ */
+export const PIPELINE_CHECK_STAGES = ['schema', 'name', 'source', 'template', 'contract', 'plugin', 'compliance', 'quota'] as const;
+export type PipelineCheckStage = (typeof PIPELINE_CHECK_STAGES)[number];
+
+/** One reason a create would be refused (a problem) or might misbehave (a warning), tagged with the check that found it. */
+export interface PipelineCheckFinding {
+  stage: PipelineCheckStage;
+  message: string;
+  details?: Record<string, unknown>;
+}

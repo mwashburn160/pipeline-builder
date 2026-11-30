@@ -28,11 +28,10 @@ import { Router, type RequestHandler } from 'express';
 
 import { ecosystemRoute, param } from './ecosystem-route.js';
 import { config } from '../config.js';
+import { DAY_MS } from '../helpers/time.js';
 import {
   createReview, deleteReply, deleteReview, putReply, reportReview, reviewState, setHelpful, updateReview,
 } from '../services/ecosystem/reviews.js';
-
-const DAY_MS = 24 * 3_600_000;
 
 /** Build the review router (mounted at `/plugins`, behind the shared auth + org chain). */
 export function createReviewRoutes(): Router {

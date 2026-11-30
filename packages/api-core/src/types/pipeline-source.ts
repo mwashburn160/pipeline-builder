@@ -75,6 +75,7 @@ export type PipelineSourceType = (typeof PIPELINE_SOURCE_TYPES)[number];
 
 /** The source trigger values (pipeline-core `TriggerType`). */
 export const PIPELINE_SOURCE_TRIGGERS = ['NONE', 'AUTO', 'SCHEDULE'] as const;
+export type PipelineSourceTrigger = (typeof PIPELINE_SOURCE_TRIGGERS)[number];
 
 /** Why a source cannot deploy: the offending field's path and what to do. */
 export interface PipelineSourceProblem {
@@ -178,4 +179,28 @@ export function subdirectoryProblem(subdirectory: string): string | null {
     return 'A subdirectory is a path inside the repository, like "services/api" (letters, digits, ".", "_", "-"; no "..").';
   }
   return null;
+}
+
+/**
+ * The Git hosting providers, keyed by id: the one public host each is
+ * recognized by (`null` for `unknown`, which any other host resolves to) and
+ * the path marker its browse URLs put before the ref (`/tree/<ref>/<dir>`,
+ * GitLab `/-/tree/…`, Bitbucket `/src/…`). The pipeline service picks the
+ * repository analyzer from this host match alone; the create review builds the
+ * browse URL that carries a branch and directory with the marker.
+ */
+export const GIT_PROVIDERS = {
+  github: { host: 'github.com', browse: 'tree' },
+  gitlab: { host: 'gitlab.com', browse: '-/tree' },
+  bitbucket: { host: 'bitbucket.org', browse: 'src' },
+  unknown: { host: null, browse: 'tree' },
+} as const satisfies Record<string, { host: string | null; browse: string }>;
+
+/** Supported Git hosting providers. */
+export type GitProvider = keyof typeof GIT_PROVIDERS;
+
+/** The provider a hostname names (exact match), else `unknown`. */
+export function providerForHost(host: string): GitProvider {
+  const hit = (Object.keys(GIT_PROVIDERS) as GitProvider[]).find((id) => GIT_PROVIDERS[id].host === host);
+  return hit ?? 'unknown';
 }

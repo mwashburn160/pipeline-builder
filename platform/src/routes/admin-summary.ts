@@ -6,10 +6,10 @@
  * Mounted at `/admin/summary`.
  */
 
+import { requireSystemOrgPermission } from '@pipeline-builder/api-core';
 import { Router } from 'express';
 import { getAdminSummary } from '../controllers/admin-summary.js';
 import { requireAuth } from '../middleware/index.js';
-import { requireSystemOrgPermission } from '@pipeline-builder/api-core';
 
 const router: Router = Router();
 

@@ -30,6 +30,7 @@
 import { createLogger, envInt, envStr, isReadReplicaConfigured } from '@pipeline-builder/api-core';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool, type PoolConfig } from 'pg';
+import { pipelineDataConfig } from '../config.js';
 
 import { schema } from './drizzle-schema.js';
 import { getSslConfig } from './postgres-connection.js';
@@ -72,7 +73,7 @@ export function getReadPool(): Pool | null {
     // benefit — and a role that existed only on the replica would vanish the
     // moment the standby was re-seeded from a base backup.
     user: envStr('DB_USER', 'postgres'),
-    password: process.env.DB_PASSWORD ?? '',
+    password: pipelineDataConfig.database.password,
     // Deliberately smaller than the primary's. Read traffic must not be able to
     // exhaust connections the write path needs, and the replica has its own
     // max_connections budget which is NOT the primary's.

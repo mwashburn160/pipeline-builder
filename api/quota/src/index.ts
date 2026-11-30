@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { mongoSanitize, createLogger, DEFAULT_TIER, PLAN_TIERS, VALID_TIERS, isValidTier, wireServiceSecurity } from '@pipeline-builder/api-core';
+import { mongoSanitize, createLogger, DEFAULT_TIER, PLAN_TIERS, VALID_TIERS, wireServiceSecurity } from '@pipeline-builder/api-core';
 import { createApp, runServer, attachRequestContext, mongoHealthCheck, connectMongo } from '@pipeline-builder/api-server';
 import mongoose from 'mongoose';
 
@@ -37,14 +37,7 @@ wireServiceSecurity('quota');
 
 // -- Startup -------------------------------------------------------------------
 
-// Validation: if DEFAULT_PLAN_TIER was set but isn't a real tier, it silently
-// falls back to 'developer' — surface that loudly so a typo isn't a silent no-op.
-if (process.env.DEFAULT_PLAN_TIER && !isValidTier(process.env.DEFAULT_PLAN_TIER)) {
-  logger.warn('DEFAULT_PLAN_TIER is not a valid tier — falling back to developer', {
-    value: process.env.DEFAULT_PLAN_TIER,
-    validTiers: VALID_TIERS,
-  });
-}
+// An invalid DEFAULT_PLAN_TIER already refused to start in ./config.ts.
 
 // Echo the EFFECTIVE tier config at startup so operators can confirm their
 // DEFAULT_PLAN_TIER / PLAN_TIER_* / PLAN_TIER_*_LABEL overrides took effect

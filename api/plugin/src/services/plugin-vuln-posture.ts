@@ -27,6 +27,7 @@ import {
   type PipelineOnVersion, type PluginFilter,
 } from '@pipeline-builder/pipeline-data';
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { DAY_MS } from '../helpers/time.js';
 
 /** The `scan_summary` fields these views read (a subset of api-core's PluginScanSummary). */
 interface StoredSummary {
@@ -511,7 +512,7 @@ export async function fleetPosture(now = new Date()) {
     ].sort((a, b) => (a.scanFlaggedAt ?? '').localeCompare(b.scanFlaggedAt ?? '')).slice(0, 20);
 
     const waivers = parseVulnWaivers();
-    const soon = now.getTime() + WAIVER_EXPIRY_WARNING_DAYS * 86_400_000;
+    const soon = now.getTime() + WAIVER_EXPIRY_WARNING_DAYS * DAY_MS;
     const inForce = waivers.filter((w) => w.expires.getTime() >= now.getTime());
     return {
       generatedAt: now.toISOString(),

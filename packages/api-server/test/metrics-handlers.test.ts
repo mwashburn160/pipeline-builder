@@ -66,6 +66,41 @@ describe('metricsMiddleware', () => {
   });
 });
 
+describe('http_requests_total route label', () => {
+  async function routeLabels(): Promise<string[]> {
+    const res = mockRes();
+    await metricsHandler()(mockReq(), res);
+    return [...res.body.matchAll(/^http_requests_total\{[^}]*route="([^"]*)"/gm)].map((m: RegExpMatchArray) => m[1]);
+  }
+
+  function finish(req: any, status = 404): void {
+    const res = mockRes();
+    res.statusCode = status;
+    metricsMiddleware()(req, res, jest.fn());
+    res.emit('finish');
+  }
+
+  it('REGRESSION: an unmatched path never becomes its own series', async () => {
+    // No matched route (a 404, or an app-level middleware answering) used to be
+    // labelled with the RAW path, ids replaced only when they were uuids or
+    // digits. Any scanner probing random URLs then minted one series per URL,
+    // for the life of the process, on an unauthenticated endpoint.
+    finish(mockReq('/wp-admin/setup-config.php'));
+    finish(mockReq('/.env'));
+    finish({ ...mockReq('/65f1c0ffee0123456789abcd/x'), baseUrl: '/pipelines' }, 401);
+    const labels = await routeLabels();
+    expect(labels).not.toContain('/wp-admin/setup-config.php');
+    expect(labels).not.toContain('/.env');
+    expect(labels).toContain('<unmatched>');
+    expect(labels).toContain('/pipelines/*');
+  });
+
+  it('labels a matched route by its pattern', async () => {
+    finish({ ...mockReq('/pipelines/abc'), baseUrl: '/pipelines', route: { path: '/:id' } }, 200);
+    expect(await routeLabels()).toContain('/pipelines/:id');
+  });
+});
+
 describe('metricsHandler', () => {
   it('returns a function', () => {
     expect(typeof metricsHandler()).toBe('function');

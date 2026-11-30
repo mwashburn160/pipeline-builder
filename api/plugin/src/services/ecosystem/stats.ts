@@ -40,6 +40,7 @@ import { eq, sql } from 'drizzle-orm';
 import { listingStats, reviews } from './reviews-store.js';
 import { elevated, listings, versions } from './store.js';
 import { isActiveListing } from './util.js';
+import { config } from '../../config.js';
 
 const logger = createLogger('ecosystem-stats');
 
@@ -51,8 +52,6 @@ export const VERIFIED_WEIGHT = 1;
 export const UNVERIFIED_WEIGHT = 0.5;
 /** The adoption window (distinct orgs that ran it, success rate). */
 export const ADOPTION_WINDOW_DAYS = 30;
-/** How often the sweep runs. */
-export const STATS_INTERVAL_MS = 15 * 60_000;
 
 type RatedReview = Pick<PluginReview, 'rating' | 'verifiedUse' | 'version'>;
 
@@ -303,7 +302,7 @@ export async function refreshAllStats(signal?: AbortSignal): Promise<{ listings:
 export function createEcosystemStatsScheduler(redis: () => LockRedis): Scheduler {
   return createScheduler({
     name: 'ecosystem-stats',
-    intervalMs: STATS_INTERVAL_MS,
+    intervalMs: config.ecosystem.statsIntervalMs,
     startupDelayMs: 90_000,
     lock: { redis, key: leaderLockKey('plugin', 'ecosystem-stats'), ttlMs: DEFAULT_LEADER_LOCK_TTL_MS },
     run: async (lease?: { signal?: AbortSignal }) => { await refreshAllStats(lease?.signal); },

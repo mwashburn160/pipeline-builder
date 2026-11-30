@@ -59,8 +59,9 @@ import { notifyReplied, notifyReviewHeld, notifyReviewPosted, notifySecurityRepo
 import { replies, reports, reviewHistory, reviews, votes } from './reviews-store.js';
 import { refreshListingRating } from './stats.js';
 import { listings, publishers, versions } from './store.js';
-import { DAY_MS, isActiveListing } from './util.js';
+import { isActiveListing } from './util.js';
 import { config } from '../../config.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 const logger = createLogger('ecosystem-reviews');
 

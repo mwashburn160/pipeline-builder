@@ -25,6 +25,7 @@ import {
 import { withRoute } from '@pipeline-builder/api-server';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { config } from '../config.js';
 import { evaluateRules, type EvaluableRule } from '../engine/rule-engine.js';
 import { isFieldPresent } from '../engine/rule-operators.js';
 import { setForFeature } from '../helpers/content-set-tags.js';
@@ -36,6 +37,9 @@ import { subscriptionService } from '../services/subscription-service.js';
 
 /** Platform's onboarding auto-subscribe (the internal router below). */
 const AUTO_SUBSCRIBE = COMPLIANCE_INTERNAL.autoSubscribe;
+
+/** Failing entities `/preview/impact` returns as samples — a response contract the impact panel renders, not install sizing. */
+const PREVIEW_SAMPLE_CAP = 10;
 
 /** Compliance-write gate, built once. */
 const requireComplianceWrite = requirePermission('compliance:write');
@@ -429,10 +433,13 @@ export function createSubscriptionRoutes(): Router {
     if (denyIfUnentitled(req, res, complianceFeatureForTags(rule.tags))) return;
 
     const target = rule.target;
-    const SAMPLE_CAP = 10;
-    const ENTITY_FETCH_CAP = 1000;
-
-    const entities = await complianceRuleService.findOrgEntitiesForTarget(target, orgId, ENTITY_FETCH_CAP);
+    // One past the cap is fetched: it is the only way to tell "exactly the cap"
+    // from "more than the cap", and a capped `total` read as the org's whole
+    // estate would understate a rule's blast radius with no hint it had.
+    const { entityCap, concurrency } = config.preview;
+    const fetched = await complianceRuleService.findOrgEntitiesForTarget(target, orgId, entityCap + 1);
+    const truncated = fetched.length > entityCap;
+    const entities = truncated ? fetched.slice(0, entityCap) : fetched;
     const parentOrgId = (req.user as { parentOrganizationId?: string } | undefined)?.parentOrganizationId;
     const evaluable = rule as unknown as EvaluableRule;
     const ruleFields = [evaluable.field, ...(evaluable.conditions ?? []).map((c) => c.field)]
@@ -449,9 +456,8 @@ export function createSubscriptionRoutes(): Router {
 
     // Evaluated exactly as enforcement does (derived fields included), a few at
     // a time: a pipeline's step facts cost a plugin resolution per step.
-    const PREVIEW_CONCURRENCY = 20;
-    for (let i = 0; i < entities.length; i += PREVIEW_CONCURRENCY) {
-      const batch = entities.slice(i, i + PREVIEW_CONCURRENCY);
+    for (let i = 0; i < entities.length; i += concurrency) {
+      const batch = entities.slice(i, i + concurrency);
       const evaluated = await Promise.all(batch.map((entity) => evaluateEntity({
         target, rules: [evaluable], attributes: entity.raw, orgId, parentOrgId, storedPlugin: true,
       })));
@@ -461,7 +467,7 @@ export function createSubscriptionRoutes(): Router {
         if (ruleFields.some((f) => !isFieldPresent(attributes, f))) fieldAbsent++;
         if (result.blocked || result.warnings.length > 0) {
           wouldFail++;
-          if (samples.length < SAMPLE_CAP) {
+          if (samples.length < PREVIEW_SAMPLE_CAP) {
             const msgs = [...result.violations, ...result.warnings].map(v => v.message);
             samples.push({ entityType: target, entityId: entity.id, entityName: entity.name, messages: msgs });
           }
@@ -471,7 +477,7 @@ export function createSubscriptionRoutes(): Router {
       });
     }
 
-    ctx.log('COMPLETED', 'Rule impact preview', { ruleId: rule.id, target, total: entities.length, wouldFail });
+    ctx.log('COMPLETED', 'Rule impact preview', { ruleId: rule.id, target, total: entities.length, truncated, wouldFail });
     return sendSuccess(res, 200, {
       ruleId: rule.id,
       ruleName: rule.name,
@@ -482,6 +488,7 @@ export function createSubscriptionRoutes(): Router {
       notEvaluated,
       fieldAbsent,
       samples,
+      truncated,
     });
   }));
 

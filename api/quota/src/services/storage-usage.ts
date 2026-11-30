@@ -26,6 +26,7 @@
  */
 
 import { callInternal, contractRoute, createLogger, createSafeClient, emitCounter, getServiceAuthHeader, IMAGE_REGISTRY_INTERNAL, serviceEndpoint } from '@pipeline-builder/api-core';
+import { tunables } from '../config/tunables.js';
 import { config } from '../config.js';
 
 const logger = createLogger('storage-usage');
@@ -35,11 +36,10 @@ export const REGISTRY_STORAGE_USAGE_PATH = contractRoute(IMAGE_REGISTRY_INTERNAL
 
 interface CacheEntry { bytes: number | null; expires: number }
 const cache = new Map<string, CacheEntry>();
-const CACHE_MAX_ENTRIES = 10_000;
 
 let client: ReturnType<typeof createSafeClient> | null = null;
 function registryClient(): ReturnType<typeof createSafeClient> {
-  client ??= createSafeClient({ ...serviceEndpoint('image-registry'), timeout: 3000 });
+  client ??= createSafeClient({ ...serviceEndpoint('image-registry'), timeout: tunables.storageUsageTimeoutMs });
   return client;
 }
 
@@ -68,7 +68,7 @@ export async function fetchOrgStorageBytes(orgId: string): Promise<number | null
     logger.debug('Registry storage usage unavailable', { orgId, error: String(err) });
   }
 
-  if (cache.size >= CACHE_MAX_ENTRIES) {
+  if (cache.size >= tunables.cacheMaxEntries) {
     const oldest = cache.keys().next();
     if (!oldest.done) cache.delete(oldest.value);
   }

@@ -19,7 +19,7 @@ import {
   refreshLatestForPlugin, runWithTenantContext, satisfiesVersionSpec, schema, semverOrderBy, versionReferencedPredicate, viewerCacheSegment, withTenantTx,
   withViewerContext, type PluginFilter, type UpdateOptions,
 } from '@pipeline-builder/pipeline-data';
-import { and, eq, inArray, isNull, ne, sql, SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, sql, SQL } from 'drizzle-orm';
 import type { AnyColumn } from 'drizzle-orm/column';
 import type { PgTable } from 'drizzle-orm/pg-core';
 
@@ -983,10 +983,14 @@ export class PluginService extends CrudService<
       const [row] = await tx
         .update(schema.plugin)
         .set({ lifecycle: 'yanked', yankedAt: now, yankReason: reason, isDefault: false, updatedAt: now, updatedBy: userId })
-        .where(and(eq(schema.plugin.id, existing.id), eq(schema.plugin.orgId, orgId), isNull(schema.plugin.deletedAt)))
+        // Not yanked NOW, not just in the caller's read: two concurrent yanks both pass the check above.
+        .where(and(eq(schema.plugin.id, existing.id), eq(schema.plugin.orgId, orgId), isNull(schema.plugin.deletedAt), isNull(schema.plugin.yankedAt)))
         .returning();
       return (row as Plugin | undefined) ?? null;
     });
+    if (!yanked && await this.liveRowExists(existing.id, orgId)) {
+      throw new ConflictError(`${existing.name}@${existing.version} is already yanked.`);
+    }
     if (yanked) await this.afterWrite(yanked, userId);
     const promoted = yanked && existing.isDefault ? await this.promoteNextDefault(orgId, existing, userId) : null;
     // A yanked version stops resolving for ranges: the declared side moves.
@@ -1003,6 +1007,13 @@ export class PluginService extends CrudService<
    * is unyanked by the system org (409 PLUGIN_VERSION_FROZEN here), and one
    * that is not yanked is a 409 CONFLICT.
    */
+  /** Whether the row is still there (not soft-deleted): tells a lost race (409) from a gone row (null). */
+  private async liveRowExists(id: string, orgId: string): Promise<boolean> {
+    const rows = await withTenantTx((tx) => tx.select({ id: schema.plugin.id }).from(schema.plugin)
+      .where(and(eq(schema.plugin.id, id), eq(schema.plugin.orgId, orgId), isNull(schema.plugin.deletedAt))));
+    return rows.length > 0;
+  }
+
   async unyankVersion(existing: Plugin, orgId: string, userId: string): Promise<Plugin | null> {
     assertNotManaged(existing.name);
     if (await withTenantTx((tx) => this.isListed(tx, existing.id))) {
@@ -1025,10 +1036,13 @@ export class PluginService extends CrudService<
           updatedAt: now,
           updatedBy: userId,
         })
-        .where(and(eq(schema.plugin.id, existing.id), eq(schema.plugin.orgId, orgId), isNull(schema.plugin.deletedAt)))
+        .where(and(eq(schema.plugin.id, existing.id), eq(schema.plugin.orgId, orgId), isNull(schema.plugin.deletedAt), isNotNull(schema.plugin.yankedAt)))
         .returning();
       return (row as Plugin | undefined) ?? null;
     });
+    if (!unyanked && await this.liveRowExists(existing.id, orgId)) {
+      throw new ConflictError(`${existing.name}@${existing.version} is not yanked.`);
+    }
     if (unyanked) {
       await this.afterWrite(unyanked, userId);
       // It resolves for ranges again: the declared side moves.

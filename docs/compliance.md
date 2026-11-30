@@ -479,11 +479,18 @@ Add your own by creating `deploy/compliance/standard/rules/<name>/rule.json` + `
 | `COMPLIANCE_SCAN_ENTITY_PAGE_SIZE` | `1000` | Page size when a scan reads a target's entities (every page is evaluated) |
 | `COMPLIANCE_SCAN_ENTITY_MAX_TOTAL` | `100000` | Most entities one scan reads per target; over it the scan fails rather than truncating |
 | `COMPLIANCE_NOTIFY_TIMEOUT_MS` | `5000` | Per-channel notification delivery timeout |
-| `SCAN_SCHEDULER_INTERVAL_MS` | `60000` | Scan scheduler interval (ms) |
-| `SCAN_LOCK_TTL_MS` | `120000` | Scan scheduler cross-pod leader-lock TTL (ms) |
+| `COMPLIANCE_SCAN_SWEEP_BATCH_SIZE` | `10` | Scans and schedules picked up per scheduler tick (1–1000) |
+| `COMPLIANCE_DIGEST_PAGE_SIZE` | `500` | Notifications in one digest (1–10000) |
+| `COMPLIANCE_DIGEST_MAX_PAGES_PER_FLUSH` | `20` | Digests sent per org per flush |
+| `COMPLIANCE_PREVIEW_ENTITY_CAP` | `1000` | Most entities a rule-impact preview evaluates (1–100000); a larger set is reported as truncated |
+| `COMPLIANCE_PREVIEW_CONCURRENCY` | `20` | Preview evaluation concurrency (1–200) |
+| `COMPLIANCE_AUDIT_PRUNE_INTERVAL_MS` / `COMPLIANCE_AUDIT_PRUNE_STARTUP_DELAY_MS` | `86400000` / `60000` | Retention prune cadence and first-run delay |
+| `COMPLIANCE_EXEMPTION_EXPIRY_INTERVAL_MS` / `COMPLIANCE_EXEMPTION_EXPIRY_STARTUP_DELAY_MS` | `86400000` / `90000` | Exemption expiry sweep cadence and first-run delay |
+| `SCAN_SCHEDULER_INTERVAL_MS` | `60000` | Scan scheduler interval (ms, at least 1000) |
+| `SCAN_LOCK_TTL_MS` | `120000` | Scan scheduler cross-pod leader-lock TTL (ms, at least 1000) |
 | `COMPLIANCE_SCAN_STALE_TIMEOUT_MS` | `7200000` | A scan still `running` after this long is marked `failed` by the next scheduler sweep (minimum 60000), so a crashed scan can't block rule-change re-scans |
-| `DIGEST_SCHEDULER_INTERVAL_MS` | `3600000` | Notification digest scheduler interval (ms) |
-| `DIGEST_LOCK_TTL_MS` | `120000` | Digest scheduler cross-pod leader-lock TTL (ms) |
+| `DIGEST_SCHEDULER_INTERVAL_MS` | `3600000` | Notification digest scheduler interval (ms, at least 1000) |
+| `DIGEST_LOCK_TTL_MS` | `120000` | Digest scheduler cross-pod leader-lock TTL (ms, at least 1000) |
 | `REDIS_URL` / `REDIS_SENTINELS` | — | Redis for scheduler leader locks (see [environment variables](environment-variables.md#redis)) |
 | `MESSAGE_SERVICE_HOST` | `message` | Message service (in-app notifications) |
 | `PLATFORM_SERVICE_HOST` | `platform` | Platform service (email delivery + recipient resolution) |

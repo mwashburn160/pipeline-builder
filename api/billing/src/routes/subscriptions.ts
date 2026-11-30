@@ -35,7 +35,7 @@ import { runSignupPromotions } from '../helpers/signup-promotions.js';
 import { mapStripeStatus } from '../helpers/stripe-helpers.js';
 import { setMetadataKey } from '../helpers/subscription-metadata.js';
 import { buildSubscriptionResponse } from '../helpers/subscription-response.js';
-import { MANAGEABLE_SUBSCRIPTION_STATUSES } from '../helpers/subscription-status.js';
+import { MANAGEABLE_SUBSCRIPTION_STATUSES, isEntitledStatus } from '../helpers/subscription-status.js';
 import { Plan } from '../models/plan.js';
 import { Subscription, type SubscriptionDocument } from '../models/subscription.js';
 import { isProviderOutcomeUnknown } from '../providers/payment-provider.js';
@@ -336,7 +336,7 @@ export function createSubscriptionRoutes(): Router {
       // A still-settling sub gets its signup credit on the later
       // `customer.subscription.updated`→active webhook; stash the referral code so
       // that path can honor it (Checkout carries it in Stripe metadata instead).
-      if (referralCode && subscription.status !== 'active' && subscription.status !== 'trialing') {
+      if (referralCode && !isEntitledStatus(subscription.status)) {
         setMetadataKey(subscription, 'pendingReferralCode', referralCode);
       }
       await saveWithRetry(subscription);
@@ -364,7 +364,7 @@ export function createSubscriptionRoutes(): Router {
     // bearer: the quota service trusts billing as a peer service; forwarding the
     // user token would leak their full session credential to a compromised quota
     // service.
-    const entitlementWorthy = subscription.status === 'active' || subscription.status === 'trialing';
+    const entitlementWorthy = isEntitledStatus(subscription.status);
     if (entitlementWorthy) {
       await syncEntitlements(orgId, plan.tier, billingServiceAuth(orgId), subscription._id.toString());
     }

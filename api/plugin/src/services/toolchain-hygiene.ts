@@ -36,14 +36,13 @@ import { incCounter } from '@pipeline-builder/api-server';
 import { runWithTenantContext, schema, withTenantTx } from '@pipeline-builder/pipeline-data';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
+import { RELAY_RECIPIENT_CHUNK } from './ecosystem/util.js';
 import { enqueueEcosystemNotification } from './ecosystem-notifications.js';
 
 const logger = createLogger('toolchain-hygiene');
 
 /** K: an org default more than this many promoted releases behind the platform default is notified. */
 export const TOOLCHAIN_BEHIND_THRESHOLD = 3;
-/** Recipient rules per relay request (the relay caps a request at 50). */
-const RECIPIENT_CHUNK = 50;
 /** Pipelines a notice names (the rest are counted). */
 const MAX_NAMED = 50;
 
@@ -209,8 +208,8 @@ const managers = (orgId: string): EcosystemRecipientSpec => ({ kind: 'org_permis
 const pipelineWriters = (orgId: string): EcosystemRecipientSpec => ({ kind: 'org_permission', orgId, permission: 'pipelines:write' });
 
 async function sendToManagers(orgIds: readonly string[], content: { subject: string; text: string }): Promise<void> {
-  for (let i = 0; i < orgIds.length; i += RECIPIENT_CHUNK) {
-    await enqueueEcosystemNotification('N34', orgIds.slice(i, i + RECIPIENT_CHUNK).map(managers), content, { immediate: true });
+  for (let i = 0; i < orgIds.length; i += RELAY_RECIPIENT_CHUNK) {
+    await enqueueEcosystemNotification('N34', orgIds.slice(i, i + RELAY_RECIPIENT_CHUNK).map(managers), content, { immediate: true });
   }
 }
 
@@ -344,8 +343,8 @@ export async function announceToolchain(event: ToolchainAnnouncement): Promise<T
     logger.warn('Toolchain announcement failed', { kind: event.kind, releaseVersion: event.releaseVersion, orgs: orgIds.length, error: errorMessage(err) });
   };
   const toManagers = async (orgIds: readonly string[], content: { subject: string; text: string }) => {
-    for (let i = 0; i < orgIds.length; i += RECIPIENT_CHUNK) {
-      const chunk = orgIds.slice(i, i + RECIPIENT_CHUNK);
+    for (let i = 0; i < orgIds.length; i += RELAY_RECIPIENT_CHUNK) {
+      const chunk = orgIds.slice(i, i + RELAY_RECIPIENT_CHUNK);
       try {
         await enqueueEcosystemNotification('N34', chunk.map(managers), content, { immediate: true });
         result.orgs += chunk.length;

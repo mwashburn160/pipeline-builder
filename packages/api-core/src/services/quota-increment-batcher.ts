@@ -55,7 +55,7 @@ export const QUOTA_INCREMENT_BUFFER_MAX = apiCoreConfig.quota.incrementBufferMax
 export const MAX_GROUPS_PER_INCREMENT = 500;
 
 /** Concurrent POSTs per flush. */
-const FLUSH_CONCURRENCY = 8;
+const FLUSH_CONCURRENCY = apiCoreConfig.quota.incrementFlushConcurrency;
 
 /** One attribution group of a metered increment: who spent `amount` units. */
 export interface MeteredIncrementGroup {

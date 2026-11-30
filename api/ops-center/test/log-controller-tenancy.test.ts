@@ -45,7 +45,8 @@ jest.unstable_mockModule('../src/services/platform-client.js', () => ({
 }));
 
 const ctl = await import('../src/observability/log-controller.js');
-const { MAX_TENANTS_PER_QUERY } = await import('../src/observability/log-query.js');
+const { REQUEST_LIMITS } = await import('../src/config/request-limits.js');
+const MAX_TENANTS_PER_QUERY = REQUEST_LIMITS.logQuery.maxTenants;
 
 type Handler = (req: unknown, res: unknown) => Promise<void>;
 function call(handler: unknown, user: Record<string, unknown> | undefined, query: Record<string, string> = {}) {

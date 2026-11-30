@@ -51,12 +51,12 @@ jest.mock('@/lib/api', () => {
 
 describe('OrgListItem health dot', () => {
   it.each([
-    ['bg-red-500', 'Quota critical'],
-    ['bg-yellow-500', 'Approaching a quota limit'],
-    ['bg-green-500', 'Quotas healthy'],
+    ['critical', 'Quota critical'],
+    ['warning', 'Approaching a quota limit'],
+    ['healthy', 'Quotas healthy'],
     [undefined, 'Quota health not loaded yet'],
-  ])('%s → "%s" as text', (color, label) => {
-    render(<OrgListItem org={{ id: 'o1', name: 'Acme' }} selected={false} healthColor={color} onClick={() => {}} />);
+  ] as const)('%s → "%s" as text', (health, label) => {
+    render(<OrgListItem org={{ id: 'o1', name: 'Acme' }} selected={false} health={health} onClick={() => {}} />);
     expect(screen.getByRole('button')).toHaveAccessibleName(`${label}: Acme`);
   });
 });

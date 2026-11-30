@@ -236,6 +236,13 @@ describe('verifyImageSignature', () => {
     expect(mockSpawn).not.toHaveBeenCalled();
   });
 
+  it('a cosign killed before it could answer (timeout / overflow SIGKILL: no exit code) is NOT a bad signature', async () => {
+    mockSpawn.mockImplementation(() => child(null as unknown as number));
+    const err = await verifyImageSignature(plugin, REGISTRY).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(ImageVerificationError);
+  });
+
   it('reports a missing public key as an infrastructure error, not a bad signature', async () => {
     mockExistsSync.mockReturnValue(false);
     const err = await verifyImageSignature(plugin, REGISTRY).catch((e) => e);

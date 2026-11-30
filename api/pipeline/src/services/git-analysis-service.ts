@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { asPromptData, asPromptDataBlock } from '@pipeline-builder/ai-core';
-import { createLogger } from '@pipeline-builder/api-core';
-import { providerForHost, resolveTarget, type AnalysisTarget, type GitProvider, type ParsedGitUrl, type RepoAnalysis } from './git-analysis/analysis-core.js';
+import { createLogger, providerForHost, type GitProvider } from '@pipeline-builder/api-core';
+import { resolveTarget, type AnalysisTarget, type ParsedGitUrl, type RepoAnalysis } from './git-analysis/analysis-core.js';
 import { analyzeBitbucketRepo } from './git-analysis/bitbucket-analyzer.js';
 import { analyzeGitHubRepo } from './git-analysis/github-analyzer.js';
 import { analyzeGitLabRepo } from './git-analysis/gitlab-analyzer.js';
@@ -243,40 +243,11 @@ export function buildEnhancedPrompt(analysis: RepoAnalysis): string {
     lines.push(`Topics: ${analysis.topics.slice(0, 20).map((t) => asPromptData(t, 50)).join(', ')}`);
   }
 
-  // Repository-aware plugin recommendations based on detected files
-  const recommendations: string[] = [];
-  const files = new Set(analysis.detectedFiles.map(f => f.toLowerCase()));
-
-  if (files.has('.github/workflows') || analysis.detectedFiles.some(f => f.includes('.github/workflows'))) {
-    recommendations.push('Repository has GitHub Actions — consider migrating CI/CD steps to equivalent plugins.');
-  }
-  if (files.has('jenkinsfile')) {
-    recommendations.push('Repository has Jenkinsfile — map Jenkins stages to pipeline stages.');
-  }
-  if (files.has('buildspec.yml') || files.has('buildspec.yaml')) {
-    recommendations.push('Repository has buildspec.yml — use commands from it as reference for build steps.');
-  }
-  if (analysis.hasDockerfile) {
-    recommendations.push('Repository has Dockerfile — include a docker-build plugin in the pipeline and enable Docker in synth.');
-  }
-  if (analysis.hasCdkJson) {
-    recommendations.push('Repository is a CDK project — use cdk-synth for synthesis and cdk-deploy for deployment.');
-  }
-  if (files.has('jest.config.js') || files.has('jest.config.ts') || files.has('vitest.config.ts')) {
-    recommendations.push('Repository has test config — add a testing stage with jest or appropriate test plugin.');
-  }
-  if (files.has('.eslintrc.js') || files.has('.eslintrc.json') || files.has('eslint.config.js')) {
-    recommendations.push('Repository has ESLint config — add an eslint quality check stage.');
-  }
-  if (files.has('sonar-project.properties')) {
-    recommendations.push('Repository has SonarQube config — add sonarcloud security scanning stage.');
-  }
-  if (files.has('cypress.config.js') || files.has('cypress.config.ts')) {
-    recommendations.push('Repository has Cypress config — add cypress E2E testing stage.');
-  }
-  if (files.has('playwright.config.ts') || files.has('playwright.config.js')) {
-    recommendations.push('Repository has Playwright config — add playwright testing stage.');
-  }
+  // Repository-aware plugin recommendations based on detected files.
+  const files = new Set(analysis.detectedFiles.map((f) => f.toLowerCase()));
+  const recommendations = CI_HINTS
+    .filter((h) => ('flag' in h ? analysis[h.flag] : h.files.some((f) => files.has(f))))
+    .map((h) => h.hint);
 
   if (recommendations.length > 0) {
     lines.push('');
@@ -304,6 +275,24 @@ export function buildEnhancedPrompt(analysis: RepoAnalysis): string {
 
   return lines.join('\n');
 }
+
+/**
+ * The CI/CD hints the prompt carries, in prompt order: each fires when the
+ * analyzed directory holds one of its `files` (lowercased names), or when the
+ * analysis `flag` is set.
+ */
+const CI_HINTS: ReadonlyArray<{ files: readonly string[]; hint: string } | { flag: 'hasDockerfile' | 'hasCdkJson'; hint: string }> = [
+  { files: ['.github/workflows'], hint: 'Repository has GitHub Actions — consider migrating CI/CD steps to equivalent plugins.' },
+  { files: ['jenkinsfile'], hint: 'Repository has Jenkinsfile — map Jenkins stages to pipeline stages.' },
+  { files: ['buildspec.yml', 'buildspec.yaml'], hint: 'Repository has buildspec.yml — use commands from it as reference for build steps.' },
+  { flag: 'hasDockerfile', hint: 'Repository has Dockerfile — include a docker-build plugin in the pipeline and enable Docker in synth.' },
+  { flag: 'hasCdkJson', hint: 'Repository is a CDK project — use cdk-synth for synthesis and cdk-deploy for deployment.' },
+  { files: ['jest.config.js', 'jest.config.ts', 'vitest.config.ts'], hint: 'Repository has test config — add a testing stage with jest or appropriate test plugin.' },
+  { files: ['.eslintrc.js', '.eslintrc.json', 'eslint.config.js'], hint: 'Repository has ESLint config — add an eslint quality check stage.' },
+  { files: ['sonar-project.properties'], hint: 'Repository has SonarQube config — add sonarcloud security scanning stage.' },
+  { files: ['cypress.config.js', 'cypress.config.ts'], hint: 'Repository has Cypress config — add cypress E2E testing stage.' },
+  { files: ['playwright.config.ts', 'playwright.config.js'], hint: 'Repository has Playwright config — add playwright testing stage.' },
+];
 
 /** Characters of one file's JSON-serialized summary that reach the prompt (the summary itself is capped first). */
 const MAX_FILE_PROMPT_CHARS = 7_000;

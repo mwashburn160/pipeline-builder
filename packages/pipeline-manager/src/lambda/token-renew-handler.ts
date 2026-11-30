@@ -32,16 +32,36 @@
  *      production).
  */
 import { SecretsManagerClient, PutSecretValueCommand } from '@aws-sdk/client-secrets-manager';
+import { envIntStrict } from '@pipeline-builder/api-core/env';
 import { assertAccessKey, correlationHeaders, platformTlsVerify, readCredentialSecret } from '@pipeline-builder/pipeline-core/runtime';
 
 /** Per-request timeout for the platform calls. */
 const HTTP_TIMEOUT_MS = 10_000;
 
 
-function required(name: string): string {
-  const v = process.env[name];
-  if (!v) throw new Error(`${name} environment variable is required`);
-  return v;
+/** The rotator's settings, from the environment the rotation stack sets. */
+export interface RenewConfig {
+  secretName: string;
+  /** Each rotated key's LIFETIME in days, not the rotation cadence (the schedule is). */
+  keyTtlDays: number;
+  region: string;
+}
+
+/** Bounds on KEY_TTL_DAYS: the platform issues keys for 1–365 days. */
+const KEY_TTL_DAYS_RANGE = { min: 1, max: 365, default: 30 } as const;
+
+/**
+ * Read and validate the environment once per invocation, before any call:
+ * `PLATFORM_SECRET_NAME` (required), `KEY_TTL_DAYS` (whole days, 1–365,
+ * default 30), `AWS_REGION` (set by the Lambda runtime).
+ */
+export function renewConfigFromEnv(): RenewConfig {
+  const secretName = process.env.PLATFORM_SECRET_NAME;
+  if (!secretName) throw new Error('PLATFORM_SECRET_NAME environment variable is required');
+  // api-core's strict reader (the fleet's one integer parser): a Lambda has no
+  // start-up check to defer to, so a malformed or out-of-range value throws here.
+  const keyTtlDays = envIntStrict('KEY_TTL_DAYS', KEY_TTL_DAYS_RANGE.default, { min: KEY_TTL_DAYS_RANGE.min, max: KEY_TTL_DAYS_RANGE.max });
+  return { secretName, keyTtlDays, region: process.env.AWS_REGION || 'us-east-1' };
 }
 
 function log(level: 'INFO' | 'WARN' | 'ERROR', msg: string, data?: Record<string, unknown>): void {
@@ -118,13 +138,7 @@ function applyTlsPolicy(): void {
 
 export const handler = async (_event?: unknown, context?: { awsRequestId?: string }): Promise<void> => {
   const requestId = context?.awsRequestId;
-  const secretName = required('PLATFORM_SECRET_NAME');
-  // Each rotated key's LIFETIME, not the rotation cadence (the schedule is).
-  const days = Number(process.env.KEY_TTL_DAYS || '30');
-  if (!Number.isFinite(days) || days < 1 || days > 365) {
-    throw new Error(`KEY_TTL_DAYS must be between 1 and 365 (got "${process.env.KEY_TTL_DAYS}")`);
-  }
-  const region = process.env.AWS_REGION || 'us-east-1';
+  const { secretName, keyTtlDays: days, region } = renewConfigFromEnv();
 
   applyTlsPolicy();
 

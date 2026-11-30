@@ -14,7 +14,7 @@
  *
  * All defaults match the original hardcoded seed data.
  */
-import { QUOTA_RESET_DAYS, PLAN_TIERS, TIER_FEATURES, FEATURE_METADATA, SUPPORT_RESPONSE_TARGETS, VALID_TIERS, STANDARD_TIERS, SEAT_PACK_TIERS, envBool, isValidFeatureFlag, isValidTier, type PlanTier, type PlanTierLimits } from '@pipeline-builder/api-core';
+import { QUOTA_RESET_DAYS, PLAN_TIERS, TIER_FEATURES, FEATURE_METADATA, SUPPORT_RESPONSE_TARGETS, VALID_TIERS, STANDARD_TIERS, SEAT_PACK_TIERS, envBool, envInt, envJson, envProblems, envStr, isValidFeatureFlag, isValidTier, type PlanTier, type PlanTierLimits } from '@pipeline-builder/api-core';
 import type { BillingConfig, BillingPlanConfig, BundleConfig, ComboDiscountConfig } from './billing-types.js';
 import { snapUpPrice, volumeLineCreditCents } from '../helpers/price-rounding.js';
 
@@ -227,30 +227,27 @@ const PLAN_SEED: Record<PlanTier, PlanSeed> = {
  * Snapping here also means the literals below and the runtime values agree, so
  * reading the source tells you what a customer is charged.
  */
-function envCents(envVar: string | undefined, fallback: number): number {
-  if (envVar === undefined || envVar === '') return snapUpPrice(fallback);
-  // `parseInt` is too lenient here: '49.99'→49, '49abc'→49, '-100'→-100 would all
-  // flow through as a "price". Require a clean, non-negative integer (cents),
-  // matching `applyGrantOverride`'s rigor — anything else falls back.
-  const n = Number(envVar);
-  return snapUpPrice(Number.isInteger(n) && n >= 0 ? n : fallback);
+function envCents(name: string, fallback: number): number {
+  // api-core's `envInt`: a clean integer only ('49.99' or '49abc' falls back),
+  // never negative; a malformed or negative value is recorded, so the service
+  // refuses to boot on it instead of shipping a price nobody wrote.
+  return snapUpPrice(envInt(name, fallback, { min: 0 }));
 }
 
 /**
- * Parse a JSON array from an env var, falling back to default.
+ * `BILLING_PLAN_<TIER>_FEATURES`: a JSON array of strings. Array-of-strings only
+ * — a JSON array of non-strings (e.g. `[1,2]`) must not ship numbers as feature
+ * labels. Unset → the default; malformed JSON or another shape falls back AND
+ * is recorded, so the service refuses to boot (api-core `assertEnvValid`)
+ * instead of marketing a default list nobody chose.
  */
-function parseFeatures(envVar: string | undefined, fallback: string[]): string[] {
-  if (!envVar) return fallback;
-  try {
-    const parsed = JSON.parse(envVar);
-    // Array-of-strings only — a JSON array of non-strings (e.g. `[1,2]`) must not
-    // ship numbers as feature labels. Filter to strings (mirrors applyTiersOverride).
-    if (!Array.isArray(parsed)) return fallback;
-    const strings = parsed.filter((x): x is string => typeof x === 'string');
-    return strings.length === parsed.length ? strings : fallback;
-  } catch {
-    return fallback;
-  }
+function parseFeatures(name: string, fallback: string[]): string[] {
+  return envJson(name, fallback, (v) => {
+    if (!Array.isArray(v) || !v.every((x): x is string => typeof x === 'string')) {
+      throw new Error('must be a JSON array of strings');
+    }
+    return v;
+  });
 }
 
 /**
@@ -268,17 +265,17 @@ export function loadBillingConfig(): BillingConfig {
   // so a tier added to the ladder needs one PLAN_SEED entry and nothing else.
   const planByTier = Object.fromEntries(VALID_TIERS.map((tier, sortOrder) => {
     const seed = PLAN_SEED[tier];
-    const env = (suffix: PlanEnvSuffix) => process.env[planEnvName(tier, suffix)];
+    const env = (suffix: PlanEnvSuffix) => envStr(planEnvName(tier, suffix), '');
     const plan: BillingPlanConfig = {
       id: tier,
       name: env('NAME') || seed.name,
       description: env('DESCRIPTION') || seed.description,
       tier,
       prices: {
-        monthly: envCents(env('MONTHLY'), seed.monthly),
-        annual: envCents(env('ANNUAL'), seed.annual),
+        monthly: envCents(planEnvName(tier, 'MONTHLY'), seed.monthly),
+        annual: envCents(planEnvName(tier, 'ANNUAL'), seed.annual),
       },
-      features: parseFeatures(env('FEATURES'), defaultFeatures(tier, seed.perks)),
+      features: parseFeatures(planEnvName(tier, 'FEATURES'), defaultFeatures(tier, seed.perks)),
       isActive: true,
       isDefault: seed.isDefault === true,
       sortOrder,
@@ -326,8 +323,8 @@ function loadComboDiscounts(bundles: BundleConfig[]): ComboDiscountConfig[] {
     bundleIds,
     ...(minQuantities ? { minQuantities } : {}),
     prices: {
-      monthly: envCents(process.env[`BILLING_COMBO_${id.toUpperCase()}_MONTHLY`], monthly),
-      annual: envCents(process.env[`BILLING_COMBO_${id.toUpperCase()}_ANNUAL`], annual),
+      monthly: envCents(`BILLING_COMBO_${id.toUpperCase()}_MONTHLY`, monthly),
+      annual: envCents(`BILLING_COMBO_${id.toUpperCase()}_ANNUAL`, annual),
     },
     sortOrder,
     isActive: true,
@@ -485,10 +482,13 @@ function applyGrantOverride(id: string, grants: GrantMap): GrantMap {
   const prefix = `BILLING_BUNDLE_${id.toUpperCase()}_GRANT_`;
   const out: GrantMap = { ...grants };
   for (const key of Object.keys(grants) as Array<keyof PlanTierLimits>) {
-    const raw = process.env[`${prefix}${envDimension(key)}`];
-    if (raw === undefined || raw === '') continue;
-    const n = parseInt(raw, 10);
-    if (Number.isNaN(n) || n < 0) continue;
+    const name = `${prefix}${envDimension(key)}`;
+    // Only an override that is SET replaces the grant (a code default may be
+    // absent). A malformed or negative one keeps the code grant and is recorded,
+    // so the service refuses to boot on it (api-core `assertEnvValid`).
+    if (envStr(name, '') === '') continue;
+    const n = envInt(name, grants[key] ?? 0, { min: 0 });
+    if (envProblems().has(name)) continue;
     out[key] = n;
   }
   return out;
@@ -497,20 +497,16 @@ function applyGrantOverride(id: string, grants: GrantMap): GrantMap {
 /**
  * Apply a per-bundle tier-availability override. `BILLING_BUNDLE_<ID>_TIERS` is a
  * JSON array of tier IDs that may purchase the bundle (e.g. `["developer","pro"]`)
- * — parallel to the price/grant overrides. Falls back to `defaultTiers` when
- * unset, malformed, empty, or containing an unknown tier.
+ * — parallel to the price/grant overrides. Unset → `defaultTiers`; malformed,
+ * empty, or naming an unknown tier → `defaultTiers`, recorded (refuses boot).
  */
 function applyTiersOverride(id: string, defaultTiers: PlanTier[]): PlanTier[] {
-  const raw = process.env[`BILLING_BUNDLE_${id.toUpperCase()}_TIERS`];
-  if (!raw) return defaultTiers;
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return defaultTiers;
-    const valid = parsed.filter((t): t is PlanTier => typeof t === 'string' && isValidTier(t));
-    return valid.length === parsed.length ? valid : defaultTiers;
-  } catch {
-    return defaultTiers;
-  }
+  return envJson(`BILLING_BUNDLE_${id.toUpperCase()}_TIERS`, defaultTiers, (v) => {
+    if (!Array.isArray(v) || v.length === 0 || !v.every((t): t is PlanTier => typeof t === 'string' && isValidTier(t))) {
+      throw new Error(`must be a non-empty JSON array of tier ids (${VALID_TIERS.join(', ')})`);
+    }
+    return v;
+  });
 }
 
 type VolumeTier = { minQuantity: number; discountPercent: number };
@@ -519,35 +515,33 @@ type VolumeTier = { minQuantity: number; discountPercent: number };
  * Apply a per-bundle volume-tier override. `BILLING_BUNDLE_<ID>_VOLUME_TIERS` is a
  * JSON array of `{ minQuantity, discountPercent }` (e.g.
  * `[{"minQuantity":5,"discountPercent":10}]`) — parallel to the price/grant/tier
- * overrides. Falls back to `defaultTiers` when unset, malformed, or containing an
- * invalid entry (minQuantity ≥ 1, 0 < discountPercent ≤ 100). Sorted ascending by
- * minQuantity so the "highest matching tier wins" lookup is deterministic.
+ * overrides. Unset → `defaultTiers`; malformed, empty, an invalid entry
+ * (minQuantity ≥ 1, 0 < discountPercent ≤ 100) or a non-monotonic curve →
+ * `defaultTiers`, recorded (refuses boot). Sorted ascending by minQuantity so the
+ * "highest matching tier wins" lookup is deterministic.
  */
 function applyVolumeTiersOverride(id: string, defaultTiers?: VolumeTier[]): VolumeTier[] | undefined {
-  const raw = process.env[`BILLING_BUNDLE_${id.toUpperCase()}_VOLUME_TIERS`];
   const sortAsc = (t: VolumeTier[]) => [...t].sort((a, b) => a.minQuantity - b.minQuantity);
-  const fallback = () => (defaultTiers ? sortAsc(defaultTiers) : undefined);
-  if (!raw) return fallback();
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return fallback();
-    // Each entry: integer minQuantity ≥ 1, 0 < discountPercent ≤ 100.
-    const valid = parsed.filter((t): t is VolumeTier =>
-      t && typeof t.minQuantity === 'number' && Number.isInteger(t.minQuantity) && t.minQuantity >= 1
-      && typeof t.discountPercent === 'number' && t.discountPercent > 0 && t.discountPercent <= 100);
-    if (valid.length !== parsed.length) return fallback();
-    const sorted = sortAsc(valid);
+  return envJson(`BILLING_BUNDLE_${id.toUpperCase()}_VOLUME_TIERS`, defaultTiers ? sortAsc(defaultTiers) : undefined, (v) => {
+    const isTier = (t: unknown): t is VolumeTier => {
+      const e = t as Partial<VolumeTier> | null;
+      return !!e && typeof e.minQuantity === 'number' && Number.isInteger(e.minQuantity) && e.minQuantity >= 1
+        && typeof e.discountPercent === 'number' && e.discountPercent > 0 && e.discountPercent <= 100;
+    };
+    if (!Array.isArray(v) || v.length === 0 || !v.every(isTier)) {
+      throw new Error('must be a non-empty JSON array of {minQuantity ≥ 1, 0 < discountPercent ≤ 100}');
+    }
+    const sorted = sortAsc(v);
     // Reject a non-monotonic curve: buying MORE must never earn a SMALLER discount,
     // and duplicate thresholds are ambiguous. (`volumeDiscountPct` picks the last
     // qualifying tier, so a descending percent would penalize higher quantities.)
     for (let i = 1; i < sorted.length; i++) {
-      if (sorted[i].minQuantity === sorted[i - 1].minQuantity) return fallback();
-      if (sorted[i].discountPercent <= sorted[i - 1].discountPercent) return fallback();
+      if (sorted[i].minQuantity === sorted[i - 1].minQuantity || sorted[i].discountPercent <= sorted[i - 1].discountPercent) {
+        throw new Error('must have strictly increasing minQuantity and discountPercent');
+      }
     }
     return sorted;
-  } catch {
-    return fallback();
-  }
+  });
 }
 
 /**
@@ -652,7 +646,7 @@ function loadBundles(): BundleConfig[] {
   ): BundleConfig => {
     // Resolve monthly first so the annual fallback tracks a `_MONTHLY` override
     // (annual ≈ 10× the *effective* monthly, not the hardcoded default).
-    const resolvedMonthly = envCents(process.env[`BILLING_BUNDLE_${id.toUpperCase()}_MONTHLY`], monthly);
+    const resolvedMonthly = envCents(`BILLING_BUNDLE_${id.toUpperCase()}_MONTHLY`, monthly);
     const volumeTiers = applyVolumeTiersOverride(id, extra.volumeTiers);
     return {
       id,
@@ -667,7 +661,7 @@ function loadBundles(): BundleConfig[] {
       ...(volumeTiers ? { volumeTiers } : {}),
       prices: {
         monthly: resolvedMonthly,
-        annual: envCents(process.env[`BILLING_BUNDLE_${id.toUpperCase()}_ANNUAL`], resolvedMonthly * 10),
+        annual: envCents(`BILLING_BUNDLE_${id.toUpperCase()}_ANNUAL`, resolvedMonthly * 10),
       },
       stackable: extra.stackable ?? true,
       availableForTiers: applyTiersOverride(id, availableForTiers),

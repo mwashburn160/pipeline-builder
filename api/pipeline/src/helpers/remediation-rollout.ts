@@ -43,11 +43,11 @@
  * limits). A pipeline whose runner is unhealthy is `skipped_runner` and retried
  * in a later wave (at most hourly) — its linked runner, or (unlinked) every
  * runner routing could pick for it (`eligibleRunners`); after
- * {@link RUNNER_RETRY_MAX_AGE_MS} it ends `failed` (`runner_unhealthy_expired`).
+ * `runnerRetryMaxAgeMs` (config.remediation.rollout) it ends `failed` (`runner_unhealthy_expired`).
  * A move whose redeploy did not start (duplicate window, runner refusal) is
  * `moved_pending_redeploy`: its wave is not settled and the rollout not done
- * until a retried redeploy starts (every {@link REDEPLOY_RETRY_MS}, up to
- * {@link REDEPLOY_MAX_ATTEMPTS} attempts, then `failed`, `redeploy_retries_exhausted`).
+ * until a retried redeploy starts (every `redeployRetryMs`, up to
+ * `redeployMaxAttempts` attempts, then `failed`, `redeploy_retries_exhausted`).
  *
  * Rollback: a failed run on a step using the new version within 24 h of the
  * move — failed actions mapped to steps / plugins through the pipeline's stored
@@ -116,22 +116,16 @@ import { recordPipelineResolution, resolveContractPlugin } from './plugin-contra
 import { applyUpgradeToPipeline, redeployPipeline, type ApplyActor } from './plugin-upgrade-apply.js';
 import { applyPluginUpgrades, type StepUpgrade } from './plugin-upgrades.js';
 import { effectiveRollout, readOrgRolloutSettings, remediationEnabled, settingsReader, type OrgRolloutSettings } from './remediation-settings.js';
+import { config } from '../config.js';
 import { runnerDeps, type RunnerDeps } from '../runners/deps.js';
 import { eligibleRunners } from '../runners/routing.js';
 import type { Pipeline } from '../services/pipeline-service.js';
 
 const logger = createLogger('remediation-rollout');
 
-/** Retry an unhealthy-runner skip at most this often. */
-export const RUNNER_RETRY_MS = 3_600_000;
-/** Stop retrying unhealthy-runner skips after this long. */
-export const RUNNER_RETRY_MAX_AGE_MS = 7 * 86_400_000;
-/** The worker's tick. */
-export const ROLLOUT_TICK_MS = 60_000;
-/** Retry a move's redeploy that did not start at most this often (past the start path's duplicate window). */
-export const REDEPLOY_RETRY_MS = 10 * 60_000;
-/** Redeploy attempts of one move (the move's own included) before it ends `failed`. */
-export const REDEPLOY_MAX_ATTEMPTS = 6;
+// The worker's cadence and retry budget are operator knobs: `config.remediation.rollout`.
+/** Slack past the rollback window that `recentEvents` still reports (the plugin side dedups). */
+const ROLLBACK_EVENT_SLACK_MS = 60 * 60_000;
 /** The `error` of a moved_pending_redeploy row: `redeploy_failed:<attempts so far>`. */
 const REDEPLOY_FAILED = 'redeploy_failed';
 const redeployAttempts = (error: string | null): number => {
@@ -672,7 +666,7 @@ export function summarize(rows: readonly UpgradeRow[], toVersion: string, runs: 
 
 /** The rollback events of the last day (the plugin side dedups them). */
 export function recentEvents(rows: readonly UpgradeRow[], now: Date): RolloutEvent[] {
-  const since = now.getTime() - REMEDIATION_ROLLBACK_WINDOW_MS - ROLLOUT_TICK_MS * 60;
+  const since = now.getTime() - REMEDIATION_ROLLBACK_WINDOW_MS - ROLLBACK_EVENT_SLACK_MS;
   return rows
     .filter((r) => (r.state === 'rolled_back' || r.state === 'rollback_blocked') && r.rolledBackAt && r.rolledBackAt.getTime() >= since)
     .slice(0, 500)
@@ -905,7 +899,7 @@ export function createRolloutEngine(deps: RolloutDeps) {
 
   /**
    * Retry the redeploy of a moved_pending_redeploy row (due every
-   * {@link REDEPLOY_RETRY_MS}); after {@link REDEPLOY_MAX_ATTEMPTS} it ends `failed`.
+   * `redeployRetryMs`); after `redeployMaxAttempts` it ends `failed`.
    */
   async function retryRedeploy(row: UpgradeRow): Promise<PipelineRemediationUpgradeState> {
     const from = ['moved_pending_redeploy'] as const;
@@ -920,7 +914,7 @@ export function createRolloutEngine(deps: RolloutDeps) {
       await patchRow(row.id, { state: 'moved', runRequestId: result.runRequestId, error: null }, from);
       return 'moved';
     }
-    if (attempts >= REDEPLOY_MAX_ATTEMPTS) {
+    if (attempts >= config.remediation.rollout.redeployMaxAttempts) {
       await patchRow(row.id, { state: 'failed', error: 'redeploy_retries_exhausted' }, from);
       return 'failed';
     }
@@ -1006,11 +1000,11 @@ export function createRolloutEngine(deps: RolloutDeps) {
 
     // Runner retries that ran out, redeploy retries that are due, and change requests that were decided.
     let changed = false;
-    const expiredBefore = now.getTime() - RUNNER_RETRY_MAX_AGE_MS;
+    const expiredBefore = now.getTime() - config.remediation.rollout.runnerRetryMaxAgeMs;
     for (const row of rows.filter((r) => r.state === 'skipped_runner' && r.createdAt.getTime() <= expiredBefore)) {
       changed = await patchRow(row.id, { state: 'failed', error: 'runner_unhealthy_expired' }, ['skipped_runner']) || changed;
     }
-    const redeployBefore = now.getTime() - REDEPLOY_RETRY_MS;
+    const redeployBefore = now.getTime() - config.remediation.rollout.redeployRetryMs;
     for (const row of rows.filter((r) => r.state === 'moved_pending_redeploy' && r.updatedAt.getTime() <= redeployBefore)) {
       try {
         await retryRedeploy(row);
@@ -1034,7 +1028,7 @@ export function createRolloutEngine(deps: RolloutDeps) {
     const blocked = summary.status === 'paused' || summary.status === 'cancelled';
     const wave = currentWave(rows);
     if (!blocked && (wave < 0 || waveSettled(rows, wave, runs, now))) {
-      const retryBefore = now.getTime() - RUNNER_RETRY_MS;
+      const retryBefore = now.getTime() - config.remediation.rollout.runnerRetryMs;
       const eligible = [
         ...rows.filter((r) => r.state === 'queued'),
         ...rows.filter((r) => r.state === 'skipped_runner' && r.updatedAt.getTime() <= retryBefore),
@@ -1420,9 +1414,9 @@ export function rolloutEngine(): RolloutEngine {
 export function startRemediationRolloutWorker(): Scheduler {
   const scheduler = createScheduler({
     name: 'remediation-rollout',
-    intervalMs: ROLLOUT_TICK_MS,
-    startupDelayMs: 15_000,
-    lock: { key: leaderLockKey('pipeline', 'remediation-rollout'), ttlMs: 5 * 60_000 },
+    intervalMs: config.remediation.rollout.intervalMs,
+    startupDelayMs: config.remediation.rollout.startupDelayMs,
+    lock: { key: leaderLockKey('pipeline', 'remediation-rollout'), ttlMs: config.remediation.rollout.lockTtlMs },
     // The operator knob off: nothing is moved, rolled back or reported.
     run: async () => { if (remediationEnabled()) await rolloutEngine().tick(); },
   });

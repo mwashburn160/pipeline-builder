@@ -33,9 +33,7 @@ jest.unstable_mockModule('@pipeline-builder/pipeline-data', () => stubModule('@p
   getPublicListing: mockListing,
   getPublicListedVersion: mockListedVersion,
   listPublicReviews: mockReviews,
-  REVIEW_SORTS: ['helpful', 'recent', 'highest', 'lowest'],
   normalizeQuery: (q: string | undefined) => (q ?? '').replace(/\s+/g, ' ').trim().slice(0, 100),
-  DIRECTORY_SORTS: ['relevance', 'rating', 'installs', 'updated', 'name'],
 }));
 
 const rateLimitOptions: Array<Record<string, unknown>> = [];

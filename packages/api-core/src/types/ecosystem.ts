@@ -3,6 +3,7 @@
 
 import { isBillingEnabled } from './plan-tiers.js';
 import { PUBLISH_REQUEST_KINDS, type PublishRequestKind } from './wire-vocabulary.js';
+import { envBool, envStr } from '../utils/env.js';
 
 /**
  * Plugin-ecosystem constants shared by the plugin service (publishers, the
@@ -30,7 +31,7 @@ export const DEFAULT_PUBLISHER_TERMS_VERSION = '2026-09-21';
 
 /** The publisher terms version in force on this instance. */
 export function publisherTermsVersion(): string {
-  const v = (process.env.PUBLISHER_TERMS_VERSION ?? '').trim();
+  const v = envStr('PUBLISHER_TERMS_VERSION', '').trim();
   return v !== '' ? v.slice(0, 50) : DEFAULT_PUBLISHER_TERMS_VERSION;
 }
 
@@ -123,11 +124,6 @@ export const STEP_UP_REQUEST_KINDS: readonly string[] = kindsWhere((g) => g.step
 /** Moderation-queue SLA per lane, in hours (2 business days ≈ 48 h; security lane 4 h). */
 export const REQUEST_SLA_HOURS = { standard: 48, security: 4 } as const;
 
-function flag(name: string, dflt: boolean): boolean {
-  const raw = (process.env[name] ?? '').trim().toLowerCase();
-  if (raw === '') return dflt;
-  return raw !== 'false' && raw !== '0' && raw !== 'off' && raw !== 'no';
-}
 
 /**
  * `OFFICIAL_AUTO_APPROVAL_ENABLED` (default ON): when off, the seeded
@@ -135,7 +131,7 @@ function flag(name: string, dflt: boolean): boolean {
  * waits for two-person approval.
  */
 export function isOfficialAutoApprovalEnabled(): boolean {
-  return flag('OFFICIAL_AUTO_APPROVAL_ENABLED', true);
+  return envBool('OFFICIAL_AUTO_APPROVAL_ENABLED', true);
 }
 
 /**
@@ -145,7 +141,7 @@ export function isOfficialAutoApprovalEnabled(): boolean {
  * affected — it is the instance's own catalog.
  */
 export function isPluginPublishingEnabled(): boolean {
-  return flag('PLUGIN_PUBLISHING_ENABLED', isBillingEnabled());
+  return envBool('PLUGIN_PUBLISHING_ENABLED', isBillingEnabled());
 }
 
 /**
@@ -155,7 +151,7 @@ export function isPluginPublishingEnabled(): boolean {
  * the submitter's only verification) — the plugin service checks that too.
  */
 export function isAnonymousSubmissionsEnabled(): boolean {
-  return flag('ANONYMOUS_SUBMISSIONS_ENABLED', false);
+  return envBool('ANONYMOUS_SUBMISSIONS_ENABLED', false);
 }
 
 /**
@@ -164,5 +160,5 @@ export function isAnonymousSubmissionsEnabled(): boolean {
  * `PLUGIN_REVIEWS_DISABLED`; moderation keeps working.
  */
 export function isPluginReviewsEnabled(): boolean {
-  return flag('PLUGIN_REVIEWS_ENABLED', true);
+  return envBool('PLUGIN_REVIEWS_ENABLED', true);
 }

@@ -4,6 +4,7 @@
 import { createLogger, createScheduler, type Scheduler, leaderLockKey, DEFAULT_LEADER_LOCK_TTL_MS, type ComplianceCheckVerdict } from '@pipeline-builder/api-core';
 import { schema, withTenantTx, runWithTenantContext, type RuleTarget } from '@pipeline-builder/pipeline-data';
 import { and, inArray, lt, ne } from 'drizzle-orm';
+import { DAY_MS } from './compliance-vocabulary.js';
 import { config } from '../config.js';
 import type { RuleValidationResult } from '../engine/rule-engine.js';
 
@@ -45,7 +46,7 @@ function retentionCutoff(fn: string, maxAgeDays: number): Date {
   if (!Number.isFinite(maxAgeDays) || maxAgeDays < 1) {
     throw new Error(`${fn}: maxAgeDays must be >=1, got ${maxAgeDays}`);
   }
-  return new Date(Date.now() - maxAgeDays * 24 * 60 * 60 * 1000);
+  return new Date(Date.now() - maxAgeDays * DAY_MS);
 }
 
 /** Default retention window for compliance audit log (days); `COMPLIANCE_AUDIT_RETENTION_DAYS`. */
@@ -121,7 +122,7 @@ export async function pruneNotificationLog(maxAgeDays: number = DEFAULT_AUDIT_RE
  * log, finished scans and the notification log, all on one retention window.
  * Returns a `stop()` handle for graceful shutdown / tests.
  *
- * The first run fires `firstRunDelayMs` after start (default: 60s) so service
+ * The first run fires `firstRunDelayMs` after start (default `config.auditPrune.startupDelayMs`, 60s) so service
  * boot isn't blocked. Leader-locked so only one replica prunes per window (the
  * DELETE is idempotent, so a lock-less deployment is still correct).
  */
@@ -131,8 +132,8 @@ export function startAuditPruneCron(opts: {
   firstRunDelayMs?: number;
 } = {}): Scheduler {
   const maxAgeDays = opts.maxAgeDays ?? DEFAULT_AUDIT_RETENTION_DAYS;
-  const intervalMs = opts.intervalMs ?? 24 * 60 * 60 * 1000; // 24 h
-  const firstRunDelayMs = opts.firstRunDelayMs ?? 60_000;
+  const intervalMs = opts.intervalMs ?? config.auditPrune.intervalMs;
+  const firstRunDelayMs = opts.firstRunDelayMs ?? config.auditPrune.startupDelayMs;
 
   const scheduler = createScheduler({
     name: 'compliance-audit-prune',

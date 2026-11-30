@@ -4,7 +4,7 @@
 import { errorMessage } from '@pipeline-builder/api-core';
 import { PIPELINE_REGISTRATION_CAPABILITY, PIPELINE_REGISTRATION_SECRET_ENV, PIPELINE_REGISTRATION_SECRET_LEAF } from '@pipeline-builder/pipeline-core';
 import { ApiClient } from './api-client.js';
-import { getSecretValue } from './aws-secrets.js';
+import { getSecretJson } from './aws-secrets.js';
 import { printInfo, printWarning } from './output-utils.js';
 import { secretNameForOrg } from './platform-secret.js';
 
@@ -47,8 +47,8 @@ export async function resolveRegistrationClient(opts: {
 
   let key: string | undefined;
   try {
-    const secret = JSON.parse(await getSecretValue(secretName, { region: opts.region, profile: opts.profile })) as { password?: string };
-    key = secret.password;
+    const secret = await getSecretJson<{ password?: unknown }>(secretName, { region: opts.region, profile: opts.profile });
+    key = typeof secret.password === 'string' ? secret.password : undefined;
   } catch (err) {
     printWarning(`SKIPPING pipeline registration: could not read the registration key from ${secretName} (${errorMessage(err)}). `
       + 'The stored platform key cannot register pipelines, so the platform\'s step manifest for this pipeline is now stale. '

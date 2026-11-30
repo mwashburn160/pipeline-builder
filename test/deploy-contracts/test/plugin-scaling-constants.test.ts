@@ -70,7 +70,8 @@ describe('the plugin scaling query tracks the build ladder', () => {
     // A job denied a slot is `moveToDelayed`. Counting it would ask for capacity
     // to run work that cannot start — the autoscaler would chase its own backlog.
     const query = /query: (clamp_max\(.*)\n/.exec(read(`${tree}/k8s/plugin.yaml`))![1]!;
-    expect(query).toContain('state=~"waiting|active"');
+    // `prioritized` is where BullMQ parks every remediation job — runnable work.
+    expect(query).toContain('state=~"waiting|prioritized|active"');
     expect(query).not.toContain('delayed');
   });
 });

@@ -4,6 +4,7 @@
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
 import { PIPELINE_ID_TAG } from '@pipeline-builder/api-core/pipeline-runners';
 import { Command } from 'commander';
+import { cliEnv } from '../config/cli.constants.js';
 import { decodeTokenPayload } from '../utils/auth-guard.js';
 import { applyAwsProfile, resolveAwsRegion } from '../utils/aws-env.js';
 import { createAuthenticatedClientAsync, printCommandHeader, printSslWarning, withProfileOption, withRegionOption, withSslOptions } from '../utils/command-utils.js';
@@ -169,7 +170,7 @@ export function auditStacks(program: Command): void {
         }
         const auditOrg: string | undefined = requestedOrg
           ?? (answeredFor.size === 1 ? [...answeredFor][0] : undefined)
-          ?? decodeTokenPayload(process.env.PLATFORM_TOKEN ?? '')?.organizationId;
+          ?? decodeTokenPayload(cliEnv('PLATFORM_TOKEN') ?? '')?.organizationId;
 
         // The scan below covers ONE region, so only that region's rows can be
         // compared — every other region's pipeline would otherwise be "missing".

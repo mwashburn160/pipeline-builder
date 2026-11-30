@@ -124,7 +124,6 @@ const logger = createLogger('vuln-rescan');
 const LOCK_KEY = leaderLockKey('plugin', 'vuln-rescan');
 /** Epoch ms of the last completed pass. */
 export const LAST_COMPLETED_KEY = 'plugin:vuln-rescan:last-completed';
-const PAGE_SIZE = 100;
 
 /** `PLUGIN_RESCAN_ENABLED=false` switches the nightly rescan off (default on). */
 export function isRescanEnabled(): boolean {
@@ -598,6 +597,7 @@ async function visit(ctx: PassContext, what: Record<string, unknown>, fn: () => 
 /** Page through (a): non-deleted image plugins, active or not, across all orgs. */
 async function rescanTenantRows(ctx: PassContext): Promise<void> {
   const p = schema.plugin;
+  const pageSize = config.rescan.pageSize;
   let cursor: string | undefined;
   for (;;) {
     const page: TenantRow[] = await withTenantTx((tx) => tx
@@ -628,9 +628,9 @@ async function rescanTenantRows(ctx: PassContext): Promise<void> {
         ...(cursor === undefined ? [] : [gt(p.id, cursor)]),
       ))
       .orderBy(asc(p.id))
-      .limit(PAGE_SIZE));
+      .limit(pageSize));
     for (const row of page) await visit(ctx, { pluginId: row.id, orgId: row.orgId }, () => rescanTenantRow(ctx, row));
-    if (page.length < PAGE_SIZE) break;
+    if (page.length < pageSize) break;
     cursor = page[page.length - 1]!.id;
   }
 }
@@ -642,6 +642,7 @@ async function rescanTenantRows(ctx: PassContext): Promise<void> {
  */
 async function rescanListedVersions(ctx: PassContext): Promise<void> {
   const v = schema.pluginListingVersion;
+  const pageSize = config.rescan.pageSize;
   let cursor: string | undefined;
   for (;;) {
     const page: ListedRow[] = await withTenantTx((tx) => tx
@@ -664,12 +665,12 @@ async function rescanListedVersions(ctx: PassContext): Promise<void> {
         ...(cursor === undefined ? [] : [gt(v.id, cursor)]),
       ))
       .orderBy(asc(v.id))
-      .limit(PAGE_SIZE));
+      .limit(pageSize));
     for (const lv of page) {
       ctx.result.listed++;
       await visit(ctx, { listingVersionId: lv.id }, () => rescanListedVersion(ctx, lv));
     }
-    if (page.length < PAGE_SIZE) break;
+    if (page.length < pageSize) break;
     cursor = page[page.length - 1]!.id;
   }
 }

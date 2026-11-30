@@ -3,6 +3,7 @@
 
 import { createLogger, createEnvRedisClient, errorMessage, retryForever } from '@pipeline-builder/api-core';
 import type { SSEPayload } from './sse-connection-manager.js';
+import { apiServerConfig } from '../config.js';
 
 const logger = createLogger('sse-relay');
 
@@ -18,6 +19,11 @@ export interface SSERelayMessage {
   kind: 'send' | 'broadcast';
   /** Present for `send`; the stream subject the payload targets. */
   requestId?: string;
+  /**
+   * Present for an org-scoped `send` ({@link SSEManager.sendAsOrg}): only the
+   * subject's clients of THIS org receive the frame, on every pod.
+   */
+  orgId?: string;
   payload: SSEPayload;
 }
 
@@ -72,10 +78,6 @@ export function sseRelayChannel(serviceName: string): string {
   return `sse:relay:${serviceName}`;
 }
 
-/** Backoff bounds for the startup SUBSCRIBE retry. */
-const SUBSCRIBE_RETRY_MIN_MS = 500;
-const SUBSCRIBE_RETRY_MAX_MS = 30_000;
-
 /**
  * Redis-backed relay. Uses the given client for PUBLISH and a `duplicate()` for
  * SUBSCRIBE (ioredis forbids mixing subscribe with normal commands on one
@@ -121,8 +123,8 @@ export function createRedisSSERelay(publisher: RedisPubSubClient, channel: strin
       // Deliberately NOT awaited — `start()` must return immediately so the
       // service keeps serving (local-only) while the subscription comes up.
       void retryForever(() => Promise.resolve(subscriber.subscribe(channel)), {
-        baseMs: SUBSCRIBE_RETRY_MIN_MS,
-        maxMs: SUBSCRIBE_RETRY_MAX_MS,
+        baseMs: apiServerConfig.sse.subscribeRetryMinMs,
+        maxMs: Math.max(apiServerConfig.sse.subscribeRetryMinMs, apiServerConfig.sse.subscribeRetryMaxMs),
         onAttemptFailed: (err, retryInMs) => logger.warn(
           'SSE relay subscribe failed; retrying (local-only delivery meanwhile)',
           { retryInMs, error: errorMessage(err) },
@@ -147,7 +149,7 @@ export function createRedisSSERelay(publisher: RedisPubSubClient, channel: strin
  * own channel (`SERVICE_NAME`). Returns null when Redis isn't configured so the
  * caller keeps local-only delivery.
  */
-export function createEnvRedisSSERelay(serviceName: string = process.env.SERVICE_NAME || 'api'): SSERelay | null {
+export function createEnvRedisSSERelay(serviceName: string = apiServerConfig.server.serviceName): SSERelay | null {
   const client = createEnvRedisClient<RedisPubSubClient>('sse-relay');
   if (!client) return null;
   const channel = sseRelayChannel(serviceName);

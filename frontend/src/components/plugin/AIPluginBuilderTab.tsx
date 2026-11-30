@@ -176,9 +176,9 @@ export default function AIPluginBuilderTab({ canPublish, disabled, onCreated, on
     const keyToUse = ai.customApiKey.trim() || undefined;
 
     await generate<PluginGenerationDone<GeneratedConfig>>({
-      stream: routesViaAskAgent(ai.selectedProvider)
-        ? streamAgentDraft('plugin', prompt.trim(), ai.selectedModel)
-        : api.streamPluginGeneration(prompt.trim(), ai.selectedProvider, ai.selectedModel, keyToUse),
+      stream: (signal) => (routesViaAskAgent(ai.selectedProvider)
+        ? streamAgentDraft('plugin', prompt.trim(), ai.selectedModel, { signal })
+        : api.streamPluginGeneration(prompt.trim(), ai.selectedProvider, ai.selectedModel, { apiKey: keyToUse, signal })),
       onDone: (data) => {
         setGeneratedConfig(data.config);
         setGeneratedDockerfile(data.dockerfile);

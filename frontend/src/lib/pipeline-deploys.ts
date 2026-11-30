@@ -18,6 +18,7 @@ import {
   type DeployTargetReason, type RunnerDeployErrorCode,
   type StackRetainedReason,
 } from '@pipeline-builder/api-core/pipeline-runners';
+import { PIPELINE_SOURCE_TRIGGERS, type PipelineSourceTrigger } from '@pipeline-builder/api-core/pipeline-source';
 import { runnerErrorCopy, type RunnerErrorLink } from '@/lib/pipeline-runners';
 
 export { DEPLOY_SETUP_COMMAND };
@@ -209,30 +210,28 @@ export function pipelineRunsHref(pipelineId: string): string {
 export const DORA_HELP_HREF = '/dashboard/help#topic-dora-metrics';
 
 /**
- * The Secrets Manager secret DORA lead time reads a GitHub repository's commits
- * with, in the deploy account (pipeline-events `scm.ts`: `<prefix>/<orgId>/github-token`
- * beside the platform secret, `pipeline-builder/…` by default).
- */
-export function doraGitHubTokenSecret(orgId: string): string {
-  return `pipeline-builder/${orgId}/github-token`;
-}
-
-/**
  * How a deployed pipeline runs, from its `synth.source`: on every push (AUTO on
  * a Git source), when its S3 object changes, on its schedule, or only when
  * someone starts it (NONE, the default).
  */
 export function deployedTriggerCopy(source: unknown): string {
-  const s = (source ?? {}) as { type?: unknown; options?: { trigger?: unknown; branch?: unknown } };
-  const trigger = s.options?.trigger;
-  if (trigger === 'AUTO') {
+  const s = (source ?? {}) as DeployedSource;
+  const trigger = (PIPELINE_SOURCE_TRIGGERS as readonly unknown[]).includes(s.options?.trigger) ? s.options!.trigger as PipelineSourceTrigger : 'NONE';
+  return TRIGGER_COPY[trigger](s);
+}
+
+interface DeployedSource { type?: unknown; options?: { trigger?: unknown; branch?: unknown } }
+
+/** What each source trigger means for a deployed pipeline, in words. */
+const TRIGGER_COPY = {
+  AUTO: (s) => {
     if (s.type === 's3') return 'It runs whenever its source object in S3 changes.';
     const branch = typeof s.options?.branch === 'string' && s.options.branch ? s.options.branch : 'main';
     return `It runs on every push to ${branch}.`;
-  }
-  if (trigger === 'SCHEDULE') return 'It runs on its schedule.';
-  return 'It runs only when you start it — use Run pipeline on its page.';
-}
+  },
+  SCHEDULE: () => 'It runs on its schedule.',
+  NONE: () => 'It runs only when you start it — use Run pipeline on its page.',
+} satisfies Record<PipelineSourceTrigger, (s: DeployedSource) => string>;
 
 const ACTIVE: ReadonlySet<string> = new Set(ACTIVE_DEPLOY_STATUSES);
 
@@ -241,9 +240,17 @@ export function isActiveDeployStatus(s: string): s is ActiveDeployStatus {
   return ACTIVE.has(s);
 }
 
+/** The statuses a deploy that did NOT deploy ends in. */
+const ENDED_DEPLOY_STATUSES: ReadonlySet<string> = new Set(['failed', 'expired', 'cancelled'] as const satisfies readonly DeployRequestStatus[]);
+
+/** failed | expired | cancelled: the deploy ended without deploying. */
+export function isEndedDeployStatus(s: string): boolean {
+  return ENDED_DEPLOY_STATUSES.has(s);
+}
+
 /** Whether `s` is a status nothing further happens after. */
 export function isFinishedDeployStatus(s: string): boolean {
-  return s === 'deployed' || s === 'failed' || s === 'expired' || s === 'cancelled';
+  return s === 'deployed' || isEndedDeployStatus(s);
 }
 
 /**
@@ -254,7 +261,8 @@ export function isFinishedDeployStatus(s: string): boolean {
 export function deployFailureCopy(code: string | null | undefined, failureClass: DeployFailureClass | null | undefined): DeployFailureCopy {
   if (isRunnerDeployErrorCode(code)) return DEPLOY_ERROR_COPY[code];
   const cls = failureClass ? DEPLOY_FAILURE_CLASS_COPY[failureClass] : null;
-  if (code && (isRunnerErrorCode(code) || code === 'RUN_REQUEST_EXPIRED')) {
+  // RUN_REQUEST_EXPIRED is a runner catalog code too, read with deploy-specific copy.
+  if (code && isRunnerErrorCode(code)) {
     const c = code === 'RUN_REQUEST_EXPIRED'
       ? { title: DEPLOY_EXPIRED_TITLE, body: 'Nothing was deployed. The runner may be down or unreachable.', link: 'runners' as const }
       : runnerErrorCopy(code);
@@ -281,7 +289,7 @@ export function deployStageSteps(stage: DeployStage, status: DeployRequestStatus
   const stages = DEPLOY_STEP_STAGES.filter((s) => s !== 'cleaning' || stage === 'cleaning');
   const finished = status === 'deployed';
   const at = finished ? stages.length : Math.max(0, stages.indexOf(stage));
-  const ended = status === 'failed' || status === 'expired' || status === 'cancelled';
+  const ended = isEndedDeployStatus(status);
   return stages.map((s, i) => ({
     stage: s,
     label: DEPLOY_STAGE_LABEL[s],

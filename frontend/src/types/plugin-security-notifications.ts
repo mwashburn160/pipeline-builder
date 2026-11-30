@@ -10,10 +10,7 @@
  * returned — the read carries `hasWebhookSecret` and a masked address instead.
  */
 
-/** `writers` = the uploader plus members holding `plugins:write`; `users` = `targetUsers` only. */
-export type PluginSecurityRecipientMode = 'writers' | 'users';
-
-export type PluginSecurityDigestMode = 'immediate' | 'daily' | 'weekly';
+import type { PluginSecurityDigestMode, PluginSecurityRecipientMode } from '@pipeline-builder/api-core/wire-vocabulary';
 
 /** The external address as the server shows it: masked, and whether it is confirmed yet. */
 interface PluginSecurityExternalEmail {

@@ -16,9 +16,7 @@ export const DEFAULT_PROTECTED_TAGS = [
 
 /** The protected tag names in force (lowercased). */
 export function protectedTagNames(): Set<string> {
-  const raw = tunables.gc.protectedTags;
-  const names = raw
-    ? raw.split(',').map((s) => s.trim()).filter(Boolean)
-    : DEFAULT_PROTECTED_TAGS;
+  const configured = tunables.gc.protectedTags;
+  const names = configured.length > 0 ? configured : DEFAULT_PROTECTED_TAGS;
   return new Set(names.map((n) => n.toLowerCase()));
 }

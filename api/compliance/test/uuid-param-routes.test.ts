@@ -58,12 +58,7 @@ jest.unstable_mockModule('../src/engine/rule-engine.js', () => ({ evaluateRules:
 jest.unstable_mockModule('../src/helpers/exemption-rule-check.js', () => ({ checkExemptionRules: reached }));
 jest.unstable_mockModule('../src/services/compliance-exemption-service.js', () => ({
   complianceExemptionService: unreachable,
-  CE_NOT_FOUND: 'CE_NOT_FOUND',
-  CE_SELF_APPROVE: 'CE_SELF_APPROVE',
-  CE_ALREADY_EXISTS: 'CE_ALREADY_EXISTS',
-  CE_NOT_EXTENDABLE: 'CE_NOT_EXTENDABLE',
-  CE_EXPIRY_NOT_LATER: 'CE_EXPIRY_NOT_LATER',
-  CE_LAPSED: 'CE_LAPSED',
+  exemptionRefusalOf: () => null,
 }));
 jest.unstable_mockModule('../src/services/compliance-scan-service.js', () => ({ complianceScanService: unreachable }));
 jest.unstable_mockModule('../src/services/compliance-scan-schedule-service.js', () => ({ complianceScanScheduleService: unreachable }));

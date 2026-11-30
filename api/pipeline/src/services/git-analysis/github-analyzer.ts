@@ -5,7 +5,7 @@ import { CoreConstants } from '@pipeline-builder/pipeline-core';
 import { assertRepoReadable, buildAnalysis, resolveTarget } from './analysis-core.js';
 import type { AnalysisTarget, ParsedGitUrl, RepoAnalysis } from './analysis-core.js';
 import { fetchWithTimeout } from './http.js';
-import { encodePath, filesToRead, MAX_FILE_RESPONSE_BYTES, readRepoFiles, requireTarget, WORKFLOWS_DIR, type DirEntry } from './repo-files.js';
+import { encodePath, MAX_FILE_RESPONSE_BYTES, readRepoContents, type DirEntry } from './repo-files.js';
 
 const GITHUB_API_BASE_URL = CoreConstants.GITHUB_API_BASE_URL;
 
@@ -63,20 +63,15 @@ export async function analyzeGitHubRepo(parsed: ParsedGitUrl, target: AnalysisTa
       .map((c) => ({ name: c.name, type: c.type as 'file' | 'dir' }));
   };
 
-  const { rootEntries, dirEntries } = requireTarget(await list(''), subdirectory ? await list(subdirectory) : undefined, { branch, defaultBranch, subdirectory });
-  const hasGithubDir = rootEntries.some((e) => e.type === 'dir' && e.name === '.github');
-  const workflowEntries = hasGithubDir ? (await list(WORKFLOWS_DIR) ?? []) : [];
-
-  const files = await readRepoFiles(filesToRead({ subdirectory, dirEntries, rootEntries, workflowEntries }), async (path) => {
+  /** A file's text; null when it cannot be read. */
+  const read = async (path: string): Promise<string | null> => {
     const res = await fetchWithTimeout(contentsUrl(path), { headers, maxResponseBytes: MAX_FILE_RESPONSE_BYTES });
     if (!res.ok) return null;
     const item = res.json<ContentsItem>();
     if (item.type !== 'file' || item.encoding !== 'base64' || typeof item.content !== 'string') return null;
     return Buffer.from(item.content, 'base64').toString('utf8');
-  });
-
-  const detectedFiles = dirEntries.map((c) => c.name);
-  if (workflowEntries.length > 0) detectedFiles.push(WORKFLOWS_DIR);
+  };
+  const { detectedFiles, files } = await readRepoContents({ branch, defaultBranch, subdirectory, list, read });
 
   return buildAnalysis(parsed, {
     defaultBranch,

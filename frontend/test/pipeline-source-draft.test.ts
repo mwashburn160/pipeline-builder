@@ -47,6 +47,12 @@ describe('browseUrl', () => {
     expect(browseUrl('git@bitbucket.org:acme/svc.git', 'release', '')).toBe('https://bitbucket.org/acme/svc/src/release');
   });
 
+  it('encodes a branch holding "/" as ONE segment, so the server does not read its tail as the directory', () => {
+    // The server takes the ref as the first segment after /tree/ and decodes it.
+    expect(browseUrl('https://github.com/acme/web', 'feature/login', 'app')).toBe('https://github.com/acme/web/tree/feature%2Flogin/app');
+    expect(browseUrl('https://github.com/acme/web', 'main', '/my dir/sub/')).toBe('https://github.com/acme/web/tree/main/my%20dir/sub');
+  });
+
   it('returns the URL as typed when there is no branch to name', () => {
     expect(browseUrl('https://github.com/acme/web', '', '')).toBe('https://github.com/acme/web');
   });

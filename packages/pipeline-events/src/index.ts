@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { correlationHeaders } from '@pipeline-builder/pipeline-core/runtime';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { _resetAuthForTests, getAuthToken, invalidateCredential } from './auth.js';
+import { loadEventsConfig } from './config.js';
 import { _resetHealthForTests, recordForwarded, reportHealthAndRedrive } from './health.js';
 import { parseRecord, type ParsedEvent } from './parse.js';
 import { _resetScmForTests } from './scm.js';
@@ -28,17 +29,15 @@ import { fetchWithTimeout, log } from './util.js';
  * Lambda, so the secret's value changes underneath a warm container — which is
  * why an auth failure re-reads the SECRET, not just the token.
  *
- * Environment variables:
- * - PLATFORM_BASE_URL — Base URL of the platform
- * - PLATFORM_ACCESS_KEY — the `pb_sa_…` key set directly (no Secrets Manager call), or
- * - PLATFORM_SECRET_NAME — Secrets Manager secret containing { password: <pb_sa_ key> }
- * - EVENT_DLQ_ARN — (optional) override for the dead-letter queue ARN used by the
- *   self-healing redrive; defaults to `<main-queue-arn>-dlq` derived from the SQS
- *   trigger's eventSourceARN.
+ * Environment variables: see `config.ts` (the only reader of `process.env`; set by
+ * pipeline-manager's `events-stack.json`), plus `PLATFORM_ACCESS_KEY` — the `pb_sa_…`
+ * key set directly, skipping the `PLATFORM_SECRET_NAME` Secrets Manager read.
  */
 
 export const handler = async (event: SQSEvent, context?: Pick<Context, 'awsRequestId'>): Promise<SQSBatchResponse> => {
-  const baseUrl = process.env.PLATFORM_BASE_URL;
+  // Validates every setting up front: a malformed value fails the batch with a message
+  // naming the variable, before any record is resolved or forwarded.
+  const baseUrl = loadEventsConfig().platformBaseUrl;
   if (!baseUrl) throw new Error('PLATFORM_BASE_URL environment variable is required');
 
   // One request id for the whole batch — the Lambda's awsRequestId (so the

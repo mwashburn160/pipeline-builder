@@ -3,6 +3,7 @@
 
 import { correlationHeaders } from '@pipeline-builder/pipeline-core/runtime';
 import { getAuthToken } from './auth.js';
+import { loadEventsConfig } from './config.js';
 import { arnRef, BoundedMap, CACHE_MAX_ENTRIES, dnsSuffixForPartition, fetchWithTimeout, loadSdk, log } from './util.js';
 
 // Delivery health + self-healing DLQ redrive.
@@ -75,12 +76,10 @@ const forwardedByOrg = new BoundedMap<string, number>(CACHE_MAX_ENTRIES);
 const lastEventAtByOrg = new BoundedMap<string, string>(CACHE_MAX_ENTRIES);
 let lastHealthAt = 0;
 let lastRedriveAt = 0;
-const HEALTH_THROTTLE_MS = 60 * 1000;
-const REDRIVE_THROTTLE_MS = 5 * 60 * 1000;
-// Poison-message ceiling: if the oldest DLQ message is older than this, we STOP
-// redriving it (DLQ→main→fail→DLQ would loop forever). Such messages are left for an
-// alarm / manual inspection instead of churning the fleet indefinitely.
-const MAX_DLQ_REDRIVE_AGE_SEC = 6 * 60 * 60; // 6 hours
+// Throttles and the poison-message ceiling come from config.ts
+// (EVENT_HEALTH_INTERVAL_MS, EVENT_DLQ_REDRIVE_INTERVAL_MS, EVENT_DLQ_REDRIVE_MAX_AGE_SEC).
+// The ceiling: if the oldest DLQ message is older, we STOP redriving it
+// (DLQ→main→fail→DLQ would loop forever) and leave it for an alarm / manual inspection.
 
 /** Parse the SQS trigger ARN and derive the main + DLQ ARNs and the DLQ URL. */
 function deriveQueues(mainQueueArn: string | undefined): { region: string; mainArn: string; dlqArn: string; dlqName: string; dlqUrl: string } | undefined {
@@ -90,7 +89,7 @@ function deriveQueues(mainQueueArn: string | undefined): { region: string; mainA
   const parts = mainQueueArn.split(':');
   if (parts.length < 6 || parts[0] !== 'arn' || parts[2] !== 'sqs') return undefined;
   const [, partition, , region, account, name] = parts;
-  const dlqArn = process.env.EVENT_DLQ_ARN || `arn:${partition}:sqs:${region}:${account}:${name}-dlq`;
+  const dlqArn = loadEventsConfig().dlqArn || `arn:${partition}:sqs:${region}:${account}:${name}-dlq`;
   const dlqName = dlqArn.split(':').pop() ?? `${name}-dlq`;
   const dlqUrl = `https://sqs.${region}.${dnsSuffixForPartition(partition!)}/${account}/${dlqName}`;
   return { region, mainArn: mainQueueArn, dlqArn, dlqName, dlqUrl };
@@ -179,8 +178,9 @@ async function postIngestHealth(baseUrl: string, body: { orgId?: string; forward
  * is the batch's request id (see index.ts), sent as `X-Request-Id`.
  */
 export async function reportHealthAndRedrive(baseUrl: string, mainQueueArn: string | undefined, requestId: string): Promise<void> {
+  const { healthIntervalMs, redriveIntervalMs, redriveMaxAgeSec } = loadEventsConfig();
   const now = Date.now();
-  if (now - lastHealthAt < HEALTH_THROTTLE_MS) return;
+  if (now - lastHealthAt < healthIntervalMs) return;
   lastHealthAt = now;
   try {
     const q = deriveQueues(mainQueueArn);
@@ -212,7 +212,7 @@ export async function reportHealthAndRedrive(baseUrl: string, mainQueueArn: stri
       if (ok) forwardedByOrg.set(key, 0);
     }
 
-    if (q && depth > 0 && now - lastRedriveAt >= REDRIVE_THROTTLE_MS) {
+    if (q && depth > 0 && now - lastRedriveAt >= redriveIntervalMs) {
       // Poison-message ceiling: never redrive a DLQ whose oldest message has aged
       // past the ceiling — that message keeps failing and would loop DLQ→main→DLQ.
       // An UNKNOWN age (no metric datapoint yet, or the read failed) also skips:
@@ -226,9 +226,9 @@ export async function reportHealthAndRedrive(baseUrl: string, mainQueueArn: stri
       }
       if (oldestAgeSec === undefined) {
         log.info('DLQ oldest-message age not available yet — redrive deferred', { dlq: arnRef(q.dlqArn), dropped: depth });
-      } else if (oldestAgeSec > MAX_DLQ_REDRIVE_AGE_SEC) {
+      } else if (oldestAgeSec > redriveMaxAgeSec) {
         log.warn('DLQ oldest message exceeds poison-age ceiling — skipping redrive (needs manual attention)', {
-          dlq: arnRef(q.dlqArn), dropped: depth, oldestAgeSec, ceilingSec: MAX_DLQ_REDRIVE_AGE_SEC,
+          dlq: arnRef(q.dlqArn), dropped: depth, oldestAgeSec, ceilingSec: redriveMaxAgeSec,
         });
       } else {
         try {

@@ -3,7 +3,7 @@
 
 import { useObservabilityQuery } from '@/hooks/useObservabilityQuery';
 import { Panel } from './Panel';
-import { defaultFormat, prepareSeries } from './_chartUtils';
+import { CHART_BOX, defaultFormat, prepareSeries } from './_chartUtils';
 
 interface LinePanelProps {
   queryKey: string;
@@ -16,9 +16,7 @@ interface LinePanelProps {
   format?: (v: number) => string;
 }
 
-const CHART_WIDTH = 480;
-const CHART_HEIGHT = 160;
-const PAD = { top: 8, right: 8, bottom: 18, left: 32 };
+const { width: CHART_WIDTH, height: CHART_HEIGHT, pad: PAD } = CHART_BOX;
 
 /** The latest value of a series, formatted — or `no data` for an empty one. */
 function lastPointLabel(points: ReadonlyArray<{ y: number }>, format: (v: number) => string): string {

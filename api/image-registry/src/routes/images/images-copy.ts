@@ -20,15 +20,12 @@ import { z } from 'zod';
 import { canReadRepo, canWriteRepo } from './repo-access.js';
 import { denyRepoNotOwned, logger, recordRegistryAudit, RegistryMetrics } from './shared.js';
 import { copyManifestTree, InvalidManifestError, SourceIncompleteError } from '../../services/manifest-copy.js';
-import { inSystemNamespace, isRepositoryName, repoOwnerOrgId, repoTenant } from '../../services/namespaces.js';
+import { inSystemNamespace, isRepositoryName, isTagName, repoOwnerOrgId, repoTenant } from '../../services/namespaces.js';
 import {
   getManifest,
   headManifest,
   isNotFound,
 } from '../../services/registry-client.js';
-
-/** A Distribution tag (the `<ref>` of `<repo>:<ref>`). */
-const TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
 /**
  * `<repo>:<ref>` where `<repo>` is a repository name Distribution could store
@@ -38,7 +35,7 @@ const TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
  */
 const repoRef = (field: 'source' | 'target') => z.string().refine((s) => {
   const i = s.lastIndexOf(':');
-  return i > 0 && isRepositoryName(s.slice(0, i)) && TAG_RE.test(s.slice(i + 1));
+  return i > 0 && isRepositoryName(s.slice(0, i)) && isTagName(s.slice(i + 1));
 }, `Invalid ${field} — expected "<repo>:<tag>"`);
 
 const CopyImageSchema = z.object({

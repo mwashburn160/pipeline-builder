@@ -63,8 +63,9 @@ jest.unstable_mockModule('../src/services/plugin-artifact-storage.js', () => ({
 // unreachable port — so without this stub every case here would 503 on credits
 // before reaching the idempotency behaviour it exists to test. Credits have
 // their own suite (`build-credits.test.ts`); this one is about the key.
+const mockAdmitBuildOnCredits = jest.fn<(...args: any[]) => Promise<any>>(async () => ({ admitted: true }));
 jest.unstable_mockModule('../src/queue/build-credits.js', () => ({
-  admitBuildOnCredits: jest.fn(async () => ({ admitted: true })),
+  admitBuildOnCredits: mockAdmitBuildOnCredits,
   chargeBuildCredits: jest.fn(async () => undefined),
   buildTrigger: () => 'user',
   creditsForBuild: () => 0,
@@ -137,6 +138,15 @@ jest.unstable_mockModule('../src/helpers/docker-build.js', () => ({
   buildPoolConfigured: () => true,
   buildPoolEnvVar: (size: string) => `PLUGIN_BUILDKIT_ADDR_SIZE_${size}`,
 }));
+// The class/size resolver (its own suite: build-shape.test.ts); default: admitted.
+const mockResolveBuildShape = jest.fn<(...args: any[]) => any>(() => ({ ok: true, buildClass: 'standard', buildSize: '1x' }));
+jest.unstable_mockModule('../src/helpers/build-shape.js', () => ({ resolveBuildShape: mockResolveBuildShape }));
+// The by-name delete / restore / purge lock; default: unlocked.
+const mockIsPluginNameLocked = jest.fn<(...args: any[]) => Promise<boolean>>().mockResolvedValue(false);
+jest.unstable_mockModule('../src/helpers/plugin-name-lock.js', () => ({
+  isPluginNameLocked: mockIsPluginNameLocked,
+  pluginNameLockedError: (name: string) => Object.assign(new Error(`Plugin "${name}" is being deleted`), { statusCode: 409, code: 'PLUGIN_NAME_LOCKED' }),
+}));
 jest.unstable_mockModule('../src/helpers/plugin-helpers.js', () => ({ createBuildJobData: mockCreateBuildJobData }));
 jest.unstable_mockModule('../src/helpers/plugin-spec.js', () => ({ validateBuildArgs: jest.fn() }));
 jest.unstable_mockModule('../src/queue/connections.js', () => ({ enqueueBuild: mockEnqueueBuild, getOrgTier: mockGetOrgTier }));
@@ -181,6 +191,7 @@ function mockRes(): any {
   const res: any = {};
   res.status = jest.fn().mockReturnValue(res);
   res.json = jest.fn().mockReturnValue(res);
+  res.setHeader = jest.fn();
   return res;
 }
 
@@ -419,6 +430,83 @@ describe('POST /deploy-generated — Idempotency-Key guard', () => {
     await handler(mockReq('req-1:my-plugin'), res);
     expect(res.status).toHaveBeenCalledWith(503);
     expect(mockIdemDelete).toHaveBeenCalled();
+    expect(mockEnqueueBuild).not.toHaveBeenCalled();
+  });
+});
+
+// A refusal that comes before anything is queued must not leave the
+// Idempotency-Key claimed: otherwise the retry (credits back, shape fixed)
+// gets a 202 "already queued" with no build behind it.
+describe('POST /deploy-generated — refusals hold no idempotency claim', () => {
+  const handler = getHandler();
+  // A stateful store: reserve wins only while the key is absent, delete frees it.
+  const held = new Set<string>();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    held.clear();
+    mockIdemReserve.mockImplementation(async (key: string) => (held.has(key) ? false : (held.add(key), true)));
+    mockIdemDelete.mockImplementation(async (key: string) => { held.delete(key); });
+    mockIdemGet.mockResolvedValue(null);
+    mockAdmitBuildOnCredits.mockResolvedValue({ admitted: true });
+    mockResolveBuildShape.mockReturnValue({ ok: true, buildClass: 'standard', buildSize: '1x' });
+    mockIsPluginNameLocked.mockResolvedValue(false);
+    mockEnqueueBuild.mockResolvedValue(undefined);
+    mockReserveQuota.mockResolvedValue({ exceeded: false, quota: { type: 'plugins', limit: 100, used: 1, remaining: 99, resetAt: '2026-08-01T00:00:00Z' } });
+    mockValidatePlugin.mockResolvedValue({ blocked: false, violations: [], warnings: [] });
+    mockPutPluginArtifact.mockResolvedValue(undefined);
+  });
+
+  it('CPU credits exhausted: 429, then a same-key retry once credits return really queues the build', async () => {
+    mockAdmitBuildOnCredits.mockResolvedValueOnce({ admitted: false, used: 10, limit: 10 });
+    const first = mockRes();
+    await handler(mockReq('req-1:my-plugin'), first);
+    expect(first.status).toHaveBeenCalledWith(429);
+    expect(mockReserveQuota).not.toHaveBeenCalled();
+    expect(mockEnqueueBuild).not.toHaveBeenCalled();
+
+    const retry = mockRes();
+    await handler(mockReq('req-1:my-plugin'), retry);
+    expect(retry.status).toHaveBeenCalledWith(202);
+    expect(retry.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.not.objectContaining({ idempotent: true }) }));
+    expect(mockEnqueueBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('build shape refused: 403, then a same-key retry with an admitted shape really queues the build', async () => {
+    mockResolveBuildShape.mockReturnValueOnce({ ok: false, error: 'size above the tier ceiling' });
+    const first = mockRes();
+    await handler(mockReq('req-1:my-plugin'), first);
+    expect(first.status).toHaveBeenCalledWith(403);
+    expect(mockReserveQuota).not.toHaveBeenCalled();
+    expect(mockEnqueueBuild).not.toHaveBeenCalled();
+
+    const retry = mockRes();
+    await handler(mockReq('req-1:my-plugin'), retry);
+    expect(retry.status).toHaveBeenCalledWith(202);
+    expect(retry.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.not.objectContaining({ idempotent: true }) }));
+    expect(mockEnqueueBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('tier lookup throws: the key is not left claimed, so the retry really queues the build', async () => {
+    mockGetOrgTier.mockRejectedValueOnce(new Error('quota service down'));
+    await expect(handler(mockReq('req-1:my-plugin'), mockRes())).rejects.toThrow('quota service down');
+    expect(mockEnqueueBuild).not.toHaveBeenCalled();
+
+    const retry = mockRes();
+    await handler(mockReq('req-1:my-plugin'), retry);
+    expect(retry.status).toHaveBeenCalledWith(202);
+    expect(retry.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.not.objectContaining({ idempotent: true }) }));
+    expect(mockEnqueueBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses while a by-name delete/restore/purge holds the name: 409 PLUGIN_NAME_LOCKED, no claim, no quota, no credits, no build', async () => {
+    mockIsPluginNameLocked.mockResolvedValueOnce(true);
+    await expect(handler(mockReq('req-1:my-plugin'), mockRes())).rejects.toMatchObject({ statusCode: 409, code: 'PLUGIN_NAME_LOCKED' });
+
+    expect(mockIsPluginNameLocked).toHaveBeenCalledWith('org-1', 'my-plugin');
+    expect(mockIdemReserve).not.toHaveBeenCalled();
+    expect(mockAdmitBuildOnCredits).not.toHaveBeenCalled();
+    expect(mockReserveQuota).not.toHaveBeenCalled();
     expect(mockEnqueueBuild).not.toHaveBeenCalled();
   });
 });

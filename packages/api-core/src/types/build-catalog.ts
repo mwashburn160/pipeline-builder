@@ -356,3 +356,18 @@ export function tierAllowsBuildSize(tier: PlanTier, size: string): boolean {
 export function buildSizesForTier(tier: PlanTier): readonly BuildSize[] {
   return BUILD_SIZES.filter((s) => tierAllowsBuildSize(tier, s));
 }
+
+// ---------------------------------------------------------------------------
+// Failed-build triage — what `GET /plugins/queue/triage` buckets failures into
+// ---------------------------------------------------------------------------
+
+/**
+ * The buckets the triage summary groups failed builds into, classified from the
+ * job's error text. Not the job's `failureCategory` (`retryable` / `permanent`),
+ * which is a RETRY class: bucketing on that put every dead-lettered build under
+ * "Other". The frontend triage page keys its labels by this list.
+ */
+export const BUILD_TRIAGE_CATEGORIES = [
+  'docker-build', 'template', 'quota', 'timeout', 'auth-secrets', 'network', 'validation', 'other', 'unknown',
+] as const;
+export type BuildTriageCategory = (typeof BUILD_TRIAGE_CATEGORIES)[number];

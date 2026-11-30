@@ -13,7 +13,8 @@ import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals'
 
 jest.unstable_mockModule('fs/promises', () => ({ readFile: async () => 'sa-token\n' }));
 
-const { k8sRequest, K8S_REQUEST_TIMEOUT_MS } = await import('../src/utils/k8s-client.js');
+const { k8sRequest } = await import('../src/utils/k8s-client.js');
+const { config } = await import('../src/config/index.js');
 
 const realFetch = global.fetch;
 const fetchMock = jest.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -43,7 +44,9 @@ describe('k8sRequest', () => {
     const init = fetchMock.mock.calls[0]![1]!;
     expect((init.headers as Record<string, string>).authorization).toBe('Bearer sa-token');
     expect(init.signal).toBeInstanceOf(AbortSignal);
-    expect(K8S_REQUEST_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(config.kubernetes.requestTimeoutMs).toBe(10_000);
+    // Host/port come from the kubelet-injected variables, read per call.
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://10.0.0.1:443/api/v1/x');
   });
 
   it('throws with the status on a non-2xx', async () => {

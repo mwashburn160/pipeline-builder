@@ -7,8 +7,8 @@
 export interface ApiConfig {
   /** Base URL of the platform API (e.g., `https://api.example.com`). */
   baseUrl: string;
-  /** Default request timeout in milliseconds. */
-  timeout?: number;
+  /** Per-request timeout in milliseconds (validated positive; default 30000). */
+  timeout: number;
   /** Extended timeout for plugin upload requests (large files). */
   uploadTimeout?: number;
   /** URL path of the pipelines API: list/query at the root, one pipeline at `/{id}`. */

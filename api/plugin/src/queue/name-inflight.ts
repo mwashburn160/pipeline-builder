@@ -22,12 +22,13 @@ import type { Job, JobType, Queue } from 'bullmq';
 import * as buildQuota from './build-quota.js';
 import * as workspace from './build-workspace.js';
 import * as connections from './connections.js';
+import { QUEUED_JOB_STATES, RUNNING_JOB_STATES } from './job-states.js';
 import type { PluginBuildJobData } from '../helpers/plugin-helpers.js';
 
 const logger = createLogger('plugin-name-inflight');
 
-const QUEUED: JobType[] = ['waiting', 'delayed', 'prioritized', 'waiting-children'];
-const RUNNING: JobType[] = ['active'];
+const QUEUED: JobType[] = [...QUEUED_JOB_STATES];
+const RUNNING: JobType[] = [...RUNNING_JOB_STATES];
 /** How often a wait for running jobs looks again. */
 export const INFLIGHT_POLL_MS = 2_000;
 

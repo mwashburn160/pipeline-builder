@@ -15,7 +15,7 @@
  * picked up by the docs-drift test.
  */
 
-import { envInt } from '@pipeline-builder/api-core';
+import { envFloat, envInt, envStr } from '@pipeline-builder/api-core';
 
 export interface ApiServerConfig {
   /** Per-pod quota-check cache (`checkQuota`). */
@@ -31,6 +31,32 @@ export interface ApiServerConfig {
   readonly readiness: {
     /** How often a connected service re-probes its datastore, ms (`READINESS_MONITOR_INTERVAL_MS`). */
     readonly monitorIntervalMs: number;
+    /** First retry delay while a dependency is down / initialising, ms (`READINESS_RETRY_BASE_MS`). */
+    readonly retryBaseMs: number;
+    /** Cap on that retry backoff, ms (`READINESS_RETRY_MAX_MS`). */
+    readonly retryMaxMs: number;
+  };
+  /** `createApp` / `startServer` lifecycle. */
+  readonly server: {
+    /**
+     * This service's short name (`SERVICE_NAME`): its SSE relay channel, rate-limit
+     * namespace and default `/health` identity. Read per access.
+     */
+    readonly serviceName: string;
+    /** Grace period for in-flight requests on shutdown before a forced exit, ms (`SHUTDOWN_TIMEOUT_MS`). */
+    readonly shutdownTimeoutMs: number;
+    /**
+     * How long any request may run before it is answered 503, ms (`REQUEST_TIMEOUT_MS`).
+     * Keep it below the gateway's proxy read timeout, or the gateway answers first.
+     */
+    readonly requestTimeoutMs: number;
+  };
+  /** `/metrics` exposition. */
+  readonly metrics: {
+    /** Bearer token the scraper must present; `''` leaves `/metrics` ungated (`METRICS_SCRAPE_TOKEN`). Secret. */
+    readonly scrapeToken: string;
+    /** Sample rate 0–1 of the per-org request counter; `0` = off (`HTTP_METRICS_ORG_SAMPLE_RATE`). */
+    readonly orgSampleRate: number;
   };
   /** `SSEManager` defaults (an explicit constructor option wins). Read per construction. */
   readonly sse: {
@@ -44,6 +70,22 @@ export interface ApiServerConfig {
     readonly clientTimeoutMs: number;
     /** Stale-client sweep interval, ms (`SSE_CLEANUP_INTERVAL_MS`). */
     readonly cleanupIntervalMs: number;
+    /** First retry delay of the Redis relay's start-up SUBSCRIBE, ms (`SSE_SUBSCRIBE_RETRY_MIN_MS`). */
+    readonly subscribeRetryMinMs: number;
+    /** Cap on that retry backoff, ms (`SSE_SUBSCRIBE_RETRY_MAX_MS`). */
+    readonly subscribeRetryMaxMs: number;
+    /**
+     * How long a build-log stream stays bound to the org that opened it, ms
+     * (`SSE_STREAM_OWNER_TTL_MS`); must cover the longest build plus its slot wait.
+     */
+    readonly streamOwnerTtlMs: number;
+  };
+  /** `/ready` dependency probes (`postgresHealthCheck` / `redisHealthCheck`). */
+  readonly health: {
+    /** Postgres `testConnection` budget, ms (`HEALTH_POSTGRES_TIMEOUT_MS`). */
+    readonly postgresTimeoutMs: number;
+    /** Redis `PING` budget, ms (`HEALTH_REDIS_TIMEOUT_MS`). */
+    readonly redisTimeoutMs: number;
   };
   /** Mongoose connection pool (`connectMongo`). Read per connect. */
   readonly mongo: {
@@ -69,6 +111,17 @@ export const apiServerConfig: ApiServerConfig = {
   },
   readiness: {
     monitorIntervalMs: envInt('READINESS_MONITOR_INTERVAL_MS', 15_000, { min: 1 }),
+    retryBaseMs: envInt('READINESS_RETRY_BASE_MS', 1000, { min: 1 }),
+    retryMaxMs: envInt('READINESS_RETRY_MAX_MS', 10_000, { min: 1 }),
+  },
+  server: {
+    get serviceName() { return envStr('SERVICE_NAME', 'api'); },
+    shutdownTimeoutMs: envInt('SHUTDOWN_TIMEOUT_MS', 15_000, { min: 1 }),
+    requestTimeoutMs: envInt('REQUEST_TIMEOUT_MS', 25_000, { min: 1 }),
+  },
+  metrics: {
+    get scrapeToken() { return envStr('METRICS_SCRAPE_TOKEN', ''); },
+    orgSampleRate: envFloat('HTTP_METRICS_ORG_SAMPLE_RATE', 0, { min: 0, max: 1 }),
   },
   sse: {
     get maxClientsPerRequest() { return envInt('SSE_MAX_CLIENTS_PER_REQUEST', 10, { min: 1 }); },
@@ -76,6 +129,13 @@ export const apiServerConfig: ApiServerConfig = {
     get maxClientsPerOrg() { return envInt('SSE_MAX_CLIENTS_PER_ORG', 50, { min: 1 }); },
     get clientTimeoutMs() { return envInt('SSE_CLIENT_TIMEOUT_MS', 1_800_000, { min: 1 }); }, // 30 minutes
     get cleanupIntervalMs() { return envInt('SSE_CLEANUP_INTERVAL_MS', 300_000, { min: 1 }); }, // 5 minutes
+    subscribeRetryMinMs: envInt('SSE_SUBSCRIBE_RETRY_MIN_MS', 500, { min: 1 }),
+    subscribeRetryMaxMs: envInt('SSE_SUBSCRIBE_RETRY_MAX_MS', 30_000, { min: 1 }),
+    streamOwnerTtlMs: envInt('SSE_STREAM_OWNER_TTL_MS', 24 * 3_600_000, { min: 60_000 }),
+  },
+  health: {
+    postgresTimeoutMs: envInt('HEALTH_POSTGRES_TIMEOUT_MS', 3000, { min: 1 }),
+    redisTimeoutMs: envInt('HEALTH_REDIS_TIMEOUT_MS', 2000, { min: 1 }),
   },
   mongo: {
     get maxPoolSize() { return envInt('MONGO_MAX_POOL', 20, { min: 1 }); },

@@ -31,6 +31,7 @@
 import crypto from 'crypto';
 import { createLogger, paginationMeta, recordAuthzDenial, sendError, sendSuccess, isSystemAdmin, userHasPermission } from '@pipeline-builder/api-core';
 import type { Request } from 'express';
+import { IMPERSONATION_APPROVER_MODES, isImpersonationApproverMode, type ImpersonationApproverMode } from '../constants/vocabulary.js';
 import { hasMembershipOutsideAccount } from '../helpers/account-membership.js';
 import { audit } from '../helpers/audit.js';
 import { canAdministerOrg, ensureAuthenticated, forbid, isOrgAdmin, withController } from '../helpers/controller-helper.js';
@@ -42,7 +43,7 @@ import { expandOrgScope } from '../helpers/org-hierarchy.js';
 import { toOrgId } from '../helpers/org-id.js';
 import { isSameId } from '../helpers/same-id.js';
 import { publishImpersonationSessionRevocation } from '../helpers/session-revocation.js';
-import { ImpersonationRequest, User, UserOrganization, type ImpersonationApproverMode } from '../models/index.js';
+import { ImpersonationRequest, User, UserOrganization } from '../models/index.js';
 import { incCounter } from '../observability/metrics.js';
 import { IMP_NOT_APPROVED } from '../services/impersonation-errors.js';
 import { decideInitialApproval, impersonationService } from '../services/impersonation-service.js';
@@ -210,8 +211,8 @@ export const impersonateUser = withController('Impersonate user', async (req, re
     route = 'user';
   } else if (decision.kind === 'pending' && policy) {
     const requested = req.body?.approverMode;
-    if (requested !== undefined && requested !== 'user' && requested !== 'org_admin') {
-      return sendError(res, 400, 'approverMode must be "user" or "org_admin"');
+    if (requested !== undefined && !isImpersonationApproverMode(requested)) {
+      return sendError(res, 400, `approverMode must be one of ${IMPERSONATION_APPROVER_MODES.map((m) => `"${m}"`).join(', ')}`);
     }
     const resolvedRoute = resolveChallengeRoute(
       requested ?? (policy.allowSelfApproval ? 'user' : 'org_admin'),

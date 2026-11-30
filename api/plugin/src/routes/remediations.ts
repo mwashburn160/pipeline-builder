@@ -39,11 +39,12 @@ import {
   requireSystemOrg,
   sendSuccess,
   validate,
+  type LibraryUpgradeLevel,
   type Permission,
   type PluginRemediationStage,
 } from '@pipeline-builder/api-core';
 import { schema, type PluginRemediation } from '@pipeline-builder/pipeline-data';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { Router, type RequestHandler, type Response } from 'express';
 
 import { bodyFrom, ecosystemRoute, param } from './ecosystem-route.js';
@@ -57,7 +58,7 @@ import { queuePriority } from '../services/remediation/queueing.js';
 import { recordRolloutStart } from '../services/remediation/rollout-start.js';
 import { startTenantRollout } from '../services/remediation/rollout.js';
 import {
-  getOrgRemediation, insertRemediationUnderCap, listRemediations, readSettings, readSettingsRow, remediationsCreatedSince, updateRemediation, writeSettings,
+  getOrgRemediation, insertRemediationUnderCap, listRemediations, readSettings, readSettingsRow, REMEDIATION_LEVEL_MAX_NAMES, remediationsCreatedSince, updateRemediation, updateSettingsLocked,
 } from '../services/remediation/store.js';
 
 export type { ArtifactReader };
@@ -269,19 +270,22 @@ export function createRemediationRoutes(): Router {
     const isTeam = !!caller.parentOrgId;
     if (!isTeam && body.rollout === 'inherit') throw new EcosystemError(ErrorCode.VALIDATION_ERROR, 'rollout: a root organization cannot inherit');
     if (isTeam && body.allowPipelineApply !== undefined) throw new EcosystemError(ErrorCode.VALIDATION_ERROR, 'allowPipelineApply is set on the root organization');
-    const beforeRow = await readSettingsRow(caller.orgId);
-    const before = normalizePluginRemediationSettings(beforeRow, { isTeam });
-    const byType = { ...before.libraryUpgradeLevelByType };
-    for (const [t, l] of Object.entries(body.libraryUpgradeLevelByType ?? {})) {
-      if (l === null) delete byType[t as keyof typeof byType]; else byType[t as keyof typeof byType] = l;
-    }
-    const row = await writeSettings(caller.orgId, {
-      ...(body.mode ? { mode: body.mode } : {}),
-      ...(body.libraryUpgradeLevel ? { libraryUpgradeLevel: body.libraryUpgradeLevel } : {}),
-      ...(body.libraryUpgradeLevelByType ? { libraryUpgradeLevelByType: byType } : {}),
-      ...(body.rollout ? { rollout: body.rollout } : {}),
-      ...(body.allowPipelineApply !== undefined ? { allowPipelineApply: body.allowPipelineApply } : {}),
-    }, caller.userId);
+    // The per-type map is merged into the row as it is under the lock, not as read earlier.
+    let before = normalizePluginRemediationSettings(null, { isTeam });
+    const row = await updateSettingsLocked(caller.orgId, caller.userId, (current) => {
+      before = normalizePluginRemediationSettings(current, { isTeam });
+      const byType = { ...before.libraryUpgradeLevelByType };
+      for (const [t, l] of Object.entries(body.libraryUpgradeLevelByType ?? {})) {
+        if (l === null) delete byType[t as keyof typeof byType]; else byType[t as keyof typeof byType] = l;
+      }
+      return {
+        ...(body.mode ? { mode: body.mode } : {}),
+        ...(body.libraryUpgradeLevel ? { libraryUpgradeLevel: body.libraryUpgradeLevel } : {}),
+        ...(body.libraryUpgradeLevelByType ? { libraryUpgradeLevelByType: byType } : {}),
+        ...(body.rollout ? { rollout: body.rollout } : {}),
+        ...(body.allowPipelineApply !== undefined ? { allowPipelineApply: body.allowPipelineApply } : {}),
+      };
+    });
     const after = normalizePluginRemediationSettings(row, { isTeam });
     recordAudit({ action: 'plugin.remediation_settings.update', actorId: caller.userId, orgId: caller.orgId, targetType: 'org', targetId: caller.orgId, details: { before, after } });
     sendSuccess(res, 200, { settings: after });
@@ -291,11 +295,26 @@ export function createRemediationRoutes(): Router {
     const name = param(req, 'name');
     if (!PLUGIN_NAME.test(name)) throw new EcosystemError(ErrorCode.VALIDATION_ERROR, 'name must be a plugin name');
     const { level } = bodyFrom(req, PluginRemediationLevelWriteSchema);
-    const current = normalizePluginRemediationSettings(await readSettingsRow(caller.orgId), { isTeam: !!caller.parentOrgId });
-    const byPlugin = { ...current.libraryUpgradeLevelByPlugin };
-    const before = byPlugin[name] ?? null;
-    if (level === null) delete byPlugin[name]; else byPlugin[name] = level;
-    await writeSettings(caller.orgId, { libraryUpgradeLevelByPlugin: byPlugin }, caller.userId);
+    let before: LibraryUpgradeLevel | null = null;
+    await updateSettingsLocked(caller.orgId, caller.userId, async (row, tx) => {
+      const byPlugin = { ...normalizePluginRemediationSettings(row, { isTeam: !!caller.parentOrgId }).libraryUpgradeLevelByPlugin };
+      before = byPlugin[name] ?? null;
+      if (level === null) {
+        delete byPlugin[name];
+      } else {
+        // Adding a key: it must name a plugin of the org, and the map stays bounded.
+        if (before === null) {
+          if (Object.keys(byPlugin).length >= REMEDIATION_LEVEL_MAX_NAMES) {
+            throw new EcosystemError(ErrorCode.VALIDATION_ERROR, `At most ${REMEDIATION_LEVEL_MAX_NAMES} plugins can have their own upgrade level; clear one first.`, { max: REMEDIATION_LEVEL_MAX_NAMES });
+          }
+          const P = schema.plugin;
+          const exists = await tx.select({ id: P.id }).from(P).where(and(eq(P.orgId, caller.orgId.toLowerCase()), eq(P.name, name), isNull(P.deletedAt))).limit(1);
+          if (exists.length === 0) throw new EcosystemError(ErrorCode.VALIDATION_ERROR, `Your organization has no plugin named "${name}".`, { name });
+        }
+        byPlugin[name] = level;
+      }
+      return { libraryUpgradeLevelByPlugin: byPlugin };
+    });
     recordAudit({ action: 'plugin.remediation_level.update', actorId: caller.userId, orgId: caller.orgId, targetType: 'plugin', targetId: name, details: { pluginName: name, before, after: level } });
     sendSuccess(res, 200, { name, level });
   }));

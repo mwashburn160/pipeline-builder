@@ -6,6 +6,7 @@
  * Provides CRUD operations for messages, thread replies, and read-state management.
  * Uses SSE push notifications when connected; falls back to 30-second polling when not.
  */
+import { config } from '@/lib/config';
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import api from '@/lib/api';
 import { formatError } from '@/lib/constants';
@@ -104,8 +105,6 @@ export interface MessageEdit {
   seq: number;
 }
 
-/** Polling interval for unread message count fallback (30 seconds). */
-export const POLL_INTERVAL = 30000;
 
 /** Inbox page size for the initial fetch + each `loadMore`. */
 export const MESSAGE_PAGE_SIZE = 25;
@@ -431,7 +430,7 @@ export function useMessages(orgId?: string | null, search = '', view: MessageVie
     const known = unreadCountRef.current;
     const count = await fetchUnreadCount();
     if (count !== null && count !== known) void fetchMessages();
-  }, POLL_INTERVAL, { enabled: !connected, immediate: false });
+  }, config.messagesPollMs, { enabled: !connected, immediate: false });
 
   return {
     messages,

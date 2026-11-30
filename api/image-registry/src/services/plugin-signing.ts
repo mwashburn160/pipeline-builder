@@ -23,9 +23,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import path from 'path';
 
-import { createLogger, extractPredicate, SPDX_PREDICATE_TYPE } from '@pipeline-builder/api-core';
+import { createLogger, extractPredicate, isPluginRepository, isPublicRepository, isSha256Digest, SPDX_PREDICATE_TYPE } from '@pipeline-builder/api-core';
 
-import { isPluginRepository, isPublicRepository, isSha256Digest } from './namespaces.js';
 import {
   deleteManifest,
   headManifest,
@@ -34,12 +33,20 @@ import {
 } from './registry-client.js';
 import { withSigningSlot } from './signing-gate.js';
 import { config } from '../config/index.js';
+import { tunables } from '../config/tunables.js';
 
 const logger = createLogger('plugin-signing');
 
 const MAX_STDERR_BYTES = 1024 * 1024;
-/** `verify-attestation` prints the whole signed SBOM (base64, in a DSSE envelope). */
-const MAX_STDOUT_BYTES = 96 * 1024 * 1024;
+/** Room for the DSSE envelope, the in-toto statement and cosign's own lines around the SBOM. */
+const STDOUT_ENVELOPE_SLACK_BYTES = 8 * 1024 * 1024;
+/**
+ * `verify-attestation` prints the whole signed SBOM, base64 in a DSSE envelope,
+ * so the stdout cap follows the largest SBOM the attest route accepts
+ * (`REGISTRY_SBOM_MAX_BYTES`, base64 = 4/3 of it). A fixed cap below that made
+ * an SBOM the platform had attested unreadable at publish time.
+ */
+const MAX_STDOUT_BYTES = Math.ceil(tunables.sbomMaxBytes / 3) * 4 + STDOUT_ENVELOPE_SLACK_BYTES;
 
 /**
  * cosign v3 changed three signing defaults; all three have to be pinned back or

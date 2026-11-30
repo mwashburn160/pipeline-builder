@@ -64,7 +64,7 @@ const {
   startGcScheduler, stopGcScheduler, startQuarantineGcScheduler, stopQuarantineGcScheduler, sweepOnceForTests,
 } = await import('../src/services/gc-scheduler.js');
 
-const ENV_KEYS = ['REGISTRY_GC_ENABLED', 'REGISTRY_GC_LOCK_TTL_MS'] as const;
+const ENV_KEYS = ['REGISTRY_GC_ENABLED', 'REGISTRY_GC_LOCK_TTL_MS', 'REGISTRY_QUARANTINE_GC_INTERVAL_MS'] as const;
 const savedEnv: Record<string, string | undefined> = {};
 
 beforeEach(() => {
@@ -118,6 +118,14 @@ describe('startGcScheduler leader lock', () => {
 
     expect(createScheduler).toHaveBeenCalledTimes(1);
     expect(createScheduler.mock.calls[0][0].lock).toBeUndefined();
+  });
+
+  // Parsed like every other boolean knob (api-core envBool), not as the exact
+  // string 'true': `REGISTRY_GC_ENABLED=1` used to leave the sweep silently off.
+  it.each(['1', 'yes', 'TRUE'])('treats REGISTRY_GC_ENABLED=%s as enabled', (v) => {
+    process.env.REGISTRY_GC_ENABLED = v;
+    startGcScheduler();
+    expect(createScheduler).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing (no lock, no scheduler) when disabled', () => {
@@ -178,6 +186,27 @@ describe('startQuarantineGcScheduler', () => {
     startQuarantineGcScheduler();
     runQuarantineGc.mockRejectedValueOnce(new Error('registry down'));
     await expect(createScheduler.mock.calls[0][0].run()).rejects.toThrow('registry down');
+  });
+
+  it('sweeps every 6h by default and honours REGISTRY_QUARANTINE_GC_INTERVAL_MS, capped at a day', () => {
+    delete process.env.REGISTRY_QUARANTINE_GC_INTERVAL_MS;
+    startQuarantineGcScheduler();
+    expect(createScheduler.mock.calls[0][0].intervalMs).toBe(6 * 3_600_000);
+    stopQuarantineGcScheduler();
+
+    process.env.REGISTRY_QUARANTINE_GC_INTERVAL_MS = '600000';
+    startQuarantineGcScheduler();
+    expect(createScheduler.mock.calls[1][0].intervalMs).toBe(600_000);
+    stopQuarantineGcScheduler();
+
+    // Garbage falls back to the default; past a day clamps to a day (the 30-day retention bound).
+    process.env.REGISTRY_QUARANTINE_GC_INTERVAL_MS = '6h';
+    startQuarantineGcScheduler();
+    expect(createScheduler.mock.calls[2][0].intervalMs).toBe(6 * 3_600_000);
+    stopQuarantineGcScheduler();
+    process.env.REGISTRY_QUARANTINE_GC_INTERVAL_MS = String(7 * 86_400_000);
+    startQuarantineGcScheduler();
+    expect(createScheduler.mock.calls[3][0].intervalMs).toBe(86_400_000);
   });
 
   it('is idempotent', () => {

@@ -29,12 +29,6 @@ export { default as JoinRequest, type JoinRequestDocument, type JoinRequestData,
 export {
   default as ImpersonationRequest,
   type ImpersonationRequestDocument, type ImpersonationRequestData,
-  type ImpersonationRequestStatus,
-  type ImpersonationApprovalReason,
-  type ImpersonationApproverMode,
-  IMPERSONATION_REQUEST_STATUSES,
-  IMPERSONATION_APPROVAL_REASONS,
-  IMPERSONATION_APPROVER_MODES,
   IMPERSONATION_REASON_MAX,
 } from './impersonation-request.js';
 export { default as AuditEvent } from './audit-event.js';

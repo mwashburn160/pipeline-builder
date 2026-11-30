@@ -23,10 +23,22 @@ function constantMs(rel: string, name: string): number {
   return Number(m[1].replace(/_/g, ''));
 }
 
+/**
+ * The code default of an env-configured knob: `envInt('NAME', <n>_000` in a
+ * config module. The request timeout is operator-tunable (`REQUEST_TIMEOUT_MS`),
+ * so its contract is with the SHIPPED default; raising it past the publication
+ * timeout is an operator's explicit choice.
+ */
+function envDefaultMs(rel: string, envName: string): number {
+  const m = read(rel).match(new RegExp(`envInt\\(\\s*'${envName}',\\s*([\\d_]+)`));
+  if (!m) throw new Error(`${rel} no longer reads ${envName} through envInt with a numeric default`);
+  return Number(m[1].replace(/_/g, ''));
+}
+
 describe('plugin publication timeouts', () => {
   const route = constantMs('api/image-registry/src/routes/internal-publications.ts', 'PUBLICATION_TIMEOUT_MS');
   const client = constantMs('api/plugin/src/services/ecosystem/registry.ts', 'TIMEOUT_MS');
-  const requestDefault = constantMs('packages/api-server/src/api/app-factory.ts', 'REQUEST_TIMEOUT_MS');
+  const requestDefault = envDefaultMs('packages/api-server/src/config.ts', 'REQUEST_TIMEOUT_MS');
 
   it('the plugin service waits exactly as long as image-registry\'s publication routes allow', () => {
     expect(client).toBe(route);

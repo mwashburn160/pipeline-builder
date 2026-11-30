@@ -27,10 +27,11 @@ jest.mock('../src/hooks/useMessageNotifications', () => ({
 }));
 
 import { __resetUnreadCountStoreForTests } from '../src/lib/unread-count-store';
-import { POLL_INTERVAL, useMessages } from '../src/hooks/useMessages';
+import { useMessages } from '../src/hooks/useMessages';
+import { config } from '../src/lib/config';
 
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
-const tick = async () => { await act(async () => { jest.advanceTimersByTime(POLL_INTERVAL); }); await flush(); };
+const tick = async () => { await act(async () => { jest.advanceTimersByTime(config.messagesPollMs); }); await flush(); };
 
 beforeEach(() => {
   jest.useFakeTimers();

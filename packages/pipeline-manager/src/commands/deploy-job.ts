@@ -82,6 +82,7 @@ import { Command } from 'commander';
 import { assertShellSafe, shellQuote } from '../config/cli.constants.js';
 import type { Pipeline } from '../types/index.js';
 import type { PlatformReadClient } from '../utils/api-client.js';
+import { envAwsRegion } from '../utils/aws-env.js';
 import { cdkBootstrapRoleArn, readBootstrapVersion } from '../utils/cdk-bootstrap.js';
 import { executeCdkShellCommand, resolveBoilerplatePath } from '../utils/cdk-utils.js';
 import { assemblyStack, dockerImageAssetCount, templateSecretNames } from '../utils/deploy-assembly.js';
@@ -513,7 +514,7 @@ async function undeploy(job: JobEnv, deps: DeployJobDeps, enter: (s: DeployStage
 
 /** The real AWS / platform / cdk dependencies inside the deploy build (its role = the stack's DeployRole). */
 export function realDeployJobDeps(platformBaseUrl: string): DeployJobDeps {
-  const stackRegion = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
+  const stackRegion = envAwsRegion();
   return {
     async decryptGrant(ciphertext, context) {
       const out = await new KMSClient({ ...(stackRegion ? { region: stackRegion } : {}) }).send(new DecryptCommand({

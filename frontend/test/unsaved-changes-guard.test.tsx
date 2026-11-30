@@ -39,6 +39,20 @@ describe('Modal — unsaved changes guard', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('a press that starts inside the dialog and is released on the backdrop does not close it', () => {
+    // Selecting an input's text and letting go past the panel's edge: the
+    // click lands on the backdrop (the common ancestor), but nobody clicked it.
+    const { onClose } = renderModal();
+    fireEvent.mouseDown(screen.getByLabelText('Name'));
+    fireEvent.mouseUp(backdrop());
+    fireEvent.click(backdrop());
+    expect(onClose).not.toHaveBeenCalled();
+    // A real backdrop click afterwards still closes.
+    fireEvent.mouseDown(backdrop());
+    fireEvent.click(backdrop());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('asks before discarding when the form is dirty (backdrop click)', () => {
     const { onClose } = renderModal({ dirty: true });
     fireEvent.click(backdrop());

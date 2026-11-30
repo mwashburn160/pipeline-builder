@@ -19,6 +19,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { gcImage, RegistryPublicationError } from './registry.js';
 import { elevated } from './store.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 const logger = createLogger('ecosystem-image-gc');
 
@@ -85,7 +86,7 @@ async function markCollected(c: Candidate, now: Date): Promise<void> {
  * failure is logged and the pass moves on.
  */
 export async function collectYankedPublicImages(now: Date = new Date(), signal?: AbortSignal): Promise<number> {
-  const cutoff = new Date(now.getTime() - PUBLIC_IMAGE_GC_DAYS * 24 * 3_600_000);
+  const cutoff = new Date(now.getTime() - PUBLIC_IMAGE_GC_DAYS * DAY_MS);
   let deleted = 0;
   for (const c of await candidates(cutoff, GC_BATCH)) {
     if (signal?.aborted) break;

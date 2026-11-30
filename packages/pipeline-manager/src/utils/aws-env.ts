@@ -3,13 +3,28 @@
 
 import { printWarning } from './output-utils.js';
 
+/** The region when nothing names one. */
+export const FALLBACK_AWS_REGION = 'us-east-1';
+
+/**
+ * The environment variables that name a region, in precedence order: the SDK's
+ * own, the AWS CLI's, then CDK's. One list, so every region resolution agrees.
+ */
+const REGION_ENV_VARS = ['AWS_REGION', 'AWS_DEFAULT_REGION', 'CDK_DEFAULT_REGION'] as const;
+
+/** The first region the environment names ({@link REGION_ENV_VARS}), else undefined. */
+export function envAwsRegion(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  for (const name of REGION_ENV_VARS) if (env[name]) return env[name];
+  return undefined;
+}
+
 /**
  * Resolve the AWS region for an SDK/CLI call: explicit `--region` override →
- * `AWS_REGION` → `CDK_DEFAULT_REGION` → `us-east-1`. Single source for the
- * fallback used by every AWS command and the secrets client.
+ * `AWS_REGION` → `AWS_DEFAULT_REGION` → `CDK_DEFAULT_REGION` → `us-east-1`.
+ * Single source for the fallback used by every AWS command and the secrets client.
  */
 export function resolveAwsRegion(override?: string): string {
-  return override || process.env.AWS_REGION || process.env.CDK_DEFAULT_REGION || 'us-east-1';
+  return override || envAwsRegion() || FALLBACK_AWS_REGION;
 }
 
 /**
@@ -72,9 +87,7 @@ export async function resolveDeployRegion(
   readProfileRegion: ProfileRegionReader = sdkProfileRegion,
 ): Promise<string> {
   return override
-    || process.env.AWS_REGION
-    || process.env.AWS_DEFAULT_REGION
-    || process.env.CDK_DEFAULT_REGION
+    || envAwsRegion()
     || (await readProfileRegion(profile))
-    || 'us-east-1';
+    || FALLBACK_AWS_REGION;
 }

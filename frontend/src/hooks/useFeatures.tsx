@@ -1,3 +1,4 @@
+import { cappedBackoffMs } from './internal/pollRead';
 import { createContext, useContext, useEffect, useState, useMemo, ReactNode } from 'react';
 import { useAuth } from './useAuth';
 import { useBillingEnabled } from './useBillingEnabled';
@@ -130,7 +131,7 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
         // Show a safe default meanwhile, but keep retrying (1s, 2s, 4s … max 30s).
         setServiceFeatures((prev) => (Object.keys(prev).length ? prev : { billing: true, email: false, oauth: false }));
         setIsLoaded(true);
-        const delay = Math.min(30_000, 1_000 * 2 ** attempt);
+        const delay = cappedBackoffMs(attempt, 1_000, 30_000);
         attempt += 1;
         timer = setTimeout(run, delay);
       });

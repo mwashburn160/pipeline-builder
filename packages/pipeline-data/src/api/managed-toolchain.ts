@@ -32,6 +32,7 @@ import {
   type GetParentOrgId, type ManagedToolchainPlugin, type PluginScanSummary, type PluginToolchain, type ToolchainResolvedVia,
 } from '@pipeline-builder/api-core';
 import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { pipelineDataConfig } from '../config.js';
 import type { CrudTx } from './crud-service.js';
 import type { ResolutionRefusal } from './plugin-resolution.js';
 import { schema, type OrgToolchainDefault, type Plugin, type ToolchainRelease } from '../database/drizzle-schema.js';
@@ -210,17 +211,16 @@ export async function toolchainOrgChain(orgId: string, getParent: GetParentOrgId
   throw new ManagedToolchainError(ErrorCode.INTERNAL_ERROR, `The organization hierarchy is deeper than ${MAX_ORG_DEPTH}; the toolchain release cannot be resolved.`, { orgId: self });
 }
 
-/** Parent lookups are cached briefly: one synth makes several lookups for the same org. */
-const PARENT_CACHE_TTL_MS = 30_000;
-const PARENT_CACHE_MAX = 5_000;
+/** Parent lookups are cached briefly (`pipelineDataConfig.managedToolchain`): one synth makes several lookups for the same org. */
 const parentCache = new Map<string, { parent: string | undefined; at: number }>();
 
 async function platformParent(orgId: string): Promise<string | undefined> {
+  const { parentCacheTtlMs, parentCacheMax, parentLookupTimeoutMs } = pipelineDataConfig.managedToolchain;
   const hit = parentCache.get(orgId);
-  if (hit && Date.now() - hit.at < PARENT_CACHE_TTL_MS) return hit.parent;
+  if (hit && Date.now() - hit.at < parentCacheTtlMs) return hit.parent;
   // A system-scoped service token; a non-2xx THROWS (fail-closed, see toolchainOrgChain).
-  const parent = await fetchParentOrgId(orgId, { authOrgId: SYSTEM_ORG_ID, throwOnHttpError: true, timeout: 5_000 });
-  if (parentCache.size >= PARENT_CACHE_MAX) parentCache.clear();
+  const parent = await fetchParentOrgId(orgId, { authOrgId: SYSTEM_ORG_ID, throwOnHttpError: true, timeout: parentLookupTimeoutMs });
+  if (parentCache.size >= parentCacheMax) parentCache.clear();
   parentCache.set(orgId, { parent, at: Date.now() });
   return parent;
 }

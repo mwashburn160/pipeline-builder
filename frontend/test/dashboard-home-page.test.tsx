@@ -15,12 +15,13 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { mockAuthGuard } from './helpers/pageMocks';
+import { mockAuthGuard, pageToast } from './helpers/pageMocks';
 import { apiFn, resetApiMock } from './helpers/apiMock';
 
 jest.mock('@/lib/api', () => require('./helpers/apiMock').apiMockModule());
 jest.mock('@/hooks/useAuthGuard', () => require('./helpers/pageMocks').authGuardModule());
 jest.mock('@/components/ui/DashboardLayout', () => require('./helpers/pageMocks').dashboardLayoutModule());
+jest.mock('@/components/ui/Toast', () => require('./helpers/pageMocks').toastModule());
 jest.mock('@/hooks/useFeatureGate', () => ({
   __esModule: true,
   useFeatureGate: () => ({ entitled: true, isLoaded: true, label: 'AI', description: '', unlocks: '', upsellHref: '/', reason: '' }),
@@ -154,6 +155,19 @@ describe('dashboard home — member', () => {
     expect(screen.getByRole('link', { name: /Open pipeline/ })).toHaveAttribute('href', '/dashboard/pipelines/new');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByText('Next step: deploy it')).not.toBeInTheDocument());
+  });
+
+  it('a create tells the person why its DORA attribution may be wrong, as the pipelines page does', async () => {
+    apiFn('createPipeline').mockResolvedValue({ success: true, data: {
+      pipeline: { id: 'new' },
+      warnings: ['No stage deploys to production: deploy frequency will read zero.'],
+    } });
+    render(<DashboardPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Upload config/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Upload' }));
+    fireEvent.change(screen.getByLabelText('Pipeline Props (JSON)'), { target: { value: JSON.stringify(PROPS) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
+    await waitFor(() => expect(pageToast.warning).toHaveBeenCalledWith('No stage deploys to production: deploy frequency will read zero.', 12000));
   });
 
   it('a failed create stays on the modal with the error', async () => {

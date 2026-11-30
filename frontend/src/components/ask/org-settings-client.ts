@@ -31,9 +31,10 @@ import type { ProposedByOptions } from '@/lib/api/util';
 /**
  * Every write this module makes is an agent draft the user reviewed and
  * clicked Apply on, so the marker is constant rather than a parameter — there
- * is no path through here that is not a proposal commit.
+ * is no path through here that is not a proposal commit. `proposal-commit`
+ * marks its own writes with the same constant.
  */
-const PROPOSED_BY_AGENT: ProposedByOptions = { proposedByAgent: true };
+export const PROPOSED_BY_AGENT: ProposedByOptions = { proposedByAgent: true };
 
 interface SurfaceClient {
   /** Human name, for a partial-failure message. */

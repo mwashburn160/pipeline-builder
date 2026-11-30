@@ -1,12 +1,15 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { previousSecretStates, SECRET_ROTATION_PREVIOUS_GAUGE } from '@pipeline-builder/api-core';
+import { createLogger, errorMessage, previousSecretStates, SECRET_ROTATION_PREVIOUS_GAUGE } from '@pipeline-builder/api-core';
 import { Config } from '@pipeline-builder/pipeline-core';
 import type { Request, Response, NextFunction } from 'express';
 import { Registry, collectDefaultMetrics, Counter, Histogram, Gauge } from 'prom-client';
+import { apiServerConfig } from '../config.js';
 
 const SERVICE_NAME = (Config.getAny('observability') as { serviceName: string }).serviceName;
+
+const logger = createLogger('metrics');
 
 /** Shared Prometheus registry */
 const register = new Registry();
@@ -96,30 +99,32 @@ const httpRequestsByOrgTotal = new Counter({
  * `METRICS_SCRAPE_TOKEN` set) when you actually want per-org noisy-neighbour
  * detection from metrics rather than from the access-log stream.
  */
-const ORG_SAMPLE_RATE = (() => {
-  const raw = process.env.HTTP_METRICS_ORG_SAMPLE_RATE;
-  if (raw === undefined || raw === '') return 0;
-  const parsed = parseFloat(raw);
-  if (Number.isNaN(parsed) || parsed < 0 || parsed > 1) return 0;
-  return parsed;
-})();
+const ORG_SAMPLE_RATE = apiServerConfig.metrics.orgSampleRate;
+
+/** Concrete id-like path segments (uuid, 24-hex ObjectId, digits) → `:id`. */
+function maskIds(path: string): string {
+  return path
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ':id')
+    .replace(/\/[0-9a-f]{24}(?=\/|$)/gi, '/:id')
+    .replace(/\/\d+(?=\/|$)/g, '/:id');
+}
 
 /**
- * Normalize an Express route path to prevent label cardinality explosion.
+ * The `route` label for a request: a BOUNDED set, never the raw request path.
  *
- * Uses Express's matched route pattern (e.g. `/plugins/:id`) when available,
- * otherwise falls back to the raw path with UUID/numeric segments replaced.
+ * - a matched route → its pattern (`/plugins/:id`);
+ * - no matched route but answered inside a mount (an app-level middleware such
+ *   as auth refusing under `/pipelines`) → the mount plus `/*`;
+ * - nothing matched at all (a 404) → `<unmatched>`.
+ *
+ * The raw path is caller-chosen: labelling by it gave every probed URL its own
+ * series for the life of the process (prom-client never expires one), on a
+ * `/metrics` endpoint that is not auth-gated by default.
  */
-function normalizeRoute(req: Request): string {
-  // Prefer Express matched route pattern
-  if (req.route?.path) {
-    return req.baseUrl + req.route.path;
-  }
-
-  // Fallback: replace UUIDs and numeric IDs with :id
-  return req.path
-    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ':id')
-    .replace(/\/\d+(?=\/|$)/g, '/:id');
+export function routeLabel(req: Pick<Request, 'route' | 'baseUrl'>): string {
+  const base = maskIds(req.baseUrl ?? '');
+  if (req.route?.path) return base + String(req.route.path);
+  return base ? `${base}/*` : '<unmatched>';
 }
 
 /**
@@ -137,7 +142,7 @@ export function metricsMiddleware() {
     const end = httpRequestDuration.startTimer();
 
     res.on('finish', () => {
-      const route = normalizeRoute(req);
+      const route = routeLabel(req);
       const labels = {
         method: req.method,
         route,
@@ -151,9 +156,8 @@ export function metricsMiddleware() {
       //   - no org context on the request (anonymous / health endpoints)
       //   - sample rate is 0 (disabled)
       //   - dice roll fails
-      // Using Math.random for the sampler — for unbiased low-rate sampling
-      // a deterministic per-request hash would be more uniform, but at the
-      // default rate of 1.0 every request lands so this is fine.
+      // Math.random is the sampler: the counter only needs an unbiased rate,
+      // not a reproducible choice of which requests land.
       const orgId = req.user?.organizationId;
       if (orgId && ORG_SAMPLE_RATE > 0 && Math.random() < ORG_SAMPLE_RATE) {
         httpRequestsByOrgTotal.inc({ ...labels, org_id: orgId });
@@ -289,59 +293,79 @@ export function createMetricHelpers(registry: Registry | (() => Registry)): Metr
   const counters = new Map<string, Counter<string>>();
   const histograms = new Map<string, Histogram<string>>();
   const gauges = new Map<string, Gauge<string>>();
+  /** Metric names already reported as misused — one warning each, not one per call. */
+  const reported = new Set<string>();
+
+  /**
+   * Run one metric write; a failure is the METRIC's, never the caller's.
+   * prom-client throws when a call's label keys differ from the metric's first
+   * use (or the name is taken by another type), and these helpers run inside
+   * `finish` listeners, timers and handlers — where that throw is an uncaught
+   * exception, or a 500 for a request whose real work already succeeded.
+   */
+  const guarded = (name: string, write: () => void): void => {
+    try {
+      write();
+    } catch (error) {
+      if (reported.has(name)) return;
+      reported.add(name);
+      logger.warn('Metric write failed; fix the call site (label keys must match the first use)', { metric: name, error: errorMessage(error) });
+    }
+  };
+
+  const counterOf = (name: string, labels: Record<string, string>): Counter<string> => {
+    let counter = counters.get(name);
+    if (!counter) {
+      counter = new Counter({
+        name,
+        help: humanizeName(name),
+        labelNames: Object.keys(labels),
+        registers: [registryOf()],
+      });
+      counters.set(name, counter);
+    }
+    return counter;
+  };
+
+  const histogramOf = (name: string, labels: Record<string, string>): Histogram<string> => {
+    let hist = histograms.get(name);
+    if (!hist) {
+      hist = new Histogram({
+        name,
+        help: humanizeName(name),
+        labelNames: Object.keys(labels),
+        // Default buckets target sub-second through several-minute
+        // observations. Anything that can exceed five minutes MUST declare its
+        // own distribution in `HISTOGRAM_BUCKETS` above — past the last finite
+        // boundary a quantile reads back as that boundary, so a threshold
+        // beyond it never fires.
+        buckets: [...(HISTOGRAM_BUCKETS[name] ?? [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300])],
+        registers: [registryOf()],
+      });
+      histograms.set(name, hist);
+    }
+    return hist;
+  };
+
+  const gaugeOf = (name: string, labels: Record<string, string>): Gauge<string> => {
+    let gauge = gauges.get(name);
+    if (!gauge) {
+      gauge = new Gauge({
+        name,
+        help: humanizeName(name),
+        labelNames: Object.keys(labels),
+        registers: [registryOf()],
+      });
+      gauges.set(name, gauge);
+    }
+    return gauge;
+  };
 
   return {
-    incCounter(name, labels = {}, value = 1) {
-      let counter = counters.get(name);
-      if (!counter) {
-        counter = new Counter({
-          name,
-          help: humanizeName(name),
-          labelNames: Object.keys(labels),
-          registers: [registryOf()],
-        });
-        counters.set(name, counter);
-      }
-      counter.inc(labels, value);
-    },
-
-    observe(name, labels, value) {
-      let hist = histograms.get(name);
-      if (!hist) {
-        hist = new Histogram({
-          name,
-          help: humanizeName(name),
-          labelNames: Object.keys(labels),
-          // Default buckets target sub-second through several-minute
-          // observations. Anything that can exceed five minutes MUST declare its
-          // own distribution in `HISTOGRAM_BUCKETS` above — past the last finite
-          // boundary a quantile reads back as that boundary, so a threshold
-          // beyond it never fires.
-          buckets: [...(HISTOGRAM_BUCKETS[name] ?? [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300])],
-          registers: [registryOf()],
-        });
-        histograms.set(name, hist);
-      }
-      hist.observe(labels, value);
-    },
-
-    setGauge(name, labels, value) {
-      let gauge = gauges.get(name);
-      if (!gauge) {
-        gauge = new Gauge({
-          name,
-          help: humanizeName(name),
-          labelNames: Object.keys(labels),
-          registers: [registryOf()],
-        });
-        gauges.set(name, gauge);
-      }
-      gauge.set(labels, value);
-    },
-
-    resetGauge(name) {
-      gauges.get(name)?.reset();
-    },
+    incCounter: (name, labels = {}, value = 1) => guarded(name, () => counterOf(name, labels).inc(labels, value)),
+    observe: (name, labels, value) => guarded(name, () => histogramOf(name, labels).observe(labels, value)),
+    setGauge: (name, labels, value) => guarded(name, () => gaugeOf(name, labels).set(labels, value)),
+    resetGauge: (name) => guarded(name, () => gauges.get(name)?.reset()),
   };
 }
 

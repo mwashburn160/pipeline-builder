@@ -102,6 +102,9 @@ async function requeueWithFreshBudget(
   // A fresh run waits for its slot on a fresh clock (see the DLQ re-queue).
   delete freshData.slotDelays;
   delete freshData.slotWaitStartedAt;
+  // A DLQ record marks its hand-off on itself; carried over, the re-run's
+  // terminal release would skip the slot reserved for it just above.
+  delete freshData.slotHandedOff;
   if (source.data.publish && retrier.canPublish) freshData.publish = { caller: retrier.caller };
   else delete freshData.publish;
 
@@ -232,6 +235,16 @@ export async function replayDlqJob(jobId: string, quotaService: QuotaService, re
   return withJobLock('replay', DLQ_NAME, jobId, async () => {
     const dlqJob = await getDeadLetterQueue().getJob(jobId);
     if (!dlqJob) return null;
+    // Only an ABANDONED build is replayed: the DLQ processor gave up (`failed`),
+    // or it completed by spending the attempt budget without handing the build
+    // back. A waiting / delayed / active record still owns its slot and will
+    // re-queue the build itself, and a completed hand-off already has a live
+    // `dlq-retry` job — replaying either leaks a slot or runs the build twice.
+    const state = await dlqJob.getState();
+    const abandoned = state === 'failed' || (state === 'completed' && !dlqJob.data.slotHandedOff);
+    if (!abandoned) {
+      throw new AppError(409, ErrorCode.CONFLICT, `DLQ job ${jobId} is still being retried (${state}); only an abandoned build can be replayed.`);
+    }
 
     return requeueWithFreshBudget(dlqJob, quotaService, retrier, {
       jobId,

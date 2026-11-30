@@ -85,7 +85,7 @@ jest.unstable_mockModule('stripe', () => {
 });
 
 const { AWSMarketplaceProvider } = await import('../src/providers/aws-marketplace-provider.js');
-const { StripeProvider, STRIPE_API_VERSION, STRIPE_TIMEOUT_MS, STRIPE_MAX_NETWORK_RETRIES } = await import('../src/providers/stripe-provider.js');
+const { StripeProvider, STRIPE_API_VERSION } = await import('../src/providers/stripe-provider.js');
 const { default: StripeCtor } = await import('stripe') as unknown as { default: jest.Mock };
 const { StubPaymentProvider } = await import('../src/providers/stub-provider.js');
 
@@ -438,11 +438,10 @@ describe('StripeProvider', () => {
     // stripe-node keys every retried POST (ours, or a generated one).
     expect(StripeCtor).toHaveBeenCalledWith(stripeConfig.secretKey, {
       apiVersion: STRIPE_API_VERSION,
-      timeout: STRIPE_TIMEOUT_MS,
-      maxNetworkRetries: STRIPE_MAX_NETWORK_RETRIES,
+      // The defaults of BILLING_STRIPE_TIMEOUT_MS / BILLING_STRIPE_MAX_NETWORK_RETRIES.
+      timeout: 12_000,
+      maxNetworkRetries: 2,
     });
-    expect(STRIPE_TIMEOUT_MS).toBeLessThanOrEqual(15_000);
-    expect(STRIPE_MAX_NETWORK_RETRIES).toBe(2);
   });
 
   describe('webhook endpoints', () => {

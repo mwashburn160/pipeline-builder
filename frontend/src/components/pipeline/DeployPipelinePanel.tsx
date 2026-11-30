@@ -17,14 +17,14 @@ import { useFetch } from '@/hooks/useFetch';
 import { useDeployRequestTracker } from '@/hooks/useDeployRequestTracker';
 import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
-import { GITHUB_TOKEN_STORE_COMMAND } from '@pipeline-builder/api-core/pipeline-source';
+import { githubTokenSecretName, githubTokenStoreCommand } from '@pipeline-builder/api-core/pipeline-source';
 import { CodeBlock } from '@/components/ui/CodeBlock';
 import type { DeployRequestDto, DeployTargetsDto, QueuedDeployDto } from '@/lib/api/domains/pipelines';
 import { ApiError, MfaRequiredError, stepUpReplayFailed } from '@/lib/api/errors';
 import { formatError } from '@/lib/constants';
 import {
   DEPLOY_PANEL_ANCHOR, DEPLOY_STATUS_LABEL, DEPLOY_TARGET_REASON_COPY, DORA_HELP_HREF, deployedTriggerCopy, deployFailureCopy, deployStageSteps,
-  deployTargetLabel, doraGitHubTokenSecret, isActiveDeployStatus, logHintGuidance, pipelineRunsHref,
+  deployTargetLabel, isActiveDeployStatus, isEndedDeployStatus, logHintGuidance, pipelineRunsHref,
 } from '@/lib/pipeline-deploys';
 import { isRunnerError, PIPELINE_RUNNERS_HREF, RUNNERS_UNAVAILABLE_COPY, runnerErrorCopy } from '@/lib/pipeline-runners';
 import { soleEntry } from '@/lib/arrays';
@@ -62,12 +62,12 @@ function DeployedCallout({ pipelineId, deploy, sourceProvider }: { pipelineId: s
       <p className="mt-1"><Link href={pipelineRunsHref(pipelineId)} className="action-link">See its runs →</Link></p>
       {onGitHub && orgId && (
         <p className="mt-1 text-xs" data-testid="dora-github-token">
-          For DORA lead time, store a GitHub token at {doraGitHubTokenSecret(orgId)} in this AWS account.{' '}
+          For DORA lead time, store a GitHub token at {githubTokenSecretName(orgId)} in this AWS account.{' '}
           <Link href={DORA_HELP_HREF} className="action-link">DORA metrics help</Link>
         </p>
       )}
       {onGitHub && orgId && (
-        <CodeBlock className="mt-1" code={GITHUB_TOKEN_STORE_COMMAND.replace('<region>', deploy.region || '<region>')} language="bash" />
+        <CodeBlock className="mt-1" code={githubTokenStoreCommand(undefined, deploy.region || undefined)} language="bash" />
       )}
     </Callout>
   );
@@ -293,7 +293,7 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, o
     );
   } else if (deploy && deploy.status === 'deployed') {
     body = <DeployedCallout pipelineId={pipelineId} deploy={deploy} sourceProvider={sourceProvider} />;
-  } else if (deploy && (deploy.status === 'failed' || deploy.status === 'expired' || deploy.status === 'cancelled')) {
+  } else if (deploy && isEndedDeployStatus(deploy.status)) {
     const copy = deployFailureCopy(deploy.errorCode, deploy.failureClass);
     const retryable = deploy.retryable || deploy.status === 'cancelled' || deploy.status === 'expired';
     const retryRunner = deployable.find((r) => r.id === deploy.runnerId);

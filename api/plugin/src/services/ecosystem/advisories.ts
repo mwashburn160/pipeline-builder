@@ -60,12 +60,13 @@ import {
 import { advisoryStore, deliveryStore } from './advisories-store.js';
 import { ecosystemAudit } from './audit.js';
 import { can, EcosystemError, invalid, submitterTag, type Caller } from './context.js';
-import { INSTALLER_RECIPIENT_CHUNK, installingOrgs, orgApprovers, sendToOrgs } from './install-notify.js';
+import { installingOrgs, orgApprovers, sendToOrgs } from './install-notify.js';
 import { moderators, publisherManagers, sendNotice } from './notify.js';
 import { listingWithPublisher } from './publishers.js';
 import { listings, OPEN_STATUSES, publishers, requests, versions } from './store.js';
 import { enqueueEcosystemNotification } from '../ecosystem-notifications.js';
-import { isActiveListing, normalizeVulnId, requiredText } from './util.js';
+import { isActiveListing, normalizeVulnId, RELAY_RECIPIENT_CHUNK, requiredText } from './util.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 const logger = createLogger('ecosystem-advisories');
 
@@ -76,7 +77,7 @@ export const ADVISORY_MAX_IDS = 50;
 /** A vulnerability id: `CVE-2026-1234`, `GHSA-xxxx-xxxx-xxxx`, `RUSTSEC-2026-0001`, `ALAS-2026-1234`, … */
 const VULN_ID = /^[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9._:-]{1,60}$/;
 /** How long after publication the maintenance pass keeps retrying an unfinished fan-out. */
-export const FAN_OUT_RETRY_WINDOW_MS = 24 * 3_600_000;
+export const FAN_OUT_RETRY_WINDOW_MS = DAY_MS;
 
 type Advisory = PluginAdvisory;
 
@@ -579,8 +580,8 @@ export async function fanOutAdvisory(a: Advisory): Promise<number> {
       told++;
     }
     const pending = (await affectedInstallers(a, listing, publisher)).filter((o) => !done.has(o));
-    for (let i = 0; i < pending.length; i += INSTALLER_RECIPIENT_CHUNK) {
-      const chunk = pending.slice(i, i + INSTALLER_RECIPIENT_CHUNK);
+    for (let i = 0; i < pending.length; i += RELAY_RECIPIENT_CHUNK) {
+      const chunk = pending.slice(i, i + RELAY_RECIPIENT_CHUNK);
       await enqueueEcosystemNotification('N21', chunk.map(orgApprovers), content, { immediate: true });
       await deliveryStore.record(a.id, chunk);
       told += chunk.length;

@@ -46,7 +46,7 @@ jest.unstable_mockModule('../src/config/index.js', () => ({ config }));
 const {
   signPluginImage, PluginSigningError, _resetPluginSigningState,
 } = await import('../src/services/plugin-signing.js');
-const { isPluginRepository, isSha256Digest } = await import('../src/services/namespaces.js');
+const { isPluginRepository, isSha256Digest } = await import('@pipeline-builder/api-core');
 
 const DIGEST = `sha256:${'f'.repeat(64)}`;
 const SBOM = { spdxVersion: 'SPDX-2.3', name: 'foo' };

@@ -29,7 +29,7 @@
 
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import { NotFoundError, ConflictError, ErrorCode, type WeekStart } from '@pipeline-builder/api-core';
-import { and, asc, desc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import { schema } from '../../../database/drizzle-schema.js';
 import type {
   ReportCadence,
@@ -407,17 +407,44 @@ export class StakeholderReportStore {
   ): Promise<ReportRun> {
     const rows = await withTenantTx((tx) => tx.update(schema.reportRun)
       .set({ snapshot, status, failureReason: null, updatedAt: new Date() })
-      .where(and(eq(schema.reportRun.id, id), eq(schema.reportRun.orgId, orgId), isNull(schema.reportRun.deletedAt)))
+      .where(this.unpublishedRun(orgId, id))
       .returning());
-    const updated = (rows as ReportRun[])[0];
-    if (!updated) throw new NotFoundError('Report run not found');
-    return updated;
+    return (rows as ReportRun[])[0] ?? this.explainMissedUnpublishedWrite(orgId, id);
+  }
+
+  /** The row predicate for a write that must never touch a published (frozen) run. */
+  private unpublishedRun(orgId: string, id: string): SQL | undefined {
+    return and(
+      eq(schema.reportRun.id, id),
+      eq(schema.reportRun.orgId, orgId),
+      isNull(schema.reportRun.publishedAt),
+      isNull(schema.reportRun.deletedAt),
+    );
+  }
+
+  /**
+   * A conditional write on an unpublished run matched nothing: say why. Either a
+   * publish landed first (the narrative and numbers are now frozen) or the run is gone.
+   */
+  private async explainMissedUnpublishedWrite(orgId: string, id: string): Promise<never> {
+    const current = await this.getRun(orgId, id);
+    if (current?.publishedAt) throw this.publishedRunConflict(id, current);
+    throw new NotFoundError('Report run not found');
+  }
+
+  private publishedRunConflict(id: string, run: ReportRun): ConflictError {
+    return new ConflictError(
+      'This report has already been published. Regenerate it to produce a new version with your changes — '
+      + 'the published version stays exactly as the recipients read it.',
+      ErrorCode.CONFLICT,
+      { runId: id, publishedAt: run.publishedAt?.toISOString() },
+    );
   }
 
   async failRun(orgId: string, id: string, failureReason: string): Promise<void> {
     await withTenantTx((tx) => tx.update(schema.reportRun)
       .set({ status: 'failed', failureReason, updatedAt: new Date() })
-      .where(and(eq(schema.reportRun.id, id), eq(schema.reportRun.orgId, orgId))));
+      .where(this.unpublishedRun(orgId, id)));
   }
 
   /**
@@ -434,21 +461,16 @@ export class StakeholderReportStore {
     patch: { leadNotes?: string; aiDraft?: string },
   ): Promise<ReportRun> {
     const run = await this.requireRun(orgId, id);
-    if (run.status === 'published') {
-      throw new ConflictError(
-        'This report has already been published. Regenerate it to produce a new version with your changes — '
-        + 'the published version stays exactly as the recipients read it.',
-        ErrorCode.CONFLICT,
-        { runId: id, publishedAt: run.publishedAt?.toISOString() },
-      );
-    }
+    if (run.status === 'published' || run.publishedAt) throw this.publishedRunConflict(id, run);
     const set: Record<string, unknown> = { updatedAt: new Date() };
     if (patch.leadNotes !== undefined) set.leadNotes = patch.leadNotes;
     if (patch.aiDraft !== undefined) set.aiDraft = patch.aiDraft;
+    // Conditional on still being unpublished: a publish racing this edit wins, and
+    // the edit is refused rather than rewriting what the recipients were sent.
     const rows = await withTenantTx((tx) => tx.update(schema.reportRun).set(set)
-      .where(and(eq(schema.reportRun.id, id), eq(schema.reportRun.orgId, orgId), isNull(schema.reportRun.deletedAt)))
+      .where(this.unpublishedRun(orgId, id))
       .returning());
-    return (rows as ReportRun[])[0];
+    return (rows as ReportRun[])[0] ?? this.explainMissedUnpublishedWrite(orgId, id);
   }
 
   /**

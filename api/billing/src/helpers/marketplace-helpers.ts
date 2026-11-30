@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import https from 'https';
 import { URL } from 'url';
 import { createLogger } from '@pipeline-builder/api-core';
+import { tunables } from '../config/tunables.js';
 
 const logger = createLogger('marketplace-helpers');
 
@@ -33,8 +34,6 @@ const SNS_CERT_HOST_RE = /^sns\.[a-z0-9-]+\.amazonaws\.com$/;
 /** Cap the body size we accept from the signing-cert endpoint (PEM files are ~2 KB). */
 const MAX_CERT_BYTES = 64 * 1024;
 
-/** Network timeout for the signing-cert download and subscription-confirm GETs. */
-const HTTP_TIMEOUT_MS = 5000;
 
 /** In-process cache: cert URL → PEM. Certs rotate on a multi-year cadence. */
 const certCache = new Map<string, string>();
@@ -101,7 +100,7 @@ function downloadCert(url: string): Promise<string> {
         res.on('error', reject);
       })
       .on('error', reject);
-    req.setTimeout(HTTP_TIMEOUT_MS, () => {
+    req.setTimeout(tunables.snsHttpTimeoutMs, () => {
       req.destroy(new Error('Cert download timed out'));
     });
   });
@@ -202,7 +201,7 @@ export async function confirmSNSSubscription(subscribeUrl: string): Promise<void
         res.on('error', reject);
       })
       .on('error', reject);
-    req.setTimeout(HTTP_TIMEOUT_MS, () => {
+    req.setTimeout(tunables.snsHttpTimeoutMs, () => {
       req.destroy(new Error('SNS subscription confirm timed out'));
     });
   });

@@ -289,4 +289,24 @@ describe('GET /triage auth and tenant isolation', () => {
     const payload = (json.mock.calls[0]?.[0]) as { data: { totalFailed: number } };
     expect(payload.data.totalFailed).toBe(1);
   });
+
+  it('buckets by the error text even when the job carries a retry-class failureCategory', async () => {
+    (isSystemAdmin as jest.Mock<AnyFn>).mockReturnValue(false);
+    (isSystemOrgRequest as jest.Mock<AnyFn>).mockReturnValue(false);
+    // failure-handler stamps `failureCategory: 'retryable' | 'permanent'` — a
+    // retry class, not a triage bucket. Bucketing on it put every DLQ job in "Other".
+    const stamped = (id: string, failureCategory: string, error: string) => ({
+      ...job(id, 'org-a', error),
+      data: { ...job(id, 'org-a', error).data, failureCategory },
+    });
+    queueGetJobs.mockResolvedValue([stamped('1', 'permanent', 'Docker build failed')]);
+    dlqGetJobs.mockImplementation(async (types: string[]) => (types[0] === 'failed'
+      ? [stamped('2', 'retryable', 'request timed out')] : []));
+    const handler = getTriageHandler();
+    const { res, json } = makeRes();
+    await handler({ __orgId: 'org-a', user: { role: 'admin', organizationId: 'org-a' }, query: {} } as any, res);
+
+    const payload = (json.mock.calls[0]?.[0]) as { data: { groups: Array<{ category: string }> } };
+    expect(payload.data.groups.map((g) => g.category).sort()).toEqual(['docker-build', 'timeout']);
+  });
 });

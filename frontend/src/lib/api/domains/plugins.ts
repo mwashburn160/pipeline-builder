@@ -10,7 +10,7 @@ import type {
   ApiResponse, Criticality, EntityLink, Lifecycle, OwnerType, Plugin, PluginCatalogEdits, PluginInspectResult, QueueStatus, Visibility,
 } from '@/types';
 import type { LookupWarning, VulnSeverity } from '@/lib/plugin-vulns';
-import type { BuildClass, BuildSize } from '@pipeline-builder/api-core/build-catalog';
+import type { BuildClass, BuildSize, BuildTriageCategory } from '@pipeline-builder/api-core/build-catalog';
 import type { PluginDeleteJobAccepted, PluginDeleteJobStatus } from '@pipeline-builder/api-core/plugin-scan';
 import type {
   ExposureTriageBody, KeptSetupImageView, PipelineExposureView, PipelineSecurity, PromotionResult,
@@ -192,7 +192,7 @@ export function pluginsApi(core: ApiCore) {
       return core.request<ApiResponse<{
         totalFailed: number;
         groups: Array<{
-          category: string;
+          category: BuildTriageCategory;
           count: number;
           pluginNames: string[];
           samples: Array<{
@@ -461,10 +461,10 @@ export function pluginsApi(core: ApiCore) {
      * event's data is a `PluginGenerationDone` (config, dockerfile, and the
      * `similarPlugins` reuse hint).
      */
-    streamPluginGeneration: async function*(prompt: string, provider: string, model: string, apiKey?: string) {
+    streamPluginGeneration: async function*(prompt: string, provider: string, model: string, opts: { apiKey?: string; signal?: AbortSignal } = {}) {
       yield* core.streamRequest('/api/plugins/generate/stream', {
-        prompt, provider, model, ...(apiKey ? { apiKey } : {}),
-      });
+        prompt, provider, model, ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
+      }, { signal: opts.signal });
     },
 
     // ============================================

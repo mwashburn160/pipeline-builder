@@ -91,7 +91,7 @@ describe('GitUrlTab inside the create modal', () => {
     fireEvent.click(generate);
 
     expect(await screen.findByTestId('missing-plugins-proposal')).toBeInTheDocument();
-    expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledWith('https://github.com/acme/web', 'anthropic', 'm1', { apiKey: undefined, repoToken: undefined });
+    expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledWith('https://github.com/acme/web', 'anthropic', 'm1', { apiKey: undefined, repoToken: undefined, signal: expect.any(AbortSignal) });
     expect(screen.getByText('bad name')).toBeInTheDocument();
     expect(apiFn('createMissingPlugins')).not.toHaveBeenCalled();
 

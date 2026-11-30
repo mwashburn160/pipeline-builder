@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { isSystemOrgId, scanFreshness, versionScanFacts, type PluginType } from '@pipeline-builder/api-core';
+import { PUBLISHER_TIERS, type PublisherTier } from '@pipeline-builder/api-core/wire-vocabulary';
 import { OFFICIAL_PUBLISHER_HANDLE, schema, withTenantTx } from '@pipeline-builder/pipeline-data';
 import { and, isNull, ne, notInArray } from 'drizzle-orm';
 import { availablePluginConditions, findResolvableListings } from './plugin-lookup-service.js';
@@ -53,7 +54,7 @@ export interface PluginSummary {
   scan?: PluginScanCaveat;
 }
 
-export type PluginTrust = 'own' | 'official' | 'verified' | 'community' | 'unverified';
+export type PluginTrust = 'own' | PublisherTier;
 export type PluginLifecycle = 'active' | 'paused' | 'unmaintained';
 export type PluginScanCaveat = 'unscanned' | 'stale';
 
@@ -168,7 +169,7 @@ async function getAvailablePlugins(orgId: string): Promise<PluginSummary[]> {
       const record = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, never> : {});
       const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
       const qualified = l.publisher !== OFFICIAL_PUBLISHER_HANDLE || ownNames.has(l.name);
-      const tier: PluginTrust = (['official', 'verified', 'community', 'unverified'] as const).find((t) => t === l.tier) ?? 'unverified';
+      const tier: PluginTrust = PUBLISHER_TIERS.find((t) => t === l.tier) ?? 'unverified';
       const lifecycle: PluginLifecycle = l.paused ? 'paused' : l.unmaintained ? 'unmaintained' : 'active';
       return {
         name: l.name,

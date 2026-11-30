@@ -4,7 +4,7 @@
 /**
  * Docs-drift guard for configuration.
  *
- * Config is read through one set of readers (`envInt` / `envBool` / `envStr`
+ * Config is read through one set of readers (`envInt` / `envBool` / `envStr` / `envFloat` / `envList` / `envOneOf`
  * in `utils/env.ts`). A variable read through them MUST appear in
  * `docs/environment-variables.md`, so an operator-facing knob can't be added in
  * code and silently stay undocumented.
@@ -67,7 +67,7 @@ function walk(dir: string, out: string[] = []): string[] {
 /** `envInt('NAME'` / `envBool("NAME"` / `envStr('NAME'` — literal names only.
  *  A computed name (`PLAN_TIER_${tier}_PLUGINS`) can't be checked statically;
  *  those families are documented as a pattern instead. */
-const READER = /\benv(?:Int|Bool|Str)\(\s*['"]([A-Z][A-Z0-9_]*)['"]/g;
+const READER = /\benv(?:Int|Bool|Str|Float|List|OneOf)(?:Strict)?\(\s*['"]([A-Z][A-Z0-9_]*)['"]/g;
 
 function collectEnvVars(): Map<string, string[]> {
   const found = new Map<string, string[]>();
@@ -170,8 +170,6 @@ const SET_BY_RUNTIME = new Set([
   'AWS_WEB_IDENTITY_TOKEN_FILE',
   // Set by the Lambda runtime; read to detect that we are inside one.
   'AWS_LAMBDA_FUNCTION_NAME',
-  // Injected by the kubelet into every pod; read to detect in-cluster.
-  'KUBERNETES_SERVICE_HOST', 'KUBERNETES_SERVICE_PORT',
   // Set by the container runtime (the pod name in Kubernetes); read only to
   // label which replica holds a lease (billing's entitlement-sync.ts).
   'HOSTNAME',
@@ -282,7 +280,7 @@ describe('raw process.env reads are documented too', () => {
     // stops matching `process.env.X` cannot read as "nothing undocumented".
     const found = rawReads();
     expect(found.size).toBeGreaterThan(100);
-    expect(found.has('PLUGIN_VULN_WAIVERS')).toBe(true);
+    expect(found.has('SECRET_ENCRYPTION_KEY')).toBe(true);
   });
 
   it('expands pattern rows, so a documented family covers its members', () => {

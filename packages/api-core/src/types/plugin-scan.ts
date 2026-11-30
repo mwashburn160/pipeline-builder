@@ -19,7 +19,7 @@
 
 import type { GrypePackageType } from './plugin-remediation.js';
 import { SYSTEM_ORG_ID } from '../middleware/system-org.js';
-import { envBool, envInt, envStr } from '../utils/env.js';
+import { envBool, envInt, envOneOf, envStr } from '../utils/env.js';
 
 // The remediation vocabulary rides this module's browser subpath
 // (`@pipeline-builder/api-core/plugin-scan`) so no new entry point is needed.
@@ -233,17 +233,21 @@ export function pluginVulnMaxFindings(): number {
  * itemizes (Medium/Low are counted, never listed), and a floor can only gate on
  * findings it can name, waive and report.
  */
-export type PluginVulnFailOn = 'critical' | 'high';
+export const PLUGIN_VULN_FAIL_ON_LEVELS = ['critical', 'high'] as const;
+export type PluginVulnFailOn = typeof PLUGIN_VULN_FAIL_ON_LEVELS[number];
 
 /**
  * `PLUGIN_VULN_FAIL_ON` (default `critical`): the severity at and above which a
  * fixable (or KEV-listed) finding counts against `PLUGIN_VULN_MAX_FINDINGS`.
  * `high` gates Critical AND High. Any other value resolves to `high`, the
- * STRICTER setting: the failure mode of a typo must be "the gate blocks more",
+ * STRICTER setting, and is recorded so the service refuses to boot on it: the failure mode of a typo must be "the gate blocks more",
  * never "the gate blocks less".
  */
 export function pluginVulnFailOn(): PluginVulnFailOn {
-  return envStr('PLUGIN_VULN_FAIL_ON', 'critical').trim().toLowerCase() === 'critical' ? 'critical' : 'high';
+  // Unset / blank → critical; a value outside the two → high (the stricter
+  // gate) AND recorded, so a service refuses to boot on it (assertEnvValid).
+  if (envStr('PLUGIN_VULN_FAIL_ON', '').trim() === '') return 'critical';
+  return envOneOf('PLUGIN_VULN_FAIL_ON', PLUGIN_VULN_FAIL_ON_LEVELS, 'high');
 }
 
 /** Whether a severity is at or above the gating threshold. */
@@ -485,7 +489,7 @@ export interface VulnWaiverParse {
  *
  * Entry grammar: `<plugin>[@<version>]:<YYYY-MM-DD>:<pkg>[,<pkg>…]`
  */
-export function parseVulnWaiversVerbose(raw: string | undefined = process.env.PLUGIN_VULN_WAIVERS): VulnWaiverParse {
+export function parseVulnWaiversVerbose(raw: string | undefined = envStr('PLUGIN_VULN_WAIVERS', '')): VulnWaiverParse {
   const waivers: VulnWaiver[] = [];
   const problems: VulnWaiverProblem[] = [];
   if (!raw?.trim()) return { waivers, problems };
@@ -527,7 +531,7 @@ export function parseVulnWaiversVerbose(raw: string | undefined = process.env.PL
 }
 
 /** Parse `PLUGIN_VULN_WAIVERS`. Malformed or incomplete entries are dropped. */
-export function parseVulnWaivers(raw: string | undefined = process.env.PLUGIN_VULN_WAIVERS): VulnWaiver[] {
+export function parseVulnWaivers(raw: string | undefined = envStr('PLUGIN_VULN_WAIVERS', '')): VulnWaiver[] {
   return parseVulnWaiversVerbose(raw).waivers;
 }
 

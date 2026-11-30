@@ -314,7 +314,7 @@ describe('remediation operator knobs', () => {
     expect(doc).toContain('`PLUGIN_S3_ACCESS_KEY_ID` / `PLUGIN_S3_SECRET_ACCESS_KEY`');
     expect(doc).toContain('| `RUSTFS_SSE_S3_MASTER_KEY` |');
     // The two behaviours an operator most needs to get right.
-    expect(doc).toMatch(/PLUGIN_REMEDIATION_ENABLED[^\n]*Only the literal `false`/);
+    expect(doc).toMatch(/PLUGIN_REMEDIATION_ENABLED[^\n]*`false`\/`0`\/`no`\/`off`[^\n]*refuses startup/);
     expect(doc).toMatch(/PLUGIN_REMEDIATION_SEVERITIES[^\n]*KEV-listed findings are always targeted/);
     expect(doc).toMatch(/PLUGIN_REMEDIATION_TOOLCHAINS[^\n]*never published automatically/);
   });

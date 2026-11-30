@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createLogger, envBool, envInt, serviceEndpoint, type InternalService } from '@pipeline-builder/api-core';
+import { createLogger, envBool, envInt, envStr, serviceEndpoint, type InternalService } from '@pipeline-builder/api-core';
 import { CoreConstants } from './app-config.js';
 import type { ServerConfig, AuthConfig, RateLimitConfig } from './config-types.js';
 
@@ -26,16 +26,15 @@ function endpoint<K extends string>(service: InternalService, key: K): Record<`$
  * @returns Server configuration with port, CORS, trust proxy, and platform URL
  */
 export function loadServerConfig(): ServerConfig {
+  const platformUrl = envStr('PLATFORM_BASE_URL', CoreConstants.DEFAULT_PLATFORM_URL).trim();
   return {
     port: envInt('PORT', 3_000),
     cors: {
       credentials: envBool('CORS_CREDENTIALS', true),
-      origin: process.env.CORS_ORIGIN
-        ? process.env.CORS_ORIGIN.split(',').map(o => o.trim())
-        : [process.env.PLATFORM_BASE_URL || CoreConstants.DEFAULT_PLATFORM_URL],
+      origin: parseCorsOrigins(envStr('CORS_ORIGIN', ''), platformUrl),
     },
     trustProxy: envInt('TRUST_PROXY', 1),
-    platformUrl: process.env.PLATFORM_BASE_URL || CoreConstants.DEFAULT_PLATFORM_URL,
+    platformUrl,
 
     httpClient: {
       timeout: envInt('HTTP_CLIENT_TIMEOUT_MS', 5_000),
@@ -63,6 +62,25 @@ export function loadServerConfig(): ServerConfig {
       billingTimeoutMs: envInt('BILLING_SERVICE_TIMEOUT_MS', 5000, { min: 1 }),
     },
   };
+}
+
+/**
+ * The allowed CORS origins: `CORS_ORIGIN`'s comma-separated entries, else the
+ * platform URL. An origin is compared VERBATIM with the browser's `Origin`
+ * header, which never carries a path or a trailing slash — so each entry is
+ * trimmed, a trailing `/` is dropped (`PLATFORM_BASE_URL=https://app.example.com/`
+ * used to allow an origin no browser sends, failing every credentialed request),
+ * and empty entries from a stray comma are skipped rather than allowed as `''`.
+ */
+function parseCorsOrigins(raw: string, platformUrl: string): string[] {
+  const entries = (raw.trim() === '' ? [platformUrl] : raw.split(','))
+    .map((o) => o.trim())
+    .map((o) => (o === '*' ? o : o.replace(/\/+$/, '')))
+    .filter(Boolean);
+  if (entries.length === 0) {
+    throw new Error(`CORS_ORIGIN must list at least one origin (got "${raw}")`);
+  }
+  return entries;
 }
 
 /**

@@ -16,6 +16,7 @@ import api from '@/lib/api';
 import { downloadCsv, datedFilename } from '@/lib/csv-export';
 import { CheckCircle2, Download } from 'lucide-react';
 import { formatError } from '@/lib/constants';
+import type { BuildTriageCategory } from '@pipeline-builder/api-core/build-catalog';
 
 interface TriageSample {
   id: string | number;
@@ -26,7 +27,7 @@ interface TriageSample {
   source: 'queue' | 'dlq';
 }
 interface TriageGroup {
-  category: string;
+  category: BuildTriageCategory;
   count: number;
   pluginNames: string[];
   samples: TriageSample[];
@@ -46,7 +47,7 @@ interface CategoryMeta { label: string; hint: string; color: string }
 
 const OTHER_CATEGORY: CategoryMeta = { label: 'Other', hint: 'Uncategorized failure — open a sample for the raw error', color: 'bg-gray-50 border-default text-fg dark:bg-gray-800/40' };
 
-const CATEGORY_LABELS: Record<string, CategoryMeta> = {
+const CATEGORY_LABELS = {
   'docker-build': { label: 'Docker build', hint: 'Dockerfile or image build failed — check Dockerfile syntax / base-image pulls', color: 'bg-danger-bg border-danger-border text-danger-strong' },
   'template': { label: 'Template resolution', hint: 'Plugin templates reference missing metadata/vars — run `pipeline-manager template validate`', color: 'bg-warning-bg border-warning-border text-warning-strong' },
   'quota': { label: 'Quota exceeded', hint: 'Org hit plugin / build quota — raise limit or reduce concurrency', color: 'bg-purple-50 border-purple-200 text-purple-800 dark:bg-purple-900/20 dark:border-purple-800 dark:text-purple-200' },
@@ -56,7 +57,7 @@ const CATEGORY_LABELS: Record<string, CategoryMeta> = {
   'validation': { label: 'Validation', hint: 'Plugin spec failed validation — missing required fields or bad schema', color: 'bg-warning-bg border-warning-border text-warning-strong' },
   'other': OTHER_CATEGORY,
   'unknown': { label: 'Unknown', hint: 'No error message captured on the job', color: 'bg-gray-50 border-default text-fg dark:bg-gray-800/40' },
-};
+} satisfies Record<BuildTriageCategory, CategoryMeta>;
 
 export default function TriagePage() {
   /**

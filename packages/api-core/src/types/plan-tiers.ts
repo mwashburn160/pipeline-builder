@@ -4,7 +4,7 @@
 import { apiCoreConfig } from '../config.js';
 import type { QuotaType } from './common.js';
 import { DEFAULT_TIER_LIMITS, tierLabel, type PlanTierLimits } from './tier-limits.js';
-import { envBool, envInt, envNameFragment, envStr } from '../utils/env.js';
+import { envBool, envInt, envNameFragment, envOneOf, envStr } from '../utils/env.js';
 
 /**
  * The limits shape, the code-default table and the sizing arithmetic live in
@@ -178,8 +178,9 @@ export function isBillingEnabled(): boolean {
  */
 export const DEFAULT_TIER: PlanTier = (() => {
   if (!isBillingEnabled()) return 'unlimited';
-  const configured = envStr('DEFAULT_PLAN_TIER', '');
-  return isValidTier(configured) && configured !== 'unlimited' ? configured : 'developer';
+  // A typo'd tier is recorded for the start-up check rather than silently
+  // assigning every new org `developer`; `unlimited` is never a default.
+  return envOneOf('DEFAULT_PLAN_TIER', VALID_TIERS.filter((t) => t !== 'unlimited'), 'developer');
 })();
 
 /** Check whether a string is a valid PlanTier. */

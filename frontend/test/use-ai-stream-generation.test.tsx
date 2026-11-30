@@ -51,8 +51,8 @@ describe('useAiStreamGeneration', () => {
 
     let runA: Promise<void> = Promise.resolve();
     let runB: Promise<void> = Promise.resolve();
-    act(() => { runA = result.current.generate({ stream: first.stream, onDone: onDoneFirst, onSettled: onSettledFirst }); });
-    act(() => { runB = result.current.generate({ stream: second.stream, onDone: onDoneSecond }); });
+    act(() => { runA = result.current.generate({ stream: () => first.stream, onDone: onDoneFirst, onSettled: onSettledFirst }); });
+    act(() => { runB = result.current.generate({ stream: () => second.stream, onDone: onDoneSecond }); });
 
     await act(async () => {
       first.emit({ type: 'partial', data: { from: 'first' } } as StreamEvent);
@@ -74,5 +74,35 @@ describe('useAiStreamGeneration', () => {
     });
     expect(onDoneSecond).toHaveBeenCalledWith({ from: 'second' });
     expect(result.current.generating).toBe(false);
+  });
+
+  // An async generator suspended in `await reader.read()` only acts on
+  // `.return()` at its next event, so stopping a run must abort its request
+  // directly — a git clone or a slow provider can go minutes between events.
+  it('aborts a superseded run\'s request at once, not at its next event', () => {
+    const { result } = renderHook(() => useAiStreamGeneration());
+    const signals: AbortSignal[] = [];
+    const start = (signal: AbortSignal) => { signals.push(signal); return controlledStream().stream; };
+    act(() => { void result.current.generate({ stream: start, onDone: () => {} }); });
+    act(() => { void result.current.generate({ stream: start, onDone: () => {} }); });
+    expect(signals).toHaveLength(2);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(signals[1]!.aborted).toBe(false);
+  });
+
+  it('aborts the run in flight when the component unmounts', () => {
+    const { result, unmount } = renderHook(() => useAiStreamGeneration());
+    let signal: AbortSignal | undefined;
+    act(() => { void result.current.generate({ stream: (s) => { signal = s; return controlledStream().stream; }, onDone: () => {} }); });
+    expect(signal?.aborted).toBe(false);
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('keeps the same `generate` across renders', () => {
+    const { result, rerender } = renderHook(() => useAiStreamGeneration());
+    const first = result.current.generate;
+    rerender();
+    expect(result.current.generate).toBe(first);
   });
 });

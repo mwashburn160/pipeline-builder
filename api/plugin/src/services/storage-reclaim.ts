@@ -40,6 +40,7 @@ import { distinctPipelines, findVersionReferences, runWithTenantContext, withTen
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { sourceBytesByVersion } from './plugin-sources.js';
+import { config } from '../config.js';
 
 const logger = createLogger('storage-reclaim');
 
@@ -128,7 +129,7 @@ export interface ReclaimPlan {
   computedAt: number;
 }
 
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS = config.storage.reclaimTimeoutMs;
 
 type RegistryHttp = Pick<InternalHttpClient, 'get'> & Partial<Pick<InternalHttpClient, 'delete'>>;
 let clientOverride: RegistryHttp | null = null;

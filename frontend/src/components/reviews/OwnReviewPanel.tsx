@@ -13,7 +13,8 @@ import api from '@/lib/api';
 import { REVIEW_STATUS_COLORS, REVIEW_STATUS_LABELS, reviewErrorMessage } from '@/lib/plugin-reviews';
 import type { OwnReview } from '@/types/plugin-reviews';
 import { ReviewForm } from './ReviewForm';
-import { ReplyBlock, SanitizedBody, VerifiedUseBadge } from './ReviewItem';
+import { SanitizedHtml } from '@/components/ui/SanitizedHtml';
+import { ReplyBlock, VerifiedUseBadge } from './ReviewItem';
 import { Stars } from './StarRating';
 
 /**
@@ -96,7 +97,7 @@ export function OwnReviewPanel({ review, versions, verifiedUse, readOnly = false
         {review.version && <span className="font-mono text-xs text-fg-muted">v{review.version}</span>}
         <span className="text-xs text-fg-subtle">{formatDay(review.updatedAt)}</span>
       </div>
-      {review.bodyHtml && <SanitizedBody html={review.bodyHtml} />}
+      {review.bodyHtml && <SanitizedHtml html={review.bodyHtml} className="text-sm" />}
       {review.status === 'published' && (
         <p className="text-xs text-fg-muted">{review.helpfulCount} found this helpful</p>
       )}

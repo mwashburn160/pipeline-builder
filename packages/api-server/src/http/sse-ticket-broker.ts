@@ -14,6 +14,7 @@
 
 import { createLogger, createMemorySseTicketStore, ErrorCode, envSseTicketCaps, normalizeOrgId, SSE_TICKET_TTL_MS, type SseTicketStore, errorMessage } from '@pipeline-builder/api-core';
 import { incCounter } from '../api/metrics.js';
+import { apiServerConfig } from '../config.js';
 
 const logger = createLogger('sse-tickets');
 
@@ -80,8 +81,8 @@ function canonicalOrgId(orgId: string): string {
   return normalizeOrgId(orgId) ?? '';
 }
 
-/** Default stream-ownership TTL: 24h, covering a long build plus its slot wait. */
-export const DEFAULT_OWNER_TTL_MS = 24 * 3_600_000;
+/** Default stream-ownership TTL (`SSE_STREAM_OWNER_TTL_MS`, 24h): a long build plus its slot wait. */
+export const DEFAULT_OWNER_TTL_MS = apiServerConfig.sse.streamOwnerTtlMs;
 
 export class SseTicketBroker {
   private storeInstance?: SseTicketStore;

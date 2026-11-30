@@ -16,9 +16,10 @@
  * is off; callers check {@link isPublicReaderConfigured} and answer 404.
  */
 
-import { envInt } from '@pipeline-builder/api-core';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+
+import { pipelineDataConfig } from '../config.js';
 
 import * as schema from './drizzle-schema.js';
 import { getSslConfig } from './postgres-connection.js';
@@ -31,7 +32,7 @@ let readerDb: ReturnType<typeof drizzle<typeof schema>> | null = null;
 
 /** Whether the public reader login is configured (the directory can serve). */
 export function isPublicReaderConfigured(): boolean {
-  return (process.env.ECOSYSTEM_PUBLIC_READER_PASSWORD ?? '') !== '';
+  return pipelineDataConfig.publicReader.password !== '';
 }
 
 /**
@@ -44,19 +45,20 @@ export function getPublicReaderDb(): ReturnType<typeof drizzle<typeof schema>> {
   if (!isPublicReaderConfigured()) {
     throw new Error('ECOSYSTEM_PUBLIC_READER_PASSWORD is not set: the public plugin directory is disabled');
   }
+  const cfg = pipelineDataConfig.publicReader;
   pool = new Pool({
-    host: process.env.DB_HOST || 'pgbouncer',
-    port: envInt('DB_PORT', 6432, { min: 1 }),
-    database: process.env.PUBLIC_DIRECTORY_DB_NAME || 'pipeline_builder_public',
+    host: cfg.host,
+    port: cfg.port,
+    database: cfg.database,
     user: PUBLIC_READER_ROLE,
-    password: process.env.ECOSYSTEM_PUBLIC_READER_PASSWORD,
+    password: cfg.password,
     // Below pgbouncer's per-user cap (5), so a replica never queues inside pgbouncer.
-    max: envInt('PUBLIC_DIRECTORY_POOL_SIZE', 4, { min: 1 }),
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: envInt('DRIZZLE_CONNECTION_TIMEOUT_MS', 10_000, { min: 1 }),
+    max: cfg.poolSize,
+    idleTimeoutMillis: cfg.idleTimeoutMs,
+    connectionTimeoutMillis: cfg.connectionTimeoutMs,
     // Client-side bound on one directory query. pgbouncer (transaction mode)
     // refuses a `statement_timeout` startup parameter, so it can't be set there.
-    query_timeout: envInt('PUBLIC_DIRECTORY_QUERY_TIMEOUT_MS', 5000, { min: 1 }),
+    query_timeout: cfg.queryTimeoutMs,
     ssl: getSslConfig(),
     allowExitOnIdle: true,
   });

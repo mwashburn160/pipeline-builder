@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
+import { fmtNum } from '@/lib/format';
 
 /** One failing entity from a rule-impact preview. */
 interface RuleImpactSample {
@@ -23,6 +24,8 @@ export interface RuleImpact {
   /** Evaluated entities missing a field the rule reads. */
   fieldAbsent: number;
   samples: RuleImpactSample[];
+  /** The org has more entities than the preview evaluates; the counts cover the first `total`. */
+  truncated: boolean;
 }
 
 /**
@@ -87,6 +90,9 @@ export function RuleImpactPanel({
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           <span>None of your {evaluated} entities has the field this rule reads, so its result is the same for all of them. Check that it reads the right field.</span>
         </div>
+      )}
+      {impact.truncated && (
+        <div className="text-xs text-fg-muted mb-1">Only the first {fmtNum(impact.total)} entities were evaluated; the counts cover those alone.</div>
       )}
       {impact.notEvaluated > 0 && (
         <div className="text-xs text-fg-muted mb-1">{impact.notEvaluated} could not be evaluated right now and are not counted.</div>

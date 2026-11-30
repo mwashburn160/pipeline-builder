@@ -155,9 +155,9 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
       const keyToUse = ai.customApiKey.trim() || undefined;
 
       await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string; validationWarnings?: string[] }>({
-        stream: routesViaAskAgent(ai.selectedProvider)
-          ? streamAgentDraft('pipeline', prompt.trim(), ai.selectedModel)
-          : api.streamPipelineFromPrompt(prompt.trim(), ai.selectedProvider, ai.selectedModel, { apiKey: keyToUse }),
+        stream: (signal) => (routesViaAskAgent(ai.selectedProvider)
+          ? streamAgentDraft('pipeline', prompt.trim(), ai.selectedModel, { signal })
+          : api.streamPipelineFromPrompt(prompt.trim(), ai.selectedProvider, ai.selectedModel, { apiKey: keyToUse, signal })),
         cancelledRef,
         onPartial: (data) => {
           const d = data as Record<string, unknown>;
@@ -180,8 +180,8 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     const handleRefine = async (instruction: string) => {
       const current = withOverrides();
       if (!current || !instruction.trim()) return;
-      await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; validationWarnings?: string[] }>({
-        stream: refineStream(ai, instruction.trim(), current),
+      await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string; validationWarnings?: string[] }>({
+        stream: (signal) => refineStream(ai, instruction.trim(), current, signal),
         cancelledRef,
         onDone: (data) => {
           setGeneratedProps(data.props);
@@ -191,6 +191,9 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
           if (data.props.project) setProjectOverride(data.props.project);
           setServedBy({ servedBy: data.servedBy, usage: data.usage });
           setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
+          // The refined draft is a new draft: the one it replaces is reported
+          // discarded and its outcome is reported under its own id.
+          draftOutcome.offered(routesViaAskAgent(ai.selectedProvider) ? 'agent' : 'pipeline-generate', data.props, data.draftId);
         },
       });
     };

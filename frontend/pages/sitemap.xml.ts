@@ -10,7 +10,7 @@
  * ever list public listings. 404s when the directory is turned off.
  */
 import type { GetServerSideProps } from 'next';
-import { resolveSiteUrl } from '@/lib/site-url';
+import { serverConfig } from '@/lib/config';
 import { PLUGIN_CATEGORIES } from '@/lib/plugin-categories';
 import { getSitemapListings } from '@/lib/public-directory/api';
 import { categoryPagePath, pluginPagePath } from '@/lib/public-directory/links';
@@ -18,7 +18,7 @@ import { PUBLIC_CACHE_CONTROL } from '@/lib/public-directory/server';
 import { renderSitemap, type SitemapEntry } from '@/lib/public-directory/sitemap';
 
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
-  const siteUrl = resolveSiteUrl();
+  const siteUrl = serverConfig.siteUrl;
   const entries: SitemapEntry[] = [
     { loc: `${siteUrl}/plugins` },
     ...PLUGIN_CATEGORIES.map((c) => ({ loc: `${siteUrl}${categoryPagePath(c)}` })),

@@ -122,7 +122,7 @@ const locks = new Map<string, Promise<unknown>>();
  * publish. Null when Redis isn't configured (one replica: in-process is enough).
  */
 const lockRedis: LockRedis | null = createEnvRedisLock();
-const REPOSITORY_LOCK_TTL_MS = 60_000;
+const REPOSITORY_LOCK_TTL_MS = tunables.publicationLockTtlMs;
 
 /** Test hook: whether mutations also take the cross-replica lock. */
 let crossReplicaLock: LockRedis | null = lockRedis;

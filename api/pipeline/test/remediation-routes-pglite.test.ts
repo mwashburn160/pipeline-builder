@@ -188,7 +188,7 @@ describe('the pipeline page', () => {
     });
   });
 
-  it('GET reports the operator knob (only the literal false turns it off)', async () => {
+  it('GET reports the operator knob (false/0/no/off turn it off)', async () => {
     const p = await seedPipeline(ORG);
     mockFindById.mockResolvedValue(p);
     process.env.PLUGIN_REMEDIATION_ENABLED = 'false';
@@ -196,6 +196,8 @@ describe('the pipeline page', () => {
       const res = await call(page, 'get', '/:id/remediation-upgrades', { params: { id: p.id }, orgId: ORG });
       expect(res.body.data.enabled).toBe(false);
       process.env.PLUGIN_REMEDIATION_ENABLED = 'no';
+      expect((await call(page, 'get', '/:id/remediation-upgrades', { params: { id: p.id }, orgId: ORG })).body.data.enabled).toBe(false);
+      process.env.PLUGIN_REMEDIATION_ENABLED = 'true';
       expect((await call(page, 'get', '/:id/remediation-upgrades', { params: { id: p.id }, orgId: ORG })).body.data.enabled).toBe(true);
     } finally {
       delete process.env.PLUGIN_REMEDIATION_ENABLED;

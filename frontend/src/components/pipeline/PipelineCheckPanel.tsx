@@ -13,7 +13,8 @@ import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, ShieldCheck, XCircle } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/Loading';
 import type { PipelineCheckState } from '@/hooks/usePipelineCheck';
-import type { PipelineCheckFinding, PipelineValidationReport } from '@/types/pipeline-validation';
+import type { PipelineCheckFinding } from '@pipeline-builder/api-core/pipeline-naming';
+import type { PipelineValidationReport } from '@/types/pipeline-validation';
 
 /** The slot finding the review shows next to the Project field. */
 export type SlotStatus =

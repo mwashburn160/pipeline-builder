@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { cappedBackoffMs } from './internal/pollRead';
 import { useEffect, useState } from 'react';
 import api from '@/lib/api/session-client';
 
@@ -86,7 +87,7 @@ function subscribeBillingEnabled(onState: (v: boolean | undefined) => void): () 
         // Transient/unknown — don't cache, surface as "not yet known", and retry
         // with capped backoff (1s, 2s, 4s … max 30s) until billing answers.
         onState(undefined);
-        const delay = Math.min(30_000, 1_000 * 2 ** attempt);
+        const delay = cappedBackoffMs(attempt, 1_000, 30_000);
         attempt += 1;
         timer = setTimeout(run, delay);
       })

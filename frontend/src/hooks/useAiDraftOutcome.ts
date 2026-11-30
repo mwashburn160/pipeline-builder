@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import api from '@/lib/api';
-import type { AiDraftFeature, AiDraftOutcome } from '@/types/ai-usage';
+import type { AiDraftFeature, AiDraftOutcome } from '@pipeline-builder/api-core/ai-catalog';
 
 /** JSON with sorted keys, so two equal drafts compare equal whatever their key order. */
 function stableJson(value: unknown): string {

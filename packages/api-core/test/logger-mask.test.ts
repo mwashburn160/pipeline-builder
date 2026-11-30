@@ -53,3 +53,28 @@ describe('logger value masking leaves routing ids alone', () => {
     expect(String(out.note)).not.toContain('123456789012');
   });
 });
+
+describe('logger redaction keeps non-plain metadata readable', () => {
+  // `redactDeep` used to walk every object with `Object.entries`, which is empty
+  // for a Date and for an Error (message/stack are non-enumerable) and is one
+  // key per byte for a Buffer — so `{ at: new Date() }` logged `{}`, and a
+  // nested `{ error: err }` lost the cause entirely.
+  it('renders a nested Date as its ISO string', () => {
+    const at = new Date('2026-11-29T10:00:00.000Z');
+    const out = render({ ctx: { at } });
+    expect((out.ctx as { at: unknown }).at).toBe('2026-11-29T10:00:00.000Z');
+  });
+
+  it('renders a nested Error with its name and message (still masked)', () => {
+    const out = render({ ctx: { error: new TypeError(`boom with ${JWT}`) } });
+    const error = (out.ctx as { error: { name: string; message: string } }).error;
+    expect(error.name).toBe('TypeError');
+    expect(error.message).toContain('boom with');
+    expect(error.message).not.toContain(JWT);
+  });
+
+  it('does not expand a Buffer into one key per byte', () => {
+    const out = render({ ctx: { payload: Buffer.from('hello world') } });
+    expect((out.ctx as { payload: unknown }).payload).toBe('[Buffer 11 bytes]');
+  });
+});

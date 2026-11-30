@@ -21,12 +21,12 @@ import { useFetch } from '@/hooks/useFetch';
 import { useMutation } from '@/hooks/useMutation';
 import api from '@/lib/api';
 import { queries } from '@/lib/api-cache';
-import { formatError } from '@/lib/constants';
+import { DIGEST_MODE_LABELS, formatError } from '@/lib/constants';
 import { runQuery } from '@/lib/query-cache';
 import type { OrganizationMember } from '@/types';
+import { PLUGIN_SECURITY_DIGEST_MODES, type PluginSecurityDigestMode, type PluginSecurityRecipientMode } from '@pipeline-builder/api-core/wire-vocabulary';
 import type {
-  PluginSecurityDigestMode, PluginSecurityNotificationPrefs, PluginSecurityNotificationPrefsWrite, PluginSecurityRecipientMode,
-  PluginSecurityTestResult,
+  PluginSecurityNotificationPrefs, PluginSecurityNotificationPrefsWrite, PluginSecurityTestResult,
 } from '@/types/plugin-security-notifications';
 
 const NO_MEMBERS: OrganizationMember[] = [];
@@ -314,9 +314,7 @@ export function PluginSecurityNotificationSettings({ orgId, canEdit, readOnly }:
               onChange={(e) => setDraft({ ...draft, digestMode: e.target.value as PluginSecurityDigestMode })}
               disabled={!editable || !draft.notifyRescan}
             >
-              <option value="immediate">Immediately</option>
-              <option value="daily">Daily digest</option>
-              <option value="weekly">Weekly digest</option>
+              {PLUGIN_SECURITY_DIGEST_MODES.map((m) => <option key={m} value={m}>{DIGEST_MODE_LABELS[m]}</option>)}
             </Select>
           </FormField>
 

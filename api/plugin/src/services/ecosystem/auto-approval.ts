@@ -18,6 +18,7 @@ import { type RequestMetadata } from './metadata.js';
 import { contractDiff, evaluateAutoRule, specSnapshot, versionBump, vulnDelta, type AutoApprovalContext, type AutoRuleConditions } from './policy.js';
 import { atomically, elevated, listings, plugins, previousVersion, requests, rules, type PluginRow } from './store.js';
 import { isActiveListing } from './util.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 const logger = createLogger('ecosystem-auto-approval');
 
@@ -67,7 +68,7 @@ export async function autoApprovalFacts(r: Req, publisher: Publisher, listing: P
 /** Evaluate one rule for `r` (rate counters included). */
 export async function evaluateRuleFor(rule: EcosystemAutoApprovalRule, r: Req, facts: Awaited<ReturnType<typeof autoApprovalFacts>>): Promise<{ eligible: boolean; reasons: string[] }> {
   const conditions = (rule.conditions ?? {}) as AutoRuleConditions;
-  const since = new Date(Date.now() - 24 * 3_600_000);
+  const since = new Date(Date.now() - DAY_MS);
   // The caps count approvals of the SAME kind ("1 auto-approved VERSION per
   // listing per day"): a text-only listing update never eats a version's slot.
   const today = (conditions.maxPerDay !== undefined || conditions.maxPerListingPerDay !== undefined)

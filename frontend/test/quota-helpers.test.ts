@@ -6,7 +6,7 @@ import {
   pct,
   daysUntil,
   statusInfo,
-  overallHealthColor,
+  overallHealth,
   statusStyles,
   barStyles,
 } from '../src/lib/quota-helpers';
@@ -120,13 +120,13 @@ describe('statusInfo', () => {
   });
 });
 
-describe('overallHealthColor', () => {
+describe('overallHealth', () => {
   it('should return red when any quota is critical', () => {
     const quotas = {
       plugins: { used: 95, limit: 100 },
       pipelines: { used: 10, limit: 100 },
     };
-    expect(overallHealthColor(quotas)).toBe('bg-red-500');
+    expect(overallHealth(quotas)).toBe('critical');
   });
 
   it('should return yellow when worst is warning', () => {
@@ -134,7 +134,7 @@ describe('overallHealthColor', () => {
       plugins: { used: 85, limit: 100 }, // 85% — warning band (80-94)
       pipelines: { used: 10, limit: 100 },
     };
-    expect(overallHealthColor(quotas)).toBe('bg-yellow-500');
+    expect(overallHealth(quotas)).toBe('warning');
   });
 
   it('should return green when all healthy', () => {
@@ -142,7 +142,7 @@ describe('overallHealthColor', () => {
       plugins: { used: 30, limit: 100 },
       pipelines: { used: 20, limit: 100 },
     };
-    expect(overallHealthColor(quotas)).toBe('bg-green-500');
+    expect(overallHealth(quotas)).toBe('healthy');
   });
 
   it('should skip unlimited quotas', () => {
@@ -150,7 +150,7 @@ describe('overallHealthColor', () => {
       plugins: { used: 9999, limit: -1 },
       pipelines: { used: 10, limit: 100 },
     };
-    expect(overallHealthColor(quotas)).toBe('bg-green-500');
+    expect(overallHealth(quotas)).toBe('healthy');
   });
 });
 

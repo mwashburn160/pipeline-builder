@@ -16,28 +16,20 @@ import {
   type VulnGrade,
 } from '@/lib/plugin-vulns';
 
-const BADGE_COLOR: Record<VulnGrade, BadgeColor> = {
-  ok: 'green', info: 'blue', warning: 'yellow', error: 'red', critical: 'red',
-};
-
-const ICON: Record<VulnGrade, LucideIcon> = {
-  ok: ShieldCheck, info: Info, warning: AlertTriangle, error: ShieldAlert, critical: ShieldX,
-};
-
-/** Text colour per grade for inline warning lines. */
-const SEVERITY_TEXT: Record<VulnGrade, string> = {
-  ok: 'text-success-strong',
-  info: 'text-fg-muted',
-  warning: 'text-warning-strong',
-  error: 'text-danger-strong',
-  critical: 'text-danger-strong font-semibold',
+/** One grade's look: its pill colour, its icon and its inline text colour. */
+const GRADE_VIEW: Record<VulnGrade, { badge: BadgeColor; Icon: LucideIcon; text: string }> = {
+  ok: { badge: 'green', Icon: ShieldCheck, text: 'text-success-strong' },
+  info: { badge: 'blue', Icon: Info, text: 'text-fg-muted' },
+  warning: { badge: 'yellow', Icon: AlertTriangle, text: 'text-warning-strong' },
+  error: { badge: 'red', Icon: ShieldAlert, text: 'text-danger-strong' },
+  critical: { badge: 'red', Icon: ShieldX, text: 'text-danger-strong font-semibold' },
 };
 
 /** The grade as a pill (`critical` is bold, so it never reads as a plain error). */
 export function VulnSeverityBadge({ grade, className = '' }: { grade: VulnGrade; className?: string }) {
-  const Icon = ICON[grade];
+  const { Icon } = GRADE_VIEW[grade];
   return (
-    <Badge color={BADGE_COLOR[grade]} className={`gap-1 ${grade === 'critical' ? 'font-bold uppercase' : ''} ${className}`}>
+    <Badge color={GRADE_VIEW[grade].badge} className={`gap-1 ${grade === 'critical' ? 'font-bold uppercase' : ''} ${className}`}>
       <Icon className="h-3 w-3" aria-hidden />
       {SEVERITY_LABELS[grade]}
     </Badge>
@@ -46,7 +38,7 @@ export function VulnSeverityBadge({ grade, className = '' }: { grade: VulnGrade;
 
 /** The icon for a grade. */
 function VulnSeverityIcon({ grade, className = 'mt-0.5 h-3.5 w-3.5 shrink-0' }: { grade: VulnGrade; className?: string }) {
-  const Icon = ICON[grade];
+  const { Icon } = GRADE_VIEW[grade];
   return <Icon className={className} aria-label={SEVERITY_LABELS[grade]} />;
 }
 
@@ -85,7 +77,7 @@ export function VulnWarningList({ warnings, label = 'Plugin vulnerability warnin
         return (
           <li
             key={`${w.stepKey ?? ''}:${w.code}:${w.plugin ?? ''}:${i}`}
-            className={`flex items-start gap-1.5 ${SEVERITY_TEXT[grade]}`}
+            className={`flex items-start gap-1.5 ${GRADE_VIEW[grade].text}`}
             data-severity={grade}
             data-testid={itemTestId ? itemTestId(w) : `plugin-vuln-${w.code === 'VULN_FLAGGED' ? 'flagged' : w.code.toLowerCase().replace(/_/g, '-')}`}
           >

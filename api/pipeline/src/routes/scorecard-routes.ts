@@ -57,13 +57,13 @@ const ORG_SCORECARD_MAX = config.scorecard.maxPipelines;
 const ORG_SCORECARD_CONCURRENCY = config.scorecard.concurrency;
 
 /**
- * How long one computed roll-up page is reused (seconds). Every page costs up to
- * ORG_SCORECARD_MAX DORA scans + compliance dry-runs, and the scores move on a
- * 30-day window, so five minutes of reuse is invisible to a reader (the page
- * shows `computedAt`) and turns a refresh-happy tab into one compute.
+ * One computed roll-up page is reused for `config.scorecard.cacheSeconds` (five
+ * minutes by default). Every page costs up to ORG_SCORECARD_MAX DORA scans +
+ * compliance dry-runs, and the scores move on a 30-day window, so a few minutes
+ * of reuse is invisible to a reader (the page shows `computedAt`) and turns a
+ * refresh-happy tab into one compute.
  */
-const ORG_SCORECARD_CACHE_SECONDS = 300;
-const rollupCache = createCacheService('pipeline:scorecard-rollup:', ORG_SCORECARD_CACHE_SECONDS);
+const rollupCache = createCacheService('pipeline:scorecard-rollup:', config.scorecard.cacheSeconds);
 
 /**
  * Roll-up query: a page of the org's OWN pipelines (system samples and a parent

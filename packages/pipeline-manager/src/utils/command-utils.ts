@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import axios from 'axios';
-import { type Command } from 'commander';
+import { type Command, Option } from 'commander';
 import pico from 'picocolors';
 import { ApiClient } from './api-client.js';
-import { getSecretValue } from './aws-secrets.js';
+import { getSecretJson } from './aws-secrets.js';
 import { type Config, getApiConfig, getConfigWithOptions } from './config-loader.js';
 import { clearSession, isSessionUsable, loadSession, saveSession, withRefreshLock, type StoredSession } from './credential-store.js';
 import { AuthenticationError } from './error-handler.js';
 import { printError, printKeyValue, printSection, printWarning } from './output-utils.js';
 import { requestCorrelationHeaders, setInvocationId } from './request-context.js';
 import { platformHttpsAgent } from './tls.js';
-import { formatDuration, generateExecutionId } from '../config/cli.constants.js';
+import { cliEnv, formatDuration, generateExecutionId, type OutputFormat } from '../config/cli.constants.js';
 
 const { bold, cyan, green, magenta } = pico;
 
@@ -53,6 +53,15 @@ export function inheritedFlag(command: Command | undefined, name: string): boole
 /** Attach the standard `--verify-ssl` / `--no-verify-ssl` pair. The two together
  *  give Commander an explicit tri-state `options.verifySsl` (true/false/undefined).
  *  Returns the command so it composes: `withSslOptions(program.command('x'))…`. */
+/**
+ * The `-f, --format` option limited to `formats` (a subset of OUTPUT_FORMATS):
+ * Commander refuses anything else before the command runs, instead of an
+ * unknown format quietly rendering as JSON.
+ */
+export function formatOption(formats: readonly OutputFormat[], defaultFormat: OutputFormat): Option {
+  return new Option('-f, --format <format>', 'Output format').choices(formats).default(defaultFormat);
+}
+
 export function withSslOptions<T extends Command>(cmd: T): T {
   return cmd
     .option('--verify-ssl', 'Enable SSL certificate verification')
@@ -187,9 +196,10 @@ export async function resolveToken(options: {
   profile?: string;
 }): Promise<string> {
   // Path 1: PLATFORM_TOKEN env var
-  if (process.env.PLATFORM_TOKEN) {
+  const envToken = cliEnv('PLATFORM_TOKEN');
+  if (envToken) {
     printCredentialNote('Using PLATFORM_TOKEN from environment');
-    return process.env.PLATFORM_TOKEN;
+    return envToken;
   }
 
   // Path 2: the stored browser sign-in. Skipped entirely when --store-tokens
@@ -213,21 +223,20 @@ export async function resolveToken(options: {
 
   // Path 3: --store-tokens → read PLATFORM_SECRET_NAME from Secrets Manager
   if (options.storeTokens) {
-    const secretName = process.env.PLATFORM_SECRET_NAME;
+    const secretName = cliEnv('PLATFORM_SECRET_NAME');
     if (!secretName) {
       throw new Error('PLATFORM_SECRET_NAME env var is required with --store-tokens');
     }
 
     printCredentialNote(`Fetching secret from Secrets Manager (${secretName})`);
 
-    const secretJson = await getSecretValue(secretName, { region: options.region, profile: options.profile });
-    const secret = JSON.parse(secretJson) as Record<string, string>;
+    const secret = await getSecretJson<{ password?: unknown }>(secretName, { region: options.region, profile: options.profile });
 
     // store-token writes the service-account KEY to the `password` field (schema:
     // { username: orgId, password: pb_sa_… } — satisfies CodeBuild's
     // secretsManagerCredentials), not `accessToken`. The key is presented as a
     // bearer credential and exchanged server-side, so nothing here decodes it.
-    if (!secret.password) {
+    if (typeof secret.password !== 'string' || !secret.password) {
       throw new Error('Secret missing password (service-account key) — run "pipeline-manager infra store-token" to provision one');
     }
 
@@ -258,7 +267,7 @@ export async function createAuthenticatedClientAsync(options: {
   profile?: string;
 }): Promise<ApiClient> {
   // Resolve token and set it in env so ApiClient/getConfig can find it
-  if (!process.env.PLATFORM_TOKEN) {
+  if (!cliEnv('PLATFORM_TOKEN')) {
     const token = await resolveToken(options);
     process.env.PLATFORM_TOKEN = token;
   }

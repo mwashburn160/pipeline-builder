@@ -254,6 +254,7 @@ export default function SubscriptionManager({ readOnly = false, sessionReadOnly 
           notEvaluated: d.notEvaluated,
           fieldAbsent: d.fieldAbsent,
           samples: d.samples,
+          truncated: d.truncated,
         });
       }
     } catch { /* handled */ }

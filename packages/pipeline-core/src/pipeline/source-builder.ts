@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createLogger, githubTokenSecretName } from '@pipeline-builder/api-core';
+import { createLogger, githubOwnerProblem, githubTokenSecretName } from '@pipeline-builder/api-core';
 import { SecretValue } from 'aws-cdk-lib';
 import { Repository } from 'aws-cdk-lib/aws-codecommit';
 import { CodeCommitTrigger, GitHubTrigger, S3Trigger } from 'aws-cdk-lib/aws-codepipeline-actions';
@@ -132,10 +132,17 @@ export class SourceBuilder {
           + 'Synthesize with the pipeline\'s org (orgId), set `token` to a Secrets Manager reference, or use a codestar source.',
         );
       }
+      // The only two secrets this source may read: the org default and the
+      // secret of THIS repository's owner. A prefix check (`<default>/…`) also let
+      // through another owner's token, or a nested path no store command writes.
       const orgDefault = githubTokenSecretName(this.orgId, undefined, CoreConstants.SECRETS_PATH_PREFIX);
+      const owner = options.repo.split('/')[0] ?? '';
+      const allowed = githubOwnerProblem(owner) === null
+        ? [orgDefault, githubTokenSecretName(this.orgId, owner, CoreConstants.SECRETS_PATH_PREFIX)]
+        : [orgDefault];
       const chosen = this.tokenSecret ?? orgDefault;
-      if (chosen !== orgDefault && !chosen.startsWith(`${orgDefault}/`)) {
-        throw new Error(`The GitHub token secret "${chosen}" is not this org's GitHub token secret (${orgDefault} or ${orgDefault}/<owner>).`);
+      if (!allowed.includes(chosen)) {
+        throw new Error(`The GitHub token secret "${chosen}" is not this source's GitHub token secret (${allowed.join(' or ')}).`);
       }
       return SecretValue.secretsManager(chosen);
     }

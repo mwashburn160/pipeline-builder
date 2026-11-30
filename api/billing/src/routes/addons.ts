@@ -21,7 +21,7 @@ import {
 } from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
 import { Router } from 'express';
-import type { Request, RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { getBillingConfig } from '../config/billing-config.js';
 import { BILLING_CURRENCY } from '../config/currency.js';
 import { effectiveEntitlements } from '../config/entitlements.js';
@@ -205,6 +205,41 @@ export function createAddonRoutes(): Router {
   function subscriptionIdMatches(req: Request, subscription: { _id: { toString(): string } }): boolean {
     const id = getParam(req.params, 'id');
     return !id || subscription._id.toString() === id;
+  }
+
+  /**
+   * The gate every add-on change (and its preview) passes first: refuses (and
+   * answers) when bundles are off or the account's add-ons are managed in AWS
+   * Marketplace. Returns true when it refused.
+   */
+  function refuseAddonChanges(res: Response): boolean {
+    if (!bundlesEnabled()) {
+      sendError(res, 404, 'Add-on bundles are not enabled', ErrorCode.NOT_FOUND);
+      return true;
+    }
+    if (!bundleSelfServiceAllowed()) {
+      sendError(res, 403, 'Add-ons for Marketplace-billed accounts are managed in AWS Marketplace', ErrorCode.INSUFFICIENT_PERMISSIONS);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * The org's manageable subscription and plan for an add-on route keyed by
+   * `:id`, or null once a 404 has been sent (no subscription, or `:id` names a
+   * different one).
+   */
+  async function loadAddonTarget(req: Request, res: Response, orgId: string) {
+    const loaded = await loadSubAndPlan(orgId);
+    if (!loaded) {
+      sendError(res, 404, 'No active subscription', ErrorCode.NOT_FOUND);
+      return null;
+    }
+    if (!subscriptionIdMatches(req, loaded.subscription)) {
+      sendError(res, 404, 'Subscription not found', ErrorCode.NOT_FOUND);
+      return null;
+    }
+    return loaded;
   }
 
   /**
@@ -427,16 +462,14 @@ export function createAddonRoutes(): Router {
 
   // POST /billing/subscriptions/:id/addons/preview
   router.post('/subscriptions/:id/addons/preview', requireAuth(AUTH_OPTS) as RequestHandler, requirePermission('billing:read') as RequestHandler, withRoute(async ({ req, res, orgId }) => {
-    if (!bundlesEnabled()) return sendError(res, 404, 'Add-on bundles are not enabled', ErrorCode.NOT_FOUND);
-    if (!bundleSelfServiceAllowed()) return sendError(res, 403, 'Add-ons for Marketplace-billed accounts are managed in AWS Marketplace', ErrorCode.INSUFFICIENT_PERMISSIONS);
+    if (refuseAddonChanges(res)) return;
     const validation = validateBody(req, AddonMutateSchema);
     if (!validation.ok) return sendBadRequest(res, validation.error, ErrorCode.VALIDATION_ERROR);
     const { bundleId, quantity } = validation.value;
 
-    const loaded = await loadSubAndPlan(orgId);
-    if (!loaded) return sendError(res, 404, 'No active subscription', ErrorCode.NOT_FOUND);
+    const loaded = await loadAddonTarget(req, res, orgId);
+    if (!loaded) return;
     const { subscription, plan } = loaded;
-    if (!subscriptionIdMatches(req, subscription)) return sendError(res, 404, 'Subscription not found', ErrorCode.NOT_FOUND);
 
     const bundles = getBundleCatalog();
     const resolved = resolvePurchasableBundle(bundles, bundleId, plan.tier);
@@ -482,16 +515,14 @@ export function createAddonRoutes(): Router {
 
   // POST /billing/subscriptions/:id/addons — add or set a bundle quantity
   router.post('/subscriptions/:id/addons', requireAuth(AUTH_OPTS) as RequestHandler, requirePermission('billing:manage') as RequestHandler, ADMIN_MFA, ROOT_ONLY, audited('billing.addon.add', 'billing.combo.expired'), withRoute(async ({ req, res, orgId }) => {
-    if (!bundlesEnabled()) return sendError(res, 404, 'Add-on bundles are not enabled', ErrorCode.NOT_FOUND);
-    if (!bundleSelfServiceAllowed()) return sendError(res, 403, 'Add-ons for Marketplace-billed accounts are managed in AWS Marketplace', ErrorCode.INSUFFICIENT_PERMISSIONS);
+    if (refuseAddonChanges(res)) return;
     const validation = validateBody(req, AddonMutateSchema);
     if (!validation.ok) return sendBadRequest(res, validation.error, ErrorCode.VALIDATION_ERROR);
     const { bundleId, quantity } = validation.value;
 
-    const loaded = await loadSubAndPlan(orgId);
-    if (!loaded) return sendError(res, 404, 'No active subscription', ErrorCode.NOT_FOUND);
+    const loaded = await loadAddonTarget(req, res, orgId);
+    if (!loaded) return;
     const { subscription, plan } = loaded;
-    if (!subscriptionIdMatches(req, subscription)) return sendError(res, 404, 'Subscription not found', ErrorCode.NOT_FOUND);
 
     const bundles = getBundleCatalog();
     const resolved = resolvePurchasableBundle(bundles, bundleId, plan.tier);
@@ -597,8 +628,7 @@ export function createAddonRoutes(): Router {
    * decoding.
    */
   router.post('/subscriptions/:id/addons/basket', requireAuth(AUTH_OPTS) as RequestHandler, requirePermission('billing:manage') as RequestHandler, ADMIN_MFA, ROOT_ONLY, audited('billing.addon.add', 'billing.combo.expired'), withRoute(async ({ req, res, orgId }) => {
-    if (!bundlesEnabled()) return sendError(res, 404, 'Add-on bundles are not enabled', ErrorCode.NOT_FOUND);
-    if (!bundleSelfServiceAllowed()) return sendError(res, 403, 'Add-ons for Marketplace-billed accounts are managed in AWS Marketplace', ErrorCode.INSUFFICIENT_PERMISSIONS);
+    if (refuseAddonChanges(res)) return;
     const validation = validateBody(req, AddonBasketSchema);
     if (!validation.ok) return sendBadRequest(res, validation.error, ErrorCode.VALIDATION_ERROR);
     const { items } = validation.value;
@@ -607,10 +637,9 @@ export function createAddonRoutes(): Router {
     const ids = new Set(items.map((i) => i.bundleId));
     if (ids.size !== items.length) return sendBadRequest(res, 'A basket cannot list the same add-on twice', ErrorCode.VALIDATION_ERROR);
 
-    const loaded = await loadSubAndPlan(orgId);
-    if (!loaded) return sendError(res, 404, 'No active subscription', ErrorCode.NOT_FOUND);
+    const loaded = await loadAddonTarget(req, res, orgId);
+    if (!loaded) return;
     const { subscription, plan } = loaded;
-    if (!subscriptionIdMatches(req, subscription)) return sendError(res, 404, 'Subscription not found', ErrorCode.NOT_FOUND);
 
     const bundles = getBundleCatalog();
     const current = (subscription.addons ?? []) as Addon[];
@@ -706,15 +735,13 @@ export function createAddonRoutes(): Router {
   // The over-cap gate below blocks a removal that would drop a pooled cap under
   // current usage (docs/billing-bundles.md); otherwise it removes + re-syncs.
   router.delete('/subscriptions/:id/addons/:bundleId', requireAuth(AUTH_OPTS) as RequestHandler, requirePermission('billing:manage') as RequestHandler, ADMIN_MFA, ROOT_ONLY, audited('billing.addon.remove', 'billing.combo.expired'), withRoute(async ({ req, res, orgId, userId }) => {
-    if (!bundlesEnabled()) return sendError(res, 404, 'Add-on bundles are not enabled', ErrorCode.NOT_FOUND);
-    if (!bundleSelfServiceAllowed()) return sendError(res, 403, 'Add-ons for Marketplace-billed accounts are managed in AWS Marketplace', ErrorCode.INSUFFICIENT_PERMISSIONS);
+    if (refuseAddonChanges(res)) return;
     const bundleId = getParam(req.params, 'bundleId');
     if (!bundleId) return sendError(res, 400, 'bundleId is required', ErrorCode.MISSING_REQUIRED_FIELD);
 
-    const loaded = await loadSubAndPlan(orgId);
-    if (!loaded) return sendError(res, 404, 'No active subscription', ErrorCode.NOT_FOUND);
+    const loaded = await loadAddonTarget(req, res, orgId);
+    if (!loaded) return;
     const { subscription, plan } = loaded;
-    if (!subscriptionIdMatches(req, subscription)) return sendError(res, 404, 'Subscription not found', ErrorCode.NOT_FOUND);
 
     const bundles = getBundleCatalog();
     const current = (subscription.addons ?? []) as Addon[];

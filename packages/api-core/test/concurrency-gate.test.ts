@@ -105,4 +105,34 @@ describe('withSigningSlot', () => {
     await pa;
     expect(signingGateState().inFlight).toBe(2);
   });
+
+  it('REGRESSION: a raised limit admits every waiter it now has room for, not one per release', async () => {
+    let limit = 1;
+    const g = createConcurrencyGate({ limit: () => limit });
+    const a = gated(); const b = gated(); const c = gated();
+    const pa = g.run(a.task);
+    void g.run(b.task);
+    void g.run(c.task);
+    await Promise.resolve();
+    expect(g.state()).toEqual({ inFlight: 1, waiting: 2 });
+
+    limit = 3;
+    a.release();
+    await pa;
+    expect(g.state()).toEqual({ inFlight: 2, waiting: 0 });
+  });
+
+  it('a lowered limit drains down to it instead of handing every freed slot on', async () => {
+    let limit = 2;
+    const g = createConcurrencyGate({ limit: () => limit });
+    const a = gated(); const b = gated(); const c = gated();
+    const pa = g.run(a.task);
+    void g.run(b.task);
+    void g.run(c.task);
+    await Promise.resolve();
+    limit = 1;
+    a.release();
+    await pa;
+    expect(g.state()).toEqual({ inFlight: 1, waiting: 1 });
+  });
 });

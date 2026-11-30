@@ -34,12 +34,12 @@ let initPromise: Promise<SigningKeySet> | undefined;
 
 /** Build the configured key set. Throws — a platform that cannot sign must not serve. */
 async function buildKeySet(): Promise<SigningKeySet> {
-  const { mode, keyFile, previousKeyFile, kmsKeyId, kmsPreviousKeyId } = config.auth.jwt.signing;
+  const { mode, keyFile, previousKeyFile, kmsKeyId, kmsPreviousKeyId, kmsEndpoint } = config.auth.jwt.signing;
 
   if (mode === 'kms') {
     if (!kmsKeyId) throw new Error('TOKEN_SIGNING_KMS_KEY_ID is required when TOKEN_SIGNING_MODE=kms');
-    const current = await loadKmsSigningKey(kmsKeyId, { canSign: true });
-    const retiring = kmsPreviousKeyId ? [await loadKmsSigningKey(kmsPreviousKeyId, { canSign: false })] : [];
+    const current = await loadKmsSigningKey(kmsKeyId, { canSign: true, endpoint: kmsEndpoint });
+    const retiring = kmsPreviousKeyId ? [await loadKmsSigningKey(kmsPreviousKeyId, { canSign: false, endpoint: kmsEndpoint })] : [];
     return { current, retiring };
   }
 

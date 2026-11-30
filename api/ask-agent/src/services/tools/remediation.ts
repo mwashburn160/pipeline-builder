@@ -31,6 +31,7 @@
 
 import { tool } from '@pipeline-builder/ai-core';
 import type { ToolSet } from '@pipeline-builder/ai-core';
+import { INSTALL_VERSION_POLICIES } from '@pipeline-builder/api-core/wire-vocabulary';
 import { z } from 'zod';
 
 import type { CommitTarget, DeclinedProposal, ExemptionRequestProposal, InstallChangeProposal } from '../proposals.js';
@@ -77,7 +78,7 @@ export function remediationTools(deps: AgentToolDeps): ToolSet {
       inputSchema: z.object({
         installId: ResourceId.describe('The install id (from diagnose_installs)'),
         version: VersionString.optional().describe('The version to move to; omit to only change the policy'),
-        versionPolicy: z.enum(['exact', 'patch', 'minor', 'latest']).optional().describe("The install's version policy"),
+        versionPolicy: z.enum(INSTALL_VERSION_POLICIES).optional().describe("The install's version policy"),
         note: z.string().max(1000).optional().describe('A note for the approver: why this change is needed'),
       }),
       execute: async ({ installId, version, versionPolicy, note }): Promise<InstallChangeProposal | DeclinedProposal> => {

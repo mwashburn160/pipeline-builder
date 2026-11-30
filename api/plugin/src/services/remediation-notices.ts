@@ -72,15 +72,15 @@ import {
   type SecurityPrefs,
   type SecurityWebhookPayload,
 } from './plugin-security-notifications.js';
+import { DAY_MS } from '../helpers/time.js';
+import { RELAY_RECIPIENT_CHUNK } from './ecosystem/util.js';
 
 const logger = createLogger('remediation-notices');
 
 /** How long a sent remediation notice is remembered for dedupe. */
-export const REMEDIATION_NOTICE_DEDUPE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+export const REMEDIATION_NOTICE_DEDUPE_TTL_MS = 90 * DAY_MS;
 /** At most this many findings are listed in one notice (the rest are counted). */
 export const NOTICE_FINDINGS_MAX = 25;
-/** Recipient rules per relay request (the relay caps a request at 50). */
-const RECIPIENT_CHUNK = 50;
 
 /** Fields every org-side remediation notice carries. */
 interface RemediationNoticeBase {
@@ -205,8 +205,8 @@ const PAUSE_REASON_TEXT: Record<RemediationRolloutPauseReason, string> = {
 
 async function relay(event: 'N36' | 'N37' | 'N38' | 'N39' | 'N40', recipients: EcosystemRecipientSpec[], content: { subject: string; text: string }, opts: EnqueueOptions): Promise<boolean> {
   if (recipients.length === 0) return false;
-  for (let i = 0; i < recipients.length; i += RECIPIENT_CHUNK) {
-    await enqueueEcosystemNotification(event, recipients.slice(i, i + RECIPIENT_CHUNK), { subject: content.subject.slice(0, 500), text: content.text.slice(0, 10_000) }, opts);
+  for (let i = 0; i < recipients.length; i += RELAY_RECIPIENT_CHUNK) {
+    await enqueueEcosystemNotification(event, recipients.slice(i, i + RELAY_RECIPIENT_CHUNK), { subject: content.subject.slice(0, 500), text: content.text.slice(0, 10_000) }, opts);
   }
   return true;
 }

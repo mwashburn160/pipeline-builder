@@ -173,14 +173,15 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
       // Its tool forwards only the URL, so a chosen branch / directory rides in
       // the browse URL the pipeline service parses back out.
       // Neither path creates plugins: the direct one PROPOSES the missing ones.
-      stream: routesViaAskAgent(ai.selectedProvider)
-        ? streamAgentDraft('pipeline-from-repo', choice ? browseUrl(gitUrl, choice.branch, choice.subdirectory) : gitUrl.trim(), ai.selectedModel, { repoToken: tokenToUse })
+      stream: (signal) => (routesViaAskAgent(ai.selectedProvider)
+        ? streamAgentDraft('pipeline-from-repo', choice ? browseUrl(gitUrl, choice.branch, choice.subdirectory) : gitUrl.trim(), ai.selectedModel, { repoToken: tokenToUse, signal })
         : api.streamPipelineFromUrl(gitUrl.trim(), ai.selectedProvider, ai.selectedModel, {
           apiKey: keyToUse,
           repoToken: tokenToUse,
           ...(choice ? { branch: choice.branch.trim() || undefined, subdirectory: choice.subdirectory.trim(), runOnPush: choice.runOnPush } : {}),
           ...(arn ? { connectionArn: arn } : {}),
-        }),
+          signal,
+        })),
       cancelledRef,
       onPartial: (data) => {
         const d = data as Record<string, unknown>;
@@ -231,10 +232,11 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
    * `previousConfig` (see `refineStream`). The review's source choices are
    * kept — they are re-applied to whatever comes back.
    */
+  const { selectedProvider, selectedModel, customApiKey } = ai;
   const refine = useCallback(async (instruction: string, current: BuilderProps) => {
-    if (!instruction.trim() || !ai.selectedProvider || !ai.selectedModel) return;
-    await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; validationWarnings?: string[] }>({
-      stream: refineStream(ai, instruction.trim(), current),
+    if (!instruction.trim() || !selectedProvider || !selectedModel) return;
+    await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string; validationWarnings?: string[] }>({
+      stream: (signal) => refineStream({ selectedProvider, selectedModel, customApiKey }, instruction.trim(), current, signal),
       cancelledRef,
       onDone: (data) => {
         setGeneratedProps(data.props);
@@ -243,10 +245,11 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
         if (Array.isArray(data.keywords)) setGeneratedKeywords(data.keywords.join(', '));
         if (data.props.project) setProjectOverride(data.props.project);
         setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
-        setServed({ servedBy: data.servedBy, usage: data.usage });
+        // The refined draft is a new draft: its outcome is reported under its own id.
+        setServed({ servedBy: data.servedBy, usage: data.usage, ...(data.draftId ? { draftId: data.draftId } : {}) });
       },
     });
-  }, [ai, generate, cancelledRef, setPreviewJson]);
+  }, [selectedProvider, selectedModel, customApiKey, generate, cancelledRef, setPreviewJson]);
 
   /**
    * Create the placeholder plugins the user confirmed — only those names, and

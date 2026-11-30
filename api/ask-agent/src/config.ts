@@ -28,6 +28,8 @@ interface AppConfig {
     timeoutMs: number;
     /** Cap (bytes) on a peer's response body. */
     maxResponseBytes: number;
+    /** Timeout (ms) of the one quota write a draft outcome makes (the user's flow never waits on it for long). */
+    draftOutcomeTimeoutMs: number;
   };
   model: {
     /** Per-model-call output-token cap for every generation Ask pays for. */
@@ -69,6 +71,7 @@ export const config: AppConfig = {
   http: {
     timeoutMs: envInt('ASK_HTTP_TIMEOUT_MS', 30000, { min: 1 }),
     maxResponseBytes: envInt('ASK_HTTP_MAX_RESPONSE_BYTES', 4 * 1024 * 1024, { min: 1024 }),
+    draftOutcomeTimeoutMs: envInt('ASK_DRAFT_OUTCOME_TIMEOUT_MS', 3000, { min: 100 }),
   },
   model: {
     maxOutputTokens: envInt('ASK_MAX_OUTPUT_TOKENS', 2048, { min: 64 }),

@@ -313,7 +313,8 @@ const subscriptionSchema = new Schema<SubscriptionDocument>(
 // both map to `trialing` (or `active`+`trialing`). The loser hits a 11000 duplicate-
 // key error and is canceled as a duplicate, preventing double-billing. An active-only
 // filter on the compound key missed this: two `trialing` rows had distinct keys and
-// never collided. Statuses mirror MANAGEABLE_SUBSCRIPTION_STATUSES (helpers/subscription-status.ts);
+// never collided. Statuses mirror MANAGEABLE_SUBSCRIPTION_STATUSES (helpers/subscription-status.ts,
+// pinned by test/subscription-status.test.ts);
 // kept inline to avoid a model↔helper import cycle. (`$in` in a partial filter needs Mongo 5.0+; we run 8.x.)
 subscriptionSchema.index(
   { orgId: 1 },

@@ -202,9 +202,9 @@ async function deleteKeysOnce(keys: string[]): Promise<string[]> {
 }
 
 export interface DeleteAttachmentsOptions {
-  /** Total attempts for keys that failed to delete (default 3). */
+  /** Total attempts for keys that failed to delete (default `config.attachments.deleteAttempts`). */
   attempts?: number;
-  /** Linear backoff base between attempts, in ms (default 250). */
+  /** Linear backoff base between attempts, in ms (default `config.attachments.deleteRetryDelayMs`). */
   retryDelayMs?: number;
 }
 
@@ -220,8 +220,8 @@ export interface DeleteAttachmentsOptions {
  */
 export async function deleteAttachments(keys: string[], opts: DeleteAttachmentsOptions = {}): Promise<string[]> {
   if (keys.length === 0) return [];
-  const attempts = Math.max(1, opts.attempts ?? 3);
-  const retryDelayMs = Math.max(0, opts.retryDelayMs ?? 250);
+  const attempts = Math.max(1, opts.attempts ?? config.attachments.deleteAttempts);
+  const retryDelayMs = Math.max(0, opts.retryDelayMs ?? config.attachments.deleteRetryDelayMs);
   let pending = [...new Set(keys.flatMap((k) => [k, thumbnailSiblingOf(k)]))];
   for (let attempt = 1; attempt <= attempts && pending.length > 0; attempt += 1) {
     if (attempt > 1 && retryDelayMs > 0) await new Promise((r) => setTimeout(r, retryDelayMs * (attempt - 1)));

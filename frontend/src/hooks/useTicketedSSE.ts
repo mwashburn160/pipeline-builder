@@ -20,6 +20,7 @@
  * SESSION_REFRESH_UNAVAILABLE, or a 403 — stops at once and calls `onGiveUp`:
  * retrying it would only hammer the ticket endpoint with the same refusal.
  */
+import { cappedBackoffMs } from './internal/pollRead';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useSSE } from './useSSE';
 import { MESSAGE_SSE_BASE_RETRY_DELAY_MS } from '@/lib/constants';
@@ -105,7 +106,7 @@ export function useTicketedSSE(opts: TicketedSSEOptions): { connected: boolean; 
     if (stoppedRef.current) return;
     const attempt = (reconnectAttemptRef.current += 1);
     if (attempt > maxRetriesRef.current) { giveUp(); return; }
-    const delay = Math.min(MESSAGE_SSE_BASE_RETRY_DELAY_MS * 2 ** (attempt - 1), MAX_RECONNECT_DELAY_MS);
+    const delay = cappedBackoffMs(attempt - 1, MESSAGE_SSE_BASE_RETRY_DELAY_MS, MAX_RECONNECT_DELAY_MS);
     reconnectTimerRef.current = setTimeout(() => setTicketKey((k) => k + 1), delay);
   }, [giveUp]);
   useEffect(() => () => clearTimeout(reconnectTimerRef.current), []);

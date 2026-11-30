@@ -4,6 +4,7 @@
 import { randomUUID } from 'crypto';
 import { createEnvRedisClient, createRedisReadyGate, type ReadyAwareRedis } from './env-redis.js';
 import type { RemoteAuditEvent } from './remote-audit-client.js';
+import { apiCoreConfig } from '../config.js';
 import { createLogger } from '../utils/logger.js';
 import { emitCounter } from '../utils/metric-emitter.js';
 import { errorMessage } from '../utils/response.js';
@@ -93,9 +94,9 @@ export function auditSpoolKey(serviceName: string): string {
   return `audit:spool:${serviceName}`;
 }
 
-const DEFAULT_MAX_DEPTH = 10_000;
+const DEFAULT_MAX_DEPTH = apiCoreConfig.auditSpool.maxDepth;
 /** An owner whose heartbeat is older than this is presumed dead (its pod crashed). */
-const DEFAULT_STALE_OWNER_MS = 10 * 60_000;
+const DEFAULT_STALE_OWNER_MS = apiCoreConfig.auditSpool.staleOwnerMs;
 /** Guard so a pathological in-progress list can't spin `recover`/`take` forever. */
 const MAX_MOVE_ITERATIONS = 100_000;
 

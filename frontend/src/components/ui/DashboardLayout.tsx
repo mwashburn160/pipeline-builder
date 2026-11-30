@@ -30,7 +30,7 @@ import { FeatureLockedAction } from './FeatureLock';
 import { useToast } from './Toast';
 import { formatError } from '@/lib/constants';
 import { StepUpRequiredError } from '@/lib/api/errors';
-import { POLL_INTERVAL } from '@/hooks/useMessages';
+import { config } from '@/lib/config';
 import { usePolling } from '@/hooks/usePolling';
 import { pollUnreadCount, useUnreadCount } from '@/lib/unread-count-store';
 import { isEnrolmentPendingSession } from '@/lib/enrolment-session';
@@ -225,7 +225,7 @@ export function DashboardLayout({
   // (403 MFA_ENROLLMENT_REQUIRED), so polling only fills the console with
   // failures the viewer can do nothing about until they enrol a factor.
   const enrolmentLimited = isEnrolmentPendingSession();
-  usePolling(pollUnreadCount, POLL_INTERVAL, { enabled: !hasLiveSource && !enrolmentLimited });
+  usePolling(pollUnreadCount, config.messagesPollMs, { enabled: !hasLiveSource && !enrolmentLimited });
 
   // Mobile drawer: a fixed overlay with no native dialog semantics, so it gets
   // the same shared overlay behaviour as Modal/SideDrawer — focus moves in, Tab

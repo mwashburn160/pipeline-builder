@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { localDayEndIso, localDayStartIso } from '@/lib/local-day';
 import { useMemo, useState, useId } from 'react';
 import { useEventCallback } from '@/hooks/useLatest';
 import { formatError } from '@/lib/constants';
@@ -128,8 +129,9 @@ export default function BillingAdminPage() {
     if (!isAuthenticated || !canReadSubscriptions) return null;
     try {
       const res = await api.getAdminBillingSummary({
-        ...(range.from && { from: new Date(range.from).toISOString() }),
-        ...(range.to && { to: new Date(range.to).toISOString() }),
+        // Date-input days are the viewer's local days, and "To" is inclusive.
+        ...(range.from && { from: localDayStartIso(range.from) }),
+        ...(range.to && { to: localDayEndIso(range.to) }),
       }, { signal });
       return res.data ?? null;
     } catch (err) {

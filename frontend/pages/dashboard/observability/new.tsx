@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { DASHBOARD_VISIBILITIES, pickableDashboardVisibilities, type DashboardVisibility } from '@/types/observability';
 import { useState, useId } from 'react';
 import { useRouter } from 'next/router';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
@@ -27,12 +28,12 @@ export default function NewDashboardPage() {
   // View on `dashboards:read`; the actual create action is a `dashboards:write`
   // capability gated via `can()`, which reports false under read-only
   // impersonation so the Create button disables (superadmins bypass).
-  const { accessDenied, isReady, isAuthenticated, can } = useAuthGuard();
+  const { accessDenied, isReady, isAuthenticated, isSuperAdmin, can } = useAuthGuard();
   const canWrite = can('dashboards:write');
   const router = useRouter();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [visibility, setVisibility] = useState<'private' | 'org' | 'public'>('private');
+  const [visibility, setVisibility] = useState<DashboardVisibility>('private');
   const create = useMutation({
     fn: async (draftName: string) => {
       const res = await api.createDashboard({
@@ -86,9 +87,9 @@ export default function NewDashboardPage() {
             value={visibility}
             onChange={(e) => setVisibility(e.target.value as typeof visibility)}
           >
-            <option value="private">Private (only me)</option>
-            <option value="org">Org (anyone in my organization)</option>
-            <option value="public">Public — sysadmin only</option>
+            {pickableDashboardVisibilities(isSuperAdmin, visibility).map((v) => (
+              <option key={v} value={v}>{DASHBOARD_VISIBILITIES[v].label}</option>
+            ))}
           </Select>
         </div>
         <div className="flex justify-end gap-2 pt-2">

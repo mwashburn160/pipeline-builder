@@ -15,7 +15,7 @@ import { QUOTA_WARNING_THRESHOLD } from '@/lib/constants';
 import type { OrgQuotaResponse, PlanTier, DisplayedQuotaType, User } from '@/types';
 import type { AtRiskDimension } from '@/lib/api/domains/admin';
 import { QUOTA_TYPE_LABEL } from '@/lib/quota-pressure';
-import { formatQuotaValue } from '@/lib/quota-helpers';
+import { formatQuotaValue, type QuotaHealthLevel } from '@/lib/quota-helpers';
 import { getTierMeta } from '@/lib/tiers';
 import { isAITrialTier } from '@/lib/ai-quota';
 import { QuotaCard } from './QuotaCard';
@@ -53,7 +53,7 @@ export function QuotasAdmin({
   orgTotal,
   searchFilter,
   selectedOrgId,
-  orgHealthColors,
+  orgHealth,
   atRisk,
   atRiskThreshold = QUOTA_WARNING_THRESHOLD,
   setAtRiskThreshold,
@@ -87,7 +87,7 @@ export function QuotasAdmin({
   orgTotal: number;
   searchFilter: string;
   selectedOrgId: string | null;
-  orgHealthColors: Record<string, string>;
+  orgHealth: Record<string, QuotaHealthLevel>;
   atRisk: AtRiskDimension[];
   /** The at-risk percentage cut-off in force (1-100; 100 = already exhausted).
    *  Defaults to the shared warning threshold when a caller does not own it. */
@@ -202,7 +202,7 @@ export function QuotasAdmin({
                   key={org.id}
                   org={org}
                   selected={org.id === selectedOrgId}
-                  healthColor={orgHealthColors[org.id]}
+                  health={orgHealth[org.id]}
                   onClick={() => handleSelectOrg(org.id)}
                 />
               ))}

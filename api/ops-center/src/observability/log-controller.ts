@@ -32,13 +32,13 @@ import {
   buildLogVolumeQL,
   INFRA_TENANT,
   LogQueryError,
-  MAX_TENANTS_PER_QUERY,
   parseLogQuery,
   resolveTenants,
 } from './log-query.js';
 import * as loki from './loki-client.js';
 import { sendUpstreamFailure } from './upstream.js';
 import { config } from '../config/index.js';
+import { REQUEST_LIMITS } from '../config/request-limits.js';
 import { audit } from '../helpers/audit.js';
 import { ensureAuthenticated, withController } from '../helpers/controller-helper.js';
 import { listLiveOrgIds } from '../services/platform-client.js';
@@ -60,14 +60,16 @@ import { listLiveOrgIds } from '../services/platform-client.js';
  */
 const LOG_RETENTION_HOURS = config.observability.logRetentionHours;
 const MAX_WINDOW_MS = LOG_RETENTION_HOURS * 60 * 60 * 1000;
-const MAX_LIMIT = 1000;
-const DEFAULT_LIMIT = 100;
+const { maxLimit: MAX_LIMIT, defaultLimit: DEFAULT_LIMIT } = REQUEST_LIMITS.logRead;
 
-/** Export budget. Bytes and time, not entries: entry sizes vary far too much for a count to bound anything. */
-const EXPORT_MAX_BYTES = 100 * 1024 * 1024;
-const EXPORT_MAX_ENTRIES = 1_000_000;
-const EXPORT_DEADLINE_MS = 60_000;
-const EXPORT_PAGE_SIZE = 5000;
+/** Export budget (see `config.observability.logExport`). Bytes and time, not
+ *  entries: entry sizes vary far too much for a count to bound anything. */
+const {
+  maxBytes: EXPORT_MAX_BYTES,
+  maxEntries: EXPORT_MAX_ENTRIES,
+  deadlineMs: EXPORT_DEADLINE_MS,
+  pageSize: EXPORT_PAGE_SIZE,
+} = config.observability.logExport;
 
 export interface ResolvedWindow {
   startMs: number;
@@ -116,12 +118,15 @@ export function resolveWindow(query: Request['query']): ResolvedWindow | { error
   if (span === undefined) {
     return { error: `Invalid range — must be one of ${Object.keys(PRESETS).join(', ')}, or from/to` };
   }
+  // Clamped like an absolute window: a preset wider than retention (the 30d
+  // preset on a deploy keeping 7 days) is the same ask for data nobody keeps.
   const endMs = Date.now();
-  return { startMs: endMs - span, endMs, clamped: false };
+  const clamped = span > MAX_WINDOW_MS;
+  return { startMs: endMs - (clamped ? MAX_WINDOW_MS : span), endMs, clamped };
 }
 
 /** `?limit=` for a log read: `def` by default, at most {@link MAX_LIMIT}. */
-function parseLimit(query: Request['query'], def = DEFAULT_LIMIT): number {
+function parseLimit(query: Request['query'], def: number = DEFAULT_LIMIT): number {
   return parsePage(query as Record<string, unknown>, { def, max: MAX_LIMIT }).limit;
 }
 
@@ -135,7 +140,7 @@ function parseLimit(query: Request['query'], def = DEFAULT_LIMIT): number {
  * backend.
  *
  * `all` lists LIVE orgs in id order, and leaves room for `_infra` under the
- * cap — it used to read `MAX_TENANTS_PER_QUERY` orgs PLUS `_infra`, which the
+ * cap — it used to read `REQUEST_LIMITS.logQuery.maxTenants` orgs PLUS `_infra`, which the
  * cap then refused outright once a fleet reached that size, in arbitrary order
  * and including soft-deleted orgs. `truncated` says the enumeration hit the cap.
  */
@@ -147,7 +152,7 @@ async function tenantsForRequest(req: Request, sysadmin: boolean): Promise<{ ten
 
   if (raw === 'all') {
     // The org directory is platform's (PLATFORM_INTERNAL.liveOrgIds).
-    const room = MAX_TENANTS_PER_QUERY - 1; // `_infra` takes one slot
+    const room = REQUEST_LIMITS.logQuery.maxTenants - 1; // `_infra` takes one slot
     const orgs = await listLiveOrgIds(room + 1);
     const truncated = orgs.length > room;
     return {
@@ -250,8 +255,9 @@ export const logContext = withController('Log context', async (req, res) => {
 
   const atMs = Number(parseQueryString(req.query.at));
   if (!Number.isFinite(atMs)) { sendError(res, 400, 'at must be a unix millisecond timestamp'); return; }
-  const span = parseQueryIntClamped(req.query.spanMs, 60_000, 600_000);
-  const limit = parseLimit(req.query, 50);
+  const { contextDefaultSpanMs, contextMaxSpanMs, contextDefaultLimit } = REQUEST_LIMITS.logRead;
+  const span = parseQueryIntClamped(req.query.spanMs, contextDefaultSpanMs, contextMaxSpanMs);
+  const limit = parseLimit(req.query, contextDefaultLimit);
 
   try {
     const filter = parseLogQuery(parseQueryString(req.query.q));

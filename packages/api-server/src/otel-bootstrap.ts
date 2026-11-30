@@ -18,14 +18,17 @@
  * import-in-the-middle ESM loader hook below — require-in-the-middle alone only
  * patches CJS `require()`, which an ESM app never uses.
  *
- * Self-contained on purpose: it imports ONLY OpenTelemetry packages and reads
- * `process.env` directly. It must NOT import this package's own barrel (or
- * api-core / pipeline-core), because those transitively require express — which
- * would load express before the SDK starts and defeat the preload. This is why
+ * Self-contained on purpose: it imports ONLY OpenTelemetry packages plus
+ * api-core's `./env` LEAF (no imports of its own), so the flag is read with the
+ * fleet's boolean vocabulary — the same `envBool` the config object uses, and
+ * a garbage value is recorded for the start-up check. It must NOT import this
+ * package's own barrel (or the api-core / pipeline-core barrels), because those
+ * transitively require express — which would load express before the SDK
+ * starts and defeat the preload. This is why
  * the bootstrap lives in its own entrypoint file rather than starting the SDK
  * from within `api/tracing.ts`.
  *
- * No-op unless `OTEL_TRACING_ENABLED=true`. Service name comes from
+ * No-op unless `OTEL_TRACING_ENABLED` is on (`true`/`1`/`yes`/`on`). Service name comes from
  * `OTEL_SERVICE_NAME` (falling back to `SERVICE_NAME`), which every service
  * already sets in its deploy env.
  */
@@ -34,8 +37,9 @@ import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentation
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import { envBool } from '@pipeline-builder/api-core/env';
 
-if (process.env.OTEL_TRACING_ENABLED === 'true') {
+if (envBool('OTEL_TRACING_ENABLED', false)) {
   const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || 'http://localhost:4318/v1/traces';
   const serviceName = process.env.OTEL_SERVICE_NAME || process.env.SERVICE_NAME || 'api';
 

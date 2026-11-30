@@ -28,7 +28,7 @@ jest.unstable_mockModule('@pipeline-builder/api-core', async () => {
     getServiceAuthHeader: (...a: unknown[]) => mockAuth(...a),
   });
 });
-jest.unstable_mockModule('../src/config/index.js', () => mockConfig({ pipeline: { serviceHost: 'pipeline', servicePort: 3000 } }));
+jest.unstable_mockModule('../src/config/index.js', () => mockConfig({ pipeline: { serviceHost: 'pipeline', servicePort: 3000, runnerKeyReencryptTimeoutMs: 90_000 } }));
 
 const { reencryptRunnerSigningKeys } = await import('../src/services/runner-key-reencrypt.js');
 
@@ -46,7 +46,7 @@ describe('reencryptRunnerSigningKeys', () => {
     expect(result).toEqual({ ok: true, counts: { scanned: 3, reencrypted: 3, failures: [] } });
     expect(mockPost).toHaveBeenCalledWith('/pipelines/internal/runner-signing-keys/reencrypt', {}, expect.anything());
     expect(mockAuth).toHaveBeenCalledWith(expect.objectContaining({ serviceName: 'platform', orgId: 'system' }));
-    expect(mockClientOpts).toHaveBeenCalledWith(expect.objectContaining({ host: 'pipeline', port: 3000 }));
+    expect(mockClientOpts).toHaveBeenCalledWith(expect.objectContaining({ host: 'pipeline', port: 3000, timeout: 90_000 }));
   });
 
   it('a per-org KMS rotation names the org and the previous config', async () => {

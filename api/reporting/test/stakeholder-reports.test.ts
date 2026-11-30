@@ -152,7 +152,6 @@ jest.unstable_mockModule('../src/helpers/retention-cap.js', () => ({
 jest.unstable_mockModule('../src/services/report-delivery.js', () => ({
   emailAvailable: () => Promise.resolve(true),
   deliverAndRecord: (...a: unknown[]) => mockDeliver(...a),
-  DELIVERY_STALE_MS: 15 * 60 * 1000,
   // The two record readers are pure; the suite drives them through stored records.
   recordedDelivery: (r: { delivery?: { state?: unknown; delivered?: unknown } | null }) =>
     (r.delivery && typeof r.delivery.state === 'string' && r.delivery.delivered ? r.delivery : null),

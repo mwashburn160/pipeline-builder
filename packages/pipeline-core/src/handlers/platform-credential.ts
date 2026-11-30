@@ -44,7 +44,19 @@ export async function readCredentialSecret<T extends Record<string, unknown>>(
 ): Promise<T> {
   const response = await client.send(new GetSecretValueCommand({ SecretId: secretName }));
   if (!response.SecretString) throw new Error(`Secret "${secretName}" is empty`);
-  return JSON.parse(response.SecretString) as T;
+  // V8's SyntaxError quotes the input it failed on, so a bare `pb_sa_…` key stored
+  // in the wrong shape would reach CloudWatch through the error message. Never let
+  // the parser's message (or the value) escape.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(response.SecretString);
+  } catch {
+    parsed = undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`Secret "${secretName}" is not a JSON object — re-run "pipeline-manager infra store-token" to provision a service-account key`);
+  }
+  return parsed as T;
 }
 
 /** Read the `pb_sa_…` key from a credential secret, refusing a missing or non-key value. */

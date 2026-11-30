@@ -25,12 +25,12 @@ interface RefineSelection {
  * the id names no provider (the agent's own default model), the agent drafts
  * it, given the instruction and the current configuration.
  */
-export function refineStream(ai: RefineSelection, instruction: string, current: BuilderProps): AsyncGenerator<StreamEvent> {
+export function refineStream(ai: RefineSelection, instruction: string, current: BuilderProps, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   const apiKey = ai.customApiKey.trim() || undefined;
   if (!routesViaAskAgent(ai.selectedProvider)) {
-    return api.streamPipelineFromPrompt(instruction, ai.selectedProvider, ai.selectedModel, { apiKey, previousConfig: current });
+    return api.streamPipelineFromPrompt(instruction, ai.selectedProvider, ai.selectedModel, { apiKey, previousConfig: current, signal });
   }
   const { provider, model } = splitAskAgentModel(ai.selectedModel);
-  if (provider) return api.streamPipelineFromPrompt(instruction, provider, model, { previousConfig: current });
-  return streamAgentDraft('pipeline', `${instruction}\n\nChange this existing pipeline configuration accordingly:\n${JSON.stringify(current)}`, ai.selectedModel);
+  if (provider) return api.streamPipelineFromPrompt(instruction, provider, model, { previousConfig: current, signal });
+  return streamAgentDraft('pipeline', `${instruction}\n\nChange this existing pipeline configuration accordingly:\n${JSON.stringify(current)}`, ai.selectedModel, { signal });
 }

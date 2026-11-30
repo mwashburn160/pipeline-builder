@@ -38,6 +38,7 @@ import {
   tierForQueueName,
 } from './connections.js';
 import { createBuildFailedHandler } from './failure-handler.js';
+import { LIVE_JOB_STATES } from './job-states.js';
 import { startDlqWorker, closeDlqWorker } from './plugin-build-dlq.js';
 import { startQueueMetricsScraper, stopQueueMetricsScraper } from './queue-metrics-scraper.js';
 import {
@@ -910,7 +911,7 @@ async function publishSlotGauges(): Promise<void> {
  */
 async function getProtectedContextDirs(): Promise<Set<string>> {
   const dirs = new Set<string>();
-  const states = ['waiting', 'delayed', 'active', 'failed'] as const;
+  const states = [...LIVE_JOB_STATES, 'failed'] as const;
   const tierJobLists = await Promise.all([
     ...getAllTierQueues().map(({ queue }) => queue.getJobs([...states])),
     getDeadLetterQueue().getJobs([...states]),

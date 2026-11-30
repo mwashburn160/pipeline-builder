@@ -124,7 +124,7 @@ const SCAN_TIMEOUT_MS = config.vulnScan.scanTimeoutMs;
 const DB_UPDATE_TIMEOUT_MS = config.vulnScan.dbUpdateTimeoutMs;
 const DB_UPDATE_INTERVAL_MS = config.vulnScan.dbUpdateIntervalMs;
 /** The fallback `grype db status` (it reads the whole DB — see builtAtFromMetadata). */
-const DB_STATUS_TIMEOUT_MS = 30_000;
+const DB_STATUS_TIMEOUT_MS = config.vulnScan.dbStatusTimeoutMs;
 
 function dbAutoUpdate(): boolean {
   return config.vulnScan.dbAutoUpdate;

@@ -13,6 +13,7 @@
 import { sql } from 'drizzle-orm';
 
 import { elevated } from './store.js';
+import { DAY_MS } from '../../helpers/time.js';
 
 /** How long a search miss is kept after it was last seen. */
 export const SEARCH_MISS_RETENTION_DAYS = 30;
@@ -30,7 +31,7 @@ const rowCount = (res: unknown): number => {
  */
 export async function sweepSearchMisses(now: Date = new Date()): Promise<{ pruned: number; folded: number }> {
   return elevated(async (tx) => {
-    const cutoff = new Date(now.getTime() - SEARCH_MISS_RETENTION_DAYS * 24 * 3_600_000);
+    const cutoff = new Date(now.getTime() - SEARCH_MISS_RETENTION_DAYS * DAY_MS);
     const pruned = rowCount(await tx.execute(sql`
       DELETE FROM ecosystem_search_misses WHERE created_at < ${cutoff}`));
     // Data-modifying CTEs share one snapshot: `keep` is chosen from it, the

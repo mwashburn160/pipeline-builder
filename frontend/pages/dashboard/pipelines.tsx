@@ -19,7 +19,6 @@ import { DashboardLayout } from '@/components/ui/DashboardLayout';
 import { RoleBanner } from '@/components/ui/RoleBanner';
 import { TabBar } from '@/components/ui/TabBar';
 import { Button } from '@/components/ui/Button';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DeleteConfirmModal } from '@/components/ui/DeleteConfirmModal';
 import { FilterInput } from '@/components/ui/FilterInput';
 import { FilterSelect } from '@/components/ui/FilterSelect';
@@ -30,14 +29,13 @@ import { DeployedPipelinesPanel } from '@/components/pipeline/DeployedPipelinesP
 import { usePipelineColumns, PIPELINE_SORT_FIELD } from '@/components/pipeline/usePipelineColumns';
 import { BulkActionBar, BulkActionBarSpacer, useRowSelection } from '@/components/dashboard/BulkActionBar';
 import api from '@/lib/api';
-import { ApiError } from '@/lib/api/errors';
 // Every refresh below follows a write, so the shared pipeline cache the command
 // palette / dashboard home / deployment-drift view read from must be dropped too.
 import { invalidate, queryTags } from '@/lib/api-cache';
 import { PIPELINE_LIST_FIELDS, type PipelineSummary } from '@/lib/api/domains/pipelines';
 import { mapCommonParams, canWritePipeline } from '@/lib/resource-helpers';
 import { buildListSummary } from '@/lib/list-summary';
-import { pluginWarningsToast } from '@/lib/pipeline-security';
+import { pipelineSaveToasts } from '@/lib/pipeline-security';
 import type { BuilderProps, Visibility } from '@/types';
 
 // Modals and the recently-deleted panel load on first use — none of them is
@@ -52,10 +50,10 @@ const LIST_FIELDS = PIPELINE_LIST_FIELDS.join(',');
 
 // ─── Page ───────────────────────────────────────────────
 
-/** Pipeline management page. Lists, creates, edits, and deletes CI/CD pipelines with filtering and sorting. */
 /** The two states of the list, as the query string spells them. */
 const DELETED_VIEWS = ['active', 'deleted'] as const;
 
+/** Pipeline management page. Lists, creates, edits, and deletes CI/CD pipelines with filtering and sorting. */
 export default function PipelinesPage() {
   const { accessDenied, user, isReady, isAuthenticated, isSuperAdmin, can } = useAuthGuard();
   const toast = useToast();
@@ -170,9 +168,15 @@ export default function PipelinesPage() {
 
   // Open the create modal when arrived via the sidebar "Create pipeline"
   // shortcut (`?create=1`).
-  useOpenOnCreateQuery(() => { if (canWrite) setShowCreateModal(true); }, isReady && !!user);
-
+  // Every entry point opens through here, so none shows a previous attempt's error.
   const openCreate = () => { setShowCreateModal(true); createForm.reset(); setCreateSuccess(null); setCreatedPipelineId(null); };
+  useOpenOnCreateQuery(() => { if (canWrite) openCreate(); }, isReady && !!user);
+  const noPipelinesEmptyState = {
+    icon: GitBranch,
+    title: 'No pipelines yet',
+    description: 'Get started by creating your first pipeline, or fork one from the system catalog.',
+    action: canWrite ? <Button onClick={openCreate}>Create pipeline</Button> : undefined,
+  };
 
   /**
    * Create the pipeline. A taken slot comes back 409 PIPELINE_ALREADY_EXISTS
@@ -199,12 +203,8 @@ export default function PipelinesPage() {
           setCreateSuccess('Pipeline created successfully!');
           afterWrite();
           toast.success('Pipeline created');
-          // Severity-graded plugin warnings never block the save; say them anyway.
-          const pw = pluginWarningsToast(result.data?.pluginWarnings);
-          if (pw) toast.toast(pw.type, pw.message, 12000);
-          // Why this config's DORA deploy attribution may be wrong — told now,
-          // not discovered later in a report that credits the wrong stage.
-          for (const w of result.data?.warnings ?? []) toast.warning(w, 12000);
+          // Plugin and DORA-attribution warnings never block the save; say them anyway.
+          for (const t of pipelineSaveToasts(result.data)) toast[t.type](t.message, 12000);
           // A new pipeline stays open on its next step (deploy it): nothing runs
           // or reports until it is deployed.
           const newId = result.data?.pipeline?.id;
@@ -262,8 +262,7 @@ export default function PipelinesPage() {
       } else {
         toast.error(`${count} ${verb}, ${failures.length} failed: ${firstFailure.error}${failures.length > 1 ? ` (+${failures.length - 1} more)` : ''}`, 12000);
       }
-      const pw = pluginWarningsToast(res.data?.pluginWarnings);
-      if (pw) toast.toast(pw.type, pw.message, 12000);
+      for (const t of pipelineSaveToasts(res.data)) toast[t.type](t.message, 12000);
     } catch (err) {
       list.setError(formatError(err, `Failed to ${isActive ? 'activate' : 'deactivate'} pipelines`));
     } finally {
@@ -413,23 +412,13 @@ export default function PipelinesPage() {
             title: 'No pipelines match your filters',
             description: 'Try adjusting your search or filter criteria.',
             action: <Button variant="secondary" onClick={list.clearFilters}>Clear filters</Button>,
-          } : {
-            icon: GitBranch,
-            title: 'No pipelines yet',
-            description: 'Get started by creating your first pipeline, or fork one from the system catalog.',
-            action: canWrite ? <Button onClick={() => setShowCreateModal(true)}>Create pipeline</Button> : undefined,
-          }}
+          } : noPipelinesEmptyState}
         >
           <DataTable
             data={filteredPipelines}
             columns={pipelineColumns}
             isLoading={list.isLoading}
-            emptyState={{
-              icon: GitBranch,
-              title: 'No pipelines yet',
-              description: 'Get started by creating your first pipeline, or fork one from the system catalog.',
-              action: canWrite ? <Button onClick={() => setShowCreateModal(true)}>Create pipeline</Button> : undefined,
-            }}
+            emptyState={noPipelinesEmptyState}
             getRowKey={(p) => p.id}
             defaultSortColumn="name"
             showColumnToggle

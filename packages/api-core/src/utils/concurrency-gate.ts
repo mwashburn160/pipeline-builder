@@ -50,14 +50,18 @@ export function createConcurrencyGate(opts: ConcurrencyGateOptions): Concurrency
   const occupancy = (): void => opts.onOccupancy?.(inFlight);
 
   function release(): void {
-    const next = waiting.shift();
-    if (next) {
-      // Straight hand-off: see the note above about never dipping below the
-      // ceiling between a release and the next admission.
-      next();
-      return;
+    // Straight hand-off while still within the (live) limit: see the note
+    // above about never dipping below the ceiling between a release and the
+    // next admission. Over a LOWERED limit the slot is given back instead.
+    const next = inFlight <= opts.limit() ? waiting.shift() : undefined;
+    if (next) next();
+    else inFlight -= 1;
+    // A RAISED limit has room for more than the one hand-off: admit them now
+    // rather than one per later release.
+    while (waiting.length > 0 && inFlight < opts.limit()) {
+      inFlight += 1;
+      waiting.shift()!();
     }
-    inFlight -= 1;
     occupancy();
   }
 

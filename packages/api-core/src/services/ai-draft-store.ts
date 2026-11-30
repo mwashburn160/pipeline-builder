@@ -5,7 +5,7 @@ import crypto from 'crypto';
 
 import { createEnvRedisClient } from './env-redis.js';
 import { serviceIdentity } from './service-keys.js';
-import { AI_DRAFT_ID_PATTERN, AI_DRAFT_ID_TTL_MS, type AiDraftFeature } from '../constants/ai-draft.js';
+import { AI_DRAFT_ID_PATTERN, AI_DRAFT_ID_TTL_MS, type AiDraftFeature } from '../types/ai-catalog.js';
 import { createLogger } from '../utils/logger.js';
 import { errorMessage } from '../utils/response.js';
 

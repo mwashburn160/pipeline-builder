@@ -34,7 +34,7 @@ jest.unstable_mockModule('../src/models/quota-notice.js', () => ({
 const cfg = { quota: { thresholdNoticesEnabled: true } };
 jest.unstable_mockModule('../src/config.js', () => ({ config: cfg }));
 
-const { clearThresholdMemos, crossedThresholds, forgetClaimedNotices, notifyThresholds, thresholdNoticeText, thresholdWebhookPayload } = await import('../src/services/threshold-notifier.js');
+const { clearThresholdMemos, crossedThresholds, forgetClaimedNotices, forgetNoticeSettings, notifyThresholds, thresholdNoticeText, thresholdWebhookPayload } = await import('../src/services/threshold-notifier.js');
 
 const RESET = '2026-11-05T00:00:00.000Z';
 const base = { rootOrgId: 'root', quotaType: 'apiCalls' as const, limit: 100, resetAt: RESET };
@@ -113,6 +113,17 @@ describe('notifyThresholds', () => {
     expect(noticeCreate).not.toHaveBeenCalled();
     expect(sendSystemNotification).not.toHaveBeenCalled();
     expect(emitCounter).toHaveBeenCalledWith('quota_threshold_notices_total', { type: 'apiCalls', threshold: '80', outcome: 'opted_out' });
+  });
+
+  it('a forgotten settings memo is re-read, so a just-saved opt-out applies at once on this pod', async () => {
+    settingsFindOne.mockResolvedValue(null);
+    await notifyThresholds({ ...base, quotaType: 'plugins', used: 80, amount: 1 });
+    settingsFindOne.mockResolvedValue({ orgId: 'root', enabled: false });
+    forgetNoticeSettings('root');
+    noticeCreate.mockClear();
+    await notifyThresholds({ ...base, used: 80, amount: 1 });
+    expect(settingsFindOne).toHaveBeenCalledTimes(2);
+    expect(noticeCreate).not.toHaveBeenCalled();
   });
 
   it('delivers the quota.threshold webhook when the account set one', async () => {

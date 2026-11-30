@@ -20,7 +20,7 @@ import { effectiveEntitlements } from '../config/entitlements.js';
 import { config } from '../config.js';
 import { billingServiceAuth, createBillingEvent, getBundleCatalog } from './billing-helpers.js';
 import { fetchQuotaTypeUsage, fetchSeatUsage, fetchSupportUsage, putContractJson, putJson } from './downstream-client.js';
-import { MANAGEABLE_SUBSCRIPTION_STATUSES, isGraceDowngraded } from './subscription-status.js';
+import { isGraceDowngraded, isManageableStatus } from './subscription-status.js';
 import { Plan } from '../models/plan.js';
 import { Subscription } from '../models/subscription.js';
 import type { SubscriptionDocument } from '../models/subscription.js';
@@ -457,7 +457,7 @@ export function startEntitlementSyncConsumer(bus: DurableEventBus): EventSubscri
 export async function currentSubscriptionEntitlement(
   subscription: Pick<SubscriptionDocument, 'status' | 'planId' | 'addons' | 'metadata'>,
 ): Promise<{ tier: PlanTier; addons: Array<{ bundleId: string; quantity: number }> } | null> {
-  const entitled = (MANAGEABLE_SUBSCRIPTION_STATUSES as readonly string[]).includes(subscription.status)
+  const entitled = isManageableStatus(subscription.status)
     && !isGraceDowngraded(subscription);
   if (!entitled) return { tier: 'developer', addons: [] };
   const plan = await Plan.findById(subscription.planId);

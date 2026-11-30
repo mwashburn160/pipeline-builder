@@ -24,7 +24,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { RetryError } from '@/components/ui/RetryError';
 import { EmptyState } from '@/components/ui/EmptyState';
 import api from '@/lib/api';
-import type { DashboardWithPanels, CatalogEntry, DashboardWrite } from '@/types/observability';
+import { DASHBOARD_VISIBILITIES, PANEL_VIZ_KINDS, pickableDashboardVisibilities, type DashboardWithPanels, type CatalogEntry, type DashboardWrite } from '@/types/observability';
 import type { LayoutPanelInput } from '@/components/observability/DashboardLayoutGrid';
 import { canEditDashboard } from '@/components/observability/dashboard-access';
 import { formatError } from '@/lib/constants';
@@ -63,7 +63,7 @@ export default function DashboardEditPage() {
   // View on `dashboards:read`. Saving follows ops-center's per-dashboard rule
   // (creator, or `dashboards:write` on an org-visible one — see
   // canEditDashboard); the PUT route names no permission of its own.
-  const { accessDenied, isReady, isAuthenticated, user, can, isReadOnly } = useAuthGuard();
+  const { accessDenied, isReady, isAuthenticated, isSuperAdmin, user, can, isReadOnly } = useAuthGuard();
   const router = useRouter();
   const toast = useToast();
   const id = typeof router.query.id === 'string' ? router.query.id: '';
@@ -216,9 +216,9 @@ export default function DashboardEditPage() {
               value={visibility}
               onChange={(e) => setVisibility(e.target.value as typeof visibility)}
             >
-              <option value="private">Private (only me)</option>
-              <option value="org">Org (anyone in my organization)</option>
-              <option value="public">Public (every authenticated user) — sysadmin only</option>
+              {pickableDashboardVisibilities(isSuperAdmin, visibility).map((v) => (
+                <option key={v} value={v}>{DASHBOARD_VISIBILITIES[v].label}</option>
+              ))}
             </Select>
           </div>
         </div>
@@ -319,10 +319,7 @@ export default function DashboardEditPage() {
                         aria-label={`Panel ${i + 1} visualization type`}
                         className="px-2 py-0.5 text-xs border border-default rounded bg-surface"
                       >
-                        <option value="stat">stat</option>
-                        <option value="line">line</option>
-                        <option value="table">table</option>
-                        <option value="stacked-bar">stacked-bar</option>
+                        {PANEL_VIZ_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
                       </Select>
                     </div>
                   );
@@ -369,10 +366,7 @@ export default function DashboardEditPage() {
                     aria-label={`Panel ${i + 1} visualization type`}
                     className="px-2 py-1 text-xs border border-default rounded bg-surface"
                   >
-                    <option value="stat">stat</option>
-                    <option value="line">line</option>
-                    <option value="table">table</option>
-                    <option value="stacked-bar">stacked-bar</option>
+                    {PANEL_VIZ_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
                   </Select>
                   <Select
                     value={p.span}

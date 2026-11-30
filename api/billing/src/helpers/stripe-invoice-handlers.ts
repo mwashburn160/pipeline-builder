@@ -20,7 +20,7 @@ import { findSubscriptionByStripeId, invoiceSubscriptionId, type StripeEventMeta
 import { invoiceCreditPeriodKey, recurringInvoicePeriod } from './stripe-period.js';
 import { acceptStripeEvent, awaitsLocalRow, grantOnBecomingEntitled, settleCanceledDuplicate } from './stripe-subscription-handlers.js';
 import { setMetadataKey } from './subscription-metadata.js';
-import { MANAGEABLE_SUBSCRIPTION_STATUSES } from './subscription-status.js';
+import { isManageableStatus } from './subscription-status.js';
 import { chargeSupportFloorForPeriod } from './support-floor-charge.js';
 import { config } from '../config.js';
 import { Plan, type PlanDocument } from '../models/plan.js';
@@ -292,7 +292,7 @@ export async function handlePaymentFailed(invoice: Stripe.Invoice, event: Stripe
   // to `past_due`: that status is in the manageable/entitled set, so it would
   // revive a dead subscription (visible, manageable, and re-synced to its paid tier
   // by the drift reconciler) and start a grace clock for nothing.
-  if (!(MANAGEABLE_SUBSCRIPTION_STATUSES as readonly string[]).includes(previousStatus)) {
+  if (!isManageableStatus(previousStatus)) {
     logger.info('Ignoring invoice.payment_failed for a non-entitled subscription — status unchanged', {
       orgId: subscription.orgId, stripeSubscriptionId, status: previousStatus, invoiceId: invoice.id,
     });

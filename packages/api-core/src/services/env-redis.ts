@@ -3,6 +3,7 @@
 
 import { createRequire } from 'module';
 
+import { apiCoreConfig } from '../config.js';
 import { createLogger } from '../utils/logger.js';
 import { errorMessage } from '../utils/response.js';
 
@@ -250,7 +251,7 @@ export function whenRedisReady(client: ReadyAwareRedis, timeoutMs = 30_000): Pro
 }
 
 /** Default bound for {@link createRedisReadyGate}: short enough for a request path. */
-export const REQUEST_PATH_REDIS_READY_TIMEOUT_MS = 2_000;
+export const REQUEST_PATH_REDIS_READY_TIMEOUT_MS = apiCoreConfig.redis.requestReadyTimeoutMs;
 
 /**
  * A request-path readiness gate for a lazily built env Redis client.

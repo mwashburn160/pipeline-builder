@@ -15,6 +15,8 @@
 
 import { AI_PROVIDER_ENV_VARS, REDACTED, SENSITIVE_VALUE_PATTERNS, isKeylessProviderId } from '@pipeline-builder/api-core';
 import { z } from 'zod';
+import { cliEnv } from '../config/cli.constants.js';
+import { envAwsRegion } from '../utils/aws-env.js';
 
 export interface AiOptions {
   readonly provider?: string;
@@ -42,7 +44,7 @@ const DEFAULT_MODELS: Record<string, string> = {
 
 /** Resolve the canonical provider id from options/env, defaulting to anthropic. */
 function providerId(opts: AiOptions): string {
-  const raw = opts.provider || process.env.AI_PROVIDER || 'anthropic';
+  const raw = opts.provider || cliEnv('AI_PROVIDER') || 'anthropic';
   return PROVIDER_ALIASES[raw] ?? raw;
 }
 
@@ -57,7 +59,7 @@ function providerId(opts: AiOptions): string {
  * degrades to the deterministic path, so over-reporting here costs nothing.
  */
 function keylessProviderAvailable(): boolean {
-  return !!(process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION);
+  return envAwsRegion() !== undefined;
 }
 
 /**
@@ -90,7 +92,7 @@ async function resolve(opts: AiOptions): Promise<{ ai: NonNullable<Awaited<Retur
   if (!ai) return null;
   try {
     const provider = providerId(opts);
-    const modelId = opts.model || process.env.AI_MODEL || DEFAULT_MODELS[provider] || ai.getProviderModels(provider)[0]?.id;
+    const modelId = opts.model || cliEnv('AI_MODEL') || DEFAULT_MODELS[provider] || ai.getProviderModels(provider)[0]?.id;
     if (!modelId) return null;
     return { ai, model: ai.resolveModel(provider, modelId) };
   } catch {

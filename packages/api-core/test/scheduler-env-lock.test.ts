@@ -49,6 +49,30 @@ describe('createScheduler — shared env lock client', () => {
     expect(envClient!.quit).toHaveBeenCalledTimes(1);
   });
 
+  it('a tick skipped for re-entrancy does not hide the running cycle from stop()', async () => {
+    // A cycle slower than the interval: the next tick is skipped. That skipped
+    // tick used to REPLACE the published in-flight cycle with its own no-op
+    // promise, so stop() saw nothing running and closed the shared client under
+    // the still-running cycle (killing its heartbeat and its lock release).
+    let finish!: () => void;
+    const run = jest.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const s = createScheduler({ name: 'slow', intervalMs: 1000, run, lock: { key: 'slow', ttlMs: 5000 } });
+    s.start();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(run).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(1000); // skipped tick
+    expect(run).toHaveBeenCalledTimes(1);
+
+    s.stop();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(envClient!.quit).not.toHaveBeenCalled();
+
+    finish();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(envClient!.quit).toHaveBeenCalledTimes(1);
+  });
+
   it('runs unlocked on every pod when Redis is not configured', async () => {
     envClient = null;
     const run = jest.fn(async () => {});

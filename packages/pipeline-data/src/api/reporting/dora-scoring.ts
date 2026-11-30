@@ -3,6 +3,7 @@
 
 import { MIN_DORA_SAMPLE } from '@pipeline-builder/api-core';
 import type { DoraLevel } from './types.js';
+import { pipelineDataConfig } from '../../config.js';
 
 export { MIN_DORA_SAMPLE };
 
@@ -23,12 +24,9 @@ export const HEADLINE_ENV = 'production';
  * Incident→deploy correlation window. An incident is attributed to the
  * most recent SUCCESSFUL deploy to its environment whose `completed_at` is within
  * this many hours before the incident's `opened_at`. Default 24h; override via
- * `DORA_INCIDENT_WINDOW_HOURS`. Guarded to a positive finite number.
+ * `DORA_INCIDENT_WINDOW_HOURS` (at least 0.1; anything else refuses the service's boot).
  */
-export const DORA_INCIDENT_WINDOW_HOURS = (() => {
-  const raw = Number(process.env.DORA_INCIDENT_WINDOW_HOURS);
-  return Number.isFinite(raw) && raw > 0 ? raw : 24;
-})();
+export const DORA_INCIDENT_WINDOW_HOURS = pipelineDataConfig.dora.incidentWindowHours;
 
 /**
  * Resolve the effective incident→deploy correlation window. A per-org

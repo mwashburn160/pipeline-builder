@@ -1,6 +1,6 @@
 // GENERATED FROM docs/plugin-publishing.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: be347f0f046c037928472e3611fc2784ba3ee83175189829cc310d30442c043f
+// SOURCE-SHA256: b1da7a312f99c90c902cd080c3b72ce6661873f786d915adf0efd0d464f6817e
 // SPDX-License-Identifier: Apache-2.0
 import { Store } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -672,9 +672,9 @@ export const pluginPublishingTopic: HelpTopic = {
             "Retry (POST /api/plugins/remediations/:id/retry) needs plugins:write and a step-up, like Approve and Reject.",
             "With the operator knob off (PLUGIN_REMEDIATION_ENABLED=false), Approve, Retry and a toolchain fix's Approve / Resume publish answer 503, and no stuck toolchain publish is resumed. A remediation job that was already queued ends failed / cancelled (REMEDIATION_DISABLED) when it runs, so it can be retried later. With your organization's own mode set to off, Approve and Retry answer 409 PLUGIN_REMEDIATION_MODE_OFF; Reject still works.",
             "Stranded remediations. A remediation that sits queued, building, or approved and waiting for its run for more than 3 hours with no job in the queue (a lost enqueue, a crashed worker) is put back on the queue by the nightly pass, up to 3 times (its error reads STRANDED_REQUEUE:<n> meanwhile); after that it ends failed with error STRANDED, and Retry starts it again.",
-            "PLUGIN_REMEDIATION_ENABLED (default true) is the operator's switch. Only the literal false turns it off; then nothing is queued, built, published or rolled out and no remediation notice is sent, and the dashboard says remediation is turned off by the operator. Organization settings stay editable, and kept sources and plugin deletion are unaffected.",
-            "PLUGIN_REMEDIATION_SEVERITIES (default critical) is the comma-separated list of severities targeted. An empty or invalid value falls back to the default with a warning in the log. KEV findings are always targeted.",
-            "PLUGIN_REMEDIATION_TOOLCHAINS (default propose) chooses between a toolchain release candidate and the owner request for a flagged managed toolchain release; off keeps the owner request. There is no apply: an invalid value falls back to propose with a warning."
+            "PLUGIN_REMEDIATION_ENABLED (default true) is the operator's switch, a boolean: false/0/no/off turns it off (an unrecognised value refuses startup); then nothing is queued, built, published or rolled out and no remediation notice is sent, and the dashboard says remediation is turned off by the operator. Organization settings stay editable, and kept sources and plugin deletion are unaffected.",
+            "PLUGIN_REMEDIATION_SEVERITIES (default critical) is the comma-separated list of severities targeted. An invalid value refuses startup. KEV findings are always targeted.",
+            "PLUGIN_REMEDIATION_TOOLCHAINS (default propose) chooses between a toolchain release candidate and the owner request for a flagged managed toolchain release; off keeps the owner request. There is no apply: an invalid value refuses startup."
           ]
         },
         {

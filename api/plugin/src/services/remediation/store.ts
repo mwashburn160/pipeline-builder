@@ -29,6 +29,7 @@ import {
   type PluginRemediationSettingRow,
 } from '@pipeline-builder/pipeline-data';
 import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { DAY_MS } from '../../helpers/time.js';
 
 /**
  * After publish and still live: the pipeline service is (or was) rolling the fix out, so a
@@ -111,7 +112,7 @@ export async function remediationExistsFor(pluginId: string, findingsHash: strin
 
 /** Remediations created for `orgId` in the 24 h before `now` (the daily cap). */
 export async function remediationsCreatedSince(orgId: string, now: Date = new Date()): Promise<number> {
-  const since = new Date(now.getTime() - 24 * 3_600_000);
+  const since = new Date(now.getTime() - DAY_MS);
   const rows = await elevatedTx((tx) => tx.select({ n: sql<number>`count(*)::int` }).from(R())
     .where(and(eq(R().orgId, orgId.toLowerCase()), gt(R().createdAt, since)))) as Array<{ n: number }>;
   return Number(rows[0]?.n ?? 0);
@@ -142,7 +143,7 @@ export async function insertRemediationUnderCap(
   opts: { now?: Date; beforeInsert?: (tx: any) => Promise<void> } = {}, // eslint-disable-line @typescript-eslint/no-explicit-any
 ): Promise<CappedInsert> {
   const org = row.orgId.toLowerCase();
-  const since = new Date((opts.now ?? new Date()).getTime() - 24 * 3_600_000);
+  const since = new Date((opts.now ?? new Date()).getTime() - DAY_MS);
   const rollback = new Error('remediation insert conflicted');
   return elevatedTx<CappedInsert>(async (tx) => {
     if (!await pluginsBelongToRowOrg(tx, row)) {
@@ -259,6 +260,9 @@ export async function listRemediations(q: ListQuery): Promise<{ rows: PluginReme
 
 // -- settings -----------------------------------------------------------------------
 
+/** At most this many plugins carry their own library upgrade level in one org (an unbounded jsonb map otherwise). */
+export const REMEDIATION_LEVEL_MAX_NAMES = 500;
+
 export async function readSettingsRow(orgId: string): Promise<PluginRemediationSettingRow | null> {
   const rows = await elevatedTx((tx) => tx.select().from(S()).where(eq(S().orgId, orgId.toLowerCase())).limit(1)) as PluginRemediationSettingRow[];
   return rows[0] ?? null;
@@ -269,13 +273,29 @@ export async function readSettings(orgId: string, isTeam = false): Promise<Plugi
   return normalizePluginRemediationSettings(await readSettingsRow(orgId), { isTeam });
 }
 
-/** Upsert an org's settings row with `patch` (the caller has validated it). */
-export async function writeSettings(orgId: string, patch: Partial<Omit<PluginRemediationSettingRow, 'orgId' | 'createdAt' | 'updatedAt'>>, by: string): Promise<PluginRemediationSettingRow> {
+type SettingsPatch = Partial<Omit<PluginRemediationSettingRow, 'orgId' | 'createdAt' | 'updatedAt'>>;
+
+/**
+ * Read-modify-write an org's settings row under a row lock: `change` gets the
+ * row as it is NOW (null = no row yet) and the transaction, and returns the
+ * patch. A read, then a whole-row upsert, overwrote whole jsonb maps, so two
+ * concurrent edits of different keys lost one of them.
+ */
+export async function updateSettingsLocked(
+  orgId: string,
+  by: string,
+  change: (current: PluginRemediationSettingRow | null, tx: any) => Promise<SettingsPatch> | SettingsPatch, // eslint-disable-line @typescript-eslint/no-explicit-any
+): Promise<PluginRemediationSettingRow> {
   const org = orgId.toLowerCase();
-  const rows = await elevatedTx((tx) => tx.insert(S()).values({ orgId: org, ...patch, updatedBy: by })
-    .onConflictDoUpdate({ target: S().orgId, set: { ...patch, updatedBy: by, updatedAt: new Date() } })
-    .returning()) as PluginRemediationSettingRow[];
-  return rows[0]!;
+  return elevatedTx(async (tx) => {
+    // A row to lock even on the first write (its column defaults ARE the
+    // effective defaults), so two first writers serialize too.
+    await tx.insert(S()).values({ orgId: org }).onConflictDoNothing({ target: S().orgId });
+    const locked = await tx.select().from(S()).where(eq(S().orgId, org)).for('update') as PluginRemediationSettingRow[];
+    const patch = await change(locked[0] ?? null, tx);
+    const rows = await tx.update(S()).set({ ...patch, updatedBy: by, updatedAt: new Date() }).where(eq(S().orgId, org)).returning() as PluginRemediationSettingRow[];
+    return rows[0]!;
+  });
 }
 
 // -- plugin rows ------------------------------------------------------------------------

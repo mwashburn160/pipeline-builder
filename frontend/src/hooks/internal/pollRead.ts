@@ -20,6 +20,11 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** `baseMs · 2^attempt`, capped at `maxMs`: the retry delay every backoff in the hooks uses. */
+export function cappedBackoffMs(attempt: number, baseMs: number, maxMs: number): number {
+  return Math.min(maxMs, baseMs * 2 ** attempt);
+}
+
 /** Network errors, 429 and 5xx are worth another read; any other refusal is final. */
 export function isTransient(e: unknown): boolean {
   return !(e instanceof ApiError) || e.statusCode === 429 || e.statusCode >= 500 || e.statusCode === 0;

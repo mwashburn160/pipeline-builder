@@ -29,6 +29,7 @@
 import { createLogger, emitCounter, ErrorCode, errorMessage, type QuotaUsageAttribution } from '@pipeline-builder/api-core';
 import type { QuotaService } from './quota-service.js';
 import { aiCallsByPrincipalSince, aiTokensSince } from './usage-ledger.js';
+import { tunables } from '../config/tunables.js';
 import { resolveRootOrgId } from '../helpers/org-hierarchy.js';
 import { periodDaysFor } from '../helpers/quota-helpers.js';
 import { QuotaNoticeSettings } from '../models/quota-notice.js';
@@ -36,9 +37,6 @@ import { QuotaNoticeSettings } from '../models/quota-notice.js';
 const logger = createLogger('ai-controls');
 
 const DAY_MS = 86_400_000;
-
-/** How long one account's controls are reused before re-reading (a settings save invalidates at once on this pod). */
-const CONTROLS_CACHE_TTL_MS = 30_000;
 
 export interface AiControls {
   aiCallsPerMemberPct: number | null;
@@ -50,12 +48,18 @@ const cache = new Map<string, { at: number; controls: AiControls }>();
 /** The account's AI controls (cached briefly; a missing row = both off). */
 async function aiControlsFor(rootOrgId: string): Promise<AiControls> {
   const hit = cache.get(rootOrgId);
-  if (hit && Date.now() - hit.at < CONTROLS_CACHE_TTL_MS) return hit.controls;
+  if (hit && Date.now() - hit.at < tunables.aiControlsCacheTtlMs) return hit.controls;
   const row = await QuotaNoticeSettings.findOne({ orgId: rootOrgId }, { aiCallsPerMemberPct: 1, aiTokenBudget: 1 }).lean();
   const controls: AiControls = {
     aiCallsPerMemberPct: row?.aiCallsPerMemberPct ?? null,
     aiTokenBudget: row?.aiTokenBudget ?? null,
   };
+  // Bounded like every other per-pod memo: one entry per account that ever
+  // reserved an aiCall would otherwise grow without limit on a long-lived pod.
+  if (cache.size >= tunables.cacheMaxEntries) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
   cache.set(rootOrgId, { at: Date.now(), controls });
   return controls;
 }

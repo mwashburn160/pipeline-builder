@@ -4,6 +4,24 @@
 import { createHash } from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
 
+/** An entity tag without its weak marker (`W/"x"` → `"x"`). */
+function opaqueTag(tag: string): string {
+  return tag.trim().replace(/^W\//, '');
+}
+
+/**
+ * Does `If-None-Match` match `etag`? RFC 9110 §13.1.2: the header is `*` or a
+ * comma-separated list of entity tags, compared WEAKLY (the `W/` prefix is
+ * ignored on both sides). An exact-string compare missed a list sent by a cache
+ * holding several variants, and a strong-form echo of our weak tag.
+ */
+function ifNoneMatchHits(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  if (header.trim() === '*') return true;
+  const ours = opaqueTag(etag);
+  return header.split(',').some((tag) => opaqueTag(tag) === ours);
+}
+
 /**
  * Middleware that adds ETag support for conditional GET requests.
  * Generates a weak ETag from the response body hash.
@@ -35,8 +53,7 @@ export function etagMiddleware() {
       res.setHeader('ETag', etag);
 
       // Check If-None-Match header
-      const ifNoneMatch = req.headers['if-none-match'];
-      if (ifNoneMatch && ifNoneMatch === etag) {
+      if (ifNoneMatchHits(req.headers['if-none-match'], etag)) {
         res.status(304).end();
         return res;
       }

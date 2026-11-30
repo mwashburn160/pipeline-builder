@@ -6,7 +6,7 @@ import pico from 'picocolors';
 import { type OutputFormat } from '../config/cli.constants.js';
 import { type Plugin, type PluginYankResponse } from '../types/index.js';
 import {
-  createAuthenticatedClient, printCommandHeader, printExecutionSummary, printSslWarning, validateEntityId, withSslOptions,
+  createAuthenticatedClient, formatOption, printCommandHeader, printExecutionSummary, printSslWarning, validateEntityId, withSslOptions,
 } from '../utils/command-utils.js';
 import { ERROR_CODES, handleError, ValidationError } from '../utils/error-handler.js';
 import { outputData, printInfo, printKeyValue, printSection, printSuccess } from '../utils/output-utils.js';
@@ -70,7 +70,7 @@ export function deprecatePlugin(program: Command): void {
       .requiredOption('-i, --id <id>', 'Plugin ID (one version)')
       .option('-m, --message <text>', `Message shown to users of the version (max ${LIFECYCLE_TEXT_MAX})`)
       .option('--undo', 'Clear the deprecation instead', false)
-      .option('-f, --format <format>', 'Output format (json, yaml, table)', 'json')
+      .addOption(formatOption(['json', 'yaml', 'table'], 'json'))
       .option('-o, --output <file>', 'Save the updated plugin to file'),
   )
     .action(async (options: LifecycleOptions & { message?: string; undo: boolean }) => {
@@ -127,7 +127,7 @@ export function yankPlugin(program: Command): void {
       .description('Yank a plugin version (stops resolving for ranges, latest and the default)')
       .requiredOption('-i, --id <id>', 'Plugin ID (one version)')
       .requiredOption('-r, --reason <text>', `Why it was yanked, shown to exact pins (max ${LIFECYCLE_TEXT_MAX})`)
-      .option('-f, --format <format>', 'Output format (json, yaml, table)', 'json')
+      .addOption(formatOption(['json', 'yaml', 'table'], 'json'))
       .option('-o, --output <file>', 'Save the updated plugin to file'),
   )
     .action(async (options: LifecycleOptions & { reason: string }) => {

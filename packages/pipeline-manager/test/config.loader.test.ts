@@ -254,15 +254,24 @@ describe('config.loader', () => {
       expect(config.api.uploadTimeout).toBe(60000);
     });
 
-    it('should ignore invalid UPLOAD_TIMEOUT_MS', () => {
+    it('leaves uploadTimeout unset when UPLOAD_TIMEOUT_MS is unset', () => {
       process.env.PLATFORM_TOKEN = 'tok';
-      process.env.UPLOAD_TIMEOUT_MS = 'not-a-number';
+      delete process.env.UPLOAD_TIMEOUT_MS;
       mockExistsSync.mockReturnValue(true);
       mockReadFileSync.mockReturnValue('');
       mockYamlParse.mockReturnValue({ api: {} });
 
-      const config = getConfig();
-      expect(config.api.uploadTimeout).toBeUndefined();
+      expect(getConfig().api.uploadTimeout).toBeUndefined();
+    });
+
+    it.each(['not-a-number', '0', '-5', '12abc', '1.5'])('rejects UPLOAD_TIMEOUT_MS=%s instead of silently using the default', (value) => {
+      process.env.PLATFORM_TOKEN = 'tok';
+      process.env.UPLOAD_TIMEOUT_MS = value;
+      mockExistsSync.mockReturnValue(true);
+      mockReadFileSync.mockReturnValue('');
+      mockYamlParse.mockReturnValue({ api: {} });
+
+      expect(() => getConfig()).toThrow(/Invalid environment variable UPLOAD_TIMEOUT_MS=/);
     });
 
     it('should fall back to defaults when config file fails to parse', () => {

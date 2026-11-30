@@ -83,12 +83,7 @@ function withQuery(path: string, query: Record<string, string | undefined>): str
   return qs ? `${path}?${qs}` : path;
 }
 
-export const MESSAGES_HREF = `${INBOX_PATH}?tab=messages`;
-export const ACCESS_REQUESTS_HREF = `${INBOX_PATH}?tab=access-requests`;
-export const TEAMS_HREF = `${MEMBERS_PATH}?tab=teams`;
-export const ROLES_HREF = `${MEMBERS_PATH}?tab=roles`;
 export const INVITATIONS_HREF = `${MEMBERS_PATH}?tab=invitations`;
-export const QUOTAS_HREF = `${USAGE_PATH}?tab=quotas`;
 export const BILLING_HREF = `${USAGE_PATH}?tab=billing`;
 
 /** Billing's own sections, read from `?section=` (the page owns `?tab=`). */
@@ -100,11 +95,6 @@ export const BILLING_SECTION_KEY = 'section';
 /** A link to the billing tab, optionally to one section and/or a highlighted add-on. */
 export function billingHref(opts: { section?: BillingSection; highlight?: string } = {}): string {
   return withQuery(USAGE_PATH, { tab: 'billing', section: opts.section, highlight: opts.highlight });
-}
-
-/** A link to one message thread. */
-export function messageHref(messageId: string): string {
-  return withQuery(INBOX_PATH, { tab: 'messages', message: messageId });
 }
 
 /** The Invitations tab, with the composer prefilled for `email`. */

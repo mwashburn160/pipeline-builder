@@ -44,7 +44,7 @@ export async function* streamAgentDraft(
   kind: AgentDraftKind,
   input: string,
   agentModelId: string,
-  opts: { repoToken?: string } = {},
+  opts: { repoToken?: string; signal?: AbortSignal } = {},
 ): AsyncGenerator<StreamEvent> {
   const { provider, model } = splitAskAgentModel(agentModelId);
   const { expects: expected, query } = AGENT_DRAFT[kind];
@@ -54,6 +54,7 @@ export async function* streamAgentDraft(
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
     ...(opts.repoToken ? { repoToken: opts.repoToken } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
   })) {
     switch (event.type) {
       case 'token':

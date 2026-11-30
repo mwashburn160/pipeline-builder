@@ -105,10 +105,6 @@ export const PIPELINE_UPGRADE_STATE_CATALOG = {
   moved_pending_redeploy: { label: 'Moved, redeploy pending', color: 'yellow', section: 'wave' },
 } as const satisfies Record<PipelineRemediationUpgradeState, { label: string; color: BadgeColor; section: PipelineUpgradeSection }>;
 
-export const PIPELINE_UPGRADE_STATE_LABELS: Record<PipelineRemediationUpgradeState, string> = Object.fromEntries(
-  Object.entries(PIPELINE_UPGRADE_STATE_CATALOG).map(([k, v]) => [k, v.label]),
-) as Record<PipelineRemediationUpgradeState, string>;
-
 /** A state's catalog entry, tolerant of a state the server sends that this build does not know. */
 export function pipelineUpgradeState(state: string): { label: string; color: BadgeColor; section: PipelineUpgradeSection } {
   return (PIPELINE_UPGRADE_STATE_CATALOG as Record<string, { label: string; color: BadgeColor; section: PipelineUpgradeSection }>)[state]

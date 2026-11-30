@@ -275,6 +275,18 @@ export type ReviewHoldReason = (typeof REVIEW_HOLD_REASONS)[number];
 export const REVIEW_REPORT_CATEGORIES = ['spam', 'abuse', 'off_topic', 'security'] as const;
 export type ReviewReportCategory = (typeof REVIEW_REPORT_CATEGORIES)[number];
 
+/**
+ * The public plugin directory's search sorts, in picker order. The directory
+ * read (pipeline-data) keys its ORDER BY by these; the public search route
+ * validates against them; the directory page offers them.
+ */
+export const DIRECTORY_SORTS = ['relevance', 'rating', 'installs', 'health', 'updated', 'name'] as const;
+export type DirectorySort = (typeof DIRECTORY_SORTS)[number];
+
+/** The public review sorts, in picker order; the first is the default. */
+export const REVIEW_SORTS = ['helpful', 'recent', 'highest', 'lowest'] as const;
+export type ReviewSort = (typeof REVIEW_SORTS)[number];
+
 export const ADVISORY_SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 export type AdvisorySeverity = (typeof ADVISORY_SEVERITIES)[number];
 

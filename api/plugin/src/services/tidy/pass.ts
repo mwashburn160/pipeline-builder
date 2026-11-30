@@ -41,13 +41,14 @@ import { incCounter } from '@pipeline-builder/api-server';
 import { executeRows, runWithTenantContext, schema, type Plugin } from '@pipeline-builder/pipeline-data';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { DAY_MS, TIDY_DIGEST_INTERVAL_DAYS, tidyOperatorEnabled } from './config.js';
+import { TIDY_DIGEST_INTERVAL_DAYS, tidyOperatorEnabled } from './config.js';
 import { decideTidy, type TidyDecision, type TidySkipReason, type TidyState } from './decide.js';
 import { orgVersionFacts, type TidyVersionFacts } from './facts.js';
 import { readTidySettings, writeTidySettings, type AutoTidyMode, type TidySettings } from './settings.js';
 import { clockRestartSet } from './usage.js';
 import { autoRemovalProtection } from '../../helpers/auto-removal.js';
 import { refundPluginSlot } from '../../helpers/quota-refund.js';
+import { DAY_MS } from '../../helpers/time.js';
 import { elevated } from '../ecosystem/store.js';
 import { frontendBaseUrl } from '../ecosystem/submission-config.js';
 import { enqueueEcosystemNotification } from '../ecosystem-notifications.js';
@@ -316,13 +317,26 @@ async function actOnOrg(orgId: string, settings: TidySettings, now: Date, planne
       for (const p of warn) set(p, 'failed', 'digest not sent');
     }
     if (notified) {
-      await writeTidySettings(orgId, { lastDigestAt: now }, SYSTEM_ACTOR_ID);
+      // The digest is out: a failed stamp only lets the next pass send the
+      // weekly digest early — never a reason to skip marking the versions.
+      try {
+        await writeTidySettings(orgId, { lastDigestAt: now }, SYSTEM_ACTOR_ID);
+      } catch (err) {
+        incCounter(TIDY_FAILED_COUNTER, { stage: 'notify' });
+        logger.warn('Tidy digest sent but its time not recorded', { orgId, error: errorMessage(err) });
+      }
       for (const p of warn) {
-        await elevated((tx) => tx.update(P).set({ tidyWarnedAt: now, tidyDeactivateAfter: p.decision.deactivateAt ?? now }).where(eq(P.id, p.facts.row.id)));
-        p.entry.warnedAt = now.toISOString();
-        incCounter(TIDY_VERSIONS_COUNTER, { outcome: 'warned' });
-        audit('plugin.tidy.warned', orgId, p.facts.row, { mode: settings.autoTidy, staleAt: p.entry.staleAt, deactivateAt: p.entry.deactivateAt });
-        set(p, 'warned');
+        try {
+          await elevated((tx) => tx.update(P).set({ tidyWarnedAt: now, tidyDeactivateAfter: p.decision.deactivateAt ?? now }).where(eq(P.id, p.facts.row.id)));
+          p.entry.warnedAt = now.toISOString();
+          incCounter(TIDY_VERSIONS_COUNTER, { outcome: 'warned' });
+          audit('plugin.tidy.warned', orgId, p.facts.row, { mode: settings.autoTidy, staleAt: p.entry.staleAt, deactivateAt: p.entry.deactivateAt });
+          set(p, 'warned');
+        } catch (err) {
+          // Unmarked, so the next pass warns it again (a repeat line beats a deactivation with no warning).
+          incCounter(TIDY_FAILED_COUNTER, { stage: 'warn' });
+          set(p, 'failed', errorMessage(err));
+        }
       }
     }
   }
@@ -351,15 +365,15 @@ async function actOnOrg(orgId: string, settings: TidySettings, now: Date, planne
   const batchId = randomUUID();
   let retired = 0;
   for (const p of retire) {
-    // Re-read: a use (or a Keep) since the plan reactivated it — never retire
-    // a version on what it was when the pass started.
-    const [row] = await elevated((tx) => tx.select().from(P).where(and(eq(P.id, p.facts.row.id), isNull(P.deletedAt)))) as Plugin[];
-    if (!row || row.isActive || !row.tidyDeactivatedAt) { set(p, 'refused', 'changed since it was read'); continue; }
-    const others = await elevated((tx) => executeRows<{ n: number | string }>(tx, sql`
-      SELECT count(*)::int AS n FROM plugins WHERE org_id = ${row.orgId} AND name = ${row.name} AND id <> ${row.id}::uuid AND deleted_at IS NULL`));
-    const protection = autoRemovalProtection({ isActive: row.isActive, deletedAt: row.deletedAt, otherLiveVersions: Number(others[0]?.n ?? 0) });
-    if (protection) { set(p, 'refused', protection); continue; }
     try {
+      // Re-read: a use (or a Keep) since the plan reactivated it — never retire
+      // a version on what it was when the pass started.
+      const [row] = await elevated((tx) => tx.select().from(P).where(and(eq(P.id, p.facts.row.id), isNull(P.deletedAt)))) as Plugin[];
+      if (!row || row.isActive || !row.tidyDeactivatedAt) { set(p, 'refused', 'changed since it was read'); continue; }
+      const others = await elevated((tx) => executeRows<{ n: number | string }>(tx, sql`
+        SELECT count(*)::int AS n FROM plugins WHERE org_id = ${row.orgId} AND name = ${row.name} AND id <> ${row.id}::uuid AND deleted_at IS NULL`));
+      const protection = autoRemovalProtection({ isActive: row.isActive, deletedAt: row.deletedAt, otherLiveVersions: Number(others[0]?.n ?? 0) });
+      if (protection) { set(p, 'refused', protection); continue; }
       const { deleted } = await pluginService.deleteVersion(row, orgId, SYSTEM_ACTOR_ID, { force: p.facts.listed });
       if (!deleted) { set(p, 'refused', 'not found'); continue; }
       await elevated((tx) => tx.update(P).set({ deleteBatchId: batchId }).where(eq(P.id, row.id)));
@@ -434,7 +448,7 @@ export async function runTidyPass(opts: { dryRun: boolean; now?: Date; orgIds?: 
 export function createTidyScheduler(redis: () => LockRedis, quotaService?: QuotaService): Scheduler {
   return createScheduler({
     name: 'plugin-auto-tidy',
-    intervalMs: 24 * 60 * 60_000,
+    intervalMs: DAY_MS,
     startupDelayMs: 7 * 60_000,
     lock: { redis, key: leaderLockKey('plugin', 'auto-tidy'), ttlMs: DEFAULT_LEADER_LOCK_TTL_MS },
     run: async (lease?: { signal?: AbortSignal }) => {

@@ -245,6 +245,12 @@ describe('token-renew-handler (key rotator)', () => {
     expect(rotate![1].expiresIn).toBe(90 * 24 * 60 * 60);
   });
 
+  it.each(['7.5', 'abc', '0x1e', '0'])('rejects a non-whole-number KEY_TTL_DAYS=%j before any platform call', async (value) => {
+    process.env.KEY_TTL_DAYS = value;
+    await expect(handler()).rejects.toThrow(/Invalid environment variable KEY_TTL_DAYS=.*(is not an integer|outside the allowed range 1\.\.365)/);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('rejects an out-of-range KEY_TTL_DAYS instead of asking for a key that cannot be issued', async () => {
     process.env.KEY_TTL_DAYS = '400';
     await expect(handler()).rejects.toThrow(/KEY_TTL_DAYS/);

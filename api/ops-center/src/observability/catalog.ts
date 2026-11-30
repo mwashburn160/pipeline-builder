@@ -16,11 +16,13 @@
  * filters (`allowedVars`) as Mongo equality values, never as query text.
  */
 
-/** Canonical range keys understood by the observability controller (= api-core `AUDIT_ACTIVITY_RANGES`). */
-export type RangeKey = '1h' | '6h' | '24h';
+import type { AuditActivityQuery, AuditActivityRange } from '@pipeline-builder/api-core';
 
-/** Named aggregations over platform's audit trail (= api-core `AUDIT_ACTIVITY_QUERIES`, `PLATFORM_INTERNAL.auditActivity`). */
-export type AuditStoreQuery = 'events_by_action' | 'top_actors_24h' | 'recent_events';
+/** Canonical range keys understood by the observability controller: api-core's `AUDIT_ACTIVITY_RANGES`. */
+export type RangeKey = AuditActivityRange;
+
+/** Named aggregations over platform's audit trail: api-core's `AUDIT_ACTIVITY_QUERIES` (`PLATFORM_INTERNAL.auditActivity`). */
+export type AuditStoreQuery = AuditActivityQuery;
 
 interface QueryEntryBase {
   /**
@@ -293,11 +295,24 @@ export function substituteOrg(query: string, vars: { org?: string; isSuperAdmin?
  * land near ~240–360 points (1h@15s, 6h@1m, 24h@5m) — comfortable for line
  * rendering without overwhelming the response payload.
  */
-const RANGES: Record<RangeKey, { seconds: number; step: string }> = {
+const RANGES = {
   '1h': { seconds: 3600, step: '15s' },
   '6h': { seconds: 21_600, step: '60s' },
   '24h': { seconds: 86_400, step: '300s' },
-};
+} as const satisfies Record<RangeKey, { seconds: number; step: string }>;
+
+/** The supported range keys, in display order (derived from {@link RANGES}). */
+export const RANGE_KEYS = Object.keys(RANGES) as RangeKey[];
+
+/**
+ * Parse a `range` value: missing → `'1h'` (a dashboard load's default); a
+ * known key → itself; anything else → null, so the caller answers 400 rather
+ * than silently defaulting and masking a client bug.
+ */
+export function parseRangeKey(raw: unknown): RangeKey | null {
+  if (raw === undefined) return '1h';
+  return typeof raw === 'string' && Object.hasOwn(RANGES, raw) ? raw as RangeKey : null;
+}
 
 /**
  * Fallback step used for any range value not in `RANGES`. Deliberately
@@ -305,7 +320,7 @@ const RANGES: Record<RangeKey, { seconds: number; step: string }> = {
  * generate a huge response from Prometheus — '60s' matches the 6h
  * preset's step, which is the historical default.
  *
- * `parseRange()` in the controller now rejects unknown ranges with HTTP
+ * `parseRangeKey()` rejects unknown ranges with HTTP
  * 400, so this fallback is reachable only by callers that bypass the
  * controller (tests, scripts) — but the contract is preserved.
  */

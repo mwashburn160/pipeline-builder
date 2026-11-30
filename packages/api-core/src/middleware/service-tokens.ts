@@ -11,6 +11,7 @@ import { hasValidIdentityClaims, issuerAudienceOptions } from './jwt-verify.js';
 import { SERVICE_SUBJECT_PREFIX, isServiceKid, signServiceJwt, verifyServiceJwt } from '../services/service-keys.js';
 import { type JwtPayload } from '../types/common.js';
 import { type Permission } from '../types/permissions.js';
+import { envList } from '../utils/env.js';
 import { decodeJwtHeader } from '../utils/jwk.js';
 // ---------------------------------------------------------------------------
 // Service-to-service tokens
@@ -47,12 +48,7 @@ const DEFAULT_SERVICE_TOKEN_TTL_SECONDS = 300;
  * compromised service WITHOUT rotating any key, and without invalidating every
  * other service's tokens as collateral.
  */
-const serviceTokenDenylist = new Set(
-  (process.env.SERVICE_TOKEN_DENYLIST || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean),
-);
+const serviceTokenDenylist = new Set(envList('SERVICE_TOKEN_DENYLIST'));
 
 /**
  * The calling service's name for a SERVICE principal (`principalType: 'service'`),

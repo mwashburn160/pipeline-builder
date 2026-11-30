@@ -22,7 +22,7 @@
 
 import api from './api';
 import { listAllOrgMembers, listAllPlugins } from './list-all';
-import { CACHE_TTL_MS } from './constants';
+import { config } from './config';
 import { invalidateQueries, type Query } from './query-cache';
 import type { SessionMeta } from './api/domains/auth';
 import type { OrganizationMember, Pipeline, Plugin, TotpStatus } from '@/types';
@@ -129,7 +129,7 @@ export const queries = {
   plans: (): Query<Awaited<ReturnType<typeof api.getPlans>>> => ({
     key: PREFIX.plans,
     run: (signal) => api.getPlans({ signal }),
-    staleMs: CACHE_TTL_MS,
+    staleMs: config.queryCacheLongStaleMs,
   }),
 
   subscription: (): Query<Awaited<ReturnType<typeof api.getSubscription>>> => ({
@@ -164,7 +164,7 @@ export const queries = {
       if (!res.success || !res.data?.organization) throw new Error('Failed to load the organization pipelines are named after');
       return res.data.organization;
     },
-    staleMs: CACHE_TTL_MS,
+    staleMs: config.queryCacheLongStaleMs,
   }),
 
   /** The org's active plugins (the pipeline editor's picker). Rarely changes
@@ -173,7 +173,7 @@ export const queries = {
     key: `${PREFIX.plugins}active`,
     // Drained: the picker must offer every active plugin, not the first page.
     run: (signal) => listAllPlugins({ isActive: 'true' }, signal),
-    staleMs: CACHE_TTL_MS,
+    staleMs: config.queryCacheLongStaleMs,
   }),
 
   /**
@@ -192,7 +192,7 @@ export const queries = {
       ]);
       return { entries, shadowing };
     },
-    staleMs: CACHE_TTL_MS,
+    staleMs: config.queryCacheLongStaleMs,
   }),
 
   /**

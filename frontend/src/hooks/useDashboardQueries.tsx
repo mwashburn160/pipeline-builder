@@ -1,19 +1,12 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { config } from '@/lib/config';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import api from '@/lib/api';
 import type { ObservabilityBatchQuery, ObservabilityBatchSlot, RangeKey } from '@/types/observability';
 import { useReportPanelHealth } from './useObservabilityHealth';
 import { usePolling } from './usePolling';
-
-/**
- * Dashboard refresh cadence. Every request spends one `apiCalls`, so the
- * dashboard refreshes as ONE batched request per tick (not one per panel), and
- * no faster than once a minute — Prometheus scrapes every 15-30s, so a tighter
- * tick mostly re-reads identical samples while still billing the org.
- */
-export const DASHBOARD_REFRESH_MS = 60_000;
 
 /** What a panel asks for — a batch query minus its id (the id is derived from it). */
 export type PanelQuerySpec = Omit<ObservabilityBatchQuery, 'id'>;
@@ -43,7 +36,9 @@ interface Registration { spec: PanelQuerySpec; refs: number }
  */
 export function DashboardQueryProvider({
   range,
-  intervalMs = DASHBOARD_REFRESH_MS,
+  // Every request spends one `apiCalls`, so the dashboard refreshes as ONE
+  // batched request per tick (not one per panel), at `config.dashboardRefreshMs`.
+  intervalMs = config.dashboardRefreshMs,
   children,
 }: { range: RangeKey; intervalMs?: number; children: ReactNode }) {
   const registry = useRef<Map<string, Registration>>(new Map());

@@ -44,6 +44,8 @@ interface FromUrlStreamOptions {
   runOnPush?: boolean;
   /** A CodeConnections connection ARN already chosen. */
   connectionArn?: string;
+  /** Aborts the stream (see `streamRequest`). */
+  signal?: AbortSignal;
 }
 
 /** A single pipeline spec accepted by the bulk-create endpoint. Mirrors the
@@ -331,22 +333,19 @@ export function pipelinesApi(core: ApiCore) {
     },
 
     /**
-     * Create a pipeline. A taken (project, organization) slot is a 409 whose
-     * `details` carry `pipelineId` and the `normalized` pair that collided —
-     * `opts.upsert` re-sends it as an explicit overwrite, which is how the UI
-     * confirms before replacing a live pipeline's props. Responds 200 with
-     * `inserted: false` when it overwrote, 201 when it created. `pipeline` is the
-     * saved row's identity, not the full record; `warnings` are why the DORA
-     * deploy attribution this config produces may be wrong.
+     * Create a pipeline. A taken (project, organization) slot is a 409
+     * PIPELINE_ALREADY_EXISTS whose `details` carry the existing `pipelineId`;
+     * the UI never overwrites (it offers to open that pipeline instead).
+     * `pipeline` is the saved row's identity, not the full record; `warnings`
+     * are why the DORA deploy attribution this config produces may be wrong.
      */
-    createPipeline: async (data: CreatePipelineData, opts?: ProposedByOptions & { upsert?: boolean }) => {
+    createPipeline: async (data: CreatePipelineData, opts?: ProposedByOptions) => {
       return core.request<ApiResponse<{
         pipeline: Pick<Pipeline, 'id' | 'project' | 'organization' | 'pipelineName' | 'visibility' | 'isDefault' | 'isActive' | 'createdAt' | 'createdBy'>;
-        inserted?: boolean;
         warnings?: string[];
         pluginWarnings?: PipelinePluginWarning[];
       }>>(
-        opts?.upsert ? '/api/pipelines?upsert=true' : '/api/pipelines', {
+        '/api/pipelines', {
           method: 'POST',
           body: JSON.stringify(data),
           headers: core.proposedByHeader(opts),
@@ -827,7 +826,7 @@ export function pipelinesApi(core: ApiCore) {
      * lacks, PROPOSED — the stream creates nothing; see {@link createMissingPlugins}.
      */
     streamPipelineFromUrl: async function*(gitUrl: string, provider: string, model: string, opts: FromUrlStreamOptions = {}) {
-      const { apiKey, repoToken, branch, subdirectory, runOnPush, connectionArn } = opts;
+      const { apiKey, repoToken, branch, subdirectory, runOnPush, connectionArn, signal } = opts;
       yield* core.streamRequest('/api/pipelines/generate/from-url/stream', {
         gitUrl, provider, model,
         ...(apiKey ? { apiKey } : {}),
@@ -837,7 +836,7 @@ export function pipelinesApi(core: ApiCore) {
         ...(subdirectory !== undefined ? { subdirectory } : {}),
         ...(runOnPush !== undefined ? { runOnPush } : {}),
         ...(connectionArn ? { connectionArn } : {}),
-      });
+      }, { signal });
     },
 
     /**
@@ -859,13 +858,13 @@ export function pipelinesApi(core: ApiCore) {
      * Yields partial → done events (no repo-analysis / auto-plugin phases —
      * those are exclusive to the from-URL flow).
      */
-    streamPipelineFromPrompt: async function*(prompt: string, provider: string, model: string, opts: { apiKey?: string; previousConfig?: BuilderProps } = {}) {
+    streamPipelineFromPrompt: async function*(prompt: string, provider: string, model: string, opts: { apiKey?: string; previousConfig?: BuilderProps; signal?: AbortSignal } = {}) {
       yield* core.streamRequest('/api/pipelines/generate/stream', {
         prompt, provider, model,
         ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
         // A refinement: the model modifies this config rather than starting over.
         ...(opts.previousConfig ? { previousConfig: opts.previousConfig } : {}),
-      });
+      }, { signal: opts.signal });
     },
 
     /**

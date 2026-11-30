@@ -12,8 +12,8 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { AnyFn } from '@pipeline-builder/api-core/testing';
 import { PIPELINE_REGISTRATION_CAPABILITY, PIPELINE_REGISTRATION_SECRET_ENV, PIPELINE_REGISTRATION_SECRET_LEAF } from '@pipeline-builder/pipeline-core';
 
-const getSecretValue = jest.fn<AnyFn>();
-jest.unstable_mockModule('../src/utils/aws-secrets.js', () => ({ getSecretValue }));
+const getSecretJson = jest.fn<AnyFn>();
+jest.unstable_mockModule('../src/utils/aws-secrets.js', () => ({ getSecretJson }));
 
 const { resolveRegistrationClient, REGISTRATION_KEY_COMMAND } = await import('../src/utils/registration-client.js');
 const { scopeSecretLeaf, secretNameForOrg } = await import('../src/utils/platform-secret.js');
@@ -37,16 +37,16 @@ const warned = () => [...warn.mock.calls.flat()].map(String).join(' ');
 describe('resolveRegistrationClient', () => {
   it('uses the caller’s own client for a person’s credential (no --store-tokens)', async () => {
     await expect(resolveRegistrationClient({ client: platformClient, orgId: 'acme' })).resolves.toBe(platformClient);
-    expect(getSecretValue).not.toHaveBeenCalled();
+    expect(getSecretJson).not.toHaveBeenCalled();
   });
 
   it('switches to the pipeline-register key under --store-tokens, from the injected secret name', async () => {
     process.env[PIPELINE_REGISTRATION_SECRET_ENV] = 'pipeline-builder/acme/pipeline-registry-write';
-    getSecretValue.mockResolvedValue(JSON.stringify({ password: 'pb_sa_registerkey' }));
+    getSecretJson.mockResolvedValue({ password: 'pb_sa_registerkey' });
 
     const client = await resolveRegistrationClient({ client: platformClient, storeTokens: true, orgId: 'acme' });
 
-    expect(getSecretValue).toHaveBeenCalledWith('pipeline-builder/acme/pipeline-registry-write', expect.anything());
+    expect(getSecretJson).toHaveBeenCalledWith('pipeline-builder/acme/pipeline-registry-write', expect.anything());
     expect(client).toBeInstanceOf(ApiClient);
     expect(client).not.toBe(platformClient);
     expect(client!.getConfig().auth.token).toBe('pb_sa_registerkey');
@@ -55,13 +55,13 @@ describe('resolveRegistrationClient', () => {
   });
 
   it('derives the secret from the org when the variable is absent (pipeline deploy --store-tokens)', async () => {
-    getSecretValue.mockResolvedValue(JSON.stringify({ password: 'pb_sa_registerkey' }));
+    getSecretJson.mockResolvedValue({ password: 'pb_sa_registerkey' });
     await resolveRegistrationClient({ client: platformClient, storeTokens: true, orgId: 'acme' });
-    expect(getSecretValue).toHaveBeenCalledWith(secretNameForOrg('acme', PIPELINE_REGISTRATION_SECRET_LEAF), expect.anything());
+    expect(getSecretJson).toHaveBeenCalledWith(secretNameForOrg('acme', PIPELINE_REGISTRATION_SECRET_LEAF), expect.anything());
   });
 
   it('SKIPS with a warning naming the store-token command when the key is missing — no fallback', async () => {
-    getSecretValue.mockRejectedValue(new Error('ResourceNotFoundException: Secrets Manager can’t find the specified secret.'));
+    getSecretJson.mockRejectedValue(new Error('ResourceNotFoundException: Secrets Manager can’t find the specified secret.'));
 
     await expect(resolveRegistrationClient({ client: platformClient, storeTokens: true, orgId: 'acme' })).resolves.toBeUndefined();
     expect(warned()).toContain('SKIPPING pipeline registration');
@@ -70,7 +70,7 @@ describe('resolveRegistrationClient', () => {
   });
 
   it('skips when the secret holds no key', async () => {
-    getSecretValue.mockResolvedValue(JSON.stringify({ username: 'acme' }));
+    getSecretJson.mockResolvedValue({ username: 'acme' });
     await expect(resolveRegistrationClient({ client: platformClient, storeTokens: true, orgId: 'acme' })).resolves.toBeUndefined();
     expect(warned()).toContain(REGISTRATION_KEY_COMMAND);
   });

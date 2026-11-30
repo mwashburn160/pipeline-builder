@@ -3,6 +3,7 @@
 
 import { randomUUID } from 'crypto';
 import { createEnvRedisClient, whenRedisReady, type ReadyAwareRedis } from './env-redis.js';
+import { apiCoreConfig } from '../config.js';
 import { createLogger } from '../utils/logger.js';
 import { emitCounter } from '../utils/metric-emitter.js';
 import { errorMessage } from '../utils/response.js';
@@ -52,7 +53,7 @@ const EXTEND_IF_OWNER =
   'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end';
 
 /** Longest a run waits for a not-yet-connected client before skipping the window. */
-const LOCK_READY_TIMEOUT_MS = 10_000;
+const LOCK_READY_TIMEOUT_MS = apiCoreConfig.leaderLock.readyTimeoutMs;
 
 /**
  * Default lock lifetime — a CRASH-RECOVERY window, not a run-duration cover.
@@ -68,7 +69,7 @@ const LOCK_READY_TIMEOUT_MS = 10_000;
  * brief Redis blip does not hand the lock to a second pod mid-run, while recovery
  * after a real crash is bounded at two minutes.
  */
-export const DEFAULT_LEADER_LOCK_TTL_MS = 120_000;
+export const DEFAULT_LEADER_LOCK_TTL_MS = apiCoreConfig.leaderLock.defaultTtlMs;
 
 /**
  * The one way to build a leader-lock key: `<service>:<job>:leader`.

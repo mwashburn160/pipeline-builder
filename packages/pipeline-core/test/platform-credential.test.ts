@@ -1,8 +1,8 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { AnyFn } from '@pipeline-builder/api-core/testing';
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import type { AnyFn } from '@pipeline-builder/api-core/testing';
 
 const mockSend = jest.fn<AnyFn>();
 jest.unstable_mockModule('@aws-sdk/client-secrets-manager', () => ({
@@ -58,5 +58,14 @@ describe('platform credential', () => {
     await expect(cred.getKey()).rejects.toThrow(/missing password/);
     expect(() => assertAccessKey('opaque', 'x')).toThrow(/expected a "pb_sa_…" value\)\.$/);
     expect(isCredentialRefusal(401) && isCredentialRefusal(403) && !isCredentialRefusal(500)).toBe(true);
+  });
+
+  it('refuses a non-JSON or non-object secret without echoing its value', async () => {
+    const cred = createPlatformCredential({ secretName: 's' });
+    for (const raw of [KEY, '[1]', '"x"', 'null']) {
+      mockSend.mockResolvedValueOnce({ SecretString: raw });
+      const err = await cred.getKey().then(() => undefined, (e: unknown) => e as Error);
+      expect(err?.message).toBe('Secret "s" is not a JSON object — re-run "pipeline-manager infra store-token" to provision a service-account key');
+    }
   });
 });

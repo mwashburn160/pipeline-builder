@@ -5,7 +5,7 @@ import { execSync } from 'child_process';
 import { errorMessage } from '@pipeline-builder/api-core';
 import { Command } from 'commander';
 import pico from 'picocolors';
-import { APP_NAME, APP_VERSION, generateExecutionId } from '../config/cli.constants.js';
+import { APP_NAME, APP_VERSION, cliEnv, generateExecutionId } from '../config/cli.constants.js';
 import { getCdkInfo } from '../utils/cdk-utils.js';
 import { inheritedFlag } from '../utils/command-utils.js';
 import { getConfig } from '../utils/config-loader.js';
@@ -82,9 +82,9 @@ function getEnvironmentStatus(): {
   configPath: boolean;
 } {
   return {
-    token: !!process.env.PLATFORM_TOKEN,
-    url: !!process.env.PLATFORM_BASE_URL,
-    configPath: !!process.env.CLI_CONFIG_PATH,
+    token: cliEnv('PLATFORM_TOKEN') !== undefined,
+    url: cliEnv('PLATFORM_BASE_URL') !== undefined,
+    configPath: cliEnv('CLI_CONFIG_PATH') !== undefined,
   };
 }
 

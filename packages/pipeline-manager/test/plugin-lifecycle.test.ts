@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { Option } from 'commander';
 
 const mockCreateAuthenticatedClient = jest.fn();
 const mockOutputData = jest.fn();
@@ -37,6 +38,7 @@ jest.unstable_mockModule('../src/utils/command-utils.js', () => ({
     return id.trim();
   },
   withSslOptions: (cmd: unknown) => cmd,
+  formatOption: (formats: string[], d: string) => new Option('-f, --format <format>').choices(formats).default(d),
 }));
 
 const { Command } = await import('commander');

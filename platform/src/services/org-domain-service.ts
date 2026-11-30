@@ -8,6 +8,7 @@ import { ADMIN_ORG_ROLES } from '@pipeline-builder/api-core/wire-vocabulary';
 import { Types, isValidObjectId, type ClientSession, type QueryFilter } from 'mongoose';
 import { DOMAIN_TAKEN, DOMAIN_NOT_FOUND, DOMAIN_NOT_VERIFIED, DOMAIN_VERIFY_FAILED, DOMAIN_NOT_ENTITLED, DOMAIN_LIMIT, DOMAIN_PUBLIC, DOMAIN_SHARE_NOT_ROOT, DOMAIN_SHARE_UNVERIFIED, JOIN_NOT_ELIGIBLE, JOIN_SEAT_LIMIT, JOIN_REQUEST_NOT_FOUND, JOIN_REQUESTER_GONE, JOIN_ALREADY_DECIDED } from './org-domain-errors.js';
 import { ensureBaselineRole } from './roles-service.js';
+import { envLite } from '../config/env-lite.js';
 import type { DomainJoinMode } from '../constants/vocabulary.js';
 import { resolveOrgLineage } from '../helpers/org-hierarchy.js';
 import { toOrgId } from '../helpers/org-id.js';
@@ -23,13 +24,8 @@ const logger = createLogger('org-domain-service');
  *  caller downgrades to a request). Never mapped to an HTTP status. */
 const JOIN_MEMBERSHIP_REVOKED = 'JOIN_MEMBERSHIP_REVOKED';
 
-/** Max domains an org may register (abuse / squatting bound). */
-const MAX_DOMAINS_PER_ORG = 20;
-
 /** A pending join request nobody acts on for this long is removed (the person may ask again). */
 export const JOIN_REQUEST_PENDING_TTL_MS = 30 * 86_400_000;
-/** Bound on the ownership DNS lookup so a slow/hostile resolver can't hang the request. */
-const DNS_TIMEOUT_MS = 4000;
 /** Well-known consumer/freemail domains that must never be usable for domain-join
  *  (a shared mailbox provider isn't an "org"). Defense-in-depth beyond DNS proof. */
 const FREEMAIL_DOMAINS = new Set([
@@ -113,7 +109,7 @@ class OrgDomainService {
     if (verifiedElsewhere) throw new Error(DOMAIN_TAKEN);
 
     const count = await OrgDomain.countDocuments({ organizationId: orgId });
-    if (count >= MAX_DOMAINS_PER_ORG) throw new Error(DOMAIN_LIMIT);
+    if (count >= envLite.orgMaxDomains) throw new Error(DOMAIN_LIMIT);
 
     const verificationToken = crypto.randomBytes(16).toString('hex');
     try {
@@ -145,7 +141,7 @@ class OrgDomainService {
     try {
       const records = await Promise.race([
         dns.resolveTxt(VERIFY_RECORD_HOST(domain)),
-        new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('DNS_TIMEOUT')), DNS_TIMEOUT_MS); }),
+        new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('DNS_TIMEOUT')), envLite.domainDnsTimeoutMs); }),
       ]);
       const want = VERIFY_RECORD_VALUE(token);
       return records.some((chunks) => chunks.join('').trim() === want);

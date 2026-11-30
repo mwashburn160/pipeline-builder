@@ -65,6 +65,7 @@ const GEN = { generation: true };
 // The SHARED allowlist — the same module the browser's confirm handler reads.
 // Imported here (not re-listed) so a test cannot assert against a second copy.
 const { ORG_SETTING_PROPOSAL_KEYS } = await import('@pipeline-builder/api-core');
+const { INSTALL_VERSION_POLICIES } = await import('@pipeline-builder/api-core/wire-vocabulary');
 
 const search = jest.fn((..._args: unknown[]) => [
   { doc: { id: 'deployment.md#x', title: 'Deploy', url: 'docs/deployment', text: 'Deploy steps here.' }, score: 1 },
@@ -1167,6 +1168,14 @@ describe('remediation — propose_install_change', () => {
 
     plugin.get.mockResolvedValue({ data: { installs: [] } });
     expect(await call('propose_install_change', { installId: 'i1', version: '2.0.0' })).toMatchObject({ error: expect.stringContaining('No install') });
+  });
+
+  it('offers exactly the install version policies the plugin service accepts (pinned, not exact)', () => {
+    const schema = makeTools().propose_install_change.inputSchema;
+    for (const policy of INSTALL_VERSION_POLICIES) {
+      expect(schema.safeParse({ installId: 'i1', versionPolicy: policy }).success).toBe(true);
+    }
+    expect(schema.safeParse({ installId: 'i1', versionPolicy: 'exact' }).success).toBe(false);
   });
 
   it('declines when nothing would change', async () => {

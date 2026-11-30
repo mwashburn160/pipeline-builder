@@ -1,12 +1,11 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it } from '@jest/globals';
 import { PLUGIN_REMEDIATION_ENV } from '../src/types/plugin-remediation.js';
 import { REMOTE_AUDIT_ACTIONS } from '../src/types/remote-audit-actions.js';
 import {
   DEFAULT_REMEDIATION_TOOLCHAINS,
-  parseRemediationToolchains,
   TOOLCHAIN_IMAGE_LABELS,
   toolchainFromImageLabels,
   toolchainVersionChanges,
@@ -16,31 +15,6 @@ describe('PLUGIN_REMEDIATION_TOOLCHAINS', () => {
   it('is documented beside the other remediation knobs, default propose', () => {
     expect(PLUGIN_REMEDIATION_ENV.toolchains).toEqual({ name: 'PLUGIN_REMEDIATION_TOOLCHAINS', default: 'propose' });
     expect(DEFAULT_REMEDIATION_TOOLCHAINS).toBe('propose');
-  });
-
-  it('unset or blank → propose, silently', () => {
-    const warn = jest.fn();
-    expect(parseRemediationToolchains(undefined, warn)).toBe('propose');
-    expect(parseRemediationToolchains(null, warn)).toBe('propose');
-    expect(parseRemediationToolchains('  ', warn)).toBe('propose');
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it('accepts propose and off, trimmed and case-insensitive', () => {
-    const warn = jest.fn();
-    expect(parseRemediationToolchains('off', warn)).toBe('off');
-    expect(parseRemediationToolchains(' OFF ', warn)).toBe('off');
-    expect(parseRemediationToolchains('Propose', warn)).toBe('propose');
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it('an invalid value (apply included: toolchains are never published automatically) → propose with ONE warning naming it', () => {
-    for (const bad of ['apply', 'true', 'on', 'propose,off']) {
-      const warn = jest.fn();
-      expect(parseRemediationToolchains(bad, warn)).toBe('propose');
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]![0])).toContain(JSON.stringify(bad));
-    }
   });
 });
 

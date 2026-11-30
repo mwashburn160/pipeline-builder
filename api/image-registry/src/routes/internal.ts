@@ -28,10 +28,11 @@ import {
 import { withRoute } from '@pipeline-builder/api-server';
 import express, { Router, type Request, type RequestHandler, type Response } from 'express';
 
+import { callerOrg } from './internal-caller.js';
 import { registerPublicationRoutes } from './internal-publications.js';
 import { tunables } from '../config/tunables.js';
 import { deleteCosignCompanions } from '../services/cosign-tags.js';
-import { QUARANTINE_PREFIX, inQuarantineNamespace, repoOwnerOrgId } from '../services/namespaces.js';
+import { QUARANTINE_PREFIX, inQuarantineNamespace, orgNamespace, repoOwnerOrgId } from '../services/namespaces.js';
 import {
   PluginSigningError,
   signPluginImage,
@@ -64,9 +65,6 @@ export const OWN_BODY_PARSER_PATHS = [
  * `/internal/storage-usage/<orgId>` on this service directly — keep the two in step.
  */
 export const STORAGE_USAGE_PATH = contractRoute(C.orgStorageUsage, MOUNT).replace(/\/:orgId$/, '');
-
-/** The private-namespace prefix: `org-<id>/…`. */
-const ORG_NAMESPACE_PREFIX = 'org-';
 
 /**
  * Delete one manifest by digest plus the cosign `.sig` / `.att` companion tags
@@ -268,8 +266,7 @@ export function createInternalRoutes(): Router {
       // The plugin service mints its token for the org whose build this is — it
       // may only get that org's images signed (the system org owns `system/*`).
       const ownerOrgId = repoOwnerOrgId(repository);
-      const callerOrgId = req.user?.organizationId?.toLowerCase();
-      if (!ownerOrgId || ownerOrgId !== callerOrgId) {
+      if (!ownerOrgId || ownerOrgId !== callerOrg(req.user)) {
         return denyOrgMismatch(req, res, repository, 'registry.image.sign');
       }
 
@@ -350,7 +347,7 @@ export function createInternalRoutes(): Router {
       // Same binding as signing: the plugin service's token carries the org
       // whose build this was, and may only discard that org's images.
       const ownerOrgId = repoOwnerOrgId(repository);
-      if (!ownerOrgId || ownerOrgId !== req.user?.organizationId?.toLowerCase()) {
+      if (!ownerOrgId || ownerOrgId !== callerOrg(req.user)) {
         return denyOrgMismatch(req, res, repository, 'registry.image.delete');
       }
       const why = discardContext(context);
@@ -406,7 +403,7 @@ export function createInternalRoutes(): Router {
       if (!params.ok) return sendBadRequest(res, contractErrorMessage(params), ErrorCode.VALIDATION_ERROR);
       const repository = `${QUARANTINE_PREFIX}${params.value.submissionId}`;
       // Moderation state is the system org's: the plugin mints this call's token for it.
-      if (req.user?.organizationId?.toLowerCase() !== SYSTEM_ORG_ID) {
+      if (callerOrg(req.user) !== SYSTEM_ORG_ID) {
         recordAuthzDenial(req, `system org for ${repository} (registry.gc)`);
         return sendError(res, 403, 'Forbidden: quarantine repositories are managed under the system org.', ErrorCode.ORG_MISMATCH);
       }
@@ -440,7 +437,7 @@ export function createInternalRoutes(): Router {
       const params = parseContractParams(C.mintQuarantineCredential, req);
       if (!params.ok) return sendBadRequest(res, contractErrorMessage(params), ErrorCode.VALIDATION_ERROR);
       const { submissionId } = params.value;
-      if (req.user?.organizationId?.toLowerCase() !== SYSTEM_ORG_ID) {
+      if (callerOrg(req.user) !== SYSTEM_ORG_ID) {
         recordAuthzDenial(req, `system org for quarantine/${submissionId} (registry.quarantine.credential.mint)`);
         return sendError(res, 403, 'Forbidden: quarantine repositories are managed under the system org.', ErrorCode.ORG_MISMATCH);
       }
@@ -493,7 +490,7 @@ export function createInternalRoutes(): Router {
       const { orgId } = params.value;
       // The quota service mints this call's token for the org it is asking about;
       // a token for one org reading another's footprint is a bug or a forgery.
-      if (req.user?.organizationId?.toLowerCase() !== orgId) {
+      if (callerOrg(req.user) !== orgId) {
         recordAuthzDenial(req, `storage usage of org ${orgId}`);
         return sendError(res, 403, 'Forbidden: storage usage can only be read for the token\'s own org.', ErrorCode.ORG_MISMATCH);
       }
@@ -533,7 +530,7 @@ export function createInternalRoutes(): Router {
       const { orgId } = params.value;
       // Same confinement as the usage route: a token for one org reading
       // another's per-version footprint is a bug or a forgery.
-      if (req.user?.organizationId?.toLowerCase() !== orgId) {
+      if (callerOrg(req.user) !== orgId) {
         recordAuthzDenial(req, `storage breakdown of org ${orgId}`);
         return sendError(res, 403, 'Forbidden: a storage breakdown can only be read for the token\'s own org.', ErrorCode.ORG_MISMATCH);
       }
@@ -591,7 +588,7 @@ export function createInternalRoutes(): Router {
       const params = parseContractParams(C.pruneOrgStorage, req);
       if (!params.ok) return sendBadRequest(res, contractErrorMessage(params), ErrorCode.VALIDATION_ERROR);
       const { orgId } = params.value;
-      if (req.user?.organizationId?.toLowerCase() !== orgId) {
+      if (callerOrg(req.user) !== orgId) {
         recordAuthzDenial(req, `storage prune for org ${orgId}`);
         return sendError(res, 403, 'Forbidden: storage can only be pruned for the token\'s own org.', ErrorCode.ORG_MISMATCH);
       }
@@ -679,9 +676,9 @@ export function createInternalRoutes(): Router {
           // A partial purge leaves bytes behind, so it must not read as clean.
           outcome: result.failed.length > 0 ? 'failure' : 'success',
           targetType: 'registry-namespace',
-          targetId: `${ORG_NAMESPACE_PREFIX}${orgId}/`,
+          targetId: orgNamespace(orgId),
           details: {
-            prefix: `${ORG_NAMESPACE_PREFIX}${orgId}/`,
+            prefix: orgNamespace(orgId),
             repositories: result.repositories,
             manifestsDeleted: result.deleted,
             failed: result.failed,

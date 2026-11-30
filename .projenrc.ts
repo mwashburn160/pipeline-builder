@@ -1074,6 +1074,9 @@ const frontend = new FrontEndProject({
       // tests don't care about the env so the switch is safe.
       testEnvironment: 'jsdom',
       testMatch: ['<rootDir>/test/**/*.test.ts', '<rootDir>/test/**/*.test.tsx'],
+      // Pins TZ=America/Chicago before the workers start, so date-rendering
+      // tests give the same answer on a laptop and in CI (which runs in UTC).
+      globalSetup: '<rootDir>/test/jest.global-setup.js',
       // Auto-extends jest's expect() with `toBeInTheDocument`, `toHaveTextContent`,
       // etc. from @testing-library/jest-dom  so per-test imports aren't needed.
       setupFilesAfterEnv: ['<rootDir>/test/jest.setup.ts'],
@@ -1388,8 +1391,9 @@ if (frontend.jest) {
     // plugin-scan.ts also re-exports ./plugin-remediation.js, which imports
     // ../utils/semver.js.
     '^\\.\\./(middleware/system-org|utils/env)\\.js$': '<rootDir>/../packages/api-core/src/$1.ts',
-    // ./toolchain-remediation.js (the nightly toolchain fixes' wire shapes) rides it too.
-    '^\\./(plugin-remediation|toolchain-remediation|package-version-order)\\.js$': '<rootDir>/../packages/api-core/src/types/$1.ts',
+    // ./toolchain-remediation.js (the nightly toolchain fixes' wire shapes) rides it too,
+    // and ./wire-vocabulary.js (ask-proposals.ts imports its digest modes).
+    '^\\./(plugin-remediation|toolchain-remediation|package-version-order|wire-vocabulary)\\.js$': '<rootDir>/../packages/api-core/src/types/$1.ts',
     '^\\.\\./utils/semver\\.js$': '<rootDir>/../packages/api-core/src/utils/semver.ts',
     '^@pipeline-builder/pipeline-core/template$': '<rootDir>/../packages/pipeline-core/src/template/tokenizer.ts',
   };

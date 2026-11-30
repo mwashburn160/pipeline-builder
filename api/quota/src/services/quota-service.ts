@@ -6,6 +6,7 @@ import type { QuotaType, QuotaReserveResult, PlanTier } from '@pipeline-builder/
 import { applyPooledQuotas, pooledStatusFromRows, pooledStatusOrFallback, QuotaPoolUnavailableError, resolveIncrementRoot } from './pooled-quota.js';
 import type { PoolRow } from './pooled-quota.js';
 import { fetchStorageBytes } from './storage-usage.js';
+import { tunables } from '../config/tunables.js';
 import { expandOrgScope, findOrgWithHierarchy, resolveRootOrgId } from '../helpers/org-hierarchy.js';
 import { toOrgId } from '../helpers/org-id.js';
 import {
@@ -76,7 +77,7 @@ interface ListOrgsOptions {
  * omits `limit` (or passes something larger) is clamped to this so an unbounded
  * `Organization.find()` can never pull the entire collection into memory.
  */
-const FIND_ALL_MAX_LIMIT = 1000;
+export const FIND_ALL_MAX_LIMIT = 1000;
 
 /** Options for the decrement flow. */
 interface DecrementOptions {
@@ -278,9 +279,6 @@ export interface MeteredOutcome extends IncrementOutcome {
   counted: number;
   overshoot: number;
 }
-
-/** Conditional writes one metered increment may spend chasing a contended cap. */
-const METERED_ATTEMPTS = 4;
 
 /** One breached dimension for one ACCOUNT (pool root), as the at-risk scan reports it. */
 export interface AtRiskEntry {
@@ -868,14 +866,14 @@ export class QuotaService {
    * the ledger. Each attempt is the same atomic conditional update, so the
    * counter can never pass the cap however many replicas race; a lost race
    * just re-reads and retries with the smaller fit, up to
-   * {@link METERED_ATTEMPTS} times, after which the remainder is overshoot.
+   * `tunables.meteredAttempts` (`QUOTA_METERED_ATTEMPTS`) times, after which the remainder is overshoot.
    *
    * @throws {OrgNotFoundError} / {QuotaPoolUnavailableError} as `incrementUsage`
    */
   async incrementMetered(orgId: string, quotaType: QuotaType, amount: number): Promise<MeteredOutcome> {
     let want = amount;
     let last: IncrementOutcome | undefined;
-    for (let attempt = 0; attempt < METERED_ATTEMPTS && want > 0; attempt++) {
+    for (let attempt = 0; attempt < tunables.meteredAttempts && want > 0; attempt++) {
       last = await this.incrementUsage(orgId, quotaType, want);
       if (!last.exceeded) return { ...last, counted: want, overshoot: amount - want };
       const { limit, used } = last.quota;

@@ -104,6 +104,35 @@ describe('SSEManager cross-pod relay (A3)', () => {
     expect(clientA.writtenData[0]).toContain('once');
   });
 
+  it('REGRESSION: an org-scoped send reaches only that org\'s clients, here and on other pods', () => {
+    const bus = makeBus();
+    const podA = make(bus);
+    const podB = make(bus);
+    const ownerA = mockSseRes();
+    const ownerB = mockSseRes();
+    podA.addClient(REQ, ownerA, 'org-victim');
+    podB.addClient(REQ, ownerB, 'org-victim');
+
+    // A request from another org that names the same stream id (its X-Request-Id).
+    expect(podA.sendAsOrg(REQ, 'org-attacker', 'INFO', 'injected')).toBe(0);
+    expect(ownerA.writtenData.join('')).not.toContain('injected');
+    expect(ownerB.writtenData.join('')).not.toContain('injected');
+
+    // The owner's own request still streams, across pods, whatever the id casing.
+    expect(podA.sendAsOrg(REQ, 'ORG-VICTIM', 'INFO', 'legit')).toBe(1);
+    expect(ownerA.writtenData.join('')).toContain('legit');
+    expect(ownerB.writtenData.join('')).toContain('legit');
+  });
+
+  it('an org-scoped send with no org delivers nothing', () => {
+    const bus = makeBus();
+    const podA = make(bus);
+    const client = mockSseRes();
+    podA.addClient(REQ, client, 'org-1');
+    expect(podA.sendAsOrg(REQ, undefined, 'INFO', 'anon')).toBe(0);
+    expect(client.writtenData).toHaveLength(0);
+  });
+
   it('relays broadcast() to clients on other pods', () => {
     const bus = makeBus();
     const podA = make(bus);

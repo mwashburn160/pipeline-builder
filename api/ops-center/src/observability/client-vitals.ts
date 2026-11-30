@@ -28,6 +28,7 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { incCounter, observe } from './metrics.js';
+import { REQUEST_LIMITS } from '../config/request-limits.js';
 import { validateBody } from '../utils/validation.js';
 
 /**
@@ -124,12 +125,7 @@ export const VITAL_RATINGS = ['good', 'needs-improvement', 'poor'] as const;
 /** Where in the UI an error boundary sits (frontend ErrorBoundary `boundary` prop). */
 export const ERROR_BOUNDARIES = ['app', 'page', 'ask-panel', 'chart'] as const;
 
-/** At most this many samples per POST (the client flushes well below it). */
-export const MAX_SAMPLES_PER_BATCH = 50;
-/** Timing metrics arrive in milliseconds; two minutes is past any real page load. */
-const MAX_TIMING_MS = 120_000;
-/** CLS is a unitless score; real pages sit well under 1, a broken one a few. */
-const MAX_CLS = 10;
+const { maxSamplesPerBatch: MAX_SAMPLES_PER_BATCH, maxTimingMs: MAX_TIMING_MS, maxCls: MAX_CLS } = REQUEST_LIMITS.clientVitals;
 
 const KNOWN_ROUTES: ReadonlySet<string> = new Set(FRONTEND_ROUTE_PATTERNS);
 

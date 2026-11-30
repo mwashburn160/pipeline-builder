@@ -409,6 +409,8 @@ spec:
 #      The pod terminates, the build dies, BullMQ retries it on the
 #      surviving pod. Counting `active` keeps the pod alive until the
 #      job moves to `completed`/`failed`.
+#      `prioritized` counts as waiting: BullMQ files a job added with a
+#      priority there instead of in `waiting`, and it is just as runnable.
 #   3. EXCLUDE `delayed`, which is where a job blocked by its org's slot cap
 #      lives (`moveToDelayed`). That is what keeps a backlog nobody can start
 #      from inflating the signal — the autoscaler asks for capacity to run work
@@ -514,7 +516,7 @@ spec:
         # minReplicaCount — silently, and worst during the catalogue load that
         # needs the replicas most. The fallback is the unweighted count over the
         # ladder's sum: coarse, but it scales up rather than stalling.
-        query: clamp_max(max(avg_over_time(sum by (tier) (plugin_queue_jobs{state=~"waiting|active"})[2m:15s]) / on(tier) group_left() plugin_build_tier_concurrency) or sum(plugin_queue_jobs{state=~"waiting|active"}) / 13, 24)
+        query: clamp_max(max(avg_over_time(sum by (tier) (plugin_queue_jobs{state=~"waiting|prioritized|active"})[2m:15s]) / on(tier) group_left() plugin_build_tier_concurrency) or sum(plugin_queue_jobs{state=~"waiting|prioritized|active"}) / 13, 24)
         threshold: "1"
     # CPU pressure — pod-level avg utilization across plugin + buildkitd
     # sidecar. buildkitd saturates one core during a build pull/push, so

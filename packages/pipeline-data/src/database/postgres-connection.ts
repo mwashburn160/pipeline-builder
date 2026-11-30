@@ -1,55 +1,31 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createLogger, envBool, envInt, envStr } from '@pipeline-builder/api-core';
+import { createLogger, envInt, envStr } from '@pipeline-builder/api-core';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool, type PoolConfig } from 'pg';
+import { pipelineDataConfig } from '../config.js';
 import { schema } from './drizzle-schema.js';
 import { ConnectionRetryStrategy } from './retry-strategy.js';
 
 const logger = createLogger('database');
 
-/** Detect Lambda environment for pool-size tuning */
-const isLambda = !!process.env.AWS_LAMBDA_FUNCTION_NAME;
-
 /**
- * Resolve the pg TLS/SSL config from an explicit option or the environment,
- * following the same env-tunable pattern as the pool sizing above.
- *
- * Precedence:
- *   1. An explicit `options.ssl` (constructor arg) always wins — including an
- *      explicit `false` to force plaintext.
- *   2. `DB_SSL` (`true`/`1` on, `false`/`0` off) or Postgres' standard
- *      `PGSSLMODE` (`disable` = off, any other mode = on).
- *   3. Default: ON in production (RDS connections must be encrypted in transit),
- *      OFF everywhere else so a local Postgres without TLS keeps working.
- *
- * When enabled, `rejectUnauthorized` follows `DB_SSL_REJECT_UNAUTHORIZED`
- * (default `false`): AWS RDS presents a cert signed by the RDS CA, which is not
- * in Node's default trust store unless the CA bundle is mounted, so certificate
- * VERIFICATION is opt-in to avoid breaking a stock RDS deploy — the channel is
- * still ENCRYPTED. Set `DB_SSL_REJECT_UNAUTHORIZED=true` once the RDS CA bundle
- * is wired to get full verification.
+ * Resolve the pg TLS/SSL config: an explicit `options.ssl` (constructor arg)
+ * always wins — including an explicit `false` to force plaintext — otherwise
+ * the environment's setting ({@link pipelineDataConfig.database.ssl}: `DB_SSL`,
+ * then `PGSSLMODE`, then ON in production / OFF elsewhere; verification from
+ * `DB_SSL_REJECT_UNAUTHORIZED`, or ON for `PGSSLMODE=verify-ca|verify-full`).
  */
 export function getSslConfig(explicit?: ConnectionOptions['ssl']): boolean | { rejectUnauthorized: boolean } {
   if (explicit !== undefined) return explicit;
-
-  const dbSsl = process.env.DB_SSL?.toLowerCase();
-  const sslMode = process.env.PGSSLMODE?.toLowerCase();
-
-  let enabled: boolean;
-  if (dbSsl === 'true' || dbSsl === '1') enabled = true;
-  else if (dbSsl === 'false' || dbSsl === '0') enabled = false;
-  else if (sslMode) enabled = sslMode !== 'disable';
-  else enabled = process.env.NODE_ENV === 'production';
-
-  if (!enabled) return false;
-  return { rejectUnauthorized: envBool('DB_SSL_REJECT_UNAUTHORIZED', false) };
+  return pipelineDataConfig.database.ssl;
 }
 
 function getDatabaseConfig() {
   // Lambda: small pool (each invocation is short-lived, many concurrent instances)
   // ECS/long-running: larger pool for sustained concurrency
+  const isLambda = pipelineDataConfig.database.isLambda;
   const defaultPoolSize = isLambda ? 2 : 20;
   const defaultIdleTimeout = isLambda ? 10000 : 30000;
 
@@ -58,7 +34,7 @@ function getDatabaseConfig() {
     port: envInt('DB_PORT', 5432),
     database: envStr('DATABASE', 'pipeline_builder'),
     user: envStr('DB_USER', 'postgres'),
-    password: process.env.DB_PASSWORD || (process.env.NODE_ENV === 'production' ? (() => { throw new Error('DB_PASSWORD is required in production'); })() as string : ''),
+    password: pipelineDataConfig.database.password,
     maxPoolSize: envInt('DRIZZLE_MAX_POOL_SIZE', defaultPoolSize),
     idleTimeoutMillis: envInt('DRIZZLE_IDLE_TIMEOUT_MS', defaultIdleTimeout),
     connectionTimeoutMillis: envInt('DRIZZLE_CONNECTION_TIMEOUT_MS', 10_000),

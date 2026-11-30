@@ -11,7 +11,8 @@ import { describe, it, expect, jest, beforeAll, beforeEach, afterEach } from '@j
 import { at } from './helpers/at';
 import type { AnyFn } from './helpers/mock-fn';
 import { act, render, screen } from '@testing-library/react';
-import { DASHBOARD_REFRESH_MS, DashboardQueryProvider, useDashboardPanelQuery, type PanelQuerySpec } from '../src/hooks/useDashboardQueries';
+import { config } from '../src/lib/config';
+import { DashboardQueryProvider, useDashboardPanelQuery, type PanelQuerySpec } from '../src/hooks/useDashboardQueries';
 import { ObservabilityHealthProvider, useObservabilityHealth } from '../src/hooks/useObservabilityHealth';
 
 const observabilityQueryBatch = jest.fn<AnyFn>();
@@ -93,13 +94,13 @@ describe('DashboardQueryProvider', () => {
     await flush();
     observabilityQueryBatch.mockClear();
 
-    await act(async () => { jest.advanceTimersByTime(DASHBOARD_REFRESH_MS - 1); });
+    await act(async () => { jest.advanceTimersByTime(config.dashboardRefreshMs - 1); });
     expect(observabilityQueryBatch).not.toHaveBeenCalled();
     await act(async () => { jest.advanceTimersByTime(1); });
     expect(observabilityQueryBatch).toHaveBeenCalledTimes(1);
 
     act(() => { setVisibility('hidden'); });
-    await act(async () => { jest.advanceTimersByTime(DASHBOARD_REFRESH_MS * 5); });
+    await act(async () => { jest.advanceTimersByTime(config.dashboardRefreshMs * 5); });
     expect(observabilityQueryBatch).toHaveBeenCalledTimes(1);
 
     // Back in view: one catch-up refresh, at once.
@@ -115,7 +116,7 @@ describe('DashboardQueryProvider', () => {
     expect(screen.getByTestId('b').textContent).toBe('error:Forbidden');
 
     observabilityQueryBatch.mockRejectedValueOnce(new Error('Quota exceeded'));
-    await act(async () => { jest.advanceTimersByTime(DASHBOARD_REFRESH_MS); });
+    await act(async () => { jest.advanceTimersByTime(config.dashboardRefreshMs); });
     await flush();
     expect(screen.getByTestId('a').textContent).toBe('error:Quota exceeded');
     expect(screen.getByTestId('logs').textContent).toBe('error:Quota exceeded');

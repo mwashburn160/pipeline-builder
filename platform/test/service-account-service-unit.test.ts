@@ -285,6 +285,12 @@ describe('createServiceAccountKey — allowlist validation', () => {
     const many = Array.from({ length: 33 }, (_, i) => `10.0.0.${i}`);
     await expect(svc.createServiceAccountKey(ORG_ID, ACCOUNT_ID, { name: 'k', ipAllowlist: many }, ADMIN)).rejects.toThrow('SA_INVALID_IP_ALLOWLIST');
   });
+
+  it('rejects an empty, signed, fractional or doubled prefix — `10.0.0.0/` read as /0 and allowed EVERY address', async () => {
+    for (const bad of ['10.0.0.0/', '10.0.0.0/ ', '10.0.0.0/+8', '10.0.0.0/8.0', '10.0.0.0/0x8', '10.0.0.0/8/16', '2001:db8::/']) {
+      await expect(svc.createServiceAccountKey(ORG_ID, ACCOUNT_ID, { name: 'k', ipAllowlist: [bad] }, ADMIN)).rejects.toThrow('SA_INVALID_IP_ALLOWLIST');
+    }
+  });
 });
 
 describe('resolveServiceAccountExchange', () => {

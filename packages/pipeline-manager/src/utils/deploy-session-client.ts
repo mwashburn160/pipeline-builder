@@ -27,20 +27,22 @@ import {
 } from '@pipeline-builder/api-core/pipeline-runners';
 import axios from 'axios';
 import type { PlatformReadClient } from './api-client.js';
-import type { Config } from './config-loader.js';
+import { httpTimeoutMs, type Config } from './config-loader.js';
 import { platformHttpsAgent } from './tls.js';
-import { TIMEOUTS } from '../config/cli.constants.js';
 
 /** The HTTP the session speaks (paths relative to the platform base URL). Throws with `response.{status,data}` on a non-2xx. */
 export interface SessionHttp {
   request(method: 'GET' | 'POST', url: string, body: unknown, headers: Record<string, string>): Promise<unknown>;
 }
 
-/** The platform over axios: its CA policy (PLATFORM_CA_BUNDLE), verification always on, no redirects. */
-export function defaultSessionHttp(baseUrl: string): SessionHttp {
+/**
+ * The platform over axios: its CA policy (PLATFORM_CA_BUNDLE), verification always on,
+ * no redirects, and the configured per-request timeout (config.yml `api.timeout`).
+ */
+export function defaultSessionHttp(baseUrl: string, timeoutMs: number = httpTimeoutMs()): SessionHttp {
   const client = axios.create({
     baseURL: baseUrl,
-    timeout: TIMEOUTS.HTTP_REQUEST,
+    timeout: timeoutMs,
     httpsAgent: platformHttpsAgent(true),
     maxRedirects: 0,
     headers: { 'Content-Type': 'application/json' },
@@ -140,7 +142,7 @@ export class DeploySessionClient implements PlatformReadClient {
     return {
       api: {
         baseUrl: this.baseUrl,
-        timeout: TIMEOUTS.HTTP_REQUEST,
+        timeout: httpTimeoutMs(),
         pipelineUrl: PIPELINE_URL,
         pipelineTemplateUrl: '/api/pipeline-templates',
         pluginUrl: '/api/plugins',

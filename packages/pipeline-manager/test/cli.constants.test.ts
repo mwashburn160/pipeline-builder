@@ -15,6 +15,7 @@ import {
   TIMEOUTS,
   FILE_SIZE_LIMITS,
   ENV_VARS,
+  cliEnv,
   meetsNodeVersionFloor,
   NODE_VERSION_FLOOR,
   pipelineStackName,
@@ -116,7 +117,6 @@ describe('pipelineStackName', () => {
 describe('cli constants', () => {
   describe('TIMEOUTS', () => {
     it('should have expected timeout values', () => {
-      expect(TIMEOUTS.HTTP_REQUEST).toBe(30000);
       expect(TIMEOUTS.HEALTH_CHECK).toBe(5000);
     });
   });
@@ -134,6 +134,18 @@ describe('cli constants', () => {
       expect(ENV_VARS.PLATFORM_BASE_URL).toBe('PLATFORM_BASE_URL');
       expect(ENV_VARS.CLI_CONFIG_PATH).toBe('CLI_CONFIG_PATH');
       expect(ENV_VARS.DEBUG).toBe('DEBUG');
+    });
+
+    it('keys every entry by its own name (the catalog is the list of variables read)', () => {
+      for (const [key, name] of Object.entries(ENV_VARS)) expect(name).toBe(key);
+    });
+  });
+
+  describe('cliEnv', () => {
+    it('reads a variable and treats an empty one as unset', () => {
+      expect(cliEnv('PIPELINE_ID', { PIPELINE_ID: 'p-1' })).toBe('p-1');
+      expect(cliEnv('PIPELINE_ID', { PIPELINE_ID: '' })).toBeUndefined();
+      expect(cliEnv('PIPELINE_ID', {})).toBeUndefined();
     });
   });
 

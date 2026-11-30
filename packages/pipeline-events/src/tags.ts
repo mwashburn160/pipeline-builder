@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { loadEventsConfig } from './config.js';
 import { arnRef, BoundedMap, CACHE_MAX_ENTRIES, log } from './util.js';
 
 // AWS Lambda's Node runtime provides @aws-sdk v3, so the CodePipeline client is
@@ -48,8 +49,7 @@ const clientsByRegion = new Map<string, CodePipelineClientLike>();
 // `OrgId` is picked up without recycling the warm container — a lifetime cache
 // would keep attributing deploys to stages that no longer exist.
 const resolvedByArn = new BoundedMap<string, { pipelineId: string | null; orgId: string | null; deploys: Map<string, string>; ts: number }>(CACHE_MAX_ENTRIES);
-const NEG_CACHE_TTL_MS = 5 * 60 * 1000;
-const POS_CACHE_TTL_MS = 15 * 60 * 1000;
+// TTLs: EVENT_TAG_CACHE_TTL_MS (positive) / EVENT_TAG_MISS_CACHE_TTL_MS (negative), config.ts.
 
 /** Resolved pipeline metadata read from the CodePipeline resource tags. */
 export interface ResolvedPipeline {
@@ -104,7 +104,8 @@ export async function resolvePipeline(arn: string, region: string): Promise<Reso
   const cached = resolvedByArn.get(arn);
   // Serve a hit until its TTL (short for a negative, longer for a positive),
   // then re-resolve so tag changes land.
-  if (cached && Date.now() - cached.ts < (cached.pipelineId !== null ? POS_CACHE_TTL_MS : NEG_CACHE_TTL_MS)) {
+  const { tagCacheTtlMs, tagMissCacheTtlMs } = loadEventsConfig();
+  if (cached && Date.now() - cached.ts < (cached.pipelineId !== null ? tagCacheTtlMs : tagMissCacheTtlMs)) {
     return { pipelineId: cached.pipelineId, orgId: cached.orgId, deploys: cached.deploys };
   }
   try {
