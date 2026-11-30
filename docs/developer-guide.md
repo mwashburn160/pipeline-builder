@@ -77,7 +77,7 @@ Open the dashboard, select your project, pick plugins for each stage, click depl
 
 ### 2. AI Prompt
 
-Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins. GitHub, GitLab and Bitbucket repositories are inspected: the analysis reads the root (or a subdirectory) on the chosen branch and a few build files (`package.json` scripts, `buildspec.yml`, `Dockerfile`, CI workflows) — the review lists which. A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone. A private repository needs an access token under **Private repository?**; when the repository can't be read, the field opens and says so.
+Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins. GitHub, GitLab and Bitbucket repositories are inspected: the analysis reads the root (or a subdirectory) on the chosen branch and a few build files (`package.json` scripts, `buildspec.yml`, `Dockerfile`, CI workflows) — the review lists which. A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone. A private repository needs an access token: when the repository can't be read, a token field appears and says so — add the token and Generate again.
 
 Before you create it, the review asks for:
 

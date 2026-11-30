@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-guide.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 847310187204d0108e56c8b590a25e0d766caed7c0af999de4775ac2a0710f12
+// SOURCE-SHA256: a53f5e1bded0b157a632a14d31e6575a8cad6beab8ccc46d134e6fc39e8bd870
 // SPDX-License-Identifier: Apache-2.0
 import { Code2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -126,7 +126,7 @@ export const developerGuideTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins. GitHub, GitLab and Bitbucket repositories are inspected: the analysis reads the root (or a subdirectory) on the chosen branch and a few build files (package.json scripts, buildspec.yml, Dockerfile, CI workflows) — the review lists which. A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone. A private repository needs an access token under Private repository?; when the repository can't be read, the field opens and says so."
+          "content": "Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins. GitHub, GitLab and Bitbucket repositories are inspected: the analysis reads the root (or a subdirectory) on the chosen branch and a few build files (package.json scripts, buildspec.yml, Dockerfile, CI workflows) — the review lists which. A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone. A private repository needs an access token: when the repository can't be read, a token field appears and says so — add the token and Generate again."
         },
         {
           "type": "text",

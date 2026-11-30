@@ -114,16 +114,22 @@ describe('PluginStatusPanel', () => {
 });
 
 describe('PrivateRepoFields', () => {
-  it('keeps the token field behind a disclosure and reports what is typed', () => {
-    const onChange = jest.fn<AnyFn>();
-    render(<PrivateRepoFields value="" onChange={onChange} />);
-    const toggle = screen.getByRole('button', { name: /private repository/i });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  it('shows nothing until the repository could not be read — no upfront toggle', () => {
+    render(<PrivateRepoFields value="" onChange={jest.fn<AnyFn>()} />);
+    expect(screen.queryByRole('button', { name: /private repository/i })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/personal access token/i)).not.toBeInTheDocument();
+  });
 
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  it('asks for a token, with the reason, when the repository could not be read', () => {
+    const onChange = jest.fn<AnyFn>();
+    render(<PrivateRepoFields value="" onChange={onChange} needsToken="Add a token that can read the repository." />);
+    expect(screen.getByText('Add a token that can read the repository.')).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText(/personal access token/i), { target: { value: 'ghp_x' } });
     expect(onChange).toHaveBeenCalledWith('ghp_x');
+  });
+
+  it('keeps a typed token visible after the repository becomes readable', () => {
+    render(<PrivateRepoFields value="ghp_x" onChange={jest.fn<AnyFn>()} />);
+    expect(screen.getByPlaceholderText(/personal access token/i)).toHaveValue('ghp_x');
   });
 });

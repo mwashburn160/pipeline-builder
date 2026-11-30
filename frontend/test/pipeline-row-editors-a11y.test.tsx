@@ -76,8 +76,7 @@ describe('row editors name every control', () => {
   });
 
   it('PrivateRepoFields token', () => {
-    const { container } = render(<PrivateRepoFields value="" onChange={noop} />);
-    fireEvent.click(screen.getByRole('button', { name: /Private repository/ }));
+    const { container } = render(<PrivateRepoFields value="" onChange={noop} needsToken="Add a token." />);
     const token = container.querySelector('input[type="password"]');
     expect(token).toHaveAccessibleName('Personal access token');
   });
