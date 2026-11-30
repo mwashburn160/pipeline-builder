@@ -242,6 +242,8 @@ it('reads the runner limit tunables from api-core (guards against a vacuously pa
     MAX_ACTIVE_DEPLOYS_PER_RUNNER: '2',
     RUNNER_DEPLOY_DEADLINE_MINUTES: '120',
     RUNNER_DEPLOY_STATUS_POLL_SECONDS: '30',
+    SOURCE_OPTIONS_REQUESTS_PER_MINUTE: '30',
+    SOURCE_OPTIONS_CACHE_SECONDS: '60',
   });
 });
 

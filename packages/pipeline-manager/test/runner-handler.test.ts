@@ -47,6 +47,8 @@ function setup(opts: { config?: Partial<RunnerConfig>; tagging?: Responder; cp?:
     codepipeline: (region) => fakeSender(opts.cp ?? ((n) => (n === 'StartPipelineExecutionCommand' ? { pipelineExecutionId: 'exec-1' } : {})), aws, region),
     codebuild: () => fakeSender(() => { throw new Error('no deploy here'); }, aws),
     kms: () => fakeSender(() => { throw new Error('no deploy here'); }, aws),
+    codeconnections: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
+    secrets: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
     log: (level, msg, data) => { logs.push({ level, msg, ...(data ? { data } : {}) }); },
   });
   const account = accountFromFunctionArn(FN_ARN)!;
@@ -250,7 +252,7 @@ describe('actions', () => {
 
   it('ping: pong with the allowed regions, no AWS call', async () => {
     const t = setup();
-    expect(await t.send({ action: 'ping', pipelineId: undefined })).toEqual({ status: 200, body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: [], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' } });
+    expect(await t.send({ action: 'ping', pipelineId: undefined })).toEqual({ status: 200, body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['sources:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' } });
     expect(t.aws).toEqual([]);
   });
 });
@@ -392,6 +394,8 @@ describe('replay', () => {
       codepipeline: () => ({ send: async () => { await gate; return { pipelineExecutionId: 'e' }; } }),
       codebuild: () => ({ send: async () => ({}) }),
       kms: () => ({ send: async () => ({}) }),
+      codeconnections: () => ({ send: async () => ({}) }),
+      secrets: () => ({ send: async () => ({}) }),
     });
     return { send: () => r.process(signJws(key, claims()), { account: { partition: 'aws', accountId: ACCOUNT } }) };
   }

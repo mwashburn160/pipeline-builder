@@ -9,6 +9,7 @@ import type {
   RunRequestAction, RunRequestStatus,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import type { PipelineRemediationElection } from '@pipeline-builder/api-core/plugin-scan';
+import type { SourceOptionsDto } from '@pipeline-builder/api-core/pipeline-source';
 import type { ApiCore } from '../core';
 import type { PipelineCheckBody, PipelineValidationReport } from '@/types/pipeline-validation';
 import type { PipelineRemediationUpgrades, PipelineRemediationUpgradeView } from '@/types/plugin-remediation';
@@ -554,6 +555,25 @@ export function pipelinesApi(core: ApiCore) {
       const params = new URLSearchParams({ project: q.project });
       if (q.pipelineName) params.set('pipelineName', q.pipelineName);
       return core.request<ApiResponse<NewPipelineDeployTargetsDto>>(`/api/pipelines/deploy-targets?${params.toString()}`, { signal: opts?.signal });
+    },
+
+    /**
+     * `GET /pipelines/source-options` — the Source connection picker's choices for
+     * a pipeline NOT CREATED YET: the runner account's CodeConnections connections
+     * that match `gitUrl`, the org's GitHub token secret (github.com), the org's
+     * last-used connection — or why they can't be listed. `runnerId` / `region`:
+     * the "Deploy with" choice (absent: the server resolves the runner).
+     */
+    getSourceOptions: async (q: { gitUrl: string; runnerId?: string; region?: string }, opts?: { signal?: AbortSignal }) => {
+      return core.request<ApiResponse<SourceOptionsDto>>(`/api/pipelines/source-options${buildQuery(q)}`, { signal: opts?.signal });
+    },
+
+    /** `GET /pipelines/:pipelineId/source-options` — the same for a stored pipeline (the edit page), defaulting to the runner it last deployed through. */
+    getPipelineSourceOptions: async (pipelineId: string, q: { gitUrl: string; runnerId?: string; region?: string }, opts?: { signal?: AbortSignal }) => {
+      return core.request<ApiResponse<SourceOptionsDto>>(
+        `/api/pipelines/${encodeURIComponent(pipelineId)}/source-options${buildQuery(q)}`,
+        { signal: opts?.signal },
+      );
     },
 
     getDeployTargets: async (pipelineId: string, opts?: { signal?: AbortSignal }) => {

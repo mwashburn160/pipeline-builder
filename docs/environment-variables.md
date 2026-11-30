@@ -1183,6 +1183,8 @@ All optional (defaults shown). They tune behavior that matters only under horizo
 | `MAX_ACTIVE_DEPLOYS_PER_RUNNER` | `2` | Active (queued, delivering or deploying) deploys one runner may hold (minimum 1). Above it the caller gets 429 `TOO_MANY_DEPLOYS`. The runner's CodeBuild `ConcurrentBuildLimit` (`DeployConcurrency`) is the backstop. |
 | `RUNNER_DEPLOY_DEADLINE_MINUTES` | `120` | How long an accepted deploy may run (minimum 15). Past it the platform sends a signed `deploy_cancel` and the deploy fails `DEPLOY_TIMED_OUT`; a deploy overdue for 10 minutes raises `RunnerDeployStuck`. The deploy session token is valid until this deadline. |
 | `RUNNER_DEPLOY_STATUS_POLL_SECONDS` | `30` | How often the sweep sends each deploying request's runner a signed `deploy_status` read of its build (minimum 10). The final status of a deploy comes from this poll. |
+| `SOURCE_OPTIONS_REQUESTS_PER_MINUTE` | `30` | Source connection listings (`GET /pipelines/source-options`, a signed `list_sources` to the runner) an org may start per minute (minimum 1). A cached listing doesn't count. Above it the picker answers `rate_limited` and falls back to pasting a connection ARN. |
+| `SOURCE_OPTIONS_CACHE_SECONDS` | `60` | How long one runner + region + repository listing is reused before the runner is asked again (minimum 5). |
 
 Each must be a whole number written in digits only (surrounding spaces are ignored). All ten fall back to the default shown when unset or blank, and — with a warning in the pipeline log, once per value — when anything else is set (a fraction such as `7.9`, a sign, an exponent, hex, a unit) or the value is below their minimum.
 

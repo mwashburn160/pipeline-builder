@@ -134,6 +134,13 @@ export interface RunnerStore {
   latestDeploy(orgId: string, pipelineId: string): Promise<RunRequestRow | null>;
   /** The runner of `userId`'s most recent deploy request in the org (any pipeline, any status), or null. */
   lastDeployRunnerOf(orgId: string, userId: string): Promise<string | null>;
+  /**
+   * Of `arns`, the connection of the org's most recently created or updated
+   * live pipeline with a codestar source, or null. The listing it is asked
+   * about is already filtered to one provider (or self-managed host), so this
+   * is the org's last-used connection for that provider.
+   */
+  lastUsedConnectionOf(orgId: string, arns: readonly string[]): Promise<string | null>;
   /** Active deploys on a runner (MAX_ACTIVE_DEPLOYS_PER_RUNNER). */
   countActiveDeploys(runnerId: string): Promise<number>;
   /** In-progress (deploying|undeploying) requests whose poll or deadline is due. */
@@ -149,6 +156,7 @@ const R = schema.pipelineRunner;
 const Q = schema.pipelineRunRequest;
 const G = schema.pipelineRegistry;
 const D = schema.pipelineRunnerDeploy;
+const P = schema.pipeline;
 const IN_PROGRESS = [...IN_PROGRESS_RUN_REQUEST_STATUSES];
 
 /** The Drizzle/Postgres implementation. */
@@ -273,6 +281,13 @@ export function createDrizzleRunnerStore(): RunnerStore {
     lastDeployRunnerOf: (orgId, userId) => elevated(async (tx) => (await tx.select({ runnerId: Q.runnerId }).from(Q)
       .where(and(eq(Q.orgId, orgId), eq(Q.requestedBy, userId), eq(Q.action, 'deploy'), isNotNull(Q.runnerId)))
       .orderBy(desc(Q.requestedAt), desc(Q.id)).limit(1))[0]?.runnerId ?? null),
+    lastUsedConnectionOf: async (orgId, arns) => {
+      if (arns.length === 0) return null;
+      const arn = sql<string>`${P.props}->'synth'->'source'->'options'->>'connectionArn'`;
+      return elevated(async (tx) => (await tx.select({ arn }).from(P)
+        .where(and(eq(P.orgId, orgId), isNull(P.deletedAt), sql`${P.props}->'synth'->'source'->>'type' = 'codestar'`, inArray(arn, [...arns])))
+        .orderBy(desc(P.updatedAt), desc(P.id)).limit(1))[0]?.arn ?? null);
+    },
     countActiveDeploys: (runnerId) => elevated(async (tx) => (await tx.select({ n: sql<number>`count(*)::int` }).from(Q)
       .where(and(eq(Q.runnerId, runnerId), eq(Q.action, 'deploy'), inArray(Q.status, [...ACTIVE_DEPLOY_STATUSES]))))[0]?.n ?? 0),
     listDeploysDue: (now, limit) => elevated(async (tx) => (tx.select({ request: Q, deploy: D }).from(Q)

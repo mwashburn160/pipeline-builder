@@ -162,6 +162,8 @@ describe('tunable limits', () => {
       MAX_ACTIVE_DEPLOYS_PER_RUNNER: '2',
       RUNNER_DEPLOY_DEADLINE_MINUTES: '120',
       RUNNER_DEPLOY_STATUS_POLL_SECONDS: '30',
+      SOURCE_OPTIONS_REQUESTS_PER_MINUTE: '30',
+      SOURCE_OPTIONS_CACHE_SECONDS: '60',
     });
     expect(Object.keys(RUNNER_TUNABLE_MINIMUMS).sort()).toEqual(Object.keys(RUNNER_TUNABLE_DEFAULTS).sort());
     for (const [k, v] of Object.entries(RUNNER_TUNABLE_DEFAULTS)) {

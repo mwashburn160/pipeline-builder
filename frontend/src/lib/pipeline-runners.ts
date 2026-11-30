@@ -362,6 +362,42 @@ const COPY = {
     body: 'Its deploy project has no build for this request — it may have been deleted in the account. Reload to see the deploy\'s recorded result, then deploy again if needed.',
     link: null,
   },
+  // -- The runner's source checks (the pre-deploy check of the pipeline's source) --
+  SOURCE_REGION_NOT_ALLOWED: {
+    title: 'This pipeline runner does not allow that region.',
+    body: 'Choose one of the runner\'s allowed regions, or re-run pipeline-manager infra setup-runner with that region added.',
+    link: 'runners',
+  },
+  SOURCE_CONNECTION_NOT_FOUND: {
+    title: 'The pipeline\'s source connection does not exist in the runner\'s AWS account.',
+    body: 'It may have been deleted, or created in another account. Choose a connection from the list, or create one in the AWS console and paste its ARN.',
+    link: null,
+  },
+  SOURCE_CONNECTION_NOT_AVAILABLE: {
+    title: 'The pipeline\'s source connection is not available.',
+    body: 'Its handshake is still pending, or it is in error. Open it in the AWS console (Developer Tools → Settings → Connections), finish or fix it, then deploy again.',
+    link: null,
+  },
+  SOURCE_CONNECTION_WRONG_ACCOUNT: {
+    title: 'The source connection belongs to another AWS account.',
+    body: 'A pipeline can only read its source through a connection in the account it deploys to. Choose one of that account\'s connections.',
+    link: null,
+  },
+  SOURCE_CONNECTION_WRONG_REGION: {
+    title: 'The source connection is in another region.',
+    body: 'Connections are regional: choose a connection in the region the pipeline deploys to.',
+    link: null,
+  },
+  SOURCE_CONNECTION_WRONG_PROVIDER: {
+    title: 'The source connection is for another Git provider or server.',
+    body: 'Choose a connection to the repository\'s own host (for a self-managed server, one whose host is that server).',
+    link: null,
+  },
+  GITHUB_TOKEN_MISSING: {
+    title: 'No GitHub token is stored for this pipeline\'s source.',
+    body: 'Store one in the runner\'s account with pipeline-manager infra store-github-token (add --owner <owner> for one GitHub owner only), or choose a CodeConnections connection instead.',
+    link: null,
+  },
 } satisfies Record<Exclude<RunnerErrorCode, GenericCopyCode>, RunnerErrorCopy>;
 
 /** {@link COPY}, indexable by any string (a server may send a code this build does not know). */

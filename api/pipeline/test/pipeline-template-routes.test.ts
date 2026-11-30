@@ -175,6 +175,29 @@ describe('POST /:id/instantiate', () => {
   });
 });
 
+describe('POST /:id/instantiate: the rendered source must deploy', () => {
+  const ARN = 'arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-1111-2222-3333-444455556666';
+
+  it('400 PIPELINE_SOURCE_INVALID naming the field when an input fills the source with something that cannot deploy', async () => {
+    mockInstantiate.mockReturnValueOnce({ project: 'p', synth: { source: { type: 'codestar', options: { repo: 'acme/shop', branch: 'main', connectionArn: 'not-an-arn' } } } });
+    const r = res();
+    await handler('post', '/:id/instantiate')(req({ body: { inputs: { connectionArn: 'not-an-arn' } } }), r);
+    expect(r.status).toHaveBeenCalledWith(400);
+    expect(body(r)).toMatchObject({ code: 'PIPELINE_SOURCE_INVALID' });
+    expect(JSON.stringify(body(r))).toContain('synth.source.options.connectionArn');
+  });
+
+  it('a filled-in source that deploys renders; a template with no source is left for the form to add one', async () => {
+    mockInstantiate.mockReturnValueOnce({ project: 'p', synth: { source: { type: 'codestar', options: { repo: 'acme/shop', branch: 'main', connectionArn: ARN } } } });
+    const ok = res();
+    await handler('post', '/:id/instantiate')(req({ body: {} }), ok);
+    expect(ok.status).toHaveBeenCalledWith(200);
+    const none = res();
+    await handler('post', '/:id/instantiate')(req({ body: {} }), none);
+    expect(none.status).toHaveBeenCalledWith(200);
+  });
+});
+
 describe('POST / (author)', () => {
   const create = handler('post', '/');
   const valid = { name: 'svc', props: { project: '{{ vars.repo }}', vars: {}, metadata: {} }, inputs: [{ name: 'repo' }] };

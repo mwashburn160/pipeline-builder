@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-guide.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: a53f5e1bded0b157a632a14d31e6575a8cad6beab8ccc46d134e6fc39e8bd870
+// SOURCE-SHA256: bb7fa40209132634568904d483e3fc1f5973e937a46dad44f757dbe37fee7b9c
 // SPDX-License-Identifier: Apache-2.0
 import { Code2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -135,13 +135,25 @@ export const developerGuideTopic: HelpTopic = {
         {
           "type": "list",
           "items": [
-            "Source connection — the ARN of an AWS CodeConnections connection to your Git provider (arn:aws:codeconnections:<region>:<account>:connection/<id>). A Git URL draft's source is always a CodeConnections (codestar) source, for every provider, and the pipeline service refuses a codestar source without a valid connection (400 PIPELINE_SOURCE_INVALID). Create one once per account in the AWS console (Developer Tools → Settings → Connections) and finish its handshake.",
+            "Source connection — how the pipeline reads the repository, chosen from what the deploy account actually has. The pipeline runner picked under Deploy with lists that account's AWS CodeConnections connections for the repository's host, in the chosen region (GET /pipelines/source-options):",
+            "a connection — a pending one (handshake not finished) or one in error is shown but can't be chosen; a pending one links to its own page in the AWS console, where its handshake is finished. A connection reads only the repositories its GitHub App installation (or GitLab / Bitbucket authorization) covers, and AWS can't say which those are, so make sure it covers the repository's owner;",
+            "Stored GitHub token (github.com only) — a token-less GitHub source that reads the token stored with pipeline-manager infra store-github-token (the owner's secret pipeline-builder/<orgId>/github-token/<owner> when it exists, else the organization's). It is the way to deploy a public repository you don't own, since you can't install a connection's GitHub App on someone else's account. With no token stored, the option is disabled and the command that stores one for the owner is shown;",
+            "Paste a connection ARN… — always available (arn:aws:codeconnections:<region>:<account>:connection/<id>), with a warning when the ARN is in another account or region than the runner deploys to."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "The choice is made for you, in order: the stored token when a secret exists for this repository's owner; the connection your organization last used for this provider; the token when no connection is usable; the only usable connection when there is no token to weigh it against. With a connection and an organization token both available, nothing is chosen. When the runner can't list (none set up, it needs pipeline-manager infra setup-runner to update, it can't be reached, its deploys aren't shared with your team, or too many lookups), the field is the paste field and says why. The pipeline service refuses a codestar source without a valid connection (400 PIPELINE_SOURCE_INVALID). The same picker edits a stored pipeline's CodeStar connection; the Wizard and templates keep the plain ARN field."
+        },
+        {
+          "type": "list",
+          "items": [
             "Branch, Subdirectory and Run on push (on by default: a run starts on every push to the branch). A /tree/<branch>/<dir> URL fills the first two. Branch and Run on push change the draft in place; a new subdirectory or branch offers Regenerate with these, which reads it."
           ]
         },
         {
           "type": "text",
-          "content": "A Check runs by itself whenever the draft settles or you edit it (POST /pipelines/validate, nothing is written): it lists what would refuse the create (source, plugin contracts, compliance rules, quota), warnings (including the generator's own), the stages and plugins it builds, and whether the project already has a pipeline (Open it / Use a different project name). Create only and Create and deploy wait while the Check says the create would be refused, or while the draft references plugins your organization doesn't have yet. Edit JSON moves the draft into the Upload tab's editor; Refine changes it by an instruction (one AI call), keeping your source choices. Switching tabs keeps every draft, and closing the dialog with one asks first."
+          "content": "A Check runs by itself whenever the draft settles or you edit it (POST /pipelines/validate, nothing is written): it lists what would refuse the create (source, plugin contracts, compliance rules, quota), warnings (including the generator's own), the stages and plugins it builds, and whether the project already has a pipeline (Open it / Use a different project name). Create only and Create and deploy wait while the Check says the create would be refused, or while the draft references plugins your organization doesn't have yet. Edit JSON moves the draft into the Upload tab's editor; Refine changes it by an instruction (one AI call), keeping your source choices. Above the buttons, once a runner is chosen, one line names the deploy: Deploys to account … · region through runner …, reading GitHub through connection … (or with the stored GitHub token). Save as template (with templates:write) opens the template form on the draft: its repository, branch and connection become template inputs ({{ vars.repo }}, {{ vars.branch }}, {{ vars.connectionArn }}), defaulting to the draft's values, so the template can be instantiated for another repository. Switching tabs keeps every draft, and closing the dialog with one asks first."
         },
         {
           "type": "text",

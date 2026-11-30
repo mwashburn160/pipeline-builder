@@ -737,10 +737,12 @@ In `alert-rules.yml` on **all four targets**, from the pipeline service's `/metr
 | `RunnerDeployGrantReuse` | any deploy job grant was presented again after its exchange (`increase(pipeline_runner_deploy_grant_rejections_total{reason="reused"}[15m]) > 0`) | critical |
 | `RunnerDeployPlatformFailures` | deploys failing with failure class `platform` (`pipeline_runner_deploy_failures_total{class="platform"}`): the platform side of the path — grant exchange, the job's reads through its session, delivery — not the customer's account | warning |
 | `RunnerDeployStuck` | a deploying request is past its `RUNNER_DEPLOY_DEADLINE_MINUTES` deadline (`max(pipeline_runner_deploys_overdue) > 0` for 10 min): the status poll or the deadline cancel is not running | warning |
+| `SourceOptionsRunnerUnreachable` | 5 or more Source connection listings in 30 minutes could not reach a runner or got an answer that does not parse (`pipeline_source_options_unavailable_total{reason="runner_unreachable"}`): people fall back to pasting a connection ARN | warning |
 
 - **`RunnerDeployGrantReuse`** is the one that matters. A grant is single-use and only its hash is stored, so a second exchange means the KMS-wrapped grant was decrypted and replayed by something other than the job, or the job ran twice. The durable record is the `pipeline.deploy.grant_reuse` audit event (pipeline id, request id, runner id). Response: [secret rotation → deploy grants and sessions](runbooks/secret-rotation.md#deploy-grants-and-sessions).
 - **`RunnerDeployPlatformFailures`**: failures of the other classes (`account_setup`, `definition`, `aws_permission`, `cloudformation`, `image`, `timeout`, `cancelled`) are the customer's to fix and are shown to them with next steps, so they are counted in `pipeline_runner_deploy_failures_total{class}` but not alerted on.
 - **`RunnerDeployStuck`**: the leader-locked sweep step polls each deploying build every `RUNNER_DEPLOY_STATUS_POLL_SECONDS` and cancels it past its deadline. A deploy overdue for 10 minutes means that step is not running (no sweep leader, the runner unreachable, or signing failing — check `RunnerUnreachable`, `RunnerSignatureInvalid` and the pipeline service's logs).
+- **`SourceOptionsRunnerUnreachable`**: the Source connection picker lists an account's CodeConnections connections through the runner (a signed `list_sources`). Failing listings mean the runner can't be reached or answers with something that doesn't parse. Check its health on the Pipeline runners page, the pipeline service's `runner-source-options` logs and the runner Lambda's logs in its account. Deploys are unaffected: the deploy pre-check doesn't block when the runner can't be reached.
 
 `pipeline_runner_deploys_total{outcome}` and `pipeline_runner_deploy_duration_seconds` are not alerted on.
 
@@ -780,7 +782,7 @@ accepts writes at all, because RustFS exposes no Prometheus endpoint of its own.
 
 #### Inhibition: suppressing consequences, and what cannot be suppressed
 
-At 252 rules one root cause is a pager flood, and a flood is functionally the same
+At 253 rules one root cause is a pager flood, and a flood is functionally the same
 as no alert. The inhibition tree in `alertmanager.yml` suppresses the consequences
 of DNS failure, a dead waypoint, Redis at its cap, node saturation, and a service
 being down.

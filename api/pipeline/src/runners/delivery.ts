@@ -16,6 +16,7 @@ import {
   RUNNER_DELIVERY_FAILURE_CLASSES, RUNNER_ERROR_CODES,
   type DeployBuildState, type DeployJobResultCode, type DeployStage, type RunnerCapability, type RunnersUnavailableReason,
 } from '@pipeline-builder/api-core/pipeline-runners';
+import { parseRunnerSourcesReply, type RunnerSourcesReply } from '@pipeline-builder/api-core/pipeline-source';
 import type { RunnerDeps } from './deps.js';
 import type { RunRequestClaimsInput, RunRequestSigner } from './signing.js';
 import type { RunnerRow } from './store.js';
@@ -42,6 +43,8 @@ export type ReplyVerdict =
     buildState?: DeployBuildState;
     stage?: DeployStage | null;
     resultCode?: DeployJobResultCode | null;
+    /** `sources` (list_sources): the listing, parsed and kept to what can be trusted. */
+    sources?: RunnerSourcesReply;
   }
   /**
    * Try again later. `transport` failures count against the runner's health;
@@ -98,6 +101,9 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
   const regions = regionsOf(b.regions);
   const deploy = deployDetailsOf(outcome as RunnerOutcome, b);
   if (deploy === null) return { kind: 'fail', code: 'RUNNER_ERROR' };
+  // A listing that does not parse is as unusable as a malformed deploy answer.
+  const sources = outcome === 'sources' ? parseRunnerSourcesReply(b) : undefined;
+  if (sources === null) return { kind: 'fail', code: 'RUNNER_ERROR' };
   return {
     kind: 'success',
     outcome: outcome as RunnerOutcome,
@@ -108,6 +114,7 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
     // Only a pong reports what the bundle can do; parsed against the fixed lists.
     ...(outcome === 'pong' ? { capabilities: parseRunnerCapabilities(b.capabilities), pipelinePrefixes: parsePipelinePrefixes(b.pipelinePrefixes) } : {}),
     ...deploy,
+    ...(sources ? { sources } : {}),
   };
 }
 
@@ -228,6 +235,14 @@ export function deliveryCodeLabel(v: ReplyVerdict): string {
   return DELIVERY_METRIC_CODES.has(code) ? code : 'none';
 }
 
+/**
+ * `pipeline_source_options_unavailable_total{reason}` — one per Source
+ * connection listing answered `available: false` (source-options.ts); `reason`
+ * is a SOURCE_OPTIONS_UNAVAILABLE_REASONS value. Alerted on runner_unreachable
+ * (SourceOptionsRunnerUnreachable).
+ */
+export const SOURCE_OPTIONS_UNAVAILABLE_METRIC = 'pipeline_source_options_unavailable_total';
+
 /** The refusal codes the alert rules watch (RunnerSignatureInvalid, RunnerRefusalSpike). */
 const ALERTED_REFUSALS = ['SIGNATURE_INVALID', 'RUNNER_REFUSED', 'PIPELINE_IDENTITY_MISMATCH', 'AMBIGUOUS_PIPELINE'] as const;
 
@@ -242,4 +257,5 @@ export function primeRunnerMetrics(deps: RunnerDeps): void {
   // The deploy alerts (RunnerDeployGrantReuse, RunnerDeployPlatformFailures).
   deps.metrics.inc(RUNNER_DEPLOY_METRICS.grantRejections, { reason: 'reused' }, 0);
   deps.metrics.inc(RUNNER_DEPLOY_METRICS.failuresByClass, { class: 'platform' }, 0);
+  deps.metrics.inc(SOURCE_OPTIONS_UNAVAILABLE_METRIC, { reason: 'runner_unreachable' }, 0);
 }

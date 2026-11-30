@@ -6,6 +6,8 @@
  *
  * - GET  /pipelines/deploy-targets?project=…[&pipelineName=…]   pipelines:write — the same for a pipeline NOT CREATED YET (the create form's "Deploy with"), by the name it will get.
  * - GET  /pipelines/:pipelineId/deploy-targets                 pipelines:write — every eligible runner, deployable or not (with its reason), the one used when none is named, and the caller's last-used one.
+ * - GET  /pipelines/source-options?gitUrl=…[&runnerId=…&region=…]   pipelines:write — the Source connection picker for a pipeline NOT CREATED YET: the connections (and GitHub token secret) a runner's account offers the repository, or why it can't list (SourceOptionsDto).
+ * - GET  /pipelines/:pipelineId/source-options?gitUrl=…[&runnerId=…&region=…]   pipelines:write — the same for an existing pipeline (default: the runner and region it last deployed with).
  * - POST /pipelines/:pipelineId/deploys                        pipelines:write + MFA-grade + step-up — queue the deploy (202 QueuedDeployDto); DEPLOY_REQUESTS_PER_HOUR per org (fail closed).
  * - GET  /pipelines/:pipelineId/deploys/latest                 pipelines:read — the pipeline's most recent deploy (404 when it has none).
  * - GET  /pipelines/:pipelineId/deploys/:requestId             pipelines:read — one deploy's progress (DeployRequestDto).
@@ -16,12 +18,14 @@
  * closed) and resolves its managed toolchain release (the cdk-synth image the
  * runner's job runs, pinned by digest). No pipelines quota is spent: the
  * pipeline already exists. Never an AWS account id, a grant or a URL in any
- * answer, log line or audit entry.
+ * answer, log line or audit entry — except the source options, whose
+ * connections are chosen BY their ARN in that account (runners/source-options.ts).
  */
 
 import { actorId, audited, ErrorCode, getParam, recordAudit, requireAssurance, requirePermission, requireStepUp, sendBadRequest, sendError, sendSuccess, toolchainReleasePin } from '@pipeline-builder/api-core';
 import { pipelineNameError, projectNameError } from '@pipeline-builder/api-core/pipeline-naming';
 import { AWS_REGION_PATTERN, type DeployTargetsDto, type NewPipelineDeployTargetsDto } from '@pipeline-builder/api-core/pipeline-runners';
+import type { SourceOptionsDto } from '@pipeline-builder/api-core/pipeline-source';
 import { createAuthenticatedWithOrgRoute, withRoute } from '@pipeline-builder/api-server';
 import { deployedPipelineNames } from '@pipeline-builder/pipeline-core';
 import { ManagedToolchainError, resolveManagedToolchain } from '@pipeline-builder/pipeline-data';
@@ -34,6 +38,7 @@ import { startDeploy, deployTargets, newPipelineDeployTargets, type DeployPipeli
 import { cancelDeploy, deployDto, readDeploy } from '../runners/deploys.js';
 import { runnerDeps } from '../runners/deps.js';
 import { RunnerRouteError } from '../runners/routing.js';
+import { listSourceOptions } from '../runners/source-options.js';
 import { pipelineRegistryService } from '../services/pipeline-registry-service.js';
 import { pipelineService } from '../services/pipeline-service.js';
 
@@ -42,6 +47,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NewTargetsQuery = z.object({
   project: z.string().trim().min(1, 'project is required').max(200),
   pipelineName: z.string().trim().min(1).max(200).optional(),
+});
+
+const SourceOptionsQuery = z.object({
+  gitUrl: z.string().trim().min(1, 'gitUrl is required').max(2048),
+  runnerId: z.string().regex(UUID, 'runnerId must be a runner id').optional(),
+  region: z.string().regex(AWS_REGION_PATTERN, 'region must be an AWS region name').optional(),
 });
 
 const StartSchema = z.object({
@@ -97,6 +108,38 @@ export function createDeployRoutes(): Router {
     return sendSuccess(res, 200, dto);
   }));
 
+  router.get('/source-options', ...base, requirePermission('pipelines:write'), withRoute(async ({ req, res, orgId, userId }) => {
+    const q = SourceOptionsQuery.safeParse(req.query ?? {});
+    if (!q.success) return sendBadRequest(res, q.error.issues[0]?.message ?? 'Invalid query', ErrorCode.VALIDATION_ERROR);
+    try {
+      const dto: SourceOptionsDto = await listSourceOptions(runnerDeps(), {
+        orgId, ...(req.user?.parentOrganizationId ? { parentOrgId: req.user.parentOrganizationId } : {}), userId, ...q.data,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      return sendSuccess(res, 200, dto);
+    } catch (err) {
+      if (sendRunnerError(res, err)) return;
+      throw err;
+    }
+  }));
+
+  router.get('/:pipelineId/source-options', ...base, requirePermission('pipelines:write'), withRoute(async ({ req, res, orgId, userId }) => {
+    const row = await ownPipeline(req, orgId);
+    if (!row) return notFound(res);
+    const q = SourceOptionsQuery.safeParse(req.query ?? {});
+    if (!q.success) return sendBadRequest(res, q.error.issues[0]?.message ?? 'Invalid query', ErrorCode.VALIDATION_ERROR);
+    try {
+      const dto: SourceOptionsDto = await listSourceOptions(runnerDeps(), {
+        orgId, ...(req.user?.parentOrganizationId ? { parentOrgId: req.user.parentOrganizationId } : {}), userId, pipelineId: row.id, ...q.data,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      return sendSuccess(res, 200, dto);
+    } catch (err) {
+      if (sendRunnerError(res, err)) return;
+      throw err;
+    }
+  }));
+
   router.get('/:pipelineId/deploy-targets', ...base, requirePermission('pipelines:write'), withRoute(async ({ req, res, orgId, userId }) => {
     const row = await ownPipeline(req, orgId);
     if (!row) return notFound(res);
@@ -150,7 +193,13 @@ export function createDeployRoutes(): Router {
       const registered = (await pipelineRegistryService.deploymentOf(row.id)) !== null;
       try {
         const queued = await startDeploy(runnerDeps(), {
-          pipelineId: row.id, orgId, ...(req.user?.parentOrganizationId ? { parentOrgId: req.user.parentOrganizationId } : {}), ...names, registered, toolchain,
+          pipelineId: row.id,
+          orgId,
+          ...(req.user?.parentOrganizationId ? { parentOrgId: req.user.parentOrganizationId } : {}),
+          ...names,
+          registered,
+          toolchain,
+          source: ((row.props ?? {}) as { synth?: { source?: unknown } }).synth?.source,
         }, body.data, userId);
         const { runnerId, ...dto } = queued;
         ctx.log('COMPLETED', 'Deploy queued', { pipelineId: row.id, requestId: dto.requestId, reused: dto.reused });

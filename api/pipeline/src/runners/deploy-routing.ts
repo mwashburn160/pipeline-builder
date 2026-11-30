@@ -15,7 +15,9 @@
  * 409 DEPLOY_RUNNER_REQUIRED (details.runners); none → NO_RUNNER, or
  * RUNNER_DEPLOY_UNSUPPORTED when every runner just lacks `deploy:1`, else
  * RUNNER_NOT_DEPLOYABLE (details.reason). The region is the runner's only one,
- * else the body's (DEPLOY_REGION_NOT_ALLOWED outside the runner's).
+ * else the body's (DEPLOY_REGION_NOT_ALLOWED outside the runner's). A runner
+ * with `sources:1` then pre-checks the pipeline's source (a SOURCE_* /
+ * GITHUB_TOKEN_MISSING refusal fails the request before anything is queued).
  *
  * Picking a runner happens ONLY here, for a pipeline with no registry row. The
  * runner link is written only once the runner's own job deployed it (the
@@ -35,6 +37,7 @@ import { newDeployRow } from './deploys.js';
 import type { RunnerDeps } from './deps.js';
 import { updateGraceExpired } from './lifecycle.js';
 import { eligibleRunners, RunnerRouteError, runnersUnavailable, type EligibleRunner } from './routing.js';
+import { checkDeploySource } from './source-options.js';
 import type { RunRequestRow, RunnerRow } from './store.js';
 import { RUN_REQUEST_TTL_MS, runnerSettings } from './vocabulary.js';
 
@@ -52,6 +55,8 @@ export interface DeployPipelineFacts {
   registered: boolean;
   /** The pipeline's pinned (or default) managed toolchain release. */
   toolchain: { releaseVersion: string; imageDigest: string | null; deployJobProtocol: number | null };
+  /** The pipeline's `synth.source`, for the pre-check (source-options.ts `checkDeploySource`). */
+  source?: unknown;
 }
 
 /** Why `runner` cannot deploy a pipeline named `pipelineName` (null: it can). */
@@ -229,6 +234,8 @@ export async function startDeploy(deps: RunnerDeps, facts: DeployPipelineFacts, 
   if ((await deps.store.countActiveDeploys(runner.id)) >= maxActiveDeploysPerRunner) {
     throw new RunnerRouteError('TOO_MANY_DEPLOYS', `Pipeline runner "${runner.label}" is already running ${maxActiveDeploysPerRunner} deploys; wait for one to finish.`, { runnerLabel: runner.label });
   }
+  // The source can be read in that account and region (a refusal throws; nothing is queued).
+  await checkDeploySource(deps, runner, facts.orgId, region, userId, facts.source);
 
   const deployRow = await newDeployRow(deps, facts.orgId, facts.pipelineId, {
     region, pipelineName: facts.pipelineName, stackName: facts.stackName, imageDigest: toolchain.imageDigest, toolchainRelease: toolchain.releaseVersion,

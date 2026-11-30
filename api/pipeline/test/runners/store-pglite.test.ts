@@ -33,6 +33,23 @@ async function registry(orgId = ORG, runnerId: string | null = null) {
 }
 
 describe('Drizzle runner store (real SQL)', () => {
+  it('lastUsedConnectionOf: the newest live codestar pipeline\'s connection among those asked about, in the org only', async () => {
+    const arn = (n: number) => `arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-1111-2222-3333-${String(n).padStart(12, '0')}`;
+    const pipe = (id: string, orgId: string, props: unknown, updated: string, deleted = false) => tdb.asOwner((q) => q.query(
+      `INSERT INTO pipelines (id, org_id, project, organization, pipeline_name, props, updated_at, deleted_at) VALUES ($1, $2, $3, 'o', $3, $4, $5, ${deleted ? 'now()' : 'NULL'})`,
+      [id, orgId, `p-${id.slice(0, 8)}`, JSON.stringify(props), updated]));
+    const codestar = (n: number) => ({ synth: { source: { type: 'codestar', options: { repo: 'a/b', connectionArn: arn(n) } } } });
+    await pipe('11111111-1111-4111-8111-111111111111', ORG, codestar(1), '2026-11-01T00:00:00Z');
+    await pipe('22222222-2222-4222-8222-222222222222', ORG, codestar(2), '2026-11-02T00:00:00Z');
+    await pipe('33333333-3333-4333-8333-333333333333', ORG, codestar(3), '2026-11-09T00:00:00Z', true);
+    await pipe('44444444-4444-4444-8444-444444444444', OTHER, codestar(4), '2026-11-10T00:00:00Z');
+    await pipe('55555555-5555-4555-8555-555555555555', ORG, { synth: { source: { type: 'github', options: { repo: 'a/b', connectionArn: arn(5) } } } }, '2026-11-11T00:00:00Z');
+    expect(await store.lastUsedConnectionOf(ORG, [arn(1), arn(2)])).toBe(arn(2));
+    expect(await store.lastUsedConnectionOf(ORG, [arn(1)])).toBe(arn(1));
+    expect(await store.lastUsedConnectionOf(ORG, [arn(3), arn(4), arn(5)])).toBeNull();
+    expect(await store.lastUsedConnectionOf(ORG, [])).toBeNull();
+  });
+
   it('one PENDING start per pipeline: a second queued/delivering start is rejected (23505), a finished one is not', async () => {
     const r = await store.insertRunner({ orgId: ORG, label: 'a', functionUrl: URL_A, status: 'active' });
     const mk = (over: Record<string, unknown> = {}) => store.insertRequest({

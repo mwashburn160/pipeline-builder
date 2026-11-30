@@ -94,6 +94,20 @@ describe('createRunRequestSigner', () => {
     expect(stop.executionId).toBe('e-1');
   });
 
+  it('signs the sources block of list_sources / check_source, and no pipelineId', () => {
+    const signer = createRunRequestSigner(current, undefined, () => NOW);
+    const sources = {
+      orgId: 'org-1',
+      region: 'eu-west-2',
+      repository: { host: 'github.com', owner: 'acme' },
+      source: { type: 'codestar' as const, connectionArn: 'arn:aws:codeconnections:eu-west-2:123456789012:connection/abc' },
+    };
+    const c = claimsOf(signer.sign({ runnerId: 'r', requestId: 'q', action: 'check_source', sources, requestedBy: 'u' }));
+    expect(c.sources).toEqual(sources);
+    expect(c).not.toHaveProperty('pipelineId');
+    expect(claimsOf(signer.sign({ runnerId: 'r', requestId: 'q', action: 'start', pipelineId: 'p', requestedBy: 'u' }))).not.toHaveProperty('sources');
+  });
+
   it('publishes both keys during a rotation (current first); a token from the previous key still verifies', () => {
     const before = createRunRequestSigner(previous, undefined, () => NOW);
     const old = before.sign({ runnerId: 'r', requestId: 'q', action: 'ping', requestedBy: 'u' });

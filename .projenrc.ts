@@ -953,6 +953,10 @@ const manager = new ManagerProject({
     // KMS-wraps the job grant; the deploy job (`pipeline deploy-job`, in that
     // project) unwraps it and reads the region's CDK bootstrap version from SSM.
     `@aws-sdk/client-codebuild@${awsSdkVersion}`, `@aws-sdk/client-kms@${awsSdkVersion}`, `@aws-sdk/client-ssm@${awsSdkVersion}`,
+    // The runner's `list_sources` / `check_source`: the account's CodeConnections
+    // connections and hosts, for the create review's Source connection picker
+    // and the pre-deploy source check (src/lambda/runner-sources.ts).
+    `@aws-sdk/client-codeconnections@${awsSdkVersion}`,
     'form-data@4.0.6', 'commander@15.1.0', 'figlet@1.12.0',
     'axios@1.21.1', 'progress@2.0.3', 'picocolors@1.1.1', 'yaml@2.9.1', 'ora@10.0.0',
     'zod@4.6.7',
@@ -1392,8 +1396,10 @@ if (frontend.jest) {
     // ../utils/semver.js.
     '^\\.\\./(middleware/system-org|utils/env)\\.js$': '<rootDir>/../packages/api-core/src/$1.ts',
     // ./toolchain-remediation.js (the nightly toolchain fixes' wire shapes) rides it too,
-    // and ./wire-vocabulary.js (ask-proposals.ts imports its digest modes).
-    '^\\./(plugin-remediation|toolchain-remediation|package-version-order|wire-vocabulary)\\.js$': '<rootDir>/../packages/api-core/src/types/$1.ts',
+    // and ./wire-vocabulary.js (ask-proposals.ts imports its digest modes), and
+    // ./pipeline-runners.js (pipeline-source.ts reads the region pattern and the
+    // source-options reasons from the runner contract).
+    '^\\./(plugin-remediation|toolchain-remediation|package-version-order|wire-vocabulary|pipeline-runners)\\.js$': '<rootDir>/../packages/api-core/src/types/$1.ts',
     '^\\.\\./utils/semver\\.js$': '<rootDir>/../packages/api-core/src/utils/semver.ts',
     '^@pipeline-builder/pipeline-core/template$': '<rootDir>/../packages/pipeline-core/src/template/tokenizer.ts',
   };

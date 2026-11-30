@@ -50,6 +50,8 @@ export interface DeployWithChoice {
   region: string;
   /** "<label> (<region>)[, shared by …]" — what the step-up dialog names. */
   label: string;
+  /** The runner's own label (the deploy summary above the create buttons). */
+  runnerLabel: string;
 }
 
 /** How long a draft's name must hold still before its targets are read. */
@@ -101,7 +103,7 @@ export function DeployWithField({ draft, onChange, disabled = false }: {
   const choiceKey = mfaReady && current && t?.available && selected && region ? `${selected.id}\u0000${region}` : '';
   // Reported when the choice (as `choiceKey` spells it) changes.
   const reportChoice = useEffectEvent(() => {
-    onChange(choiceKey && selected && region ? { runnerId: selected.id, region, label: deployTargetLabel(selected, region) } : null);
+    onChange(choiceKey && selected && region ? { runnerId: selected.id, region, label: deployTargetLabel(selected, region), runnerLabel: selected.label } : null);
   });
   useEffect(() => { reportChoice(); }, [choiceKey]);
 

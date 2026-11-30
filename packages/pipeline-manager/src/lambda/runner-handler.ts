@@ -34,14 +34,21 @@
  *   5. start (clientRequestToken = requestId) / stop (the execution must belong
  *      to that pipeline) / status (read-only GetPipelineExecution) / probe
  *      (lookup only, never acts) / ping (its pong reports the regions, the
- *      prefix allowlist and the capabilities: `deploy:1` with EnableDeploy).
+ *      prefix allowlist and the capabilities: `sources:1` always, `deploy:1`
+ *      with EnableDeploy).
  *   The deploy actions (deploy / deploy_status / deploy_cancel / undeploy) run
- *   the stack's deploy CodeBuild project instead: runner-deploy.ts.
+ *   the stack's deploy CodeBuild project instead: runner-deploy.ts. The source
+ *   actions (list_sources / check_source) skip the pipeline lookup and read the
+ *   account's CodeConnections connections and GitHub token secret metadata in
+ *   an allowlisted region: runner-sources.ts.
  *
  * Steps 1-2 run before any AWS call; the jti cache is per container (see
  * ReplayCache) and clientRequestToken is what makes a start idempotent.
  *
- * NEVER logged or returned: the account id, any ARN, keys, tokens, signatures.
+ * NEVER logged: the account id, any ARN, keys, tokens, signatures. Never
+ * returned either — except list_sources, which returns the account id and the
+ * matching connection ARNs (the picker shows them; a codestar source stores its
+ * ARN anyway).
  *
  * Env: RUNNER_ID, PLATFORM_BASE_URL, ALLOWED_REGIONS (csv), ALLOWED_PIPELINE_PREFIXES
  *      (csv, '*' = every pipeline), RUNNER_VERSION; with EnableDeploy also
@@ -50,13 +57,15 @@
  */
 
 import { CodeBuildClient } from '@aws-sdk/client-codebuild';
+import { CodeConnectionsClient } from '@aws-sdk/client-codeconnections';
 import {
   CodePipelineClient, GetPipelineExecutionCommand, StartPipelineExecutionCommand, StopPipelineExecutionCommand,
 } from '@aws-sdk/client-codepipeline';
 import { KMSClient } from '@aws-sdk/client-kms';
 import { GetResourcesCommand, ResourceGroupsTaggingAPIClient } from '@aws-sdk/client-resource-groups-tagging-api';
+import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import {
-  DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath,
+  DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath, SOURCE_ACTION_CAPABILITY, SOURCES_CAPABILITY,
   type DeployBuildState, type DeployJobResultCode, type DeployStage, type RunnerCapability, type RunnerOutcome, type RunnerReplyErrorCode,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import { readPipelineIdTag, type Sender } from './pipeline-tag.js';
@@ -65,6 +74,7 @@ import {
   JwksCache, JwksUnavailableError, ReplayCache, SignatureError, verifyRunRequest,
   type FetchFn, type RunClaims,
 } from './runner-jws.js';
+import { checkSource, listSources, type SourcesDetails } from './runner-sources.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -89,6 +99,12 @@ export interface OutcomeDetails {
   buildState?: DeployBuildState;
   stage?: DeployStage | null;
   resultCode?: DeployJobResultCode | null;
+  /** list_sources: the runner's account, the region and what it found (runner-sources.ts). */
+  accountId?: SourcesDetails['accountId'];
+  region?: SourcesDetails['region'];
+  connections?: SourcesDetails['connections'];
+  githubToken?: SourcesDetails['githubToken'];
+  truncated?: SourcesDetails['truncated'];
 }
 
 export interface RunnerResult {
@@ -124,6 +140,10 @@ export interface RunnerDeps {
   codebuild: () => Sender;
   /** The stack region's KMS (the deploy grant key). */
   kms: () => Sender;
+  /** A region's CodeConnections (list_sources / check_source). */
+  codeconnections: (region: string) => Sender;
+  /** A region's Secrets Manager — DescribeSecret only (list_sources / check_source). */
+  secrets: (region: string) => Sender;
   log: (level: 'INFO' | 'WARN' | 'ERROR', msg: string, data?: Record<string, unknown>) => void;
 }
 
@@ -165,6 +185,8 @@ export function defaultDeps(): RunnerDeps {
   const cp = new Map<string, CodePipelineClient>();
   let codebuild: CodeBuildClient | undefined;
   let kms: KMSClient | undefined;
+  const cc = new Map<string, CodeConnectionsClient>();
+  const sm = new Map<string, SecretsManagerClient>();
   return {
     fetch: (url, init) => fetch(url, init as RequestInit),
     now: () => Date.now(),
@@ -178,6 +200,14 @@ export function defaultDeps(): RunnerDeps {
     },
     codebuild: () => (codebuild ??= new CodeBuildClient({})),
     kms: () => (kms ??= new KMSClient({})),
+    codeconnections: (region) => {
+      if (!cc.has(region)) cc.set(region, new CodeConnectionsClient({ region }));
+      return cc.get(region)!;
+    },
+    secrets: (region) => {
+      if (!sm.has(region)) sm.set(region, new SecretsManagerClient({ region }));
+      return sm.get(region)!;
+    },
     log: defaultLog,
   };
 }
@@ -418,15 +448,27 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
     return ok(outcome, details);
   }
 
+  /** list_sources / check_source: no pipeline lookup; an allowlisted region only (runner-sources.ts). */
+  async function sourceAction(claims: RunClaims, account: AccountContext | undefined): Promise<RunnerResult> {
+    const sources = claims.sources!;
+    if (!config.allowedRegions.includes(sources.region)) return fail('SOURCE_REGION_NOT_ALLOWED');
+    // The account comes from the invoked function's ARN; without it nothing can be matched.
+    if (!account) return internal();
+    if (claims.action === 'list_sources') return ok('sources', { ...(await listSources(sources, account.accountId, deps)) });
+    const refusal = await checkSource(sources, account.accountId, deps);
+    return refusal ? fail(refusal) : ok('source_ok');
+  }
+
   async function act(claims: RunClaims, account: AccountContext | undefined): Promise<RunnerResult> {
     if (claims.action === 'ping') {
       return ok('pong', {
         regions: [...config.allowedRegions],
-        capabilities: config.deploy.enabled ? [DEPLOY_CAPABILITY] : [],
+        capabilities: config.deploy.enabled ? [DEPLOY_CAPABILITY, SOURCES_CAPABILITY] : [SOURCES_CAPABILITY],
         pipelinePrefixes: [...config.allowedPrefixes],
       });
     }
     if (Object.hasOwn(DEPLOY_ACTION_CAPABILITY, claims.action)) return deployAction(claims);
+    if (Object.hasOwn(SOURCE_ACTION_CAPABILITY, claims.action)) return sourceAction(claims, account);
 
     const found = await findPipeline(config, deps, account, claims.pipelineId!, claims.hint);
     if (claims.action === 'probe') {

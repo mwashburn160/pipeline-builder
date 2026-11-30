@@ -4726,6 +4726,20 @@ groups:
           summary: "{{ $value | humanize }} runner deploy(s) are running past their deadline"
           description: "At least one deploy or undeploy through a runner has been running past its deadline for 10 minutes, so the runner sweep is not finishing it (deploy_cancel + DEPLOY_TIMED_OUT). Check that the runner sweep is running (its leader lock, the pipeline service logs for 'Runner deploy poll'), and the database the sweep writes to."
 
+      # Source connection listings failing because the runner can't be reached
+      # (or its answer does not parse). Not paging: the picker falls back to
+      # pasting an ARN, and the deploy itself still works.
+      - alert: SourceOptionsRunnerUnreachable
+        expr: sum(increase(pipeline_source_options_unavailable_total{reason="runner_unreachable"}[30m])) >= 5
+        for: 0m
+        labels:
+          severity: warning
+          component: pipeline
+          tenancy: platform
+        annotations:
+          summary: "{{ $value | humanize }} source connection listings could not reach a runner in 30 minutes"
+          description: "Source connection listings (the create review's and edit page's Source connection picker, GET /api/pipelines/source-options) keep failing because the runner can't be reached or answers something that does not parse, so people fall back to pasting a connection ARN. Check the pipeline service logs for 'runner-source-options', the runner's health on the Pipeline runners page, and the runner Lambda's logs in its account."
+
       # ---- Frontend real-user monitoring ----
       # Browsers report web vitals to ops-center (POST /observability/client-vitals),
       # recorded on frontend_web_vitals{metric,route,rating} — seconds, labelled by

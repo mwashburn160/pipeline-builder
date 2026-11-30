@@ -11,7 +11,10 @@
  * allowlist (the API's WAFv2 rate limit is plain parameters, EnableWaf and
  * WafRateLimit). The opt-in deploy half (EnableDeploy) gets the same treatment:
  * its role may assume the CDK bootstrap roles, read the bootstrap version and
- * describe secrets of exactly the allowlisted regions.
+ * describe secrets of exactly the allowlisted regions. So do the source actions
+ * (list_sources / check_source): GetConnection / GetHost on the allowlisted
+ * regions' connections and hosts, and DescribeSecret on their GitHub token
+ * secrets only ({@link runnerSourceResources}).
  * {@link runnerStackParameters} is the matching parameter set. Pure
  * functions: the CLI writes the result to a temp file.
  */
@@ -38,6 +41,26 @@ export const RUNNER_DEPLOY_BUILD_ACTIONS: readonly string[] = [
   'codebuild:BatchGetBuilds',
   'codebuild:StopBuild',
   'codebuild:ListBuildsForProject',
+];
+
+/**
+ * The runner's CodeConnections LIST calls (RunnerRole `ListSourceConnections`):
+ * AWS supports no resource scoping for these, so they are on `*` — read-only,
+ * names and states. Both service prefixes: CodeConnections answers to either.
+ */
+export const RUNNER_SOURCE_LIST_ACTIONS: readonly string[] = [
+  'codeconnections:ListConnections',
+  'codeconnections:ListHosts',
+  'codestar-connections:ListConnections',
+  'codestar-connections:ListHosts',
+];
+
+/** The runner's per-resource CodeConnections reads (RunnerRole `ReadSourceConnections`), on the allowlisted regions only. */
+export const RUNNER_SOURCE_READ_ACTIONS: readonly string[] = [
+  'codeconnections:GetConnection',
+  'codeconnections:GetHost',
+  'codestar-connections:GetConnection',
+  'codestar-connections:GetHost',
 ];
 
 /** The CDK bootstrap roles the deploy job may assume: `cdk-<qualifier>-<kind>-role-<account>-<region>`. */
@@ -70,6 +93,20 @@ function deployRoleResources(regions: string[]): Record<string, Array<{ 'Fn::Sub
     }))),
     ReadCdkBootstrapVersion: regions.map((r) => arn('ssm', r, 'parameter/cdk-bootstrap/${CdkQualifier}/version')),
     DescribeAccountSecrets: regions.map((r) => arn('secretsmanager', r, 'secret:pipeline-builder/*')),
+  };
+}
+
+/**
+ * The runner role's per-region source statements: its own account's
+ * connections and hosts (both service prefixes), and the GitHub token secrets
+ * of any org (`pipeline-builder/<org>/github-token[/<owner>]`) — the stack does
+ * not know its org; the signed claim names the one looked up.
+ */
+export function runnerSourceResources(regions: string[]): Record<string, Array<{ 'Fn::Sub': string }>> {
+  const arn = (service: string, region: string, rest: string) => ({ 'Fn::Sub': `arn:\${AWS::Partition}:${service}:${region}:\${AWS::AccountId}:${rest}` });
+  return {
+    ReadSourceConnections: regions.flatMap((r) => ['codeconnections', 'codestar-connections'].flatMap((svc) => [arn(svc, r, 'connection/*'), arn(svc, r, 'host/*')])),
+    DescribeGitHubTokenSecrets: regions.map((r) => arn('secretsmanager', r, 'secret:pipeline-builder/*/github-token*')),
   };
 }
 
@@ -162,6 +199,15 @@ export function buildRunnerTemplate(opts: RunnerTemplateOptions, base: Record<st
   if (!actions) throw new Error('runner-stack.json has no PipelineActions statement');
   actions.Action = [...RUNNER_PIPELINE_ACTIONS];
   actions.Resource = pipelineActionResources(opts.regions, opts.prefixes);
+  for (const [sid, resources] of Object.entries(runnerSourceResources(opts.regions))) {
+    const st = statements.find((s) => s.Sid === sid);
+    if (!st) throw new Error(`runner-stack.json's RunnerRole has no ${sid} statement`);
+    st.Resource = resources;
+  }
+  const listSources = statements.find((s) => s.Sid === 'ListSourceConnections');
+  if (!listSources) throw new Error('runner-stack.json has no ListSourceConnections statement');
+  listSources.Action = [...RUNNER_SOURCE_LIST_ACTIONS];
+  statements.find((s) => s.Sid === 'ReadSourceConnections')!.Action = [...RUNNER_SOURCE_READ_ACTIONS];
   const deployBuild = statements.find((s) => s['Fn::If']?.[1]?.Sid === 'DeployBuild');
   if (!deployBuild) throw new Error('runner-stack.json has no DeployBuild statement');
   deployBuild['Fn::If'][1].Action = [...RUNNER_DEPLOY_BUILD_ACTIONS];

@@ -87,3 +87,26 @@ describe('instantiateTemplateProps — a parameterized repository is baked into 
     expect(() => instantiateTemplateProps(optional, { project: 'p', organization: 'o' })).toThrow(/synth\.source\.options\.repo/);
   });
 });
+
+describe('a source saved as template inputs (the create review\'s "Save as template")', () => {
+  const ARN = 'arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-1111-2222-3333-444455556666';
+  const template = {
+    props: { synth: { source: { type: 'codestar', options: { repo: '{{ vars.repo }}', branch: '{{ vars.branch }}', trigger: 'AUTO', connectionArn: '{{ vars.connectionArn }}' } } } },
+    inputs: [
+      { name: 'repo', type: 'string' as const, required: true },
+      { name: 'branch', type: 'string' as const, default: 'main' },
+      { name: 'connectionArn', type: 'string' as const, required: true },
+    ],
+  };
+
+  it('bakes repo, branch and connectionArn into the source at instantiate', () => {
+    const props = instantiateTemplateProps(template, { project: 'p', organization: 'o', inputs: { repo: 'acme/other', connectionArn: ARN } });
+    expect((props.synth as any).source).toEqual({ type: 'codestar', options: { repo: 'acme/other', branch: 'main', trigger: 'AUTO', connectionArn: ARN } });
+  });
+
+  it('a token-less GitHub source takes the same repo and branch inputs', () => {
+    const github = { props: { synth: { source: { type: 'github', options: { repo: '{{ vars.repo }}', branch: '{{ vars.branch }}', trigger: 'AUTO' } } } }, inputs: template.inputs.slice(0, 2) };
+    const props = instantiateTemplateProps(github, { project: 'p', organization: 'o', inputs: { repo: 'acme/other', branch: 'dev' } });
+    expect((props.synth as any).source).toEqual({ type: 'github', options: { repo: 'acme/other', branch: 'dev', trigger: 'AUTO' } });
+  });
+});

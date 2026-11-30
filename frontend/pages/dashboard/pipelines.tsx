@@ -442,6 +442,7 @@ export default function PipelinesPage() {
         createSuccess={createSuccess}
         createdPipelineId={createdPipelineId}
         canPublish={can('pipelines:publish')}
+        templates={{ canWrite: can('templates:write'), canPublish: can('templates:publish') }}
       />
       )}
 

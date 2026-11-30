@@ -483,6 +483,7 @@ export default function DashboardPage() {
         createSuccess={createSuccess}
         createdPipelineId={createdPipelineId}
         canPublish={can('pipelines:publish')}
+        templates={{ canWrite: can('templates:write'), canPublish: can('templates:publish') }}
         initialGitUrl={modalGitUrl}
         initialTab={modalTab}
         // A deploy that finished changes what this page shows (pipelines, runs).

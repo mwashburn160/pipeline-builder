@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { LayoutTemplate, Plus, Trash2, Wand2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useIsDirty } from '@/hooks/useIsDirty';
@@ -23,7 +23,8 @@ import { VisibilitySelect, visibilityHint } from '@/components/ui/VisibilitySele
 import { useUnmountedRef } from '@/hooks/useUnmountedRef';
 import { useAutoCloseTimer } from '@/hooks/useAutoCloseTimer';
 import { useMutation } from '@/hooks/useMutation';
-import { INPUT_NAME_RE, toTemplateInputs, type EditableInput } from '@/lib/template-inputs';
+import { INPUT_NAME_RE, toEditableInputs, toTemplateInputs, type EditableInput } from '@/lib/template-inputs';
+import { draftTemplate } from '@/lib/draft-template';
 
 /** How each rung reads back in the post-save confirmation. */
 const VISIBILITY_BLURB: Record<TemplateVisibility, string> = {
@@ -82,6 +83,12 @@ interface CreateTemplateModalProps {
   /** Pre-selected pipeline (the "Save as template" flow). When omitted, the modal
    *  shows a picker to choose which pipeline to base the template on. */
   pipeline?: Pipeline;
+  /**
+   * A draft not created yet (the create review's "Save as template"): its
+   * source's repository / branch / connection arrive already parameterized as
+   * inputs (`draftTemplate`), with the draft's values as their defaults.
+   */
+  draft?: { props: BuilderProps; name: string; description: string; keywords: string };
   /** `templates:publish` — required to publish a PUBLIC (shared) template. */
   canPublish: boolean;
   onClose: () => void;
@@ -101,8 +108,10 @@ const PICKER_FIELDS = ['pipelineName', 'project'] as const;
  * `templates:publish`). The shared SYSTEM catalog (all orgs) is a superadmin
  * action from the system org and isn't offered here.
  */
-export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }: CreateTemplateModalProps) {
-  const preselected = !!pipeline;
+export function CreateTemplateModal({ pipeline, draft, canPublish, onClose, onCreated }: CreateTemplateModalProps) {
+  const preselected = !!pipeline || !!draft;
+  // A draft's template form: computed once per draft (its inputs seed the editor below).
+  const fromDraft = useMemo(() => (draft ? draftTemplate(draft.props) : null), [draft]);
 
   // Pipeline picker (New-template flow): EVERY pipeline, id/name/project only —
   // the chosen one's props are fetched by id on selection. A capped page would
@@ -115,13 +124,15 @@ export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }
   const [source, setSource] = useState<Pipeline | null>(pipeline ?? null);
   const [sourceLoading, setSourceLoading] = useState(false);
 
-  const [name, setName] = useState(pipeline ? `${pipeline.pipelineName || pipeline.project}-template` : '');
+  const [name, setName] = useState(draft?.name ?? (pipeline ? `${pipeline.pipelineName || pipeline.project}-template` : ''));
   const [category, setCategory] = useState('general');
-  const [description, setDescription] = useState('');
-  const [keywords, setKeywords] = useState('');
+  const [description, setDescription] = useState(draft?.description ?? '');
+  const [keywords, setKeywords] = useState(draft?.keywords ?? '');
   const [visibility, setVisibility] = useState<TemplateVisibility>('private');
   const dirty = useIsDirty({ selectedId, name, category, description, keywords, visibility });
-  const [inputs, setInputs] = useState<CreatableInput[]>([]);
+  const [inputs, setInputs] = useState<CreatableInput[]>(() => toEditableInputs(fromDraft?.inputs).map((r) => ({ ...r, replaces: '' })));
+  // The config the template is saved from: the draft's (already parameterized), else the chosen pipeline's.
+  const sourceProps = fromDraft?.props ?? source?.props;
 
   const addInput = () => setInputs((rows) => [...rows, { name: '', label: '', type: 'string', required: false, default: '', options: '', replaces: '' }]);
   const updateInput = (i: number, patch: Partial<CreatableInput>) => setInputs((rows) => rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
@@ -130,7 +141,7 @@ export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }
   // One-click: declare a `repo` input pre-filled with the source's repository as
   // its `replaces` value, so the template can target ANY repo on instantiate.
   const parameterizeRepo = () => {
-    const repo = detectRepo(source?.props);
+    const repo = detectRepo(sourceProps);
     setInputs((rows) => (rows.some((r) => r.name === REPO_INPUT.name)
       ? rows
       : [...rows, { ...REPO_INPUT, replaces: repo ?? '' }]));
@@ -213,9 +224,9 @@ export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }
     // captured props for `{{ vars.<name> }}` so the template is parameterized
     // (e.g. the source repository becomes vars.repo). A template with no inputs
     // instantiates as a clone of the source pipeline's config.
-    fn: async (sourceProps: BuilderProps) => {
+    fn: async (baseProps: BuilderProps) => {
       const templateInputs = toTemplateInputs(inputs);
-      const finalProps = parameterizeProps(sourceProps, inputs);
+      const finalProps = parameterizeProps(baseProps, inputs);
       const res = await api.createPipelineTemplate({
         name: name.trim(),
         description: description.trim() || undefined,
@@ -241,7 +252,7 @@ export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }
 
   const handleCreate = async () => {
     if (!name.trim()) { setError('Template name is required.'); return; }
-    if (!source?.props) { setError('Select a pipeline to base the template on.'); return; }
+    if (!sourceProps) { setError('Select a pipeline to base the template on.'); return; }
     for (const r of inputs) {
       // A value to replace with no name to replace it by is a half-filled row,
       // not an empty one — say so rather than quietly dropping the intent.
@@ -255,7 +266,7 @@ export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }
 
     setError(null);
     setSuccess(null);
-    await createM.run(source.props);
+    await createM.run(sourceProps);
   };
 
   const footer = (
@@ -263,7 +274,7 @@ export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }
       onCancel={onClose}
       onConfirm={handleCreate}
       loading={saving}
-      confirmDisabled={!source?.props || !name.trim()}
+      confirmDisabled={!sourceProps || !name.trim()}
       confirmLabel={<span className="inline-flex items-center gap-2"><LayoutTemplate className="w-4 h-4" />Create template</span>}
     />
   );
@@ -279,7 +290,11 @@ export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }
         <SuccessAlert message={success} />
 
         {/* Source pipeline */}
-        {preselected ? (
+        {draft ? (
+          <FormField label="Source pipeline" hint="the draft under review — not created yet">
+            <Input value={draft.props.project || 'New pipeline'} disabled className="!bg-gray-50 dark:!bg-gray-800" />
+          </FormField>
+        ) : preselected ? (
           <FormField label="Source pipeline">
             <Input value={pipeline?.pipelineName || pipeline?.project || ''} disabled className="!bg-gray-50 dark:!bg-gray-800" />
           </FormField>
@@ -320,7 +335,7 @@ export function CreateTemplateModal({ pipeline, canPublish, onClose, onCreated }
           <div className="flex items-center justify-between mb-1">
             <span className="text-sm font-medium text-fg-muted">Inputs (parameters)</span>
             <div className="flex items-center gap-3">
-              <Button type="button" variant="link" onClick={parameterizeRepo} disabled={saving || !source?.props} className="text-xs">
+              <Button type="button" variant="link" onClick={parameterizeRepo} disabled={saving || !sourceProps} className="text-xs">
                 <Wand2 className="w-3.5 h-3.5 mr-1 inline" /> Parameterize repository
               </Button>
               <Button type="button" variant="secondary" size="xs" onClick={addInput} disabled={saving}>

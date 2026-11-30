@@ -338,7 +338,7 @@ export default function EditPipelineModal({ pipeline, canPublish, onClose, onSav
             currentStep={currentStep}
             onStepChange={setCurrentStep}
             accessStatusSlot={accessStatusSlot}
-            existingPipeline={{ pipelineNameLocked: p.registration?.registered === true }}
+            existingPipeline={{ pipelineId: p.id, pipelineNameLocked: p.registration?.registered === true }}
           />
         </>
       )}

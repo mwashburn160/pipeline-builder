@@ -1,6 +1,6 @@
 // GENERATED FROM docs/environment-variables.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 750a1a28bee3438b7ab31afd7e7d1465f8c21db70024e7837a37a2ec245b475e
+// SOURCE-SHA256: 984875ced083d64988766dbe075b0e0d17dae3cc892b0fe08e9e8e6768b69110
 // SPDX-License-Identifier: Apache-2.0
 import { FileCode } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -4341,6 +4341,16 @@ export const envVariablesTopic: HelpTopic = {
               "RUNNER_DEPLOY_STATUS_POLL_SECONDS",
               "30",
               "How often the sweep sends each deploying request's runner a signed deploy_status read of its build (minimum 10). The final status of a deploy comes from this poll."
+            ],
+            [
+              "SOURCE_OPTIONS_REQUESTS_PER_MINUTE",
+              "30",
+              "Source connection listings (GET /pipelines/source-options, a signed list_sources to the runner) an org may start per minute (minimum 1). A cached listing doesn't count. Above it the picker answers rate_limited and falls back to pasting a connection ARN."
+            ],
+            [
+              "SOURCE_OPTIONS_CACHE_SECONDS",
+              "60",
+              "How long one runner + region + repository listing is reused before the runner is asked again (minimum 5)."
             ]
           ]
         },

@@ -77,3 +77,11 @@ describe('validatePipelineTemplates — synth.source is the repository identity'
       .not.toThrow();
   });
 });
+
+describe('a source saved as template inputs', () => {
+  it('accepts {{ vars.* }} in synth.source.options (repo, branch, connectionArn)', () => {
+    expect(() => validatePipelineTemplates({
+      props: { synth: { source: { type: 'codestar', options: { repo: '{{ vars.repo }}', branch: '{{ vars.branch }}', connectionArn: '{{ vars.connectionArn }}' } } } },
+    }, { template: true })).not.toThrow();
+  });
+});

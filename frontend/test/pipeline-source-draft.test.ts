@@ -21,21 +21,35 @@ const DRAFT: BuilderProps = {
 
 describe('applySourceOverrides', () => {
   it('sets the connection, branch and trigger of a codestar source, copying (never mutating) the draft', () => {
-    const out = applySourceOverrides(DRAFT, { connectionArn: ARN, branch: 'develop', runOnPush: false });
+    const out = applySourceOverrides(DRAFT, { source: { type: 'codestar', connectionArn: ARN }, branch: 'develop', runOnPush: false });
     expect(draftSource(out)).toEqual({ type: 'codestar', options: { repo: 'acme/web', branch: 'develop', trigger: 'NONE', connectionArn: ARN } });
     expect(draftSource(DRAFT)?.options).toEqual({ repo: 'acme/web', branch: 'main', trigger: 'AUTO' });
     expect((out.synth as { plugin: unknown }).plugin).toEqual({ name: 'cdk-synth' });
   });
 
   it('leaves fields it was not given, and drops an emptied connection', () => {
-    const withArn = applySourceOverrides(DRAFT, { connectionArn: ARN });
+    const withArn = applySourceOverrides(DRAFT, { source: { type: 'codestar', connectionArn: ARN } });
     expect(draftSource(withArn)?.options).toEqual({ repo: 'acme/web', branch: 'main', trigger: 'AUTO', connectionArn: ARN });
-    expect(draftSource(applySourceOverrides(withArn, { connectionArn: '' }))?.options).not.toHaveProperty('connectionArn');
+    expect(draftSource(applySourceOverrides(withArn, { source: { type: 'codestar', connectionArn: '' } }))?.options).not.toHaveProperty('connectionArn');
   });
 
-  it('never puts a connection on a non-codestar source', () => {
-    const github = { ...DRAFT, synth: { source: { type: 'github', options: { repo: 'a/b' } } } } as BuilderProps;
-    expect(draftSource(applySourceOverrides(github, { connectionArn: ARN }))?.options).toEqual({ repo: 'a/b' });
+  it('turns a codestar draft into a token-less GitHub source: repo, branch and trigger only', () => {
+    const withArn = applySourceOverrides(DRAFT, { source: { type: 'codestar', connectionArn: ARN } });
+    const cloned = { ...withArn, synth: { ...withArn.synth, source: { type: 'codestar', options: { ...draftSource(withArn)!.options, codeBuildCloneOutput: true } } } } as BuilderProps;
+    const out = applySourceOverrides(cloned, { source: { type: 'github' }, branch: 'develop' });
+    expect(draftSource(out)).toEqual({ type: 'github', options: { repo: 'acme/web', branch: 'develop', trigger: 'AUTO' } });
+  });
+
+  it('turns a GitHub draft back into a codestar source with the connection, never keeping a token', () => {
+    const github = { ...DRAFT, synth: { source: { type: 'github', options: { repo: 'a/b', branch: 'main', token: 'secretsmanager:x', trigger: 'NONE' } } } } as BuilderProps;
+    expect(draftSource(applySourceOverrides(github, { source: { type: 'codestar', connectionArn: ARN } })))
+      .toEqual({ type: 'codestar', options: { repo: 'a/b', branch: 'main', trigger: 'NONE', connectionArn: ARN } });
+  });
+
+  it('never changes an s3 or codecommit source', () => {
+    const s3 = { ...DRAFT, synth: { source: { type: 's3', options: { bucketName: 'b' } } } } as BuilderProps;
+    expect(draftSource(applySourceOverrides(s3, { source: { type: 'github' } }))).toEqual({ type: 's3', options: { bucketName: 'b' } });
+    expect(draftSource(applySourceOverrides(s3, { source: { type: 'codestar', connectionArn: ARN } }))).toEqual({ type: 's3', options: { bucketName: 'b' } });
   });
 });
 

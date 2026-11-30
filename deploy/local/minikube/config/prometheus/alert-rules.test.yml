@@ -4606,3 +4606,28 @@ tests:
       - eval_time: 20m
         alertname: PluginQueueStalled
         exp_alerts: []
+
+  # Source connection listings that can't reach a runner: five in 30 minutes
+  # warn; four do not.
+  - interval: 1m
+    input_series:
+      - series: 'pipeline_source_options_unavailable_total{reason="runner_unreachable",service="pipeline",pod="pipeline-a"}'
+        values: '0x5 1 2 3 4 4x30'
+      - series: 'pipeline_source_options_unavailable_total{reason="rate_limited",service="pipeline",pod="pipeline-a"}'
+        values: '0+5x60'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SourceOptionsRunnerUnreachable
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'pipeline_source_options_unavailable_total{reason="runner_unreachable",service="pipeline",pod="pipeline-a"}'
+        values: '0x5 1 2 3 4 5 5x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SourceOptionsRunnerUnreachable
+        exp_alerts:
+          - exp_labels: { severity: warning, component: pipeline, tenancy: platform }
+            exp_annotations:
+              summary: "5 source connection listings could not reach a runner in 30 minutes"
+              description: "Source connection listings (the create review's and edit page's Source connection picker, GET /api/pipelines/source-options) keep failing because the runner can't be reached or answers something that does not parse, so people fall back to pasting a connection ARN. Check the pipeline service logs for 'runner-source-options', the runner's health on the Pipeline runners page, and the runner Lambda's logs in its account."

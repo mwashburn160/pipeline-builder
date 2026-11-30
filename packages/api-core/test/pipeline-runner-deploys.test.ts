@@ -43,13 +43,16 @@ describe('deploy actions and outcomes', () => {
     expect([...RUN_REQUEST_ACTIONS]).toEqual(['start', 'stop', 'probe', 'deploy', 'undeploy']);
   });
 
-  it('gates every deploy action on the deploy:1 capability, and nothing else on any capability', () => {
-    expect([...RUNNER_CAPABILITIES]).toEqual(['deploy:1']);
+  it('gates every deploy action on the deploy:1 capability, the source actions on sources:1, and nothing else', () => {
+    expect([...RUNNER_CAPABILITIES]).toEqual(['deploy:1', 'sources:1']);
     expect(DEPLOY_CAPABILITY).toBe('deploy:1');
     expect(Object.keys(DEPLOY_ACTION_CAPABILITY).sort()).toEqual(['deploy', 'deploy_cancel', 'deploy_status', 'undeploy']);
+    const sourceActions = ['check_source', 'list_sources'];
     for (const a of RUNNER_ACTIONS) {
-      expect([a, runnerSupportsAction([], a)]).toEqual([a, !(a in DEPLOY_ACTION_CAPABILITY)]);
-      expect([a, runnerSupportsAction(['deploy:1'], a)]).toEqual([a, true]);
+      const gated = a in DEPLOY_ACTION_CAPABILITY || sourceActions.includes(a);
+      expect([a, runnerSupportsAction([], a)]).toEqual([a, !gated]);
+      expect([a, runnerSupportsAction(['deploy:1', 'sources:1'], a)]).toEqual([a, true]);
+      expect([a, runnerSupportsAction(['deploy:1'], a)]).toEqual([a, !sourceActions.includes(a)]);
     }
     // An old runner, or one that lists an unknown capability only.
     expect(runnerSupportsAction(['deploy:2'], 'deploy')).toBe(false);
@@ -324,6 +327,12 @@ describe('deploy tunables', () => {
     });
     expect(runnerTunable('RUNNER_DEPLOY_DEADLINE_MINUTES', { RUNNER_DEPLOY_DEADLINE_MINUTES: '14' }, () => undefined)).toBe(120);
     expect(runnerTunable('RUNNER_DEPLOY_DEADLINE_MINUTES', { RUNNER_DEPLOY_DEADLINE_MINUTES: '15' })).toBe(15);
+  });
+
+  it('source options: a per-org listing rate and a cache lifetime', () => {
+    expect(RUNNER_TUNABLE_DEFAULTS).toMatchObject({ SOURCE_OPTIONS_REQUESTS_PER_MINUTE: '30', SOURCE_OPTIONS_CACHE_SECONDS: '60' });
+    expect(RUNNER_TUNABLE_MINIMUMS).toMatchObject({ SOURCE_OPTIONS_REQUESTS_PER_MINUTE: 1, SOURCE_OPTIONS_CACHE_SECONDS: 5 });
+    expect(runnerTunable('SOURCE_OPTIONS_CACHE_SECONDS', { SOURCE_OPTIONS_CACHE_SECONDS: '4' }, () => undefined)).toBe(60);
   });
 
   it('the deploy deadline floor outlasts the build queue', () => {

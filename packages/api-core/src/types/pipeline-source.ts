@@ -3,7 +3,8 @@
 
 /**
  * What a pipeline's SOURCE (`props.synth.source`) must be to deploy, as one
- * dependency-free module: the pipeline service refuses a write whose source
+ * dependency-free module (its one import is the equally dependency-free
+ * `pipeline-runners` catalog): the pipeline service refuses a write whose source
  * fails {@link pipelineSourceProblem} (400 PIPELINE_SOURCE_INVALID — create,
  * update, bulk, and `POST /pipelines/validate` reports it), and the browser
  * imports it (`@pipeline-builder/api-core/pipeline-source`) to check the
@@ -13,7 +14,14 @@
  * that reads GitHub, GitLab, Bitbucket and their self-managed servers without a
  * token baked into the deploy account. Without a `connectionArn` the synth
  * fails in the deploy job, long after the create looked fine.
+ *
+ * Also the source-connection vocabulary both ends of the runner's
+ * list_sources / check_source share: matching a connection to a repository
+ * host, the GitHub token secret rule (the deploy job's and the runner's), the
+ * runner's `sources` reply parser and the picker's {@link SourceOptionsDto}.
  */
+
+import { AWS_REGION_PATTERN, type SourceOptionsUnavailableReason } from './pipeline-runners.js';
 
 /**
  * An AWS CodeConnections connection ARN: the current `codeconnections` service
@@ -204,3 +212,280 @@ export function providerForHost(host: string): GitProvider {
   const hit = (Object.keys(GIT_PROVIDERS) as GitProvider[]).find((id) => GIT_PROVIDERS[id].host === host);
   return hit ?? 'unknown';
 }
+
+// -----------------------------------------------------------------------------
+// Source connections: matching a CodeConnections connection to a repository
+// -----------------------------------------------------------------------------
+
+/** The CodeConnections provider types a pipeline source can read through. */
+export const SOURCE_CONNECTION_PROVIDER_TYPES = ['GitHub', 'GitHubEnterpriseServer', 'GitLab', 'GitLabSelfManaged', 'Bitbucket'] as const;
+export type SourceConnectionProviderType = (typeof SOURCE_CONNECTION_PROVIDER_TYPES)[number];
+
+/** A CodeConnections connection's status: `PENDING` until its handshake is finished in the console. */
+export const SOURCE_CONNECTION_STATUSES = ['PENDING', 'AVAILABLE', 'ERROR'] as const;
+export type SourceConnectionStatus = (typeof SOURCE_CONNECTION_STATUSES)[number];
+
+/** The provider type a connection to each public host has. */
+const PUBLIC_PROVIDER_TYPE: Readonly<Record<Exclude<GitProvider, 'unknown'>, SourceConnectionProviderType>> = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  bitbucket: 'Bitbucket',
+};
+
+/** The provider types that reach a self-managed server through a CodeConnections HOST. */
+const SELF_MANAGED_PROVIDER_TYPES: readonly SourceConnectionProviderType[] = ['GitHubEnterpriseServer', 'GitLabSelfManaged'];
+
+/** Where a repository lives: its (lowercased) host, the owner (first path segment) and the `owner/…/repo` path. */
+export interface RepositoryLocation {
+  host: string;
+  owner: string;
+  path: string;
+}
+
+/**
+ * The host, owner and path of a repository URL — https (browse paths such as
+ * `/tree/…`, `/-/tree/…`, `/src/…` and a `.git` suffix removed) or scp-style
+ * ssh (`git@host:owner/repo.git`). Null when it names no `owner/repo`.
+ */
+export function repositoryLocation(gitUrl: string): RepositoryLocation | null {
+  const trimmed = gitUrl.trim();
+  let host: string;
+  let rawPath: string;
+  const ssh = /^(?:ssh:\/\/)?git@([^:/\s]+)[:/](.+)$/.exec(trimmed);
+  if (ssh) {
+    host = ssh[1]!;
+    rawPath = ssh[2]!;
+  } else {
+    let url: URL;
+    try {
+      url = new URL(trimmed);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    host = url.hostname;
+    rawPath = url.pathname;
+  }
+  host = host.toLowerCase();
+  let path = rawPath.replace(/^\/+/, '').replace(/\/+$/, '').replace(/\.git$/, '');
+  const browse = providerForHost(host) === 'bitbucket'
+    ? /^(.+?)\/src(?:\/.*)?$/.exec(path)
+    : /^(.+?)(?:\/-)?\/(?:tree|blob)(?:\/.*)?$/.exec(path);
+  if (browse) path = browse[1]!;
+  const segments = path.split('/').filter(Boolean);
+  if (segments.length < 2) return null;
+  return { host, owner: segments[0]!, path: segments.join('/') };
+}
+
+/** The partition, region and account of a CodeConnections connection ARN, or null for anything else. */
+export function connectionArnParts(arn: string): { partition: string; region: string; accountId: string } | null {
+  const value = arn.trim();
+  if (!CONNECTION_ARN_PATTERN.test(value)) return null;
+  const [, partition, , region, accountId] = value.split(':');
+  return { partition: partition!, region: region!, accountId: accountId! };
+}
+
+/**
+ * Whether a connection can serve a repository on `repoHost`: a public host by
+ * the provider type (github.com → GitHub, …); any other host only through a
+ * self-managed connection whose host endpoint names that same host. It cannot
+ * say whether the connection's installation covers the repository's OWNER —
+ * AWS exposes no such lookup — so a match is a candidate, not a guarantee.
+ */
+export function connectionMatchesRepository(
+  connection: { providerType: SourceConnectionProviderType; hostEndpoint?: string | null },
+  repoHost: string,
+): boolean {
+  const host = repoHost.trim().toLowerCase();
+  const provider = providerForHost(host);
+  if (provider !== 'unknown') return connection.providerType === PUBLIC_PROVIDER_TYPE[provider];
+  if (!SELF_MANAGED_PROVIDER_TYPES.includes(connection.providerType) || !connection.hostEndpoint) return false;
+  try {
+    return new URL(connection.hostEndpoint).hostname.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// The GitHub token secret a token-less GitHub source uses
+// -----------------------------------------------------------------------------
+
+/** What a secret lookup found: null when there is no such secret. Never the value. */
+export type SecretLookup = { lastChangedDate: string | null } | null;
+
+/** The GitHub token secret chosen for a source, and whether it exists. */
+export interface GitHubTokenSecretChoice {
+  /** The secret's name ({@link githubTokenSecretName}). */
+  secret: string;
+  /** The source owner (lowercased) when it is a valid GitHub owner. */
+  owner?: string;
+  /** `owner` — the owner's own secret; `org` — the org default. */
+  scope: 'owner' | 'org';
+  /** The chosen secret as found, or null when it does not exist. */
+  found: SecretLookup;
+}
+
+/**
+ * THE rule for which GitHub token secret a token-less GitHub source reads —
+ * shared by the deploy job (which synthesizes with it) and the runner (which
+ * offers it in the source picker and checks it before a deploy), so the two can
+ * never disagree: the owner's `<prefix>/<orgId>/github-token/<owner>` when it
+ * exists, else the org default `<prefix>/<orgId>/github-token` (whether or not
+ * that exists: `found` says). An owner outside GitHub's grammar is skipped.
+ * `describe` looks a name up; it may throw (access denied), which propagates.
+ */
+export async function chooseGitHubTokenSecret(
+  a: { orgId: string; owner?: string; prefix?: string },
+  describe: (name: string) => Promise<SecretLookup>,
+): Promise<GitHubTokenSecretChoice> {
+  const prefix = a.prefix ?? DEFAULT_SECRETS_PATH_PREFIX;
+  const owner = a.owner && !githubOwnerProblem(a.owner) ? a.owner.toLowerCase() : undefined;
+  if (owner) {
+    const ownerSecret = githubTokenSecretName(a.orgId, owner, prefix);
+    const found = await describe(ownerSecret);
+    if (found) return { secret: ownerSecret, owner, scope: 'owner', found };
+  }
+  const orgDefault = githubTokenSecretName(a.orgId, undefined, prefix);
+  return { secret: orgDefault, ...(owner ? { owner } : {}), scope: 'org', found: await describe(orgDefault) };
+}
+
+// -----------------------------------------------------------------------------
+// The runner's `sources` reply and the picker's DTO
+// -----------------------------------------------------------------------------
+
+/** At most this many connections a `sources` reply carries (the rest are reported as `truncated`). */
+export const MAX_SOURCE_CONNECTIONS = 100;
+/** A connection name's length limit (CodeConnections allows 32; generous for safety). */
+const MAX_CONNECTION_NAME = 200;
+
+/** One CodeConnections connection, as the runner reports it (no secrets: names, ARNs and states). */
+export interface SourceConnectionDto {
+  arn: string;
+  name: string;
+  providerType: SourceConnectionProviderType;
+  status: SourceConnectionStatus;
+  /** A self-managed connection's host endpoint (`https://ghe.example.com`), from its CodeConnections host. */
+  hostEndpoint?: string;
+}
+
+/** The GitHub token secret a token-less GitHub source would use (api-core `chooseGitHubTokenSecret`), when it exists. */
+export interface GitHubTokenSecretDto {
+  secretName: string;
+  /** `owner` — the source owner's own secret; `org` — the org default. */
+  scope: 'owner' | 'org';
+  /** When the secret was last changed (ISO), or null when AWS did not say. Never its value. */
+  lastChangedDate: string | null;
+}
+
+/** A runner's `sources` answer (beside `outcome`), parsed. */
+export interface RunnerSourcesReply {
+  /** The runner's AWS account (every connection ARN is in it). */
+  accountId: string;
+  region: string;
+  /** The connections that match the repository, at most {@link MAX_SOURCE_CONNECTIONS}. */
+  connections: SourceConnectionDto[];
+  githubToken: GitHubTokenSecretDto | null;
+  /** The account had more matching connections than were sent. */
+  truncated: boolean;
+}
+
+const ACCOUNT_ID_PATTERN = /^\d{12}$/;
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function parseHostEndpoint(raw: unknown): string | undefined | null {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'string' || raw.length > 512) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseConnection(raw: unknown, accountId: string, region: string): SourceConnectionDto | null {
+  if (!isRecord(raw)) return null;
+  const { arn, name, providerType, status } = raw;
+  if (typeof arn !== 'string' || !CONNECTION_ARN_PATTERN.test(arn)) return null;
+  const parts = connectionArnParts(arn);
+  if (!parts || parts.accountId !== accountId || parts.region !== region) return null;
+  if (typeof name !== 'string' || !name || name.length > MAX_CONNECTION_NAME) return null;
+  if (!(SOURCE_CONNECTION_PROVIDER_TYPES as readonly unknown[]).includes(providerType)) return null;
+  if (!(SOURCE_CONNECTION_STATUSES as readonly unknown[]).includes(status)) return null;
+  const hostEndpoint = parseHostEndpoint(raw.hostEndpoint);
+  if (hostEndpoint === null) return null;
+  return {
+    arn,
+    name,
+    providerType: providerType as SourceConnectionProviderType,
+    status: status as SourceConnectionStatus,
+    ...(hostEndpoint ? { hostEndpoint } : {}),
+  };
+}
+
+/** A token secret's name: `<prefix>/<orgId>/github-token` or `…/github-token/<owner>`. */
+const GITHUB_TOKEN_SECRET_PATTERN = /^[A-Za-z0-9/_+=.@-]{1,200}\/github-token(?:\/[a-z0-9-]{1,39})?$/;
+
+function parseGitHubToken(raw: unknown): GitHubTokenSecretDto | null {
+  if (!isRecord(raw)) return null;
+  const { secretName, scope, lastChangedDate } = raw;
+  if (typeof secretName !== 'string' || !GITHUB_TOKEN_SECRET_PATTERN.test(secretName)) return null;
+  if (scope !== 'owner' && scope !== 'org') return null;
+  const date = typeof lastChangedDate === 'string' && !Number.isNaN(Date.parse(lastChangedDate)) && /^\d{4}-\d{2}-\d{2}T/.test(lastChangedDate)
+    ? lastChangedDate
+    : null;
+  return { secretName, scope, lastChangedDate: date };
+}
+
+/**
+ * A runner's `sources` reply, kept to what can be trusted: null unless it
+ * carries a 12-digit account, a region and a connection list; connections that
+ * are malformed or not in that account and region are dropped, and at most
+ * {@link MAX_SOURCE_CONNECTIONS} are kept (`truncated` then says so).
+ */
+export function parseRunnerSourcesReply(raw: unknown): RunnerSourcesReply | null {
+  if (!isRecord(raw)) return null;
+  const { accountId, region, connections } = raw;
+  if (typeof accountId !== 'string' || !ACCOUNT_ID_PATTERN.test(accountId)) return null;
+  if (typeof region !== 'string' || !AWS_REGION_PATTERN.test(region)) return null;
+  if (!Array.isArray(connections)) return null;
+  const kept: SourceConnectionDto[] = [];
+  const seen = new Set<string>();
+  for (const c of connections) {
+    const parsed = parseConnection(c, accountId, region);
+    if (parsed && !seen.has(parsed.arn)) {
+      seen.add(parsed.arn);
+      kept.push(parsed);
+    }
+  }
+  return {
+    accountId,
+    region,
+    connections: kept.slice(0, MAX_SOURCE_CONNECTIONS),
+    githubToken: parseGitHubToken(raw.githubToken),
+    truncated: raw.truncated === true || kept.length > MAX_SOURCE_CONNECTIONS,
+  };
+}
+
+/**
+ * `GET /pipelines/source-options` — the create review's / edit page's Source
+ * connection picker. Available: the matching connections, the GitHub token
+ * secret (github.com only, when it exists), the runner's account (to warn about
+ * a pasted ARN from another account) and the org's last-used connection for the
+ * provider. Unavailable: the reason, and for an out-of-date runner the command
+ * that updates it.
+ */
+export type SourceOptionsDto =
+  | {
+    available: true;
+    runnerId: string;
+    region: string;
+    runnerAccountId: string;
+    connections: SourceConnectionDto[];
+    githubToken: GitHubTokenSecretDto | null;
+    truncated: boolean;
+    lastUsedConnectionArn: string | null;
+  }
+  | { available: false; reason: SourceOptionsUnavailableReason; updateCommand?: string };
+

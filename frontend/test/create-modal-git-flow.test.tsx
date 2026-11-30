@@ -87,6 +87,8 @@ beforeEach(() => {
   apiFn('getOrgAIConfig').mockResolvedValue({ success: true, data: { providers: {}, aiEnabled: true } });
   apiFn('getPipelineIdentity').mockResolvedValue({ success: true, data: { organization: 'acme' } });
   apiFn('validatePipeline').mockResolvedValue({ success: true, data: VALID });
+  // No runner to list connections: the review's Source connection is the paste field.
+  apiFn('getSourceOptions').mockResolvedValue({ success: true, data: { available: false, reason: 'no_runner' } });
 });
 
 describe('the Git URL review', () => {
@@ -103,6 +105,38 @@ describe('the Git URL review', () => {
     expect(at(onSubmit.mock.calls, 0)[0]).toMatchObject({
       synth: { source: { type: 'codestar', options: { repo: 'acme/web', branch: 'develop', trigger: 'NONE', connectionArn: ARN } } },
     });
+  });
+
+  it('lists the account\'s connections, and creates with the one picked', async () => {
+    apiFn('getSourceOptions').mockResolvedValue({ success: true, data: {
+      available: true, runnerId: 'r1', region: 'us-east-1', runnerAccountId: '123456789012', truncated: false, lastUsedConnectionArn: null,
+      connections: [{ arn: ARN, name: 'acme-github', providerType: 'GitHub', status: 'AVAILABLE' }, { arn: `${ARN}0`, name: 'other', providerType: 'GitHub', status: 'AVAILABLE' }],
+      githubToken: null,
+    } });
+    const { onSubmit } = await generate();
+    const select = await screen.findByRole('combobox', { name: /Source connection/ });
+    expect(apiFn('getSourceOptions')).toHaveBeenCalledWith({ gitUrl: 'https://github.com/acme/web' }, expect.anything());
+    fireEvent.change(select, { target: { value: ARN } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create only' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(at(onSubmit.mock.calls, 0)[0]).toMatchObject({ synth: { source: { type: 'codestar', options: { connectionArn: ARN } } } });
+  });
+
+  it('a repository whose owner has its own stored token reads with it: a token-less GitHub source, no connection', async () => {
+    apiFn('getSourceOptions').mockResolvedValue({ success: true, data: {
+      available: true, runnerId: 'r1', region: 'us-east-1', runnerAccountId: '123456789012', truncated: false, lastUsedConnectionArn: null,
+      connections: [{ arn: ARN, name: 'acme-github', providerType: 'GitHub', status: 'AVAILABLE' }],
+      githubToken: { secretName: 'pipeline-builder/o1/github-token/acme', scope: 'owner', lastChangedDate: null },
+    } });
+    const { onSubmit } = await generate();
+    const select = await screen.findByRole('combobox', { name: /Source connection/ });
+    await waitFor(() => expect(select).toHaveValue('__github_token__'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create only' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect((at(onSubmit.mock.calls, 0)[0] as { synth: { source: unknown } }).synth.source)
+      .toEqual({ type: 'github', options: { repo: 'acme/web', branch: 'main', trigger: 'AUTO' } });
   });
 
   it('a changed subdirectory regenerates with the branch, directory, trigger and connection', async () => {

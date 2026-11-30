@@ -21,10 +21,9 @@ import PluginNameCombobox from '@/components/pipeline/editors/PluginNameCombobox
 import { applyPluginPick, pickName, type PluginPick } from '@/lib/plugin-installs';
 import { AI_MAX_PROMPT_LENGTH, formatJSON } from '@/lib/constants';
 import { Button } from '@/components/ui/Button';
-import { ConnectionArnField } from '@/components/pipeline/editors/ConnectionArnField';
 import { PipelineCheckPanel, SlotStatusLine, slotStatusOf } from '@/components/pipeline/PipelineCheckPanel';
 import type { PipelineCheckState } from '@/hooks/usePipelineCheck';
-import { applySourceOverrides, draftSource, type SourceOverrides } from '@/lib/pipeline-source-draft';
+import { applySourceOverrides, type SourceOverrides } from '@/lib/pipeline-source-draft';
 import { projectFieldError } from '@/lib/pipeline-naming';
 
 type PluginChange = (path: string, pluginName: string, pick: PluginPick | null) => void;
@@ -195,9 +194,8 @@ interface GeneratedConfigReviewProps {
   /** The org's pipeline identity, shown read-only (null while it loads). */
   organization: string | null;
   onPluginChange: PluginChange;
-  /** The source connection typed in the review ('' = none yet); shown for a codestar source. */
-  connectionArn: string;
-  onConnectionArnChange: (value: string) => void;
+  /** The tab's Source connection control (the Git URL tab's picker, the prompt tab's ARN field for a codestar draft). */
+  sourceConnection?: ReactNode;
   /** The tab's own source fields (the Git URL tab's Branch, Subdirectory and Run on push). */
   sourceFields?: ReactNode;
   /** The automatic Check of this draft (`usePipelineCheck`, run by the modal). */
@@ -252,7 +250,7 @@ function RefineBox({ onRefine, disabled }: { onRefine: (text: string) => void; d
 export function GeneratedConfigReview({
   generatedProps, draft, previewJson, generating, disabled,
   projectOverride, setProjectOverride, organization,
-  onPluginChange, connectionArn, onConnectionArnChange, sourceFields,
+  onPluginChange, sourceConnection, sourceFields,
   check, generatorWarnings = [], tabProblems = [], incomplete, onRegenerate, onEditJson, onRefine,
   children, regenerateHint,
 }: GeneratedConfigReviewProps) {
@@ -261,7 +259,6 @@ export function GeneratedConfigReview({
   const locked = disabled || generating;
   const projectError = projectOverride.trim() ? projectFieldError(projectOverride.trim(), organization) ?? undefined : undefined;
   const slot = slotStatusOf(check.report);
-  const source = draftSource(draft);
   const project = projectOverride.trim() || draft?.project || '';
   const useDifferentName = () => { projectRef.current?.focus(); projectRef.current?.select(); };
   // Settled: the draft as it will be submitted; streaming: the partial as it arrives.
@@ -303,12 +300,10 @@ export function GeneratedConfigReview({
         </div>
       )}
 
-      {generatedProps && !generating && (sourceFields || source?.type === 'codestar') && (
+      {generatedProps && !generating && (sourceFields || sourceConnection) && (
         <div className="rounded-xl border border-default p-4 space-y-3" data-testid="review-source">
           <p className="text-sm font-medium text-fg-muted">Source</p>
-          {source?.type === 'codestar' && (
-            <ConnectionArnField label="Source connection *" value={connectionArn} onChange={onConnectionArnChange} disabled={locked} />
-          )}
+          {sourceConnection}
           {sourceFields}
         </div>
       )}

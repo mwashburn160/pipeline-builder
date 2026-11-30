@@ -206,6 +206,62 @@ describe('verifyRunRequest: the deploy actions', () => {
   });
 });
 
+const ARN = 'arn:aws:codeconnections:eu-west-2:123456789012:connection/0a1b2c3d-1111-2222-3333-444455556666';
+const sourcesBlock = (over: Record<string, unknown> = {}) => ({
+  orgId: 'org-1', region: 'eu-west-2', repository: { host: 'github.com', owner: 'AcmeCorp' }, ...over,
+});
+
+describe('verifyRunRequest: the source actions', () => {
+  it('list_sources: returns the validated block, no pipelineId needed', async () => {
+    const { verify } = setup();
+    const c = await verify(signJws(key, claims({ action: 'list_sources', pipelineId: undefined, sources: sourcesBlock() })));
+    expect(c).toMatchObject({ action: 'list_sources', sources: { orgId: 'org-1', region: 'eu-west-2', repository: { host: 'github.com', owner: 'AcmeCorp' } } });
+    expect(c.sources).not.toHaveProperty('source');
+  });
+
+  it('check_source: a codestar connection or a token-less GitHub source', async () => {
+    const { verify } = setup();
+    const codestar = await verify(signJws(key, claims({ action: 'check_source', sources: sourcesBlock({ source: { type: 'codestar', connectionArn: ARN } }) })));
+    expect(codestar.sources?.source).toEqual({ type: 'codestar', connectionArn: ARN });
+    const github = await verify(signJws(key, claims({ jti: 'req-2', action: 'check_source', pipelineId: undefined, sources: sourcesBlock({ source: { type: 'github' } }) })));
+    expect(github.sources?.source).toEqual({ type: 'github' });
+  });
+
+  it.each([
+    ['no block', undefined, /missing sources claim/],
+    ['a bad org id', sourcesBlock({ orgId: '../other' }), /orgId/],
+    ['a bad region', sourcesBlock({ region: 'mars' }), /region/],
+    ['an uppercase or bad host', sourcesBlock({ repository: { host: 'GitHub.com', owner: 'a' } }), /host/],
+    ['a bad owner', sourcesBlock({ repository: { host: 'github.com', owner: 'a/b' } }), /owner/],
+  ])('list_sources with %s is refused', async (_n, block, reason) => {
+    const { verify } = setup();
+    await rejects(verify(signJws(key, claims({ action: 'list_sources', sources: block }))), reason);
+  });
+
+  it('check_source of a codestar connection may omit the repository (a saved pipeline records no host); every other source action needs it', async () => {
+    const { verify } = setup();
+    const { repository: _omit, ...noRepo } = sourcesBlock();
+    const c = await verify(signJws(key, claims({ jti: 'req-3', action: 'check_source', sources: { ...noRepo, source: { type: 'codestar', connectionArn: ARN } } })));
+    expect(c.sources).toEqual({ orgId: 'org-1', region: 'eu-west-2', source: { type: 'codestar', connectionArn: ARN } });
+    await rejects(verify(signJws(key, claims({ jti: 'req-4', action: 'check_source', sources: { ...noRepo, source: { type: 'github' } } }))), /missing sources repository/);
+    await rejects(verify(signJws(key, claims({ jti: 'req-5', action: 'list_sources', pipelineId: undefined, sources: noRepo }))), /missing sources repository/);
+  });
+
+  it('list_sources may not carry a source to check; check_source must carry a well-formed one', async () => {
+    const { verify } = setup();
+    await rejects(verify(signJws(key, claims({ action: 'list_sources', sources: sourcesBlock({ source: { type: 'github' } }) }))), /unexpected source/);
+    await rejects(verify(signJws(key, claims({ action: 'check_source', sources: sourcesBlock() }))), /missing source/);
+    await rejects(verify(signJws(key, claims({ action: 'check_source', sources: sourcesBlock({ source: { type: 'codestar', connectionArn: 'arn:aws:s3:::x' } }) }))), /connectionArn/);
+    await rejects(verify(signJws(key, claims({ action: 'check_source', sources: sourcesBlock({ source: { type: 's3' } }) }))), /source type/);
+  });
+
+  it('a sources block on any other action is refused', async () => {
+    const { verify } = setup();
+    await rejects(verify(signJws(key, claims({ action: 'start', sources: sourcesBlock() }))), /unexpected sources claim/);
+    await rejects(verify(signJws(key, claims({ action: 'ping', pipelineId: undefined, sources: sourcesBlock() }))), /unexpected sources claim/);
+  });
+});
+
 describe('JwksCache', () => {
   it('refuses an unknown kid without refetching within a minute, then refetches after', async () => {
     const keys = [key.jwk];

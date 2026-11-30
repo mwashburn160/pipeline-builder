@@ -94,6 +94,11 @@
       "type": "runtime"
     },
     {
+      "name": "@aws-sdk/client-codeconnections",
+      "version": "3.1160.0",
+      "type": "runtime"
+    },
+    {
       "name": "@aws-sdk/client-codepipeline",
       "version": "3.1160.0",
       "type": "runtime"

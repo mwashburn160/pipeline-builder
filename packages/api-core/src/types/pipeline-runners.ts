@@ -79,10 +79,14 @@ export function isTerminalRunRequestStatus(s: unknown): s is TerminalRunRequestS
 }
 
 /** What a signed request asks the runner to do. */
-export const RUNNER_ACTIONS = ['start', 'stop', 'probe', 'ping', 'status', 'deploy', 'deploy_status', 'deploy_cancel', 'undeploy'] as const;
+export const RUNNER_ACTIONS = [
+  'start', 'stop', 'probe', 'ping', 'status', 'deploy', 'deploy_status', 'deploy_cancel', 'undeploy',
+  // The account's source connections (the create review's picker) and the pre-deploy source check.
+  'list_sources', 'check_source',
+] as const;
 export type RunnerAction = (typeof RUNNER_ACTIONS)[number];
 
-/** The actions recorded as a run request row (a `ping`, a `status` / `deploy_status` read and a `deploy_cancel` never are). */
+/** The actions recorded as a run request row (a `ping`, a `status` / `deploy_status` read, a `deploy_cancel` and the source actions never are). */
 export const RUN_REQUEST_ACTIONS = ['start', 'stop', 'probe', 'deploy', 'undeploy'] as const satisfies readonly RunnerAction[];
 export type RunRequestAction = (typeof RUN_REQUEST_ACTIONS)[number];
 
@@ -90,6 +94,7 @@ export type RunRequestAction = (typeof RUN_REQUEST_ACTIONS)[number];
 export const RUNNER_OUTCOMES = [
   'started', 'stopped', 'match', 'no_match', 'pong', 'status',
   'deploying', 'deploy_status', 'deploy_cancelled', 'undeploying',
+  'sources', 'source_ok',
 ] as const;
 export type RunnerOutcome = (typeof RUNNER_OUTCOMES)[number];
 
@@ -104,6 +109,8 @@ export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOut
   deploy_status: ['deploy_status'],
   deploy_cancel: ['deploy_cancelled'],
   undeploy: ['undeploying'],
+  list_sources: ['sources'],
+  check_source: ['source_ok'],
 };
 
 // -----------------------------------------------------------------------------
@@ -115,11 +122,15 @@ export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOut
  * the stack was set up with `--enable-deploy` (EnableDeploy=true) and the
  * bundle speaks deploy, deploy_status, deploy_cancel and undeploy. One
  * capability covers undeploy too: it runs the same CodeBuild project.
+ * `sources:1`: the bundle speaks list_sources and check_source and its role may
+ * list the account's CodeConnections connections and describe its GitHub token
+ * secrets — every bundle from this version on, with or without deploys.
  */
-export const RUNNER_CAPABILITIES = ['deploy:1'] as const;
+export const RUNNER_CAPABILITIES = ['deploy:1', 'sources:1'] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 
 export const DEPLOY_CAPABILITY = 'deploy:1' as const satisfies RunnerCapability;
+export const SOURCES_CAPABILITY = 'sources:1' as const satisfies RunnerCapability;
 
 /**
  * The capability each gated action needs. The platform checks it BEFORE
@@ -133,9 +144,18 @@ export const DEPLOY_ACTION_CAPABILITY = {
   undeploy: DEPLOY_CAPABILITY,
 } as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
 
+/** The source actions' capability (checked before signing, like the deploy actions'). */
+export const SOURCE_ACTION_CAPABILITY = {
+  list_sources: SOURCES_CAPABILITY,
+  check_source: SOURCES_CAPABILITY,
+} as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
+
+/** Every gated action's capability. */
+const ACTION_CAPABILITY: Partial<Record<RunnerAction, RunnerCapability>> = { ...DEPLOY_ACTION_CAPABILITY, ...SOURCE_ACTION_CAPABILITY };
+
 /** Whether a runner reporting `capabilities` may be sent `action`. */
 export function runnerSupportsAction(capabilities: readonly string[], action: RunnerAction): boolean {
-  const needed = (DEPLOY_ACTION_CAPABILITY as Partial<Record<RunnerAction, RunnerCapability>>)[action];
+  const needed = ACTION_CAPABILITY[action];
   return needed === undefined || capabilities.includes(needed);
 }
 
@@ -438,6 +458,21 @@ export const RUNNER_ERRORS = {
   DEPLOY_BUSY: { httpStatus: 409, retryable: true, category: 'runner' },
   /** deploy_status / deploy_cancel: no such build in the runner's own deploy project. */
   DEPLOY_BUILD_NOT_FOUND: { httpStatus: 404, retryable: false, category: 'runner' },
+  // -- A runner's answers to the source actions (check_source's refusals; list_sources uses only the first) --
+  /** The region asked about is not one of the runner's allowed regions. */
+  SOURCE_REGION_NOT_ALLOWED: { httpStatus: 403, retryable: false, category: 'runner' },
+  /** No such CodeConnections connection in the account. */
+  SOURCE_CONNECTION_NOT_FOUND: { httpStatus: 404, retryable: false, category: 'runner' },
+  /** The connection exists but is not AVAILABLE (its handshake is pending, or it is in error). */
+  SOURCE_CONNECTION_NOT_AVAILABLE: { httpStatus: 409, retryable: false, category: 'runner' },
+  /** The connection ARN names another AWS account than the runner's. */
+  SOURCE_CONNECTION_WRONG_ACCOUNT: { httpStatus: 409, retryable: false, category: 'runner' },
+  /** The connection ARN names another region than the deploy's. */
+  SOURCE_CONNECTION_WRONG_REGION: { httpStatus: 409, retryable: false, category: 'runner' },
+  /** The connection is for another Git provider or server than the repository's host. */
+  SOURCE_CONNECTION_WRONG_PROVIDER: { httpStatus: 409, retryable: false, category: 'runner' },
+  /** A token-less GitHub source, and neither the owner's nor the org's GitHub token secret exists in the region. */
+  GITHUB_TOKEN_MISSING: { httpStatus: 409, retryable: false, category: 'runner' },
   // -- Recorded by the platform --
   /** Not delivered within the request's lifetime. */
   RUN_REQUEST_EXPIRED: { httpStatus: null, retryable: false, category: 'recorded' },
@@ -557,6 +592,8 @@ export interface RunClaims {
   deployRequestId?: string;
   /** deploy_status and deploy_cancel only: the build the runner answered `deploying` / `undeploying` with. */
   buildId?: string;
+  /** list_sources and check_source only. */
+  sources?: RunSourcesClaim;
   requestedBy: string;
 }
 
@@ -583,6 +620,55 @@ export interface RunDeployClaim {
   /** The managed toolchain release that image belongs to. */
   toolchainRelease: string;
 }
+
+// -----------------------------------------------------------------------------
+// Source connections (list_sources / check_source)
+// -----------------------------------------------------------------------------
+
+/**
+ * The `sources` claim block (actions `list_sources` and `check_source`). The
+ * runner's stack does not know which org it serves (a runner may be shared with
+ * sub-organizations), so the platform names the asking org: the runner looks up
+ * that org's GitHub token secrets only. `region` must be one of the runner's
+ * allowed regions. Every field is checked by the runner before any AWS call.
+ */
+export interface RunSourcesClaim {
+  /** The org asking (whose `<prefix>/<orgId>/github-token[/<owner>]` secrets are looked up). */
+  orgId: string;
+  /** The region the pipeline deploys to (connections are regional). */
+  region: string;
+  /**
+   * The repository: its host (lowercased) and owner (first path segment).
+   * Required everywhere but on check_source of a codestar connection: a saved
+   * pipeline's codestar source records no host, so the deploy pre-check sends
+   * none and the runner skips the provider match (existence, status, account
+   * and region are still checked).
+   */
+  repository?: { host: string; owner: string };
+  /** check_source only: the source the pipeline uses. */
+  source?: RunSourceCheck;
+}
+
+/** What check_source checks: a CodeConnections connection, or a token-less GitHub source's token secret. */
+export type RunSourceCheck = { type: 'codestar'; connectionArn: string } | { type: 'github' };
+
+/** An org id as the platform signs it (a Mongo ObjectId or the system org's id): what may name a secret path segment. */
+export const SOURCE_ORG_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** A repository host (DNS name, lowercase). */
+export const SOURCE_HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+/** A repository owner / group segment. */
+export const SOURCE_OWNER_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
+
+/** check_source's refusals (a runner 4xx `errorCode`), in the order the runner checks them. */
+export const SOURCE_CHECK_REFUSALS = [
+  'SOURCE_REGION_NOT_ALLOWED', 'SOURCE_CONNECTION_NOT_FOUND', 'SOURCE_CONNECTION_NOT_AVAILABLE',
+  'SOURCE_CONNECTION_WRONG_ACCOUNT', 'SOURCE_CONNECTION_WRONG_REGION', 'SOURCE_CONNECTION_WRONG_PROVIDER', 'GITHUB_TOKEN_MISSING',
+] as const satisfies readonly RunnerErrorCode[];
+export type SourceCheckRefusal = (typeof SOURCE_CHECK_REFUSALS)[number];
+
+/** Why the source options could not be listed (the picker falls back to pasting an ARN and says why). */
+export const SOURCE_OPTIONS_UNAVAILABLE_REASONS = ['no_runner', 'runner_update_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited'] as const;
+export type SourceOptionsUnavailableReason = (typeof SOURCE_OPTIONS_UNAVAILABLE_REASONS)[number];
 
 // -----------------------------------------------------------------------------
 // Per-org signing keys
@@ -706,7 +792,9 @@ export const UNREACHABLE_AFTER_FAILURES = 3;
  *  - DEPLOY_REQUESTS_PER_HOUR — deploys through a runner per org per hour (429 DEPLOY_RATE_LIMITED);
  *  - MAX_ACTIVE_DEPLOYS_PER_RUNNER — active (queued|delivering|deploying) deploys per runner (429 TOO_MANY_DEPLOYS);
  *  - RUNNER_DEPLOY_DEADLINE_MINUTES — an accepted deploy past this is cancelled and fails DEPLOY_TIMED_OUT;
- *  - RUNNER_DEPLOY_STATUS_POLL_SECONDS — each deploying request's build is polled (signed deploy_status) this often.
+ *  - RUNNER_DEPLOY_STATUS_POLL_SECONDS — each deploying request's build is polled (signed deploy_status) this often;
+ *  - SOURCE_OPTIONS_REQUESTS_PER_MINUTE — source-option listings (a signed list_sources) per org per minute (above it the picker falls back to pasting an ARN);
+ *  - SOURCE_OPTIONS_CACHE_SECONDS — how long one runner + region + repository's listing is reused.
  */
 export const RUNNER_TUNABLE_DEFAULTS = {
   RUN_REQUESTS_PER_MINUTE: '6',
@@ -719,6 +807,8 @@ export const RUNNER_TUNABLE_DEFAULTS = {
   MAX_ACTIVE_DEPLOYS_PER_RUNNER: '2',
   RUNNER_DEPLOY_DEADLINE_MINUTES: '120',
   RUNNER_DEPLOY_STATUS_POLL_SECONDS: '30',
+  SOURCE_OPTIONS_REQUESTS_PER_MINUTE: '30',
+  SOURCE_OPTIONS_CACHE_SECONDS: '60',
 } as const;
 export type RunnerTunableEnv = keyof typeof RUNNER_TUNABLE_DEFAULTS;
 
@@ -734,6 +824,8 @@ export const RUNNER_TUNABLE_MINIMUMS: Readonly<Record<RunnerTunableEnv, number>>
   MAX_ACTIVE_DEPLOYS_PER_RUNNER: 1,
   RUNNER_DEPLOY_DEADLINE_MINUTES: 15,
   RUNNER_DEPLOY_STATUS_POLL_SECONDS: 10,
+  SOURCE_OPTIONS_REQUESTS_PER_MINUTE: 1,
+  SOURCE_OPTIONS_CACHE_SECONDS: 5,
 };
 
 /** The bad values each warning sink was already told about (settings are re-read per request: warn once). */
@@ -1134,6 +1226,13 @@ export function deployLogHint(runnerId: string, buildId: string | null): DeployL
 
 /** The command that turns deploys on for a runner. */
 export const DEPLOY_SETUP_COMMAND = 'pipeline-manager infra setup-runner --enable-deploy';
+
+/**
+ * The command that updates a runner without deploys to the current bundle and
+ * role (`sources:1` and its read-only grants). A runner WITH deploys is updated
+ * with {@link DEPLOY_SETUP_COMMAND}, so the update keeps them on.
+ */
+export const SOURCES_SETUP_COMMAND = 'pipeline-manager infra setup-runner';
 
 // ---- The session facade (the job's only platform surface) ----
 

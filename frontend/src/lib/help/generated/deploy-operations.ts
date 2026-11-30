@@ -1,6 +1,6 @@
 // GENERATED FROM docs/deploy-operations.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: d27fe4d753b26118a4c7f85c6c3c4251921f3a90c8efedf52bcbe314217915ab
+// SOURCE-SHA256: 9fbc2d75063bbcbb0cd0273c3ab21d6f9bdf388526b6251d76974c5d732f50fb
 // SPDX-License-Identifier: Apache-2.0
 import { Wrench } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1597,6 +1597,11 @@ export const deployOperationsTopic: HelpTopic = {
               "RunnerDeployStuck",
               "a deploying request is past its RUNNER_DEPLOY_DEADLINE_MINUTES deadline (max(pipeline_runner_deploys_overdue) > 0 for 10 min): the status poll or the deadline cancel is not running",
               "warning"
+            ],
+            [
+              "SourceOptionsRunnerUnreachable",
+              "5 or more Source connection listings in 30 minutes could not reach a runner or got an answer that does not parse (pipeline_source_options_unavailable_total{reason=\"runner_unreachable\"}): people fall back to pasting a connection ARN",
+              "warning"
             ]
           ]
         },
@@ -1605,7 +1610,8 @@ export const deployOperationsTopic: HelpTopic = {
           "items": [
             "RunnerDeployGrantReuse is the one that matters. A grant is single-use and only its hash is stored, so a second exchange means the KMS-wrapped grant was decrypted and replayed by something other than the job, or the job ran twice. The durable record is the pipeline.deploy.grant_reuse audit event (pipeline id, request id, runner id). Response: secret rotation → deploy grants and sessions.",
             "RunnerDeployPlatformFailures: failures of the other classes (account_setup, definition, aws_permission, cloudformation, image, timeout, cancelled) are the customer's to fix and are shown to them with next steps, so they are counted in pipeline_runner_deploy_failures_total{class} but not alerted on.",
-            "RunnerDeployStuck: the leader-locked sweep step polls each deploying build every RUNNER_DEPLOY_STATUS_POLL_SECONDS and cancels it past its deadline. A deploy overdue for 10 minutes means that step is not running (no sweep leader, the runner unreachable, or signing failing — check RunnerUnreachable, RunnerSignatureInvalid and the pipeline service's logs)."
+            "RunnerDeployStuck: the leader-locked sweep step polls each deploying build every RUNNER_DEPLOY_STATUS_POLL_SECONDS and cancels it past its deadline. A deploy overdue for 10 minutes means that step is not running (no sweep leader, the runner unreachable, or signing failing — check RunnerUnreachable, RunnerSignatureInvalid and the pipeline service's logs).",
+            "SourceOptionsRunnerUnreachable: the Source connection picker lists an account's CodeConnections connections through the runner (a signed list_sources). Failing listings mean the runner can't be reached or answers with something that doesn't parse. Check its health on the Pipeline runners page, the pipeline service's runner-source-options logs and the runner Lambda's logs in its account. Deploys are unaffected: the deploy pre-check doesn't block when the runner can't be reached."
           ]
         },
         {
@@ -1642,7 +1648,7 @@ export const deployOperationsTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "At 252 rules one root cause is a pager flood, and a flood is functionally the same as no alert. The inhibition tree in alertmanager.yml suppresses the consequences of DNS failure, a dead waypoint, Redis at its cap, node saturation, and a service being down."
+          "content": "At 253 rules one root cause is a pager flood, and a flood is functionally the same as no alert. The inhibition tree in alertmanager.yml suppresses the consequences of DNS failure, a dead waypoint, Redis at its cap, node saturation, and a service being down."
         },
         {
           "type": "text",

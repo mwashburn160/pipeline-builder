@@ -702,3 +702,49 @@ describe('undeploy on purge', () => {
     expect(claim).toMatchObject({ mode: 'undeploy', protocol: DEPLOY_JOB_PROTOCOL_VERSION, image: { repository: 'system/cdk-synth', digest: DIGEST } });
   });
 });
+
+describe('startDeploy: the source pre-check (a runner with sources:1)', () => {
+  const ARN = 'arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-1111-2222-3333-444455556666';
+  const codestar = { type: 'codestar', options: { repo: 'acme/shop', branch: 'main', connectionArn: ARN } };
+
+  it('asks the runner before queueing; a refusal fails the request up front, names the fix, and queues nothing', async () => {
+    const runner = deployable({ capabilities: ['deploy:1', 'sources:1'] });
+    const deps = withRunners(runner);
+    deps.fetchMock.mockResolvedValueOnce(reply(409, { errorCode: 'SOURCE_CONNECTION_NOT_AVAILABLE' }) as never);
+    const err = await refusal(startDeploy(deps, facts({ source: codestar }), {}, 'user-1'));
+    expect(err.code).toBe('SOURCE_CONNECTION_NOT_AVAILABLE');
+    expect(err.status).toBe(409);
+    expect(err.message).toMatch(/handshake/);
+    expect(claimsOf(String(deps.fetchMock.mock.calls[0]![1].body))).toMatchObject({
+      action: 'check_source', sources: { orgId: ORG, region: 'us-east-1', source: { type: 'codestar', connectionArn: ARN } },
+    });
+    expect(claimsOf(String(deps.fetchMock.mock.calls[0]![1].body)).sources).not.toHaveProperty('repository');
+    expect(deps.store.requests.size).toBe(0);
+  });
+
+  it('a token-less GitHub source: the owner rides along so the runner picks the owner\'s or the org\'s secret', async () => {
+    const deps = withRunners(deployable({ capabilities: ['deploy:1', 'sources:1'] }));
+    deps.fetchMock.mockResolvedValueOnce(reply(409, { errorCode: 'GITHUB_TOKEN_MISSING' }) as never);
+    const err = await refusal(startDeploy(deps, facts({ source: { type: 'github', options: { repo: 'Acme/shop', branch: 'main' } } }), {}, 'user-1'));
+    expect(err.code).toBe('GITHUB_TOKEN_MISSING');
+    expect(err.message).toContain('store-github-token --region us-east-1');
+    expect(claimsOf(String(deps.fetchMock.mock.calls[0]![1].body)).sources).toMatchObject({ repository: { host: 'github.com', owner: 'Acme' }, source: { type: 'github' } });
+  });
+
+  it('a source_ok answer queues the deploy; an unreachable runner does not block it', async () => {
+    const deps = withRunners(deployable({ capabilities: ['deploy:1', 'sources:1'] }));
+    deps.fetchMock.mockResolvedValueOnce(reply(200, { outcome: 'source_ok' }) as never);
+    expect((await startDeploy(deps, facts({ source: codestar }), {}, 'user-1')).status).toBe('queued');
+    const deps2 = withRunners(deployable({ capabilities: ['deploy:1', 'sources:1'] }));
+    deps2.fetchMock.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
+    expect((await startDeploy(deps2, facts({ source: codestar }), {}, 'user-1')).status).toBe('queued');
+  });
+
+  it('skipped for a runner without sources:1, a GitHub source with its own token, and other source types', async () => {
+    for (const source of [codestar, { type: 'github', options: { repo: 'a/b', token: 'secretsmanager:x' } }, { type: 's3', options: { bucketName: 'b' } }]) {
+      const deps = withRunners(deployable({ capabilities: source === codestar ? ['deploy:1'] : ['deploy:1', 'sources:1'] }));
+      await startDeploy(deps, facts({ source }), {}, 'user-1');
+      expect(deps.fetchMock).not.toHaveBeenCalled();
+    }
+  });
+});

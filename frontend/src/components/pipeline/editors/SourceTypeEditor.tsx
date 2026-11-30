@@ -4,6 +4,8 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { ConnectionArnField } from './ConnectionArnField';
+import { SourceConnectionPicker } from '../SourceConnectionPicker';
+import type { SourcePick } from '@/lib/pipeline-source-draft';
 
 /** Props for {@link SourceTypeEditor}. */
 interface SourceTypeEditorProps {
@@ -31,6 +33,24 @@ interface SourceTypeEditorProps {
   disabled?: boolean;
   /** Validation errors keyed by field path (e.g. 'synth.github.repo'). */
   errors?: Record<string, string>;
+  /**
+   * A stored pipeline (the edit page): the CodeStar connection is picked from the
+   * deploy account's connections (or the stored GitHub token, which switches the
+   * source to GitHub). Absent — the Wizard, a template — it is the ARN field.
+   */
+  connectionPicker?: { pipelineId: string };
+}
+
+/**
+ * The repository URL the picker matches connections against. A codestar `repo`
+ * is `owner/repo` with no host, so it is read as github.com — the provider most
+ * connections serve; a GitLab / Bitbucket pipeline's stored ARN then shows in the
+ * picker's paste field (it is not among the GitHub connections). A templated or
+ * malformed repo gives '' (the plain ARN field).
+ */
+function pickerGitUrl(repo: string): string {
+  const value = repo.trim();
+  return /^[^/\s{}]+\/[^\s{}]+$/.test(value) ? `https://github.com/${value}` : '';
 }
 
 /**
@@ -42,8 +62,22 @@ interface SourceTypeEditorProps {
 export default function SourceTypeEditor({
   sourceType, s3, github, codestar, codecommit,
   onSourceTypeChange, onS3Change, onGithubChange, onCodestarChange, onCodecommitChange,
-  disabled, errors = {},
+  disabled, errors = {}, connectionPicker,
 }: SourceTypeEditorProps) {
+  // The stored GitHub token: the same repository read by a token-less GitHub source.
+  const switchToGitHubToken = () => {
+    onGithubChange('repo', codestar.repo);
+    onGithubChange('branch', codestar.branch);
+    onGithubChange('trigger', codestar.trigger);
+    onGithubChange('schedule', codestar.schedule);
+    onGithubChange('token', '');
+    onSourceTypeChange('github');
+  };
+  const pickSource = (pick: SourcePick) => {
+    if (pick.type === 'github') switchToGitHubToken();
+    else onCodestarChange('connectionArn', pick.connectionArn);
+  };
+  const gitUrl = connectionPicker ? pickerGitUrl(codestar.repo) : '';
   return (
     <div className="space-y-3">
       <FormField label="Source type">
@@ -180,13 +214,24 @@ export default function SourceTypeEditor({
               disabled={disabled}
             />
           </FormField>
-          <ConnectionArnField
-            value={codestar.connectionArn}
-            onChange={(v) => onCodestarChange('connectionArn', v)}
-            error={errors['synth.codestar.connectionArn']}
-            showError={false}
-            disabled={disabled}
-          />
+          {connectionPicker && gitUrl ? (
+            <SourceConnectionPicker
+              gitUrl={gitUrl}
+              pipelineId={connectionPicker.pipelineId}
+              value={{ type: 'codestar', connectionArn: codestar.connectionArn }}
+              onChange={pickSource}
+              error={errors['synth.codestar.connectionArn']}
+              disabled={disabled}
+            />
+          ) : (
+            <ConnectionArnField
+              value={codestar.connectionArn}
+              onChange={(v) => onCodestarChange('connectionArn', v)}
+              error={errors['synth.codestar.connectionArn']}
+              showError={false}
+              disabled={disabled}
+            />
+          )}
           <FormField label="Trigger">
             <Select
               value={codestar.trigger}

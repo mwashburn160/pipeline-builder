@@ -80,7 +80,7 @@ interface FormBuilderTabProps {
    * (fixed at create — not synced to the org identity), and `pipelineNameLocked`
    * (registered as deployed) keeps its name too. Absent: a create or a template.
    */
-  existingPipeline?: { pipelineNameLocked: boolean };
+  existingPipeline?: { pipelineId: string; pipelineNameLocked: boolean };
 }
 
 /**
@@ -272,6 +272,7 @@ const FormBuilderTab = forwardRef<FormBuilderTabRef, FormBuilderTabProps>(
     const synthContent = (
       <SynthSection
         synth={state.synth}
+        connectionPicker={existingPipeline ? { pipelineId: existingPipeline.pipelineId } : undefined}
         onSourceTypeChange={(v) => dispatch({ type: 'SET_SYNTH_SOURCE_TYPE', value: v })}
         onS3Change={(field, value) => dispatch({ type: 'SET_SYNTH_S3', field, value })}
         onGithubChange={(field, value) => dispatch({ type: 'SET_SYNTH_GITHUB', field, value })}

@@ -24,8 +24,10 @@ import { createPublicKey, verify as cryptoVerify, type KeyObject } from 'node:cr
 import {
   AWS_REGION_PATTERN, DEPLOY_GRANT_PATTERN, DEPLOY_IMAGE_DIGEST_PATTERN, DEPLOY_JOB_IMAGE_REPOSITORY, DEPLOY_JOB_MODES,
   RUN_REQUEST_ALG, RUN_REQUEST_CLOCK_SKEW_SECONDS, RUN_REQUEST_ISS, RUN_REQUEST_MAX_LIFETIME_SECONDS, RUN_REQUEST_TYP, RUNNER_ACTIONS,
-  type DeployJobMode, type RunClaims, type RunDeployClaim, type RunnerAction,
+  SOURCE_ACTION_CAPABILITY, SOURCE_HOST_PATTERN, SOURCE_ORG_ID_PATTERN, SOURCE_OWNER_PATTERN,
+  type DeployJobMode, type RunClaims, type RunDeployClaim, type RunnerAction, type RunSourcesClaim,
 } from '@pipeline-builder/api-core/pipeline-runners';
+import { CONNECTION_ARN_PATTERN } from '@pipeline-builder/api-core/pipeline-source';
 
 /** The claims a run request carries — the shared contract's. */
 export type { RunClaims };
@@ -218,7 +220,9 @@ export async function verifyRunRequest(
   if (!opts.runnerId) throw new SignatureError('runner has no RUNNER_ID');
   if (c.aud !== opts.runnerId) throw new SignatureError('wrong aud');
 
-  if (action !== 'ping' && !isNonEmptyString(c.pipelineId)) throw new SignatureError('missing pipelineId');
+  const isSourceAction = Object.hasOwn(SOURCE_ACTION_CAPABILITY, action);
+  // A ping and the source actions are about the runner and its account, not one pipeline.
+  if (action !== 'ping' && !isSourceAction && !isNonEmptyString(c.pipelineId)) throw new SignatureError('missing pipelineId');
   if ((action === 'stop' || action === 'status') && !isNonEmptyString(c.executionId)) throw new SignatureError('missing executionId');
   let hint: RunClaims['hint'];
   if (c.hint !== undefined && c.hint !== null) {
@@ -237,6 +241,8 @@ export async function verifyRunRequest(
   if (!takesBuild && c.deployRequestId !== undefined) throw new SignatureError('unexpected deployRequestId');
   if (!takesBuild && c.buildId !== undefined) throw new SignatureError('unexpected buildId');
   const deploy = takesBlock ? parseDeployClaim(c.deploy, action) : undefined;
+  if (!isSourceAction && c.sources !== undefined) throw new SignatureError('unexpected sources claim');
+  const sources = isSourceAction ? parseSourcesClaim(c.sources, action === 'check_source') : undefined;
   if (takesBuild) {
     if (!isNonEmptyString(c.deployRequestId) || c.deployRequestId.length > 128) throw new SignatureError('missing deployRequestId');
     if (typeof c.buildId !== 'string' || !BUILD_ID_PATTERN.test(c.buildId)) throw new SignatureError('malformed buildId');
@@ -254,6 +260,7 @@ export async function verifyRunRequest(
     ...(isNonEmptyString(c.executionId) ? { executionId: c.executionId } : {}),
     ...(deploy ? { deploy } : {}),
     ...(takesBuild ? { deployRequestId: c.deployRequestId as string, buildId: c.buildId as string } : {}),
+    ...(sources ? { sources } : {}),
     requestedBy: c.requestedBy,
   };
 }
@@ -292,6 +299,42 @@ function parseDeployClaim(raw: unknown, action: 'deploy' | 'undeploy'): RunDeplo
     image: { repository: DEPLOY_JOB_IMAGE_REPOSITORY, digest: image.digest },
     toolchainRelease: d.toolchainRelease,
   };
+}
+
+/**
+ * The `sources` claim block of list_sources / check_source, every field
+ * checked: the org id names a secret path segment, so it is held to a strict
+ * grammar; check_source must say what to check, list_sources must not.
+ */
+function parseSourcesClaim(raw: unknown, isCheck: boolean): RunSourcesClaim {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new SignatureError('missing sources claim');
+  const b = raw as Record<string, unknown>;
+  if (typeof b.orgId !== 'string' || !SOURCE_ORG_ID_PATTERN.test(b.orgId)) throw new SignatureError('malformed sources orgId');
+  if (typeof b.region !== 'string' || !AWS_REGION_PATTERN.test(b.region)) throw new SignatureError('malformed sources region');
+  const repo = b.repository as Record<string, unknown> | undefined;
+  let repository: RunSourcesClaim['repository'];
+  if (repo !== undefined) {
+    if (!repo || typeof repo !== 'object' || Array.isArray(repo)) throw new SignatureError('missing sources repository');
+    if (typeof repo.host !== 'string' || !SOURCE_HOST_PATTERN.test(repo.host)) throw new SignatureError('malformed sources repository host');
+    if (typeof repo.owner !== 'string' || !SOURCE_OWNER_PATTERN.test(repo.owner)) throw new SignatureError('malformed sources repository owner');
+    repository = { host: repo.host, owner: repo.owner };
+  }
+  const claim: RunSourcesClaim = { orgId: b.orgId, region: b.region, ...(repository ? { repository } : {}) };
+  if (!isCheck) {
+    if (b.source !== undefined) throw new SignatureError('unexpected source on list_sources');
+    if (!repository) throw new SignatureError('missing sources repository');
+    return claim;
+  }
+  const src = b.source as Record<string, unknown> | undefined;
+  if (!src || typeof src !== 'object' || Array.isArray(src)) throw new SignatureError('missing source to check');
+  if (src.type === 'github') {
+    // The token secret is chosen by the repository's owner: it must be named.
+    if (!repository) throw new SignatureError('missing sources repository');
+    return { ...claim, source: { type: 'github' } };
+  }
+  if (src.type !== 'codestar') throw new SignatureError('unknown source type to check');
+  if (typeof src.connectionArn !== 'string' || !CONNECTION_ARN_PATTERN.test(src.connectionArn)) throw new SignatureError('malformed source connectionArn');
+  return { ...claim, source: { type: 'codestar', connectionArn: src.connectionArn } };
 }
 
 /** A remembered request: its final result once known. */

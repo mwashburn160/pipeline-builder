@@ -5,8 +5,10 @@
  * The create review's edits to a draft's SOURCE (`props.synth.source`), made
  * without a regeneration: the Source connection, the Branch and Run on push.
  * A from-URL generation always answers with the repository's CodeConnections
- * (`codestar`) source; the person supplies the connection here, and the
- * pipeline service refuses a codestar source without one.
+ * (`codestar`) source; the review's Source connection picker either names its
+ * connection, or switches it to a token-less `github` source that reads the
+ * org's stored GitHub token (the pipeline service refuses a codestar source
+ * without a connection).
  *
  * Also the browse URL the Ask-agent path carries a branch / subdirectory in:
  * the agent's tool forwards only the URL, and the pipeline service reads the
@@ -22,10 +24,17 @@ export interface DraftSource {
   options: Record<string, unknown>;
 }
 
+/**
+ * How the source reads the repository: a CodeConnections connection (`codestar`,
+ * '' = none chosen yet), or the org's stored GitHub token (`github`, no token in
+ * the config — the deploy picks the secret).
+ */
+export type SourcePick = { type: 'codestar'; connectionArn: string } | { type: 'github' };
+
 /** What the review overrides on the generated source; absent = keep. */
 export interface SourceOverrides {
-  /** The CodeConnections connection ARN ('' removes it). Codestar sources only. */
-  connectionArn?: string;
+  /** The source's kind and connection. Switches a codestar / github source only; s3 and codecommit are left alone. */
+  source?: SourcePick;
   branch?: string;
   /** true → trigger AUTO (a run on every push), false → NONE. */
   runOnPush?: boolean;
@@ -40,19 +49,28 @@ export function draftSource(props: BuilderProps | null | undefined): DraftSource
   return { type, options: options && typeof options === 'object' && !Array.isArray(options) ? options as Record<string, unknown> : {} };
 }
 
-/** `props` with its source's connection / branch / trigger replaced as given (a copy). */
+/** The options a switched source keeps: what both kinds share (the rest — a token, codeBuildCloneOutput — belongs to one kind). */
+const SHARED_OPTIONS = ['repo', 'branch', 'trigger', 'schedule'] as const;
+
+/** `props` with its source's kind / connection / branch / trigger replaced as given (a copy). */
 export function applySourceOverrides(props: BuilderProps, overrides: SourceOverrides): BuilderProps {
   const source = draftSource(props);
   if (!source) return props;
-  const options: Record<string, unknown> = { ...source.options };
+  const switchable = source.type === 'codestar' || source.type === 'github';
+  const pick = switchable ? overrides.source : undefined;
+  const type = pick?.type ?? source.type;
+  let options: Record<string, unknown> = { ...source.options };
+  if (pick && pick.type !== source.type) {
+    options = Object.fromEntries(SHARED_OPTIONS.filter((k) => source.options[k] !== undefined).map((k) => [k, source.options[k]]));
+  }
   if (overrides.branch !== undefined && overrides.branch.trim()) options.branch = overrides.branch.trim();
   if (overrides.runOnPush !== undefined) options.trigger = overrides.runOnPush ? 'AUTO' : 'NONE';
-  if (source.type === 'codestar' && overrides.connectionArn !== undefined) {
-    const arn = overrides.connectionArn.trim();
+  if (pick?.type === 'codestar') {
+    const arn = pick.connectionArn.trim();
     if (arn) options.connectionArn = arn;
     else delete options.connectionArn;
   }
-  return { ...props, synth: { ...props.synth, source: { type: source.type, options } } };
+  return { ...props, synth: { ...props.synth, source: { type, options } } };
 }
 
 /** The repository URL without any browse path (`/tree/…`, `/-/tree/…`, `/src/…`) or `.git`, as https. */

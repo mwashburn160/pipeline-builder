@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 3f90eb0afae8d002b9b6cbad0cd9d7f8f3cf33919785f85837d9bed9d40fe6c0
+// SOURCE-SHA256: 62b44eae51dc3b179e7724c7c4afa23055d76eec5b8f3173068cf3b368ae1f6b
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -2102,7 +2102,7 @@ export const apiReferenceTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "80 routes, from frontend/src/generated/route-table/pipeline.json."
+          "content": "82 routes, from frontend/src/generated/route-table/pipeline.json."
         },
         {
           "type": "table",
@@ -2365,6 +2365,13 @@ export const apiReferenceTopic: HelpTopic = {
               "pipelines:write; MFA session (aal2); step-up",
               "apiCalls",
               "pipeline.runner.link.refresh"
+            ],
+            [
+              "GET",
+              "/pipelines/:pipelineId/source-options",
+              "pipelines:write",
+              "apiCalls",
+              "—"
             ],
             [
               "POST",
@@ -2664,6 +2671,13 @@ export const apiReferenceTopic: HelpTopic = {
               "GET",
               "/pipelines/scorecard/history",
               "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/pipelines/source-options",
+              "pipelines:write",
               "apiCalls",
               "—"
             ],

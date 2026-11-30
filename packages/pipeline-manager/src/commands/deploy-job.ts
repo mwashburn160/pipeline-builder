@@ -76,7 +76,7 @@ import {
   cdkBootstrapCommand, DEPLOY_JOB_ENV, DEPLOY_JOB_MODES, DEPLOY_JOB_PROTOCOL_VERSION, DEPLOY_RESULT_OK, MIN_CDK_BOOTSTRAP_VERSION, PIPELINE_ID_TAG, deployGrantEncryptionContext,
   type DeployJobMode, type DeployJobResultCode, type DeploySessionDto, type DeployStage,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import { githubOwnerProblem, githubTokenSecretName, githubTokenStoreCommand } from '@pipeline-builder/api-core/pipeline-source';
+import { chooseGitHubTokenSecret, githubTokenStoreCommand } from '@pipeline-builder/api-core/pipeline-source';
 import { CoreConstants, deployedPipelineNames } from '@pipeline-builder/pipeline-core';
 import { Command } from 'commander';
 import { assertShellSafe, shellQuote } from '../config/cli.constants.js';
@@ -395,7 +395,7 @@ async function deploy(
   const assemblyDir = input.output;
   // A token-less GitHub source references exactly ONE token secret, chosen here
   // where the account is visible: the owner's when it exists, else the org default.
-  const github = await chooseGitHubTokenSecret(propsWithIds, job.region, deps);
+  const github = await githubTokenSecretFor(propsWithIds, job.region, deps);
   const synthProps = github ? { ...propsWithIds, resolvedGitHubTokenSecret: github.secret } : propsWithIds;
   try {
     await deps.synth({ propsWithIds: synthProps, output: assemblyDir, region: job.region, accountId, platformBaseUrl: job.platformBaseUrl });
@@ -618,14 +618,14 @@ export function deployJobCommand(pipeline: Command): void {
 }
 
 /**
- * The GitHub token secret a token-less GitHub source synthesizes with: the
- * source owner's `pipeline-builder/<orgId>/github-token/<owner>` when it exists
- * in the account, else the org default. Null for any other source (or one with
- * its own token, or no org id — synth then refuses or uses its own reference).
- * The choice is made at deploy: an owner secret added later is used from the
- * next deploy on.
+ * The GitHub token secret a token-less GitHub source synthesizes with, by the
+ * shared rule (api-core `chooseGitHubTokenSecret`: the owner's secret when it
+ * exists, else the org default — the runner's source picker uses the same
+ * rule). Null for any other source, one with its own token, or no org id
+ * (synth then refuses or uses its own reference). Made at deploy: an owner
+ * secret added later is used from the next deploy on.
  */
-export async function chooseGitHubTokenSecret(
+async function githubTokenSecretFor(
   props: Record<string, unknown>,
   region: string,
   deps: Pick<DeployJobDeps, 'secretExists'>,
@@ -633,18 +633,21 @@ export async function chooseGitHubTokenSecret(
   const source = (props.synth as { source?: { type?: unknown; options?: { repo?: unknown; token?: unknown } } } | undefined)?.source;
   const orgId = typeof props.orgId === 'string' ? props.orgId : undefined;
   if (source?.type !== 'github' || source.options?.token !== undefined || !orgId) return null;
-  const orgDefault = githubTokenSecretName(orgId, undefined, CoreConstants.SECRETS_PATH_PREFIX);
-  const rawOwner = typeof source.options?.repo === 'string' ? source.options.repo.split('/')[0] : undefined;
-  if (!rawOwner || githubOwnerProblem(rawOwner)) return { secret: orgDefault };
-  const owner = rawOwner.toLowerCase();
-  const ownerSecret = githubTokenSecretName(orgId, owner, CoreConstants.SECRETS_PATH_PREFIX);
+  const owner = typeof source.options?.repo === 'string' ? source.options.repo.split('/')[0] : undefined;
+  let looking = '';
   try {
-    if (await deps.secretExists(ownerSecret, region)) return { secret: ownerSecret, owner };
+    const choice = await chooseGitHubTokenSecret(
+      { orgId, owner, prefix: CoreConstants.SECRETS_PATH_PREFIX },
+      async (name) => {
+        looking = name;
+        return (await deps.secretExists(name, region)) ? { lastChangedDate: null } : null;
+      },
+    );
+    return { secret: choice.secret, ...(choice.owner ? { owner: choice.owner } : {}) };
   } catch (err) {
-    if (isAccessDenied(err)) throw new JobFailure('DEPLOY_PERMISSION_DENIED', `Describing secret ${ownerSecret} was refused`);
+    if (isAccessDenied(err)) throw new JobFailure('DEPLOY_PERMISSION_DENIED', `Describing secret ${looking} was refused`);
     throw err;
   }
-  return { secret: orgDefault, owner };
 }
 
 /**

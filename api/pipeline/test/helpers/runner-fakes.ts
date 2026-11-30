@@ -59,6 +59,8 @@ export interface FakeStore extends RunnerStore {
   requests: Map<string, RunRequestRow>;
   registry: Map<string, RegistryLink & { orgId: string }>;
   deploys: Map<string, RunnerDeployRow>;
+  /** Pipelines' codestar connections, oldest first (lastUsedConnectionOf reads the newest listed one). */
+  connectionUses: Array<{ orgId: string; arn: string }>;
 }
 
 const PENDING = ['queued', 'delivering'];
@@ -70,11 +72,13 @@ export function fakeStore(): FakeStore {
   const deploys = new Map<string, RunnerDeployRow>();
   const ACTIVE = ['queued', 'delivering', 'deploying'];
   const IN_PROGRESS = ['deploying', 'undeploying'];
+  const connectionUses: FakeStore['connectionUses'] = [];
   const store: FakeStore = {
     runners,
     requests,
     registry,
     deploys,
+    connectionUses,
     async insertRunner(row) { const r = runnerRow(row as Partial<RunnerRow>); runners.set(r.id, r); return r; },
     async getRunner(id) { return runners.get(id) ?? null; },
     async listRunners(orgIds, opts) {
@@ -249,6 +253,9 @@ export function fakeStore(): FakeStore {
     async lastDeployRunnerOf(orgId, userId) {
       return [...requests.values()].filter((r) => r.orgId === orgId && r.requestedBy === userId && r.action === 'deploy' && r.runnerId)
         .sort((a, b) => b.requestedAt!.getTime() - a.requestedAt!.getTime())[0]?.runnerId ?? null;
+    },
+    async lastUsedConnectionOf(orgId, arns) {
+      return [...connectionUses].reverse().find((u) => u.orgId === orgId && arns.includes(u.arn))?.arn ?? null;
     },
     async latestDeploy(orgId, pipelineId) {
       return [...requests.values()].filter((r) => r.orgId === orgId && r.pipelineId === pipelineId && r.action === 'deploy')

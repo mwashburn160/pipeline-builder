@@ -547,7 +547,7 @@ Every route of the Pipeline, Plugin and Ask Agent services, generated from the r
 
 ### Pipeline Service — every route
 
-80 routes, from `frontend/src/generated/route-table/pipeline.json`.
+82 routes, from `frontend/src/generated/route-table/pipeline.json`.
 
 | Method | Endpoint | Requires | Meters | Audit action |
 |--------|----------|----------|--------|--------------|
@@ -587,6 +587,7 @@ Every route of the Pipeline, Plugin and Ask Agent services, generated from the r
 | `GET` | `/pipelines/:pipelineId/run-requests/:requestId` | `pipelines:read` | `apiCalls` | — |
 | `GET` | `/pipelines/:pipelineId/runner-link` | `pipelines:read` | `apiCalls` | — |
 | `POST` | `/pipelines/:pipelineId/runner-link/refresh` | `pipelines:write`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.link.refresh` |
+| `GET` | `/pipelines/:pipelineId/source-options` | `pipelines:write` | `apiCalls` | — |
 | `POST` | `/pipelines/admin/orgs/:orgId/runner-signing-key/revoke` | system org; `orgs:manage`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.key.system_revoke` |
 | `GET` | `/pipelines/admin/runner-deliveries` | system org; `orgs:read`; MFA session (aal2) | `apiCalls` | — |
 | `PUT` | `/pipelines/admin/runner-deliveries` | system org; `orgs:manage`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.deliveries.pause`, `pipeline.runner.deliveries.resume` |
@@ -630,6 +631,7 @@ Every route of the Pipeline, Plugin and Ask Agent services, generated from the r
 | `POST` | `/pipelines/runners/signing-key/rotate` | `org_settings:write`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.key.rotate` |
 | `GET` | `/pipelines/scorecard` | `reports:read`; feature `advanced_reporting` | `apiCalls` | — |
 | `GET` | `/pipelines/scorecard/history` | `reports:read`; feature `advanced_reporting` | `apiCalls` | — |
+| `GET` | `/pipelines/source-options` | `pipelines:write` | `apiCalls` | — |
 | `POST` | `/pipelines/validate` | `pipelines:write` | `apiCalls` | — |
 
 ### Plugin Service — every route

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useEffectEvent } from 'react';
-import { Plus, ChevronLeft, ChevronRight, Rocket } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, LayoutTemplate, Rocket } from 'lucide-react';
 import { useFeatureGate } from '@/hooks/useFeatureGate';
 import { FeatureLock } from '@/components/ui/FeatureLock';
 import type { BuilderProps, Visibility } from '@/types';
@@ -23,6 +23,8 @@ import { useIsDirty } from '@/hooks/useIsDirty';
 import { useMutation } from '@/hooks/useMutation';
 import { usePipelineCheck, type CheckDraft } from '@/hooks/usePipelineCheck';
 import { checkBlocksCreate, PipelineCheckPanel } from './PipelineCheckPanel';
+import { CreateTemplateModal } from './CreateTemplateModal';
+import { deploySummary, type SourceSummary } from '@/lib/source-options';
 
 /** The four create modes (tabs). */
 export type CreatePipelineTab = 'ai' | 'prompt' | 'upload' | 'form';
@@ -57,6 +59,8 @@ interface CreatePipelineModalProps {
   initialTab?: CreatePipelineTab;
   /** The created pipeline's deploy reached `deployed` (the opener refreshes its list). */
   onDeployed?: () => void;
+  /** `templates:write` / `templates:publish` — Save as template on the review (absent: not offered). */
+  templates?: { canWrite: boolean; canPublish: boolean };
 }
 
 /**
@@ -76,7 +80,7 @@ interface CreatePipelineModalProps {
  */
 export default function CreatePipelineModal({
   isOpen, onClose, onSubmit,
-  createLoading, createError, createSuccess, canPublish, initialGitUrl, createdPipelineId, initialTab = 'ai', onDeployed,
+  createLoading, createError, createSuccess, canPublish, initialGitUrl, createdPipelineId, initialTab = 'ai', onDeployed, templates,
 }: CreatePipelineModalProps) {
   const [activeTab, setActiveTabState] = useState<CreatePipelineTab>(initialTab);
   // Tabs mount on their first visit and then stay mounted (hidden), so a
@@ -127,6 +131,10 @@ export default function CreatePipelineModal({
   const [deployIntent, setDeployIntent] = useState<DeployWithChoice | null>(null);
   // Which button started the in-flight submit (its spinner), while `submitM` is pending.
   const [submitIntent, setSubmitIntent] = useState<'create' | 'deploy' | null>(null);
+  // The Git URL review's source (runner account + how it reads) — the deploy summary's second half.
+  const [sourceSummary, setSourceSummary] = useState<SourceSummary | null>(null);
+  // Save as template: the draft it opens with (null = closed).
+  const [templateDraft, setTemplateDraft] = useState<{ props: BuilderProps; name: string; description: string; keywords: string } | null>(null);
   const reportDraft = (tab: CreatePipelineTab) => (d: PipelineDraftName | null) => setDrafts((prev) => (prev[tab] === d ? prev : { ...prev, [tab]: d }));
 
   // Reset wizard/preview/compliance state whenever the modal (re)opens. The
@@ -229,34 +237,42 @@ export default function CreatePipelineModal({
     void submitM.run(intent, choice, submitCreate);
   };
 
+  /**
+   * The active tab's description and keywords (comma-separated). They live on
+   * each authoring tab — pipeline-record fields, not part of `props`.
+   */
+  const tabDescriptionKeywords = (): { desc: string; kw: string } => {
+    switch (activeTab) {
+      case 'upload':
+        return { desc: uploadRef.current?.getDescription() ?? '', kw: uploadRef.current?.getKeywords() ?? '' };
+      case 'ai':
+        return { desc: aiRef.current?.getDescription() ?? '', kw: aiRef.current?.getKeywords() ?? '' };
+      case 'prompt':
+        return { desc: promptRef.current?.getDescription() ?? '', kw: promptRef.current?.getKeywords() ?? '' };
+      case 'form':
+        // The wizard was missing here once, so what was typed into its Description
+        // and Keywords fields was silently dropped from the create request.
+        return { desc: formRef.current?.getDescription() ?? '', kw: formRef.current?.getKeywords() ?? '' };
+    }
+  };
+
+  /** Save as template: the draft as it would be created, opened in the template form. */
+  const saveAsTemplate = async () => {
+    setPreviewError(null);
+    const props = activeTab === 'form' ? (formRef.current?.getPropsPreview() ?? null) : await resolveProps();
+    if (!props) {
+      setPreviewError('Fix the configuration above before saving it as a template.');
+      return;
+    }
+    const { desc, kw } = tabDescriptionKeywords();
+    setTemplateDraft({ props, name: `${props.project?.trim() || 'pipeline'}-template`, description: desc, keywords: kw });
+  };
+
   const submitCreate = async () => {
     // From Git: a configuration without a project or organization asks for them first.
     const props = activeTab === 'ai' ? (await aiRef.current?.getPropsForCreate() ?? null) : await resolveProps();
     if (!props) return;
-    // Description/keywords live on each authoring tab (they are pipeline-record
-    // fields, not part of `props`), so read them from whichever tab is active.
-    let desc = '';
-    let kw = '';
-    switch (activeTab) {
-      case 'upload':
-        desc = uploadRef.current?.getDescription() ?? '';
-        kw = uploadRef.current?.getKeywords() ?? '';
-        break;
-      case 'ai':
-        desc = aiRef.current?.getDescription() ?? '';
-        kw = aiRef.current?.getKeywords() ?? '';
-        break;
-      case 'prompt':
-        desc = promptRef.current?.getDescription() ?? '';
-        kw = promptRef.current?.getKeywords() ?? '';
-        break;
-      case 'form':
-        // The wizard was missing here, so what was typed into its Description
-        // and Keywords fields was silently dropped from the create request.
-        desc = formRef.current?.getDescription() ?? '';
-        kw = formRef.current?.getKeywords() ?? '';
-        break;
-    }
+    const { desc, kw } = tabDescriptionKeywords();
     const keywordsArray = kw.split(',').map(k => k.trim()).filter(k => k);
     await onSubmit(props, visibility, desc || undefined, keywordsArray.length > 0 ? keywordsArray : undefined);
   };
@@ -280,6 +296,11 @@ export default function CreatePipelineModal({
   // The review is where the deploy target is resolved: every direct-submit tab, the wizard's last step.
   const showDeployWith = !aiGated && (!isWizardTab || isLastStep);
   const draft = drafts[activeTab] ?? null;
+  // The review's last step, where the draft is whole: the create buttons, the summary and Save as template.
+  const atReview = !aiGated && (!isWizardTab || isLastStep);
+  const summary = atReview && deployChoice
+    ? deploySummary({ runnerLabel: deployChoice.runnerLabel, region: deployChoice.region, source: activeTab === 'ai' ? sourceSummary : null })
+    : null;
 
   const accessSlot = (
     <div className="mt-4 pt-4 border-t border-default">
@@ -316,6 +337,8 @@ export default function CreatePipelineModal({
   const jsonPreview = <JsonPreviewPanel preview={preview} />;
 
   const footer = (requestClose: () => void) => (
+    <div className="space-y-2">
+    {summary && <p className="text-xs text-fg-muted text-right max-sm:text-left break-words" data-testid="deploy-summary">{summary}</p>}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -325,6 +348,12 @@ export default function CreatePipelineModal({
         >
           Preview JSON
         </Button>
+        {atReview && templates?.canWrite && (
+          <Button variant="secondary" onClick={() => { void saveAsTemplate(); }} disabled={createLoading}>
+            <LayoutTemplate className="w-4 h-4 mr-2" />
+            Save as template
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -370,6 +399,7 @@ export default function CreatePipelineModal({
         )}
       </div>
     </div>
+    </div>
   );
 
   // Created: the form is done with; what matters now is deploying it.
@@ -392,6 +422,7 @@ export default function CreatePipelineModal({
   }
 
   return (
+    <>
     <Modal
       title="Create pipeline"
       onClose={onClose}
@@ -422,6 +453,8 @@ export default function CreatePipelineModal({
             onDirtyChange={reportDirty('ai')}
             onEditJson={editJson}
             onGitProviderChange={setGitProvider}
+            deployTarget={deployChoice}
+            onSourceSummaryChange={setSourceSummary}
             check={check}
           />
         ) : <AiLocked />}
@@ -483,6 +516,15 @@ export default function CreatePipelineModal({
       )}
 
     </Modal>
+    {templateDraft && (
+      <CreateTemplateModal
+        draft={templateDraft}
+        canPublish={templates?.canPublish ?? false}
+        onClose={() => setTemplateDraft(null)}
+        onCreated={() => {}}
+      />
+    )}
+    </>
   );
 }
 

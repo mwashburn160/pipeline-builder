@@ -39,6 +39,7 @@ import { z } from 'zod';
 import { instantiateTemplateProps } from '../helpers/instantiate-template.js';
 import { organizationMismatch, pipelineOrganizationOf } from '../helpers/pipeline-organization.js';
 import { validatePipelineTemplates } from '../helpers/pipeline-template-validator.js';
+import { pipelineSourceRefusal } from '../helpers/pipeline-write.js';
 import { checkPipelinePlugins, type PluginWarning } from '../helpers/plugin-save-check.js';
 import { withoutToolchainPin } from '../helpers/template-props.js';
 import { pipelineTemplateService } from '../services/pipeline-template-service.js';
@@ -193,6 +194,14 @@ export function createPipelineTemplateRoutes(): Router {
       props = instantiateTemplateProps(template, { ...validation.value, organization });
     } catch (err) {
       return sendBadRequest(res, (err as Error).message, ErrorCode.VALIDATION_ERROR);
+    }
+
+    // A template that carries a source: the values filled into it must make one
+    // that deploys (a create would refuse it later, after every input is typed).
+    // A template without one is left for the form to add it.
+    if ((props.synth as { source?: unknown } | undefined)?.source !== undefined) {
+      const refusal = pipelineSourceRefusal(props);
+      if (refusal) return sendError(res, refusal.status, refusal.message, refusal.code, refusal.details);
     }
 
     // The plugin versions the template references, as THIS org would resolve

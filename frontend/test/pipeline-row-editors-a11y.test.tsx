@@ -9,8 +9,12 @@
  * labelled by that field.
  */
 
-import { describe, it, expect } from '@jest/globals';
+import { describe, it, expect, jest } from '@jest/globals';
 import { render, screen, fireEvent } from '@testing-library/react';
+import type { AnyFn } from './helpers/mock-fn';
+
+const sourceOptions = jest.fn<AnyFn>();
+jest.mock('@/lib/api', () => ({ __esModule: true, default: { getSourceOptions: (...a: unknown[]) => sourceOptions(...a) } }));
 import EnvEditor from '@/components/pipeline/editors/EnvEditor';
 import StringArrayEditor from '@/components/pipeline/editors/StringArrayEditor';
 import VarsEditor from '@/components/pipeline/editors/VarsEditor';
@@ -19,6 +23,7 @@ import NetworkConfigEditor from '@/components/pipeline/editors/NetworkConfigEdit
 import ArtifactKeyCombobox from '@/components/pipeline/editors/ArtifactKeyCombobox';
 import { PrivateRepoFields } from '@/components/pipeline/PrivateRepoFields';
 import { JsonPreviewPanel } from '@/components/pipeline/JsonPreviewPanel';
+import { SourceConnectionPicker } from '@/components/pipeline/SourceConnectionPicker';
 import { FormField } from '@/components/ui/FormField';
 import { createInitialFormState } from '@/types/form-types';
 
@@ -79,6 +84,17 @@ describe('row editors name every control', () => {
     const { container } = render(<PrivateRepoFields value="" onChange={noop} needsToken="Add a token." />);
     const token = container.querySelector('input[type="password"]');
     expect(token).toHaveAccessibleName('Personal access token');
+  });
+
+  it('SourceConnectionPicker: the choice and the paste field are named', async () => {
+    const arn = 'arn:aws:codeconnections:us-east-1:123456789012:connection/a';
+    sourceOptions.mockResolvedValue({ success: true, data: {
+      available: true, runnerId: 'r1', region: 'us-east-1', runnerAccountId: '123456789012', truncated: false, lastUsedConnectionArn: null,
+      connections: [{ arn, name: 'a', providerType: 'GitHub', status: 'AVAILABLE' }, { arn: `${arn}b`, name: 'b', providerType: 'GitHub', status: 'AVAILABLE' }], githubToken: null,
+    } });
+    render(<SourceConnectionPicker gitUrl="https://github.com/acme/web" value={{ type: 'codestar', connectionArn: '' }} onChange={noop} />);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Source connection *' }), { target: { value: '__paste__' } });
+    expect(screen.getByRole('textbox', { name: 'Connection ARN *' })).toBeInTheDocument();
   });
 
   it('JsonPreviewPanel: the editable JSON box is named', () => {

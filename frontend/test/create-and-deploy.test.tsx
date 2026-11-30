@@ -42,6 +42,7 @@ jest.mock('@/components/pipeline/DeployPipelinePanel', () => ({
 const api = {
   getPipelineIdentity: jest.fn<AnyFn>(),
   getNewPipelineDeployTargets: jest.fn<AnyFn>(),
+  createPipelineTemplate: jest.fn<AnyFn>(),
 };
 jest.mock('@/lib/api', () => ({
   __esModule: true,
@@ -59,12 +60,12 @@ const targets = (runners: unknown[], over: Record<string, unknown> = {}) => ({
   data: { available: true, unavailableReason: null, runners, autoRunnerId: null, lastUsedRunnerId: null, setupCommand: DEPLOY_SETUP_COMMAND, pipelineName: 'acme-web-pipeline', ...over },
 });
 
-function Harness({ onSubmit, created }: { onSubmit: AnyFn; created?: string | null }) {
+function Harness({ onSubmit, created, templates }: { onSubmit: AnyFn; created?: string | null; templates?: { canWrite: boolean; canPublish: boolean } }) {
   return (
     <CreatePipelineModal
       isOpen onClose={() => undefined} onSubmit={onSubmit}
       createLoading={false} createError={null} createSuccess={created ? 'Pipeline created successfully!' : null} canPublish={false}
-      createdPipelineId={created ?? null}
+      createdPipelineId={created ?? null} templates={templates}
     />
   );
 }
@@ -182,5 +183,55 @@ describe('Create and deploy / Create only', () => {
     release();
     await waitFor(() => expect(screen.getByRole('button', { name: /Create only/ })).toBeEnabled());
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the deploy summary above Create and deploy', () => {
+  it('appears once a runner is chosen, naming the region and runner', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Upload' }));
+    expect(screen.queryByTestId('deploy-summary')).not.toBeInTheDocument();
+    await uploadDraft();
+    expect(await screen.findByTestId('deploy-summary')).toHaveTextContent('Deploys to us-east-1 through runner prod.');
+  });
+
+  it('is not shown while no runner can deploy (Create only)', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner({ deployable: false, reason: 'unhealthy' })]));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    await screen.findByText(/No runner can deploy yet/);
+    expect(screen.queryByTestId('deploy-summary')).not.toBeInTheDocument();
+  });
+});
+
+describe('Save as template from the review', () => {
+  it('is offered only with templates:write', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()]));
+    const { unmount } = render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    expect(screen.queryByRole('button', { name: /Save as template/ })).not.toBeInTheDocument();
+    unmount();
+    render(<Harness onSubmit={jest.fn<AnyFn>()} templates={{ canWrite: true, canPublish: false }} />);
+    await uploadDraft();
+    expect(screen.getByRole('button', { name: /Save as template/ })).toBeInTheDocument();
+  });
+
+  it('opens the template form with the source repository as an input, and saves the parameterized draft', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()]));
+    api.createPipelineTemplate.mockResolvedValue({ success: true, data: { template: { id: 't1' } } });
+    render(<Harness onSubmit={jest.fn<AnyFn>()} templates={{ canWrite: true, canPublish: false }} />);
+    await uploadDraft();
+    fireEvent.click(screen.getByRole('button', { name: /Save as template/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create template' });
+    expect(within(dialog).getByDisplayValue('web-template')).toBeInTheDocument();
+    expect(within(dialog).getByDisplayValue('repo')).toBeInTheDocument();
+    expect(within(dialog).getByDisplayValue('acme/web')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /Create template/ }));
+    await waitFor(() => expect(api.createPipelineTemplate).toHaveBeenCalled());
+    const body = api.createPipelineTemplate.mock.calls[0]![0] as { props: { synth: { source: unknown } }; inputs: unknown[]; name: string };
+    expect(body.name).toBe('web-template');
+    expect(body.props.synth.source).toEqual({ type: 'github', options: { repo: '{{ vars.repo }}' } });
+    expect(body.inputs).toEqual([expect.objectContaining({ name: 'repo', required: true, default: 'acme/web' })]);
   });
 });

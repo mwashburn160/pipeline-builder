@@ -31,6 +31,8 @@ interface SynthSectionProps {
   disabled?: boolean;
   /** Validation errors keyed by field path. */
   errors?: Record<string, string>;
+  /** A stored pipeline (the edit page): its CodeStar connection is chosen from the deploy account's connections. */
+  connectionPicker?: { pipelineId: string };
 }
 
 /**
@@ -44,7 +46,7 @@ export default function SynthSection({
   synth,
   onSourceTypeChange, onS3Change, onGithubChange, onCodestarChange, onCodecommitChange,
   onPluginChange, onMetadataChange, onNetworkTypeChange, onNetworkChange,
-  disabled, errors = {},
+  disabled, errors = {}, connectionPicker,
 }: SynthSectionProps) {
   const hasContent = synth.sourceType !== 's3' || synth.plugin.name !== '' ||
     synth.metadata.length > 0 || synth.networkType !== 'none';
@@ -65,6 +67,7 @@ export default function SynthSection({
           onCodecommitChange={onCodecommitChange}
           disabled={disabled}
           errors={errors}
+          connectionPicker={connectionPicker}
         />
 
         <div className="border-t border-default pt-4">

@@ -23,6 +23,8 @@ import { useReportDraftName, type PipelineDraftName } from '@/components/pipelin
 import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
 import { IDLE_PIPELINE_CHECK, useReportCheckDraft, type CheckDraft, type PipelineCheckState } from '@/hooks/usePipelineCheck';
 import { refineStream } from '@/lib/refine-draft';
+import { draftSource } from '@/lib/pipeline-source-draft';
+import { ConnectionArnField } from '@/components/pipeline/editors/ConnectionArnField';
 
 /**
  * Methods exposed to the parent modal via ref. Intentionally identical to
@@ -87,7 +89,8 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
 
     const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
-      sourceOverrides: { connectionArn },
+      // Only a codestar draft takes a connection (this tab offers no source switch).
+      sourceOverrides: draftSource(generatedProps)?.type === 'codestar' ? { source: { type: 'codestar', connectionArn } } : {},
     });
     const draft = generating ? null : withOverrides();
     useReportDraftName(onDraftChange, draftNameOf(draft, projectError));
@@ -270,8 +273,9 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
           setProjectOverride={setProjectOverride}
           organization={organization}
           onPluginChange={onPluginChange}
-          connectionArn={connectionArn}
-          onConnectionArnChange={setConnectionArn}
+          sourceConnection={draftSource(generatedProps)?.type === 'codestar' ? (
+            <ConnectionArnField label="Source connection *" value={connectionArn} onChange={setConnectionArn} disabled={disabled || generating} />
+          ) : undefined}
           check={check}
           generatorWarnings={validationWarnings}
           incomplete={incomplete}

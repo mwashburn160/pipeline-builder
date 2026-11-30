@@ -188,6 +188,43 @@ describe('pipeline_runner_delivery_total{outcome, code}', () => {
       expect(zeroes).toContainEqual(['pipeline_runner_delivery_total', { outcome: 'refused', code }, 0]);
     }
     expect(zeroes).toContainEqual(['pipeline_runner_requests_total', { status: 'expired' }, 0]);
+    // The SourceOptionsRunnerUnreachable alert.
+    expect(zeroes).toContainEqual(['pipeline_source_options_unavailable_total', { reason: 'runner_unreachable' }, 0]);
     expect(deps.counterAdds.every(([, , v]) => v === 0)).toBe(true);
+  });
+});
+
+describe('interpretReply: the sources reply', () => {
+  const CONN = 'arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-1111-2222-3333-444455556666';
+  const body = {
+    outcome: 'sources',
+    runnerVersion: '9.9.9',
+    accountId: '123456789012',
+    region: 'us-east-1',
+    truncated: false,
+    connections: [{ arn: CONN, name: 'acme-github', providerType: 'GitHub', status: 'AVAILABLE' }],
+    githubToken: { secretName: 'pipeline-builder/org-1/github-token', scope: 'org', lastChangedDate: '2026-11-01T00:00:00Z' },
+  };
+
+  it('carries the parsed listing on a success', () => {
+    const v = interpretReply(200, body);
+    expect(v).toMatchObject({ kind: 'success', outcome: 'sources' });
+    expect(v.kind === 'success' && v.sources).toEqual({
+      accountId: '123456789012',
+      region: 'us-east-1',
+      truncated: false,
+      connections: [{ arn: CONN, name: 'acme-github', providerType: 'GitHub', status: 'AVAILABLE' }],
+      githubToken: { secretName: 'pipeline-builder/org-1/github-token', scope: 'org', lastChangedDate: '2026-11-01T00:00:00Z' },
+    });
+  });
+
+  it('a sources outcome whose listing does not parse is RUNNER_ERROR', () => {
+    expect(interpretReply(200, { ...body, accountId: 'not-an-account' })).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
+  });
+
+  it('no other outcome carries a listing', () => {
+    const v = interpretReply(200, { ...body, outcome: 'source_ok' });
+    expect(v).toMatchObject({ kind: 'success', outcome: 'source_ok' });
+    expect(v).not.toHaveProperty('sources');
   });
 });

@@ -96,6 +96,8 @@ function setup(opts: { config?: Partial<RunnerConfig>; deploy?: Partial<RunnerCo
     codepipeline: (region) => fakeSender(() => ({}), aws, region),
     codebuild: () => fakeSender(opts.codebuild ?? codebuildFake(), aws, 'stack'),
     kms: () => fakeSender(opts.kms ?? (() => ({ CiphertextBlob: Buffer.from(CIPHERTEXT, 'base64') })), aws, 'stack'),
+    codeconnections: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
+    secrets: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
     log: (level, msg, data) => { logs.push({ level, msg, ...(data ? { data } : {}) }); },
   });
   const account = accountFromFunctionArn(FN_ARN)!;
@@ -111,13 +113,13 @@ describe('capability', () => {
     const t = setup();
     expect(await t.send({ action: 'ping', pipelineId: undefined })).toEqual({
       status: 200,
-      body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['deploy:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' },
+      body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['deploy:1', 'sources:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' },
     });
   });
 
-  it('…and no capability without EnableDeploy (the prefixes are still reported)', async () => {
+  it('…and no deploy capability without EnableDeploy (sources:1 and the prefixes are still reported)', async () => {
     const t = setup({ deploy: { enabled: false } });
-    expect((await t.send({ action: 'ping', pipelineId: undefined })).body).toMatchObject({ capabilities: [], pipelinePrefixes: ['acme-'] });
+    expect((await t.send({ action: 'ping', pipelineId: undefined })).body).toMatchObject({ capabilities: ['sources:1'], pipelinePrefixes: ['acme-'] });
   });
 
   it.each([

@@ -24,6 +24,7 @@ import { describe, it, expect, jest } from '@jest/globals';
 import { useState, type ReactElement } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { AnyFn } from './helpers/mock-fn';
+import { apiFn } from './helpers/apiMock';
 
 jest.mock('@/lib/api', () => require('./helpers/apiMock').apiMockModule());
 
@@ -108,6 +109,48 @@ describe('SourceTypeEditor', () => {
     expect(seen).toContainEqual(['codestar', 'codeBuildCloneOutput', true]);
     expect(seen).toContainEqual(['codestar', 'connectionArn', 'arn:aws:codestar-connections:x']);
     expect(seen).toContainEqual(['codestar', 'schedule', 'rate(1 hour)']);
+  });
+
+  it('editing a stored pipeline: the connection is picked from the account, and the stored token switches the source to GitHub', async () => {
+    const ARN = 'arn:aws:codeconnections:us-east-1:123456789012:connection/abc';
+    apiFn('getPipelineSourceOptions').mockResolvedValue({ success: true, data: {
+      available: true, runnerId: 'r1', region: 'us-east-1', runnerAccountId: '123456789012', truncated: false, lastUsedConnectionArn: null,
+      connections: [{ arn: ARN, name: 'acme-github', providerType: 'GitHub', status: 'AVAILABLE' }, { arn: `${ARN}2`, name: 'two', providerType: 'GitHub', status: 'AVAILABLE' }],
+      githubToken: { secretName: 'pipeline-builder/o1/github-token', scope: 'org', lastChangedDate: null },
+    } });
+    function Edit() {
+      const [s, setS] = useState<Synth>({ ...createInitialFormState().synth, sourceType: 'codestar', codestar: { ...createInitialFormState().synth.codestar, repo: 'acme/web', branch: 'dev', trigger: 'AUTO' } });
+      return (
+        <>
+          <SourceTypeEditor
+            sourceType={s.sourceType} s3={s.s3} github={s.github} codestar={s.codestar} codecommit={s.codecommit}
+            onSourceTypeChange={(t) => setS((p) => ({ ...p, sourceType: t }))}
+            onS3Change={() => {}}
+            onGithubChange={(f, v) => setS((p) => ({ ...p, github: { ...p.github, [f]: v } }))}
+            onCodestarChange={(f, v) => setS((p) => ({ ...p, codestar: { ...p.codestar, [f]: v } }))}
+            onCodecommitChange={() => {}}
+            connectionPicker={{ pipelineId: 'p-1' }}
+          />
+          <output data-testid="synth">{JSON.stringify({ type: s.sourceType, github: s.github, arn: s.codestar.connectionArn })}</output>
+        </>
+      );
+    }
+    render(<Edit />);
+    const select = await screen.findByRole('combobox', { name: /Source connection/ });
+    expect(apiFn('getPipelineSourceOptions')).toHaveBeenCalledWith('p-1', { gitUrl: 'https://github.com/acme/web' }, expect.anything());
+    fireEvent.change(select, { target: { value: ARN } });
+    expect(JSON.parse(screen.getByTestId('synth').textContent!).arn).toBe(ARN);
+    fireEvent.change(select, { target: { value: '__github_token__' } });
+    const out = JSON.parse(screen.getByTestId('synth').textContent!);
+    expect(out.type).toBe('github');
+    expect(out.github).toMatchObject({ repo: 'acme/web', branch: 'dev', trigger: 'AUTO', token: '' });
+    expect(screen.getByLabelText('Token (PAT)')).toHaveValue('');
+  });
+
+  it('the Wizard (no stored pipeline) keeps the plain Connection ARN field', () => {
+    renderSource('codestar');
+    expect(screen.getByLabelText('Connection ARN *')).toHaveAttribute('type', 'text');
+    expect(apiFn('getPipelineSourceOptions')).not.toHaveBeenCalled();
   });
 
   it('CodeCommit: repository name, branch and schedule; switching type swaps the form', () => {

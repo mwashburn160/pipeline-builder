@@ -14,7 +14,10 @@ import { AIQuotaHint } from '@/components/ui/AIQuotaHint';
 import { useAIQuota } from '@/hooks/useAIQuota';
 import { aiKeySource, aiQuotaBlocked } from '@/lib/ai-quota';
 import { draftNameOf, GeneratedConfigReview, GenerationProgress, stageProgress, useGeneratedProps } from '@/components/pipeline/GeneratedConfigReview';
-import { useReportDraftName, type PipelineDraftName } from '@/components/pipeline/DeployWithField';
+import { useReportDraftName, type DeployWithChoice, type PipelineDraftName } from '@/components/pipeline/DeployWithField';
+import { SourceConnectionPicker } from '@/components/pipeline/SourceConnectionPicker';
+import type { SourcePick } from '@/lib/pipeline-source-draft';
+import type { SourceSummary } from '@/lib/source-options';
 import { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
 import { routesViaAskAgent } from '@/lib/ai-constants';
 import { PipelineNamesModal, repoNameFromGitUrl } from '@/components/pipeline/PipelineNamesModal';
@@ -65,10 +68,14 @@ interface GitUrlTabProps {
   onEditJson?: (json: string) => void;
   /** The analyzed repository's Git provider (null before an analysis). */
   onGitProviderChange?: (provider: string | null) => void;
+  /** The create form's "Deploy with" runner and region — whose account the Source connection lists. */
+  deployTarget?: DeployWithChoice | null;
+  /** The runner's account and how the source reads (the create form's deploy summary); null without a draft. */
+  onSourceSummaryChange?: (summary: SourceSummary | null) => void;
 }
 
 const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
-  ({ disabled, initialUrl, autoGenerate, onDraftChange, onCheckDraft, check = IDLE_PIPELINE_CHECK, onDirtyChange, onEditJson, onGitProviderChange }, ref) => {
+  ({ disabled, initialUrl, autoGenerate, onDraftChange, onCheckDraft, check = IDLE_PIPELINE_CHECK, onDirtyChange, onEditJson, onGitProviderChange, deployTarget, onSourceSummaryChange }, ref) => {
     const uid = useId();
     const { can } = useAuthGuard();
     // Whether an automatic start may run (set below once the quota is read).
@@ -114,12 +121,23 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
     const handleGenerate = () => { void runGenerate(); };
     const canGenerate = !disabled && !generating && !ai.aiDisabled && !quotaBlocked && !!gitUrl.trim();
 
+    // How the source reads the repository: the review's connection (target.connectionArn,
+    // also sent to a regeneration) or the org's stored GitHub token.
+    const [readsWithToken, setReadsWithToken] = useState(false);
+    const sourcePick: SourcePick = readsWithToken ? { type: 'github' } : { type: 'codestar', connectionArn: target.connectionArn };
+    const pickSource = (pick: SourcePick) => {
+      setReadsWithToken(pick.type === 'github');
+      updateTarget({ connectionArn: pick.type === 'codestar' ? pick.connectionArn : '' });
+    };
     const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
-      sourceOverrides: { connectionArn: target.connectionArn, branch: target.branch, runOnPush: target.runOnPush },
+      sourceOverrides: { source: sourcePick, branch: target.branch, runOnPush: target.runOnPush },
     });
     const draft = generating ? null : withOverrides();
     useReportDraftName(onDraftChange, draftNameOf(draft, projectError));
+    // No draft, no source to summarize.
+    const hasDraft = !!draft;
+    useEffect(() => { if (!hasDraft) onSourceSummaryChange?.(null); }, [hasDraft, onSourceSummaryChange]);
 
     // Referenced plugins the org lacks (the stream's proposal) and the draft
     // still uses: the create would build a pipeline whose steps cannot resolve.
@@ -280,8 +298,16 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           setProjectOverride={setProjectOverride}
           organization={organization}
           onPluginChange={onPluginChange}
-          connectionArn={target.connectionArn}
-          onConnectionArnChange={(connectionArn) => updateTarget({ connectionArn })}
+          sourceConnection={(
+            <SourceConnectionPicker
+              gitUrl={gitUrl}
+              deployTarget={deployTarget}
+              value={sourcePick}
+              onChange={pickSource}
+              onSummaryChange={onSourceSummaryChange}
+              disabled={disabled || generating}
+            />
+          )}
           sourceFields={(
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

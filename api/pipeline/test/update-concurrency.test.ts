@@ -50,6 +50,8 @@ jest.unstable_mockModule('../src/helpers/pipeline-write.js', () => ({
   auditedChanges: () => ({}),
   complianceBlockedDetails: () => ({}),
   pluginWarningsField: () => ({}),
+  // The template instantiate route's rendered-source check (its own suite: pipeline-template-routes).
+  pipelineSourceRefusal: () => null,
 }));
 jest.unstable_mockModule('../src/helpers/pipeline-update-compliance.js', () => ({
   isComplianceRelevantUpdate: () => false,

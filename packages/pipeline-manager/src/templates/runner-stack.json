@@ -224,6 +224,53 @@
                   ]
                 },
                 {
+                  "Sid": "ListSourceConnections",
+                  "Effect": "Allow",
+                  "Action": [
+                    "codeconnections:ListConnections",
+                    "codeconnections:ListHosts",
+                    "codestar-connections:ListConnections",
+                    "codestar-connections:ListHosts"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Sid": "ReadSourceConnections",
+                  "Effect": "Allow",
+                  "Action": [
+                    "codeconnections:GetConnection",
+                    "codeconnections:GetHost",
+                    "codestar-connections:GetConnection",
+                    "codestar-connections:GetHost"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:codeconnections:${AWS::Region}:${AWS::AccountId}:connection/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:codeconnections:${AWS::Region}:${AWS::AccountId}:host/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:codestar-connections:${AWS::Region}:${AWS::AccountId}:connection/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:codestar-connections:${AWS::Region}:${AWS::AccountId}:host/*"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "DescribeGitHubTokenSecrets",
+                  "Effect": "Allow",
+                  "Action": [
+                    "secretsmanager:DescribeSecret"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*"
+                    }
+                  ]
+                },
+                {
                   "Fn::If": [
                     "UseDeploy",
                     {
