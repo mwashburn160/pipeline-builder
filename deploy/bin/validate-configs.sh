@@ -16,6 +16,8 @@
 #   - promtool check config         every target's prometheus.yml (+ its rules)
 #   - promtool test rules           any alert-rules.test.yml present
 #   - docker compose config -q      deploy/local/docker
+#   - env-inline: no `KEY=value  # comment` in any target's .env.example
+#     (--from-env-file keeps the comment in the value)
 #   - nginx -t                      every target's gateway config, against the
 #     pinned nginx image, in BOTH admin-UI states on the AWS targets
 #   - drift: every prometheus.yml declares external_labels with `cluster` + `replica`.
@@ -132,6 +134,20 @@ if out="$(docker compose -f "$COMPOSE" --env-file deploy/local/docker/.env.examp
 else
   fail "compose    local/docker"; echo "$out" >&2
 fi
+
+# No inline `# comment` after an unquoted value in any .env.example. Operators copy
+# these to .env, and the k8s targets load .env with `--from-env-file`, which keeps
+# the rest of the line. `KEY=7   # note` became the value "7   # note" and billing
+# crash-looped on "not an integer" (2026-11-30). A comment must be on its own line.
+for t in "${TARGETS[@]}"; do
+  envx="deploy/$t/.env.example"
+  [ -f "$envx" ] || continue
+  if bad="$(grep -nE '^[A-Za-z_][A-Za-z0-9_]*=[^#"'\'']*[[:space:]]#' "$envx")"; then
+    fail "env-inline $t: put comments on their own line in $envx"; echo "$bad" >&2
+  else
+    pass "env-inline $t"
+  fi
+done
 
 # ---------------------------------------------------------------------------
 # nginx -t on every gateway config.
