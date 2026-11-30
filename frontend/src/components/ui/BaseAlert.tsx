@@ -25,11 +25,13 @@ interface BaseAlertProps {
   onDismiss?: () => void;
   /** When provided, renders a "Retry" action — so a failed load isn't a dead end. */
   onRetry?: () => void;
+  /** The retry action's label (default "Retry"), e.g. "Regenerate". */
+  retryLabel?: string;
   className?: string;
 }
 
 /** Shared alert banner. Renders `null` when there's no message. */
-export function BaseAlert({ variant, message, onDismiss, onRetry, className = '' }: BaseAlertProps) {
+export function BaseAlert({ variant, message, onDismiss, onRetry, retryLabel = 'Retry', className = '' }: BaseAlertProps) {
   if (!message) return null;
   const v = VARIANTS[variant];
   return (
@@ -38,7 +40,7 @@ export function BaseAlert({ variant, message, onDismiss, onRetry, className = ''
       {(onRetry || onDismiss) && (
         <div className="mt-2 flex items-center gap-3">
           {onRetry && (
-            <button type="button" onClick={onRetry} className={`${v.dismiss} underline`}>Retry</button>
+            <button type="button" onClick={onRetry} className={`${v.dismiss} underline`}>{retryLabel}</button>
           )}
           {onDismiss && (
             <button type="button" onClick={onDismiss} className={`${v.dismiss} underline`}>Dismiss</button>

@@ -14,7 +14,7 @@
 
 import { describe, it, expect, jest } from '@jest/globals';
 import type { Response } from 'express';
-import { AIConfigurationError, AIDisabledError } from '../src/errors/app-errors.js';
+import { AIConfigurationError, AIDisabledError, AIOutputInvalidError } from '../src/errors/app-errors.js';
 import { handleAIError } from '../src/helpers/sse-helpers.js';
 
 function mockRes(headersSent = false) {
@@ -151,5 +151,33 @@ describe('handleAIError — provider failures map on STATUS, with a sanitized me
     handleAIError(key, new AIConfigurationError('The organization\'s anthropic API key could not be loaded'), 'fallback');
     expect(key.statusCode).toBe(503);
     expect(key.body.message).toContain('could not be loaded');
+  });
+});
+
+describe('handleAIError — an answer that is not a usable structured result', () => {
+  const error = () => new AIOutputInvalidError(
+    'schema-mismatch',
+    "The answer from the AI model (qwen2.5-7b) didn't match the pipeline format. Choose a larger or more capable model and try again.",
+    { model: 'qwen2.5-7b', issues: [{ path: 'synth.source', code: 'invalid_union' }] },
+  );
+
+  it('answers 502 AI_OUTPUT_INVALID with its own message, never the caller fallback', () => {
+    const res = mockRes();
+    handleAIError(res, error(), 'Failed to generate pipeline from URL');
+    expect(res.statusCode).toBe(502);
+    expect(res.body.code).toBe('AI_OUTPUT_INVALID');
+    expect(res.body.message).toMatch(/didn't match the pipeline format/);
+    // Log-only diagnostics never reach the client.
+    expect(JSON.stringify(res.body)).not.toContain('synth.source');
+  });
+
+  it('carries the same code and message on the SSE error event', () => {
+    const res = mockRes(true);
+    handleAIError(res, error(), 'Failed to stream pipeline configuration');
+    const frame = res.written.join('');
+    expect(frame).toContain('"code":"AI_OUTPUT_INVALID"');
+    expect(frame).toContain('"status":502');
+    expect(frame).toContain("didn't match the pipeline format");
+    expect(frame).not.toContain('synth.source');
   });
 });

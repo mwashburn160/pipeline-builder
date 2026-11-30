@@ -1,6 +1,6 @@
 // GENERATED FROM docs/aws-deployment.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 2a181090ad199bd2de22da3e7b6c2c79f978ddbc59857f485e491dcf68453df3
+// SOURCE-SHA256: 1cc95e7b9440cc4e32faf057fa4e86195788a8170dbe7eef4574143dbf26c5c2
 // SPDX-License-Identifier: Apache-2.0
 import { Server } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -295,7 +295,7 @@ export const deploymentTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "~0.3–0.7 GiB (istiod + ztunnel). The default is m5.4xlarge — the smallest allowed instance on which every HPA can reach maxReplicas at once alongside the self-hosted 7B ask-model; t3.2xlarge still runs the stack at steady state (lower the ResourceQuota to match — see k8s/resource-limits.yaml). To run a t3.xlarge instead, deploy with LEAN=1 — it drops the optional observability/admin services and single-replicas every workload so the core stack + mesh fits. Set it at launch (CFN Lean param): LEAN=1 deploy/aws/ec2/bin/setup.sh (or pipeline-manager infra provision --target ec2 --lean --instance-type t3.xlarge), or on the box: LEAN=1 sudo -E bash deploy/aws/ec2/bin/startup.sh (-E preserves the env through sudo). See Service Mesh: LEAN mode."
+          "content": "~0.3–0.7 GiB (istiod + ztunnel). The default is m5.4xlarge — the smallest allowed instance on which every HPA can reach maxReplicas at once alongside the self-hosted 14B ask-model (Qwen 2.5 14B Instruct, 12Gi request / 16Gi limit, on the CPU); t3.2xlarge still runs the stack at steady state (lower the ResourceQuota to match — see k8s/resource-limits.yaml — and switch ask-model to the 7B, since the 14B does not fit its 28Gi VM; see the header of k8s/ask-model.yaml). On the CPU the 14B is slow (an estimated ~1.7 tokens/s); its optional GPU block — a 16GB card is enough — is the recommended way to run it. The 32B model needs a ≥24GB GPU and runs only on eks (deploy/aws/eks/k8s/ask-model.yaml is the reference). To run a t3.xlarge instead, deploy with LEAN=1 — it drops the optional observability/admin services and single-replicas every workload so the core stack + mesh fits. Set it at launch (CFN Lean param): LEAN=1 deploy/aws/ec2/bin/setup.sh (or pipeline-manager infra provision --target ec2 --lean --instance-type t3.xlarge), or on the box: LEAN=1 sudo -E bash deploy/aws/ec2/bin/startup.sh (-E preserves the env through sudo). See Service Mesh: LEAN mode."
         },
         {
           "type": "list",
@@ -1303,16 +1303,16 @@ export const deploymentTopic: HelpTopic = {
         {
           "type": "list",
           "items": [
-            "The GPU node for Ask is the single largest line if enabled. The pool"
+            "The GPU node for Ask is the single largest line if enabled. It serves"
           ]
         },
         {
           "type": "text",
-          "content": "prefers g4dn.xlarge at ~$0.53/hr — ~$384/mo on its own at 24/7, with g5.xlarge (~$1.00/hr, ~$734/mo) as the fallback when g4dn capacity is short. It is not included above; see deploy/aws/eks/k8s/ask-model.yaml and the ask-model-gpu NodePool in cluster/nodepool.yaml for how it is enabled."
+          "content": "Qwen 2.5 32B Instruct, which needs a ≥24GB card, so the pool excludes the 16GB g4dn and prefers g6.xlarge (L4) at ~$0.80/hr — ~$587/mo on its own at 24/7, with g5.xlarge (A10G, ~$1.01/hr, ~$734/mo) as the fallback when g6 capacity is short (estimates; re-check current pricing). The A10G generates about twice as fast (~18-20 vs ~9-10 tokens/s, estimated); pin it with an instance-family requirement if that matters more than the ~25%. It is not included above; see deploy/aws/eks/k8s/ask-model.yaml and the ask-model-gpu NodePool in cluster/nodepool.yaml for how it is enabled."
         },
         {
           "type": "text",
-          "content": "Most of that is recoverable without giving the feature up. ask-model is scheduled to business hours by default on this target (k8s/ask-model-schedule.yaml): two CronJobs scale it to 0 outside the window, which is what lets Karpenter deprovision the node, taking the line to roughly $106/mo for the default Mon-Fri 07:45-17:00 UTC window (201 h/month against 730); every day instead of weekdays is ~$148/mo (ASK_SCHEDULE_UP / ASK_SCHEDULE_DOWN / ASK_SCHEDULE_ENABLED in .env — see Environment Variables). Outside the window Ask's model calls fail rather than queue — answered as a 503 naming the window, not a raw connection error — so set ASK_SCHEDULE_ENABLED=false if out-of-hours use matters."
+          "content": "Most of that is recoverable without giving the feature up. ask-model is scheduled to business hours by default on this target (k8s/ask-model-schedule.yaml): two CronJobs scale it to 0 outside the window, which is what lets Karpenter deprovision the node, taking the line to roughly $162/mo (g6.xlarge) for the default Mon-Fri 07:45-17:00 window (201 h/month against 730); every day instead of weekdays is ~$226/mo (ASK_SCHEDULE_UP / ASK_SCHEDULE_DOWN / ASK_SCHEDULE_ENABLED in .env — see Environment Variables). Outside the window Ask's model calls fail rather than queue — answered as a 503 naming the window, not a raw connection error — so set ASK_SCHEDULE_ENABLED=false if out-of-hours use matters."
         },
         {
           "type": "text",

@@ -8,6 +8,7 @@ export type { AiCoreConfig } from './config.js';
 export {
   getAvailableProviders,
   getProviderModels,
+  modelContextWindow,
   resolveModel,
   resolveModelSelection,
 } from './provider-registry.js';
@@ -67,3 +68,8 @@ export type { LanguageModel, LanguageModelUsage, SystemModelMessage, ToolSet } f
 // generateText/streamText/Output for generation; tool/generateObject/stepCountIs
 // for the agent tool-calling loop (write tools).
 export { generateText, streamText, Output, tool, generateObject, stepCountIs } from 'ai';
+
+// A model that answered, but not with a usable structured result (cut off, not
+// JSON, wrong shape, nothing, or a prompt that overflowed its context window).
+export { contextOverflow, outputFailure } from './output-failure.js';
+export type { OutputFailureContext } from './output-failure.js';

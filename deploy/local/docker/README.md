@@ -45,16 +45,25 @@ Then uncomment both lines in `.env` and restart `ask-agent` so it picks them up:
 
 ```bash
 OPENAI_COMPATIBLE_BASE_URL=http://ask-model:11434/v1
-OPENAI_COMPATIBLE_MODELS=qwen2.5-coder:7b|Qwen 2.5 Coder
+OPENAI_COMPATIBLE_MODELS=qwen2.5-coder:1.5b-ctx16k|Qwen 2.5 Coder 1.5B
 
 docker compose up -d ask-agent
 ```
 
-The first start downloads ~4.7GB, and the container stays **unhealthy** until the
-model is actually present — that is deliberate, so `ask-agent` is never pointed at a
-server whose catalogue is still empty. The 7B needs ~6-8Gi of RAM to serve; on a
-smaller machine set `OLLAMA_MODEL=qwen2.5-coder:1.5b` and change
-`OPENAI_COMPATIBLE_MODELS` to match. The two must always name the same model.
+The default model is the 1.5B coder model (`qwen2.5-coder:1.5b`, the same one the
+minikube target runs): the first start downloads ~1GB, it needs ~1.5-2GiB of RAM
+with its 16k context window, and it runs on any machine that runs this stack. The
+container stays **unhealthy** until the model is actually present — that is
+deliberate, so `ask-agent` is never pointed at a server whose catalogue is still
+empty.
+
+The container serves the model under a derived name, `<OLLAMA_MODEL>-ctx16k`, which
+pins a 16k context window (ollama's default window is smaller than the Ask prompt, and
+an overflowing prompt silently loses its system prompt). `OPENAI_COMPATIBLE_MODELS`
+must name that served id. For a larger model on a bigger machine, set both — e.g.
+`OLLAMA_MODEL=qwen2.5:7b-instruct` with
+`OPENAI_COMPATIBLE_MODELS=qwen2.5:7b-instruct-ctx16k|Qwen 2.5 7B Instruct` (~6-8Gi of
+RAM, a ~4.7GB pull) — and raise the `ask-model` memory limit in `docker-compose.yml`.
 
 Watch the pull with `docker compose logs -f ask-model`.
 

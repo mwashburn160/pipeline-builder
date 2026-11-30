@@ -105,4 +105,52 @@ describe('useAiStreamGeneration', () => {
     rerender();
     expect(result.current.generate).toBe(first);
   });
+
+  // One failure, one panel: a run that ended with an error is `failed` (the
+  // error says what happened and offers Regenerate); `incomplete` — the yellow
+  // "didn't finish" panel — is only for a run that ended with neither `done`
+  // nor an error.
+  it('a run that ends with an error is failed, not incomplete', async () => {
+    const { result } = renderHook(() => useAiStreamGeneration());
+    const s = controlledStream();
+    let run: Promise<void> = Promise.resolve();
+    act(() => { run = result.current.generate({ stream: () => s.stream, onDone: jest.fn<AnyFn>() }); });
+    await act(async () => {
+      s.emit({ type: 'partial', data: { project: 'p' } } as StreamEvent);
+      s.emit({ type: 'error', message: 'Failed to generate pipeline from URL', code: 'AI_OUTPUT_INVALID', status: 502 } as StreamEvent);
+      s.end();
+      await run;
+    });
+    expect(result.current.error).toBe('Failed to generate pipeline from URL');
+    expect(result.current.failed).toBe(true);
+    expect(result.current.incomplete).toBe(false);
+    expect(result.current.preview).toBeNull();
+  });
+
+  it('a thrown stream failure is failed, not incomplete', async () => {
+    const { result } = renderHook(() => useAiStreamGeneration());
+    await act(async () => {
+      // eslint-disable-next-line require-yield
+      await result.current.generate({ stream: () => (async function* boom() { throw new Error('socket hang up'); })(), onDone: jest.fn<AnyFn>() });
+    });
+    expect(result.current.failed).toBe(true);
+    expect(result.current.incomplete).toBe(false);
+  });
+
+  it('a run that ends with neither done nor an error is incomplete, not failed; the next run resets both', async () => {
+    const { result } = renderHook(() => useAiStreamGeneration());
+    const s = controlledStream();
+    let run: Promise<void> = Promise.resolve();
+    act(() => { run = result.current.generate({ stream: () => s.stream, onDone: jest.fn<AnyFn>() }); });
+    await act(async () => { s.end(); await run; });
+    expect(result.current.incomplete).toBe(true);
+    expect(result.current.failed).toBe(false);
+    expect(result.current.error).toBeNull();
+
+    const next = controlledStream();
+    act(() => { run = result.current.generate({ stream: () => next.stream, onDone: jest.fn<AnyFn>() }); });
+    expect(result.current.incomplete).toBe(false);
+    expect(result.current.failed).toBe(false);
+    await act(async () => { next.emit({ type: 'done', data: {} } as StreamEvent); next.end(); await run; });
+  });
 });

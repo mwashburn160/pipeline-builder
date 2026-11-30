@@ -16,6 +16,7 @@ import {
   sendSuccess,
   validateBody,
   AIGenerateBodySchema,
+  AIOutputInvalidError,
   AIGenerateFromUrlBodySchema,
   AnalyzeFromUrlBodySchema,
   ErrorCode,
@@ -208,7 +209,14 @@ async function generationResponse(result: GenerationResult, caller: DraftCaller,
 function onGenerationError(run: GenerationRun, requestId: string, logMessage: string, clientMessage: string, res: ExpressResponse) {
   return (error: unknown): void => {
     run.fail({ error });
-    logger.error(logMessage, { requestId, error: errorMessage(error) });
+    // An unusable answer logs what makes it diagnosable — provider, model, finish
+    // reason, output length, the failing schema paths and codes — never the
+    // model's text, the prompt or a value (they can carry repository content).
+    logger.error(logMessage, {
+      requestId,
+      error: errorMessage(error),
+      ...(error instanceof AIOutputInvalidError ? error.diagnostics : {}),
+    });
     handleAIError(res, error, clientMessage);
   };
 }
@@ -430,9 +438,10 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
 
         const plugins = await pluginsForAnalysis(orgId, analysis);
         const prompt = buildEnhancedPrompt(analysis);
+        const fitPrompt = (maxChars: number) => buildEnhancedPrompt(analysis, { maxChars });
         const organization = await pipelineOrganizationOf(orgId);
         const result = await run.run(modelRequest, (selection) =>
-          generatePipelineConfig({ prompt, plugins, orgId, organization }, { selection, signal, onProviderResponse: run.markResponded }));
+          generatePipelineConfig({ prompt, fitPrompt, plugins, orgId, organization }, { selection, signal, onProviderResponse: run.markResponded }));
         repositorySourceOf(analysis, { runOnPush, connectionArn })(result.props);
 
         run.succeed(result.usage, { gitProvider: parsed.provider, stageCount: stageCount(result.props) });
@@ -572,9 +581,10 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
         // Step 2: stream the generation from the analysis-enhanced prompt.
         const plugins = await pluginsForAnalysis(orgId, analysis);
         const prompt = buildEnhancedPrompt(analysis);
+        const fitPrompt = (maxChars: number) => buildEnhancedPrompt(analysis, { maxChars });
         const organization = await pipelineOrganizationOf(orgId);
         const outcome = await run.run(modelRequest, (selection) =>
-          streamGeneration(streamPipelineConfig({ prompt, plugins, orgId, organization }, { selection, signal: sse.signal, onProviderResponse: run.markResponded }), sse, ctx.requestId, { orgId, userId }, repositorySourceOf(analysis, { runOnPush, connectionArn })));
+          streamGeneration(streamPipelineConfig({ prompt, fitPrompt, plugins, orgId, organization }, { selection, signal: sse.signal, onProviderResponse: run.markResponded }), sse, ctx.requestId, { orgId, userId }, repositorySourceOf(analysis, { runOnPush, connectionArn })));
 
         if (outcome.completed) {
           // Step 3: report the plugins the config references but the org lacks.

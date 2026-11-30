@@ -387,6 +387,45 @@ describe('buildEnhancedPrompt — branch, directory, file contents and the sourc
   it('says when the host was not inspected', () => {
     expect(buildEnhancedPrompt({ ...analysis, provider: 'unknown', inspected: false })).toContain('not inspected');
   });
+
+  describe('with maxChars (a small model context window)', () => {
+    const files = Array.from({ length: 8 }, (_, i) => ({ path: `file-${i}.yml`, content: `${'x'.repeat(5_900)}\nEND-${i}` }));
+
+    it('shortens the file contents to fit, keeping every file and the source guidance', () => {
+      const full = buildEnhancedPrompt({ ...analysis, files });
+      const fitted = buildEnhancedPrompt({ ...analysis, files }, { maxChars: 12_000 });
+      expect(full.length).toBeGreaterThan(40_000);
+      expect(fitted.length).toBeLessThanOrEqual(12_000);
+      for (let i = 0; i < 8; i++) expect(fitted).toContain(`<<<END FILE file-${i}.yml>>>`);
+      expect(fitted).toContain('type "codestar"');
+    });
+
+    it('drops the last files when even a short excerpt of each cannot fit', () => {
+      const bare = buildEnhancedPrompt(analysis).length;
+      const fitted = buildEnhancedPrompt({ ...analysis, files }, { maxChars: bare + 1_500 });
+      expect(fitted.length).toBeLessThanOrEqual(bare + 1_500);
+      expect(fitted).toContain('FILE file-0.yml');
+      expect(fitted).not.toContain('FILE file-7.yml');
+    });
+
+    it('is the full prompt when it already fits', () => {
+      expect(buildEnhancedPrompt({ ...analysis, files }, { maxChars: 1_000_000 })).toBe(buildEnhancedPrompt({ ...analysis, files }));
+    });
+  });
+});
+
+describe('languageShares', () => {
+  it('makes percentages of any non-negative measure, one decimal, summing to ~100', async () => {
+    const { languageShares } = await import('../src/services/git-analysis/analysis-core.js');
+    // GitLab already answers percentages (two decimals); they stay percentages.
+    expect(languageShares({ Ruby: 66.69, JavaScript: 22.98, HTML: 10.33 })).toEqual({ Ruby: 66.7, JavaScript: 23, HTML: 10.3 });
+    // Bitbucket's single language.
+    expect(languageShares({ python: 100 })).toEqual({ python: 100 });
+    // A language under 0.05% rounds to nothing and is left out.
+    expect(languageShares({ Go: 999_999, Makefile: 1 })).toEqual({ Go: 100 });
+    expect(languageShares({})).toEqual({});
+    expect(languageShares({ Odd: 0, Bad: Number.NaN, Neg: -5 })).toEqual({});
+  });
 });
 
 describe('applyRepositorySource', () => {

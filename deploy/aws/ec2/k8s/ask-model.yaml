@@ -8,11 +8,42 @@
 # together: with no cloud provider key configured, removing either leaves the
 # ask-agent service with NO provider and every turn fails with "AI is not configured".
 #
-# (The minikube target keeps this opt-in — a 6Gi request will not schedule
-# beside the rest of the namespace on a typical laptop-sized cluster.)
+# (The minikube target keeps its own copy opt-in and runs a 1.5B model — even
+# a 6Gi request will not schedule beside the rest of a laptop-sized cluster.)
 #
-# Sizing: a 7B tool-capable model needs ~6-8Gi RAM (CPU) or a GPU. For GPU,
-# uncomment the nodeSelector/tolerations + resources.limits `nvidia.com/gpu` below.
+# Model: Qwen 2.5 14B Instruct (`qwen2.5:14b-instruct`, Q4_K_M, a ~9GB
+# download), served as `qwen2.5:14b-instruct-ctx16k` with a 16k window. (The
+# eks target runs the 32B on a >=24GB GPU — deploy/aws/eks/k8s/ask-model.yaml is
+# the reference for that setup; the 32B is NOT an option on this CPU node.)
+#
+# Sizing, CPU (the default here), at 16384 tokens:
+#   weights   Q4_K_M 14.8B params                       9.0GB = ~8.4GiB
+#   KV cache  48 layers x 8 KV heads x 128 dim x (K+V) x 2B = 192KiB/token
+#             x16384 = 3.0GiB fp16 / ~1.6GiB q8_0
+#   compute buffers + runtime                                    ~0.8GiB
+#   total     ~10.8GiB (q8_0) to ~12.2GiB (if the CPU path keeps f16)
+# hence a 12Gi request / 16Gi limit, which the namespace LimitRange and
+# ResourceQuota (resource-limits.yaml) are sized to admit. That fits the default
+# m5.4xlarge (60Gi minikube VM). It does NOT fit t3.2xlarge / m5.2xlarge: their
+# 28Gi VM cannot hold the stack's limits plus this one — there, set OLLAMA_MODEL
+# to `qwen2.5:7b-instruct`, OLLAMA_SERVED_MODEL to `qwen2.5:7b-instruct-ctx16k`
+# (and OPENAI_COMPATIBLE_MODELS to match in ask-agent/pipeline/plugin.yaml), and
+# the resources below back to 6Gi / 10Gi. t3.xlarge runs LEAN=1, which drops
+# ask-model entirely.
+#
+# Speed, CPU (ESTIMATES): a 7.6B model measured 3.0 tokens/s prompt eval and
+# 3.3 tokens/s generation on a 4-core CPU budget; the 14B reads ~1.9x the
+# weights per token, so expect ~1.6 / ~1.7 tokens/s. A warm turn (cached system
+# prompt) answering ~300 tokens takes ~3-5 min; the FIRST turn after a load
+# evaluates the whole ~3.4k-token agent prompt, ~35 min — beyond any gateway
+# timeout. On the CPU this model is a batch tool, not an assistant.
+#
+# RECOMMENDED: RUN IT ON A GPU. A 16GB card (T4) is enough for the 14B —
+# ~8.4GiB weights + ~1.6GiB q8_0 KV at 16k + ~1GiB buffers = ~11GiB of VRAM — and
+# brings it to ~20+ tokens/s. Uncomment the nodeSelector/tolerations +
+# resources.limits `nvidia.com/gpu` below. That needs a GPU instance running
+# minikube with the NVIDIA device plugin — not one of template.yaml's
+# InstanceType values today — so the supported GPU path is the eks target.
 # Self-contained: bundles its ServiceAccount + istio authz + NetworkPolicy so
 # `kubectl apply -f ask-model.yaml` brings everything ask-agent needs to reach it.
 # =============================================================================
@@ -37,7 +68,9 @@ spec:
   capacity:
     storage: 20Gi
   accessModes: ["ReadWriteOnce"]
-  # Retain, so tearing the file down does not discard a ~4.7GB download.
+  # Retain, so tearing the file down does not discard a ~9GB download. 20Gi (the
+  # target's uniform volume size) holds the 14B's blobs with room for one
+  # model change.
   persistentVolumeReclaimPolicy: Retain
   hostPath:
     path: /opt/pipeline/pipeline-data/db-data/ask-model
@@ -126,7 +159,7 @@ spec:
               name: http
           env:
             - name: OLLAMA_MODEL
-              value: "qwen2.5-coder:7b"
+              value: "qwen2.5:14b-instruct"
             - name: OLLAMA_HOST
               value: "0.0.0.0:11434"
             # Keep the model resident. The default is 5m, after which ollama
@@ -139,6 +172,29 @@ spec:
             # interactive request this deployment actually serves.
             - name: OLLAMA_NUM_PARALLEL
               value: "1"
+            # THE CONTEXT WINDOW, and the name ask-agent actually calls
+            # (OPENAI_COMPATIBLE_MODELS in ask-agent.yaml, pipeline.yaml and
+            # plugin.yaml must match OLLAMA_SERVED_MODEL). Same pattern as the
+            # eks copy, whose comment has the full story: a window smaller than
+            # the ~3.4k-token agent prompt makes ollama keep the prompt's TAIL and
+            # silently drop the system prompt and tool definitions; the
+            # OpenAI-compatible endpoint takes no per-request num_ctx, so the
+            # window is baked into a derived model (`ollama create` FROM the
+            # pulled one reuses its blobs — instant, no extra disk). Sizing for
+            # 16384 is in the header above.
+            - name: OLLAMA_NUM_CTX
+              value: "16384"
+            - name: OLLAMA_SERVED_MODEL
+              value: "qwen2.5:14b-instruct-ctx16k"
+            # Flash attention + an 8-bit KV cache (both in this image's
+            # envconfig at v0.40.6; quantising the KV cache requires flash
+            # attention). Halves the 16k cache, 3.0 -> ~1.6GiB. Where a backend
+            # cannot use flash attention ollama falls back to an f16 cache, which
+            # the 16Gi limit still covers.
+            - name: OLLAMA_FLASH_ATTENTION
+              value: "1"
+            - name: OLLAMA_KV_CACHE_TYPE
+              value: "q8_0"
           # Run the server AND the pull as the container's main process.
           #
           # This was a lifecycle.postStart hook, which was a mistake: a blocking
@@ -162,6 +218,8 @@ spec:
                 echo "ollama pull failed (attempt $i); retrying in 30s" >&2
                 sleep 30
               done
+              printf 'FROM %s\nPARAMETER num_ctx %s\n' "$OLLAMA_MODEL" "$OLLAMA_NUM_CTX" > /tmp/Modelfile
+              ollama create "$OLLAMA_SERVED_MODEL" -f /tmp/Modelfile
               # LOAD it, don't just fetch it. `ollama pull` puts the weights on
               # disk; the startupProbe below checks exactly that and then lets
               # traffic in — so the FIRST question of a pod's life still paid
@@ -173,7 +231,11 @@ spec:
               # tolerated: an unwarmed model still answers, just slowly, and
               # killing the container over a warm-up would be worse than the
               # delay it avoids.
-              ollama run "$OLLAMA_MODEL" ok --keepalive 24h >/dev/null 2>&1 \
+              #
+              # Warm the SERVED model: a different num_ctx is a separate load, so
+              # warming the base model would leave the first real request to pay
+              # the cold load all over again.
+              ollama run "$OLLAMA_SERVED_MODEL" ok --keepalive 24h >/dev/null 2>&1 \
                 || echo "warm-up failed; first request will pay the model load" >&2
               wait
           volumeMounts:
@@ -186,28 +248,29 @@ spec:
             # count, and `k8s/resource-limits.yaml` reserves its 7-core budget
             # so `init-platform.sh`'s transient crane-push pods stay admissible
             # — a full core parked here re-creates the "exceeded quota" failure
-            # that bump was added to fix. Memory is the real constraint for a 7B
-            # model and is requested honestly.
+            # that bump was added to fix. Memory is the real constraint for the
+            # 14B model and is requested honestly: ~10.8-12.2GiB resident at the
+            # 16k window (see the header). On the CPU the weights are mmap'd
+            # file pages that every token reads, so they must FIT under the
+            # limit — reclaiming them would re-read 9GB from disk per token.
             requests:
               cpu: "250m"
-              memory: 6Gi
+              memory: 12Gi
             limits:
-              # Same ceiling as the eks copy — a 7B model should not be given a
-              # smaller burst budget just because this target has a fixed node.
-              # Both values are admitted by the namespace LimitRange's
-              # per-CONTAINER max (cpu "4" / memory 10Gi in resource-limits.yaml,
-              # raised to cover this container), and the ResourceQuota's
-              # limits.cpu / limits.memory were raised by this pod's share rather
-              # than trimming it. Exceeding the LimitRange is not a scheduling
-              # delay — the pod cannot be created AT ALL.
+              # cpu 4, the same burst ceiling as the eks copy. Both values are
+              # admitted by the namespace LimitRange's per-CONTAINER and per-POD
+              # max (cpu "4" / memory 16Gi in resource-limits.yaml, raised to
+              # cover this container), and the ResourceQuota's limits.memory
+              # holds this pod's share. Exceeding the LimitRange is not a
+              # scheduling delay — the pod cannot be created AT ALL.
               cpu: "4"
-              memory: 10Gi
+              memory: 16Gi
               # GPU: nvidia.com/gpu: "1"
           # GATE READINESS ON THE MODEL, NOT THE SERVER.
           #
           # `/api/version` answers as soon as ollama's HTTP server binds — which
           # is almost immediately, while the `ollama pull` in the command above is
-          # still downloading (~1GB here, ~4.7GB for the 7B on the AWS targets).
+          # still downloading (~9GB for the 14B here).
           # With only that probe the pod went Ready, the Service routed chat
           # completions to a model that did not exist yet, and ollama closed the
           # connection: the caller saw
@@ -216,13 +279,15 @@ spec:
           # A startupProbe suspends the readiness/liveness probes until it
           # passes, so the pod stays out of the Service until `ollama list`
           # actually shows the model. failureThreshold x periodSeconds is the
-          # first-pull budget (~20 min); a pull that never lands restarts the
+          # first-pull budget (~30 min for the ~9GB pull plus up to four 30s
+          # retries); a pull that never lands restarts the
           # container, which retries it — better than serving nothing forever.
           startupProbe:
             exec:
-              command: ["/bin/sh", "-c", "ollama list | grep -qF \"$OLLAMA_MODEL\""]
+              # The SERVED model: it exists only once pull AND create are done.
+              command: ["/bin/sh", "-c", "ollama list | grep -qF \"$OLLAMA_SERVED_MODEL\""]
             periodSeconds: 10
-            failureThreshold: 120
+            failureThreshold: 180
           readinessProbe:
             exec:
               command: ["ollama", "list"]

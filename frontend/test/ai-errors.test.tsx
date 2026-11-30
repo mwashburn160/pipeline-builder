@@ -25,6 +25,13 @@ describe('formatAIError', () => {
     expect(formatAIError(err, 'x')).toBe(AI_DISABLED_MESSAGE);
   });
 
+  it('shows the server\'s sentence for an unusable model answer (AI_OUTPUT_INVALID), with our own when it sent none', () => {
+    const named = new ApiError("The answer from the AI model (qwen2.5:7b) didn't match the pipeline format. Choose a larger or more capable model and try again.", 502, 'AI_OUTPUT_INVALID');
+    expect(formatAIError(named, 'Failed to generate pipeline from URL')).toBe(named.message);
+    const bare = new ApiError('', 502, 'AI_OUTPUT_INVALID');
+    expect(formatAIError(bare, 'Failed to generate pipeline from URL')).toMatch(/not a usable result.*larger or more capable model/);
+  });
+
   it('tells the user how long a busy provider asked them to wait', () => {
     expect(formatAIError(withRetry(429, 'The AI provider is rate limiting requests. Try again shortly.', 12), 'x'))
       .toBe('The AI provider is rate limiting requests. Retry in 12 s.');

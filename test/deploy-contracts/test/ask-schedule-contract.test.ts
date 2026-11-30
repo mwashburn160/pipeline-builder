@@ -6,7 +6,7 @@
  * self-hosted model to 1 at the start of the window and to 0 at the end.
  *
  * On eks this is the largest single lever on the bill — ask-model owns a
- * dedicated GPU node (~$384/month of g4dn at 24/7), and scaling the Deployment
+ * dedicated GPU node (~$587/month of g6.xlarge at 24/7), and scaling the Deployment
  * to 0 is what lets Karpenter take the node away. On ec2 it frees RAM on the
  * shared instance and saves nothing, which is why the two trees default the
  * knob differently.

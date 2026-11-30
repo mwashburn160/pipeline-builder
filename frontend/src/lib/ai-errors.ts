@@ -8,8 +8,8 @@
  * The backend already answers with a sentence of its own (`handleAIError` never
  * forwards a provider's raw error body), so this only adds the two things a
  * generic `formatError` cannot: a busy provider's wait time ("retry in N s",
- * from its `Retry-After`), the org's AI switch being off, and a member's share of
- * the org's AI calls being used up. An org quota refusal is
+ * from its `Retry-After`), the org's AI switch being off, a member's share of
+ * the org's AI calls being used up, and a model answer that was not usable. An org quota refusal is
  * not handled here — `QuotaExceededError` raises the global notice already.
  */
 
@@ -34,6 +34,15 @@ const AI_MEMBER_SHARE_CODE = 'AI_MEMBER_SHARE_EXCEEDED';
 
 /** The code a 429 carries when the org's optional per-period AI TOKEN budget is spent. */
 const AI_TOKEN_BUDGET_CODE = 'AI_TOKEN_BUDGET_EXCEEDED';
+
+/**
+ * The code a 502 carries when the model ANSWERED, but not with a usable result:
+ * cut off at the output limit, not valid JSON, not the requested format, or a
+ * prompt larger than its context window. The server's sentence names which and
+ * what to do; this is the copy for one that arrives without it.
+ */
+const AI_OUTPUT_INVALID_CODE = 'AI_OUTPUT_INVALID';
+const AI_OUTPUT_INVALID_MESSAGE = 'The AI model\'s answer was not a usable result. Choose a larger or more capable model and try again.';
 
 /** True for a refusal because this member used up their share of the org's AI calls. */
 export function isAIMemberShareError(err: unknown): boolean {
@@ -84,6 +93,7 @@ export function streamEventError(event: StreamEvent, fallback = 'The AI request 
 export function formatAIError(err: unknown, fallback: string): string {
   if (isAIDisabledError(err)) return AI_DISABLED_MESSAGE;
   if (isAIMemberShareError(err)) return memberShareMessage(err as ApiError);
+  if (err instanceof ApiError && err.code === AI_OUTPUT_INVALID_CODE) return err.message || AI_OUTPUT_INVALID_MESSAGE;
   // The server's sentence already says what was spent and who can raise it;
   // it must just not fall into the busy-provider branch below ("try again in a
   // moment" — it will not work again until the period resets).

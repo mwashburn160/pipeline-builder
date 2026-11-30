@@ -27,6 +27,10 @@ export interface AiCoreConfig {
   readonly openAiCompatibleBaseUrl: string;
   /** Key sent to that endpoint; `''` sends a placeholder (`OPENAI_COMPATIBLE_API_KEY`). Secret. */
   readonly openAiCompatibleApiKey: string;
+  /** The self-hosted model's context window in tokens; 0 = not declared (`OPENAI_COMPATIBLE_CONTEXT_TOKENS`).
+   *  Must match the server's own window (Ollama `num_ctx`). With it, generation
+   *  fits its prompt to the window and names an overflow for what it is. */
+  readonly openAiCompatibleContextTokens: number;
   /** Advertise Bedrock on an EC2 instance profile, which has no env marker (`BEDROCK_ENABLED`). */
   readonly bedrockEnabled: boolean;
 }
@@ -38,5 +42,6 @@ export const aiCoreConfig: AiCoreConfig = {
   get failoverProviders() { return envList('AI_FAILOVER_PROVIDERS'); },
   get openAiCompatibleBaseUrl() { return envStr('OPENAI_COMPATIBLE_BASE_URL', '').trim(); },
   get openAiCompatibleApiKey() { return envStr('OPENAI_COMPATIBLE_API_KEY', ''); },
+  get openAiCompatibleContextTokens() { return envInt('OPENAI_COMPATIBLE_CONTEXT_TOKENS', 0, { min: 0 }); },
   get bedrockEnabled() { return envBool('BEDROCK_ENABLED', false); },
 };

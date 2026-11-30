@@ -15,11 +15,15 @@
 # SUBTRACTS optional workloads to fit a small laptop, so adding a workload under
 # the same flag would invert its meaning.
 #
-# Sizing: LAPTOP-sized here — the 1.5B coder model at a 2Gi request. A minikube
+# Sizing: LAPTOP-sized here — the 1.5B coder model (`qwen2.5-coder:1.5b`, the
+# same model the docker target defaults to), served as
+# `qwen2.5-coder:1.5b-ctx16k` with a 16k window, at a 1536Mi request. A minikube
 # VM is ~75% of the host (≈7Gi on a 9.7Gi laptop) and the core stack already
-# fills most of it, so the 7B/6Gi shape the AWS targets use would sit Pending
-# forever. For a bigger machine, raise the request and set OLLAMA_MODEL +
-# OPENAI_COMPATIBLE_MODELS to `qwen2.5-coder:7b`. For a GPU, uncomment the
+# fills most of it, so the AWS shapes (14B at 12Gi on ec2, 32B on a GPU on eks)
+# would sit Pending forever. For a bigger machine, raise the resources and set
+# OLLAMA_MODEL / OLLAMA_SERVED_MODEL here plus OPENAI_COMPATIBLE_MODELS in
+# bin/setup.sh and bin/startup.sh (e.g. `qwen2.5:7b-instruct` /
+# `qwen2.5:7b-instruct-ctx16k`, ~6-8Gi). For a GPU, uncomment the
 # nodeSelector/tolerations + resources.limits `nvidia.com/gpu` below.
 # Self-contained: bundles its ServiceAccount + istio authz + NetworkPolicy so
 # `kubectl apply -f ask-model.yaml` brings everything ask-agent needs to reach it.
@@ -136,6 +140,28 @@ spec:
             # interactive request this deployment actually serves.
             - name: OLLAMA_NUM_PARALLEL
               value: "1"
+            # THE CONTEXT WINDOW, and the name ask-agent actually calls
+            # (OPENAI_COMPATIBLE_MODELS in bin/setup.sh and bin/startup.sh must
+            # match OLLAMA_SERVED_MODEL). ollama's default window is smaller than
+            # the Ask agent's ~3.4k-token prompt, and on overflow ollama keeps
+            # the prompt's TAIL — silently dropping the system prompt and tool
+            # definitions. The OpenAI-compatible endpoint takes no per-request
+            # num_ctx, so the window is baked into a derived model (`ollama
+            # create` FROM the pulled one reuses its blobs — instant, no extra
+            # disk). 16k is cheap at 1.5B: 28 layers x 2 KV heads x 128 dim x
+            # (K+V) x 2B = 28KiB/token, ~448MiB fp16 / ~240MiB q8_0 at 16k, on
+            # top of ~0.9GiB of weights — inside the 3Gi limit below. Same
+            # settings as the docker copy.
+            - name: OLLAMA_NUM_CTX
+              value: "16384"
+            - name: OLLAMA_SERVED_MODEL
+              value: "qwen2.5-coder:1.5b-ctx16k"
+            # Flash attention + an 8-bit KV cache (both supported by this 0.40.6
+            # image; the KV quantisation requires flash attention).
+            - name: OLLAMA_FLASH_ATTENTION
+              value: "1"
+            - name: OLLAMA_KV_CACHE_TYPE
+              value: "q8_0"
           # Run the server AND the pull as the container's main process.
           #
           # This was a lifecycle.postStart hook, which was a mistake: a blocking
@@ -159,6 +185,8 @@ spec:
                 echo "ollama pull failed (attempt $i); retrying in 30s" >&2
                 sleep 30
               done
+              printf 'FROM %s\nPARAMETER num_ctx %s\n' "$OLLAMA_MODEL" "$OLLAMA_NUM_CTX" > /tmp/Modelfile
+              ollama create "$OLLAMA_SERVED_MODEL" -f /tmp/Modelfile
               # LOAD it, don't just fetch it. `ollama pull` puts the weights on
               # disk; the startupProbe below checks exactly that and then lets
               # traffic in — so the FIRST question of a pod's life still paid
@@ -170,14 +198,16 @@ spec:
               # tolerated: an unwarmed model still answers, just slowly, and
               # killing the container over a warm-up would be worse than the
               # delay it avoids.
-              ollama run "$OLLAMA_MODEL" ok --keepalive 24h >/dev/null 2>&1 \
+              #
+              # Warm the SERVED model: a different num_ctx is a separate load.
+              ollama run "$OLLAMA_SERVED_MODEL" ok --keepalive 24h >/dev/null 2>&1 \
                 || echo "warm-up failed; first request will pay the model load" >&2
               wait
           volumeMounts:
             - name: models
               mountPath: /root/.ollama
           resources:
-            # Laptop-sized. The AWS targets run the 7B at 6Gi/10Gi; a minikube
+            # Laptop-sized. ec2 runs the 14B at 12Gi/16Gi; a minikube
             # VM is ~75% of the host (≈7Gi on a 9.7Gi laptop) and the core stack
             # already fills most of it, so a 6Gi REQUEST here would simply sit
             # Pending forever. The 1.5B coder model answers the docs-grounded
@@ -207,7 +237,7 @@ spec:
               #
               # cpu 4 (was 2) to cut CFS throttling. ollama sizes its inference
               # thread pool from the HOST core count (`nproc` = 8 here), NOT the
-              # cgroup quota, and 0.6.5 has no env var to override it — so a
+              # cgroup quota, and 0.40.6 has no env var to override it — so a
               # 2-core quota meant 8 threads hard-stopped for the rest of every
               # 100ms period once the budget ran out. Measured on this cluster:
               # 1909 of 3903 periods throttled (49%), 923s of stall, and one
@@ -220,7 +250,7 @@ spec:
           #
           # `/api/version` answers as soon as ollama's HTTP server binds — which
           # is almost immediately, while the `ollama pull` in the command above is
-          # still downloading (~1GB here, ~4.7GB for the 7B on the AWS targets).
+          # still downloading (~1GB here).
           # With only that probe the pod went Ready, the Service routed chat
           # completions to a model that did not exist yet, and ollama closed the
           # connection: the caller saw
@@ -233,7 +263,8 @@ spec:
           # container, which retries it — better than serving nothing forever.
           startupProbe:
             exec:
-              command: ["/bin/sh", "-c", "ollama list | grep -qF \"$OLLAMA_MODEL\""]
+              # The SERVED model: it exists only once pull AND create are done.
+              command: ["/bin/sh", "-c", "ollama list | grep -qF \"$OLLAMA_SERVED_MODEL\""]
             periodSeconds: 10
             failureThreshold: 120
           readinessProbe:

@@ -158,6 +158,12 @@ describe('internal-http error surface', () => {
     expect(seen).toHaveLength(1);
   });
 
+  it('a 502 carries the peer\'s ErrorCode too (an unusable model answer is AI_OUTPUT_INVALID), never its message', async () => {
+    handler = reply({ success: false, message: 'The answer from the AI model (qwen) was not valid JSON.', code: 'AI_OUTPUT_INVALID' }, 502);
+    const err = await pipelineClient('Bearer USER').post('/pipelines/generate', {}, { generation: true }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 502, code: 'AI_OUTPUT_INVALID', message: 'POST /pipelines/generate -> 502' });
+  });
+
   it('ignores a 429 code that is not a plain ErrorCode identifier', async () => {
     handler = reply({ code: 'drop table; <script>' }, 429);
     const err = await pipelineClient('Bearer USER').get('/x').catch((e: unknown) => e);

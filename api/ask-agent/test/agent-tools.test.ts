@@ -726,6 +726,13 @@ describe('create proposals', () => {
     expect(generations.delegated).not.toHaveBeenCalled();
   });
 
+  it('a generator\'s unusable model answer (502 AI_OUTPUT_INVALID) DECLINES with what to do, never a bare status', async () => {
+    pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/generate/from-url -> 502', 502, 'AI_OUTPUT_INVALID'));
+    const out = await call('propose_pipeline_from_repo', { gitUrl: 'https://github.com/o/app' });
+    expect(out).toMatchObject({ kind: 'pipeline', error: expect.stringMatching(/larger or more capable model/) });
+    expect(String(out.error)).not.toContain('502');
+  });
+
   it('a generator failure that is NOT a 429 still surfaces as a tool error', async () => {
     plugin.post.mockRejectedValue(new DownstreamError('POST /plugins/generate -> 502', 502));
     await expect(call('propose_plugin', { prompt: 'x' })).rejects.toThrow('-> 502');

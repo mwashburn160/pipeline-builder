@@ -99,7 +99,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       projectOverride, setProjectOverride,
       ai, generating, error, setError,
       previewJson, setPreviewJson,
-      incomplete, validationWarnings, repoNotAccessible,
+      incomplete, failed, validationWarnings, repoNotAccessible,
       target, updateTarget,
       generate: runGenerate,
       refine,
@@ -112,6 +112,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
     const gateOpen = quotaLoaded && !quotaBlocked;
     useEffect(() => { setAutoGenerateAllowed(gateOpen); }, [gateOpen]);
     const handleGenerate = () => { void runGenerate(); };
+    const canGenerate = !disabled && !generating && !ai.aiDisabled && !quotaBlocked && !!gitUrl.trim();
 
     const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
@@ -229,12 +230,13 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
 
         <AiProviderModelPicker ai={ai} disabled={disabled || generating} />
 
-        {/* Generate Button */}
-        <div className="flex items-center justify-end gap-3">
+        {/* Generate Button — wraps under the AI-calls hint on a phone rather
+            than squeezing its label onto two lines beside it. */}
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {!ai.aiDisabled && <AIQuotaHint quota={quota} keySource={keySource} className="mr-auto" />}
           <Button
             onClick={handleGenerate}
-            disabled={disabled || generating || ai.aiDisabled || quotaBlocked || !gitUrl.trim()}
+            disabled={!canGenerate}
           >
             {generating ? (
               <>
@@ -257,8 +259,14 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           />
         )}
 
-        {/* Error */}
-        <ErrorAlert message={error || ai.error} />
+        {/* Error — after a failed generation it is the ONE panel, with Regenerate
+            (the review's "didn't finish" notice is only for a run that ended
+            with neither a result nor an error). */}
+        <ErrorAlert
+          message={error || ai.error}
+          onRetry={failed && error && canGenerate ? handleGenerate : undefined}
+          retryLabel="Regenerate"
+        />
 
         {analysis && <AnalysisResultPanel analysis={analysis} />}
 

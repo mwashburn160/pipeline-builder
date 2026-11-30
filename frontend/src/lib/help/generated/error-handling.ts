@@ -1,6 +1,6 @@
 // GENERATED FROM docs/error-handling.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 9adfbd87cb861d44423eca44f56a35bf0ad185659b15321bde9ee0808a12dc56
+// SOURCE-SHA256: f0f3a04ee9bb1841fa70c0ab4f16a5e283eb7057c8c7660317f0c0bff073a8f7
 // SPDX-License-Identifier: Apache-2.0
 import { TriangleAlert } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -120,6 +120,11 @@ export const errorHandlingTopic: HelpTopic = {
               "AI_DISABLED — the organization switched AI features off"
             ],
             [
+              "AIOutputInvalidError",
+              "502",
+              "AI_OUTPUT_INVALID — the AI model answered, but not with a usable result (see AI generation codes)"
+            ],
+            [
               "AIConfigurationError",
               "503 (default)",
               "SERVICE_UNAVAILABLE (default) — an AI request can't be served as asked (the org's own provider key won't load, nothing is configured); thrown instead of falling back to the platform key"
@@ -219,6 +224,31 @@ export const errorHandlingTopic: HelpTopic = {
               "ORG_SLUG_IMMUTABLE",
               "400",
               "An organization update tried to change its slug, which is set once at creation"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ai-generation-codes",
+      "title": "AI generation codes",
+      "blocks": [
+        {
+          "type": "text",
+          "content": "Every AI generation (pipeline from a prompt, from a Git URL, refine; plugin; JSON and streaming) answers a failure through handleAIError with a sentence of ours, never the provider's text. On a stream the code is the error event's code."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "code",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "AI_OUTPUT_INVALID",
+              "502",
+              "The model answered, but not with a usable pipeline or plugin. details.reason says why, and the message says what to do: truncated (the answer was cut off at the output limit), invalid-json (it was not valid JSON), schema-mismatch (it did not match the pipeline or plugin format), no-output (the model returned nothing), context-overflow (the request was larger than the self-hosted model's context window, OPENAI_COMPATIBLE_CONTEXT_TOKENS). The invalid-json and schema-mismatch messages name the model and suggest a larger or more capable one. The service log line carries the request id, provider, model, finish reason, output length, token counts and, for a schema mismatch, the failing paths and issue codes; it never carries the model's text, the prompt or any value. An Ask draft that a generator refused this way is declined with the same advice"
             ]
           ]
         }

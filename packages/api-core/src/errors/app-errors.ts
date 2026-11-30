@@ -91,3 +91,27 @@ export class AIConfigurationError extends AppError {
     this.name = 'AIConfigurationError';
   }
 }
+
+/** Why an AI model's answer could not be used as a structured result. */
+export type AIOutputFailureReason = 'truncated' | 'invalid-json' | 'schema-mismatch' | 'no-output' | 'context-overflow';
+
+/**
+ * 502 — the AI model answered, but not with a usable structured result (cut off at
+ * the output limit, not JSON, not the requested shape, nothing at all) — or the
+ * prompt could not fit the model's context window (`context-overflow`). The message is ours and
+ * safe to show. `diagnostics` is for the service LOG only — provider, model, finish
+ * reason, output length and, for a schema mismatch, the failing paths and issue
+ * codes; it never holds the model's text, the prompt or any value (they can carry
+ * repository content), and it is never sent to the client.
+ */
+export class AIOutputInvalidError extends AppError {
+  readonly reason: AIOutputFailureReason;
+  readonly diagnostics: Record<string, unknown>;
+
+  constructor(reason: AIOutputFailureReason, message: string, diagnostics: Record<string, unknown> = {}) {
+    super(getStatusForErrorCode(ErrorCode.AI_OUTPUT_INVALID), ErrorCode.AI_OUTPUT_INVALID, message, { reason });
+    this.name = 'AIOutputInvalidError';
+    this.reason = reason;
+    this.diagnostics = diagnostics;
+  }
+}

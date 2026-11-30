@@ -6,8 +6,9 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { envProblems, resetEnvProblems } from '@pipeline-builder/api-core';
 import { aiCoreConfig } from '../src/config.js';
+import { modelContextWindow } from '../src/provider-registry.js';
 
-const KEYS = ['AI_FAILOVER_PROVIDERS', 'OPENAI_COMPATIBLE_BASE_URL', 'OPENAI_COMPATIBLE_API_KEY', 'BEDROCK_ENABLED'];
+const KEYS = ['AI_FAILOVER_PROVIDERS', 'OPENAI_COMPATIBLE_BASE_URL', 'OPENAI_COMPATIBLE_API_KEY', 'BEDROCK_ENABLED', 'OPENAI_COMPATIBLE_CONTEXT_TOKENS'];
 afterEach(() => {
   for (const k of KEYS) delete process.env[k];
   resetEnvProblems();
@@ -41,5 +42,19 @@ describe('aiCoreConfig', () => {
   it('REGRESSION: a blank-entries chain means "every configured provider", not "none"', () => {
     process.env.AI_FAILOVER_PROVIDERS = ' , ';
     expect(aiCoreConfig.failoverProviders).toEqual([]);
+  });
+});
+
+describe('modelContextWindow', () => {
+  it('is unknown until the deployment declares the self-hosted window', () => {
+    expect(aiCoreConfig.openAiCompatibleContextTokens).toBe(0);
+    expect(modelContextWindow('openai-compatible')).toBeUndefined();
+  });
+
+  it('reads OPENAI_COMPATIBLE_CONTEXT_TOKENS for the self-hosted provider only', () => {
+    process.env.OPENAI_COMPATIBLE_CONTEXT_TOKENS = '8192';
+    expect(modelContextWindow('openai-compatible')).toBe(8192);
+    // A hosted provider's window is far beyond any prompt this platform builds.
+    expect(modelContextWindow('anthropic')).toBeUndefined();
   });
 });

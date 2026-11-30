@@ -119,7 +119,11 @@ export function Modal({
   // form's Send/Save stays on screen at any window height. `tall` caps it
   // tighter, at 90vh.
   const panelClasses = [
-    'modal-panel', maxWidth,
+    // `min-w-0`: the panel is a flex item of the backdrop, and a flex item's
+    // automatic minimum is its content's min-content width — one unbreakable
+    // child (a long command, a select with a long option) could otherwise push
+    // the whole dialog, footer included, past a phone's right edge.
+    'modal-panel min-w-0', maxWidth,
     'max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-0 max-sm:flex max-sm:flex-col',
     'sm:flex sm:flex-col',
     tall ? 'sm:max-h-[90vh]' : 'sm:max-h-[calc(100dvh-2rem)]',

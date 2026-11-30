@@ -45,6 +45,7 @@ export async function analyzeGitHubRepo(parsed: ParsedGitUrl, target: AnalysisTa
   assertRepoReadable(repoRes, 'GitHub', token);
 
   const repoData = repoRes.json<Record<string, unknown>>();
+  // BYTES per language; buildAnalysis turns them into percentages.
   const languages = langRes.ok ? langRes.json<Record<string, number>>() : {};
   const defaultBranch = (repoData.default_branch as string) || 'main';
   const { branch, subdirectory } = resolveTarget(parsed, target, defaultBranch);

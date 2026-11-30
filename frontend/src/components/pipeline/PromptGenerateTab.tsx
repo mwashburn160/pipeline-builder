@@ -79,7 +79,7 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     const [connectionArn, setConnectionArn] = useState('');
 
     const ai = useAIProviders(() => api.getAIProviders(), { askAgent: true });
-    const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, generate } = useAiStreamGeneration();
+    const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, failed, generate } = useAiStreamGeneration();
     // Read on open and after each generation — "N AI calls left" before the click.
     const { quota } = useAIQuota(generating);
     const keySource = aiKeySource(ai);
@@ -253,7 +253,12 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
         )}
 
         {/* Error */}
-        <ErrorAlert message={error || ai.error} />
+        {/* After a failed generation the error is the ONE panel, with Regenerate. */}
+        <ErrorAlert
+          message={error || ai.error}
+          onRetry={failed && error && !disabled && !generating && !ai.aiDisabled && !quotaBlocked && prompt.trim() ? () => { void handleGenerate(); } : undefined}
+          retryLabel="Regenerate"
+        />
 
         <GeneratedConfigReview
           generatedProps={generatedProps}

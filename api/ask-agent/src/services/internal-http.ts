@@ -138,9 +138,10 @@ function makeClient(host: string, port: number, authHeader: string, onBehalf?: O
       // Status only — never the downstream body. The error text reaches the
       // model as a tool result (and can surface to the user); an internal
       // service's error body can carry stack traces, SQL, internal ids or
-      // another request's details. A 429's `code` alone is read, so a tool can
-      // say WHICH limit refused it (see `quotaRefusalMessage`).
-      const code = res.statusCode === 429 ? errorCodeOf(res.body) : undefined;
+      // another request's details. A 429's or 502's `code` alone is read, so a
+      // tool can say WHICH limit refused it (see `quotaRefusalMessage`), or that
+      // the model's answer was unusable (`AI_OUTPUT_INVALID`).
+      const code = res.statusCode === 429 || res.statusCode === 502 ? errorCodeOf(res.body) : undefined;
       throw new DownstreamError(`${method} ${path} -> ${res.statusCode}`, res.statusCode, code);
     }
     return res.body;

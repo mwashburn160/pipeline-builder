@@ -17,6 +17,7 @@ import {
   sendSuccess,
   validateBody,
   AIGenerateBodySchema,
+  AIOutputInvalidError,
 } from '@pipeline-builder/api-core';
 import type { QuotaService } from '@pipeline-builder/api-core';
 import { extendRequestTimeout, withAiCallReservation, withRoute, rateLimitByOrg } from '@pipeline-builder/api-server';
@@ -28,6 +29,15 @@ import { parentOrgIdOf } from '../helpers/plugin-helpers.js';
 import { GenerationRun, type GenerationModelRequest } from '../services/ai-generation-run.js';
 import { getAvailableProviders, generatePluginConfig, streamPluginConfig } from '../services/ai-plugin-generation-service.js';
 import { findSimilarPlugins } from '../services/similar-plugin-lookup.js';
+
+/**
+ * What makes an unusable AI answer diagnosable in the log — provider, model,
+ * finish reason, output length, failing schema paths and codes; never the
+ * model's text, the prompt or a value.
+ */
+function outputDiagnostics(error: unknown): Record<string, unknown> {
+  return error instanceof AIOutputInvalidError ? error.diagnostics : {};
+}
 
 const logger = createLogger('generate-plugin');
 
@@ -147,7 +157,7 @@ export function createGeneratePluginRoutes(quotaService: QuotaService): Router {
       });
     }, (error) => {
       run.fail({ error });
-      logger.error('AI plugin generation failed', { requestId: ctx.requestId, error: errorMessage(error) });
+      logger.error('AI plugin generation failed', { requestId: ctx.requestId, error: errorMessage(error), ...outputDiagnostics(error) });
       handleAIError(res, error, 'Failed to generate plugin configuration');
     });
   }));
@@ -209,7 +219,7 @@ export function createGeneratePluginRoutes(quotaService: QuotaService): Router {
       res.end();
     }, (error) => {
       run.fail({ error });
-      logger.error('AI plugin streaming generation failed', { requestId: ctx.requestId, error: errorMessage(error) });
+      logger.error('AI plugin streaming generation failed', { requestId: ctx.requestId, error: errorMessage(error), ...outputDiagnostics(error) });
       handleAIError(res, error, 'Failed to stream plugin configuration');
     });
   }));

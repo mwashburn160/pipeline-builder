@@ -7,9 +7,9 @@
 # `nvidia.com/gpu` limit in ask-model.yaml are commented out), and there is no
 # autoscaler — the instance is billed identically whether the model is resident
 # or not. The eks copy of this file scales a dedicated GPU node away and is a
-# real ~$278/month saving ($384 at 24/7 down to ~$106); this one is not.
+# real ~$425/month saving (~$587 at 24/7 down to ~$162, estimates); this one is not.
 #
-# What it DOES buy is headroom on a shared box. ask-model holds several GiB
+# What it DOES buy is headroom on a shared box. ask-model holds ~11-12GiB
 # resident (OLLAMA_KEEP_ALIVE=24h keeps the weights in memory whether or not
 # anyone is asking) on an instance that also runs Postgres, MongoDB, Redis
 # Sentinel, the mesh, the observability stack and every plugin build. Freeing

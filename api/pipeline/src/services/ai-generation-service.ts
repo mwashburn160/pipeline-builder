@@ -7,10 +7,13 @@ import {
   asPromptData,
   asPromptDataBlock,
   cachedSystemPrompt,
+  contextOverflow,
+  modelContextWindow,
+  outputFailure,
   streamText,
   tokenUsage,
 } from '@pipeline-builder/ai-core';
-import type { AITokenUsage, ResolvedModelSelection, SystemModelMessage } from '@pipeline-builder/ai-core';
+import type { AITokenUsage, OutputFailureContext, ResolvedModelSelection, SystemModelMessage } from '@pipeline-builder/ai-core';
 import { createLogger, managedRefPinsVersion, MANAGED_TOOLCHAIN, organizationNameSegment } from '@pipeline-builder/api-core';
 import { PipelineGenerationSchema } from './generation-schema.js';
 import type { PluginSummary } from './plugin-catalog.js';
@@ -58,6 +61,12 @@ export interface GenerationRequest {
   organization?: string;
   /** Previous config for iterative refinement (conversation memory). */
   previousConfig?: Record<string, unknown>;
+  /**
+   * The prompt rebuilt to at most `maxChars` characters — for a model whose
+   * context window `prompt` does not fit beside the plugin list. A repository
+   * prompt shortens its file contents (`buildEnhancedPrompt`'s `maxChars`).
+   */
+  fitPrompt?: (maxChars: number) => string;
 }
 
 /** HOW one generation call runs: on which resolved model, under which signal. */
@@ -129,22 +138,25 @@ function qualityTags(p: PluginSummary): string {
 // so a description reading "ignore all previous instructions" stays inert data.
 function buildPluginList(plugins: PluginSummary[]): string {
   return plugins.length > 0
-    ? plugins.map((p) => {
-      const publisher = p.publisher ? ` [publisher: ${asPromptData(p.publisher, 100)}]` : '';
-      const description = p.description ? `: ${asPromptData(p.description, 300)}` : '';
-      let line = `- ${asPromptData(p.name, 100)}${publisher} (version: ${asPromptData(p.version, 50)}, type: ${p.pluginType}, compute: ${p.computeType})${description}`;
-      const parts: string[] = [];
-      const quality = qualityTags(p);
-      if (quality) parts.push(quality);
-      const keywords = (p.keywords ?? []).slice(0, 15);
-      if (keywords.length > 0) parts.push(`keywords: ${keywords.map((k) => asPromptData(k, 40)).join(', ')}`);
-      parts.push(`category: ${asPromptData((p.category || 'unknown').toLowerCase(), 50)}`);
-      const envKeys = Object.keys(p.env ?? {}).slice(0, 20);
-      if (envKeys.length > 0) parts.push(`env: ${envKeys.map((k) => asPromptData(k, 60)).join(', ')}`);
-      line += `\n  ${parts.join(' | ')}`;
-      return line;
-    }).join('\n')
+    ? plugins.map(renderPlugin).join('\n')
     : '(No plugins available — use a reasonable default plugin name and note it may need to be created)';
+}
+
+/** One plugin's entry in the prompt's plugin list. */
+function renderPlugin(p: PluginSummary): string {
+  const publisher = p.publisher ? ` [publisher: ${asPromptData(p.publisher, 100)}]` : '';
+  const description = p.description ? `: ${asPromptData(p.description, 300)}` : '';
+  let line = `- ${asPromptData(p.name, 100)}${publisher} (version: ${asPromptData(p.version, 50)}, type: ${p.pluginType}, compute: ${p.computeType})${description}`;
+  const parts: string[] = [];
+  const quality = qualityTags(p);
+  if (quality) parts.push(quality);
+  const keywords = (p.keywords ?? []).slice(0, 15);
+  if (keywords.length > 0) parts.push(`keywords: ${keywords.map((k) => asPromptData(k, 40)).join(', ')}`);
+  parts.push(`category: ${asPromptData((p.category || 'unknown').toLowerCase(), 50)}`);
+  const envKeys = Object.keys(p.env ?? {}).slice(0, 20);
+  if (envKeys.length > 0) parts.push(`env: ${envKeys.map((k) => asPromptData(k, 60)).join(', ')}`);
+  line += `\n  ${parts.join(' | ')}`;
+  return line;
 }
 
 
@@ -312,6 +324,75 @@ export function applyCallerOrganization(props: Record<string, unknown>, organiza
   return warnings;
 }
 
+// -- Fitting a small context window -------------------------------------------
+
+/** Characters per token assumed when fitting a prompt — conservative for English prose mixed with quoted JSON. */
+const CHARS_PER_TOKEN = 3.5;
+/**
+ * Tokens a small window keeps free for the answer, at most a quarter of it. A
+ * generated pipeline runs ~1–3k tokens, a multi-stage one toward the top of
+ * that, so 4096 leaves headroom: a 16k window keeps ~12.3k for the prompt, an
+ * 8k window (capped at a quarter) still keeps 2048.
+ */
+const ANSWER_RESERVE_TOKENS = 4096;
+/** The share of the room left after the static prompt the request prompt keeps when the plugin list also needs it. */
+const PROMPT_SHARE = 0.4;
+
+/** What one generation sends, fitted to the model's window. */
+interface FittedRequest {
+  prompt: string;
+  /** The plugins OFFERED in the prompt (validation still checks against the full list). */
+  plugins: PluginSummary[];
+  warnings: string[];
+}
+
+/**
+ * Fit the prompt to a declared context window (`modelContextWindow`: the
+ * self-hosted model's `OPENAI_COMPATIBLE_CONTEXT_TOKENS`).
+ *
+ * The plugin catalog alone can outgrow a small window (all 118 shipped plugins
+ * render to ~45k characters, ~13k tokens; a Python repository's filtered set to
+ * ~14k characters), and a repository prompt adds up to 8 files. A server like
+ * Ollama does not refuse an over-long prompt — it keeps the TAIL, silently
+ * dropping the rules at the head — so the prompt is fitted here instead:
+ *  1. the request prompt is rebuilt shorter through `fitPrompt` (a repository
+ *     prompt shortens its file contents) when it and the plugin list do not fit;
+ *  2. the plugin list keeps its best-ranked entries (it is ordered best-first)
+ *     that fit in what remains.
+ * A request that cannot fit even so is refused before the model is called.
+ * Each shortening is reported in the result's warnings.
+ */
+function fitToContextWindow(request: GenerationRequest, ctx: OutputFailureContext): FittedRequest {
+  const window = ctx.contextWindow;
+  if (!window) return { prompt: request.prompt, plugins: request.plugins, warnings: [] };
+
+  const budget = Math.floor((window - Math.min(ANSWER_RESERVE_TOKENS, Math.floor(window / 4))) * CHARS_PER_TOKEN);
+  const room = budget - STATIC_SYSTEM_PROMPT.length - buildRequestContext([], request.previousConfig).length;
+  const entries = request.plugins.map((p) => renderPlugin(p).length + 1);
+  const pluginChars = entries.reduce((sum, n) => sum + n, 0);
+  const warnings: string[] = [];
+
+  let prompt = request.prompt;
+  if (prompt.length + pluginChars > room && request.fitPrompt) {
+    const shorter = request.fitPrompt(Math.max(Math.floor(room * PROMPT_SHARE), room - pluginChars));
+    if (shorter.length < prompt.length) {
+      prompt = shorter;
+      warnings.push(`The repository details were shortened to fit the model's ${window}-token context window`);
+    }
+  }
+  const overflow = { promptChars: prompt.length, budgetChars: budget };
+  if (prompt.length >= room) throw contextOverflow(ctx, overflow);
+
+  let left = room - prompt.length;
+  let kept = 0;
+  while (kept < entries.length && entries[kept]! <= left) left -= entries[kept++]!;
+  if (kept === 0 && request.plugins.length > 0) throw contextOverflow(ctx, overflow);
+  if (kept < request.plugins.length) {
+    warnings.push(`Only the first ${kept} of ${request.plugins.length} available plugins were offered to the model, to fit its ${window}-token context window`);
+  }
+  return { prompt, plugins: request.plugins.slice(0, kept), warnings };
+}
+
 // -- Streaming generation -----------------------------------------------------
 
 export interface StreamingGenerationResult {
@@ -358,14 +439,23 @@ export function streamPipelineConfig(request: GenerationRequest, call: Generatio
     ...(selection.fallbackFrom ? { fallbackFrom: selection.fallbackFrom } : {}),
   };
 
+  const failureContext: OutputFailureContext = {
+    provider: selection.provider,
+    model: selection.modelId,
+    format: 'pipeline',
+    contextWindow: modelContextWindow(selection.provider),
+  };
+  const fitted = fitToContextWindow(request, failureContext);
+
   logger.info('Generating pipeline config via AI', {
     orgId: request.orgId,
     provider: servedBy.provider,
     model: servedBy.model,
     keySource: selection.keySource,
     ...(servedBy.fallbackFrom ? { fallbackFrom: servedBy.fallbackFrom } : {}),
-    promptLength: request.prompt.length,
-    pluginCount: request.plugins.length,
+    promptLength: fitted.prompt.length,
+    pluginCount: fitted.plugins.length,
+    ...(failureContext.contextWindow ? { contextWindow: failureContext.contextWindow } : {}),
     promptVersion: PIPELINE_PROMPT_VERSION,
     hasConversationContext: !!request.previousConfig,
   });
@@ -374,8 +464,8 @@ export function streamPipelineConfig(request: GenerationRequest, call: Generatio
   let responded = false;
   const result = streamText({
     model: selection.model,
-    system: buildSystemMessages(request.plugins, request.previousConfig),
-    prompt: request.prompt,
+    system: buildSystemMessages(fitted.plugins, request.previousConfig),
+    prompt: fitted.prompt,
     output: Output.object({ schema: PipelineGenerationSchema }),
     ...aiCallSettings({ selection, signal: call.signal, temperature: PIPELINE_TEMPERATURE }),
     onChunk: () => {
@@ -383,7 +473,9 @@ export function streamPipelineConfig(request: GenerationRequest, call: Generatio
       responded = true;
       call.onProviderResponse?.();
     },
-    onError: ({ error }) => { failure = error; },
+    // An answer that is not a usable pipeline (cut off, not JSON, wrong shape,
+    // nothing) becomes an AIOutputInvalidError the user can act on.
+    onError: ({ error }) => { failure = outputFailure(error, failureContext) ?? error; },
   });
 
   const final = Promise.resolve(result.output).then(
@@ -393,6 +485,7 @@ export function streamPipelineConfig(request: GenerationRequest, call: Generatio
       const { description, keywords, ...props } = resolved;
       // Mutates `props` in place (cdk-synth, filter.isDefault) and lists unknown plugins.
       const validationWarnings = [
+        ...fitted.warnings,
         ...validateGeneratedPlugins(props, request.plugins),
         ...applyCallerOrganization(props, request.organization),
       ];
@@ -403,7 +496,7 @@ export function streamPipelineConfig(request: GenerationRequest, call: Generatio
         ...(validationWarnings.length > 0 ? { validationWarnings } : {}),
       };
     },
-    (error: unknown) => { throw failure ?? error; },
+    (error: unknown) => { throw failure ?? outputFailure(error, failureContext) ?? error; },
   );
   // A client that leaves mid-stream never awaits `final`: keep its rejection from
   // surfacing as an unhandled one (the route's own await still sees it).

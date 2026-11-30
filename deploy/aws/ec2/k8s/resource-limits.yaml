@@ -13,7 +13,7 @@ spec:
     # bin/startup.sh). The namespace holds the whole stack: registry + 3 per-tier
     # buildkitd Deployments, plugin (+ buildkitd sidecar), image-registry, the
     # ~12 API services, postgres/mongo/redis/pgbouncer, the observability and
-    # admin add-ons, and ask-model (the self-hosted 7B — the single largest pod).
+    # admin add-ons, and ask-model (the self-hosted 14B — the single largest pod).
     #
     # MEASURED from the rendered manifests, not estimated
     # (`kubectl kustomize` with BUILDKIT_MEMORY_LIMIT=3072Mi, summing every
@@ -24,6 +24,9 @@ spec:
     #   fully scaled      66   12.23 cpu / 22.06Gi      36.00 cpu / 44.00Gi
     # (ops-center added by hand on top of the last measurement: 150m/256Mi
     # requests, 500m/512Mi limits, HPA 1→3 — re-measure on the next resize.)
+    # (ask-model's move from the 7B to the 14B model, also by hand: +6Gi of
+    # requests (6Gi→12Gi) and +6Gi of limits (10Gi→16Gi), i.e. steady
+    # ~19.9Gi / ~33.5Gi and fully scaled ~28.1Gi / ~50Gi — under 44Gi / 52Gi.)
     #
     # "fully scaled" = every HPA at maxReplicas AND the plugin KEDA ScaledObject
     # at its max. Unlike earlier revisions of this file, full scale-out now FITS:
@@ -41,7 +44,9 @@ spec:
     #
     # On a smaller allowed InstanceType these caps still admit the steady stack,
     # but lower them to 7 / 22Gi / 24 / 28Gi on t3.2xlarge — its VM is only 28Gi,
-    # and a 52Gi limits ceiling there would overcommit physical memory.
+    # and a 52Gi limits ceiling there would overcommit physical memory. The 14B
+    # ask-model does not fit under 28Gi of limits: on t3.2xlarge / m5.2xlarge
+    # switch it to the 7B at 6Gi / 10Gi (see the header of ask-model.yaml).
     requests.cpu: "14"
     requests.memory: 44Gi
     limits.cpu: "45"
@@ -88,15 +93,15 @@ spec:
       # ${BUILDKIT_MEMORY_LIMIT} value (3072Mi here), so adding it to
       # kustomization.yaml silently produced a Deployment that never ran.
       #
-      # Sized to ask-model (the 7B model — the largest container here, at
-      # cpu 4 / memory 10Gi), matching the eks copy. The ResourceQuota below
-      # includes that pod's share. These do not track BUILDKIT_MEMORY_LIMIT,
-      # so keep that <= 10Gi (buildkitd's cgroup
-      # limit; default 3072Mi) or the plugin pod hits this same cap.
+      # Sized to ask-model (the 14B model — the largest container here, at
+      # cpu 4 / memory 16Gi). The ResourceQuota above includes that pod's
+      # share. These do not track BUILDKIT_MEMORY_LIMIT, so keep that <= 16Gi
+      # (buildkitd's cgroup limit; default 3072Mi) or the plugin pod hits this
+      # same cap.
       max:
         cpu: "4"
-        memory: 10Gi
+        memory: 16Gi
     - type: Pod
       max:
         cpu: "6"
-        memory: 10Gi
+        memory: 16Gi

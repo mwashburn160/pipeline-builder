@@ -319,6 +319,14 @@ export enum ErrorCode {
   // Not implemented (501) — the configured provider has no such capability
   NOT_IMPLEMENTED = 'NOT_IMPLEMENTED',
 
+  // Bad gateway (502)
+  /** The AI model answered, but its answer is not a usable structured result: it
+   *  was cut off at the output limit, was not valid JSON, or did not match the
+   *  requested format — or the prompt cannot fit the model's context window.
+   *  `details.reason`: `truncated` \| `invalid-json` \| `schema-mismatch` \|
+   *  `no-output` \| `context-overflow`. */
+  AI_OUTPUT_INVALID = 'AI_OUTPUT_INVALID',
+
   // Service unavailable (503)
   SERVICE_UNAVAILABLE = 'SERVICE_UNAVAILABLE',
   COMPLIANCE_SERVICE_UNAVAILABLE = 'COMPLIANCE_SERVICE_UNAVAILABLE',
@@ -445,6 +453,7 @@ export const ErrorCodeStatus: Record<ErrorCode, number> = {
   [ErrorCode.INTERNAL_ERROR]: 500,
   [ErrorCode.DATABASE_ERROR]: 500,
   [ErrorCode.NOT_IMPLEMENTED]: 501,
+  [ErrorCode.AI_OUTPUT_INVALID]: 502,
   [ErrorCode.SERVICE_UNAVAILABLE]: 503,
   [ErrorCode.COMPLIANCE_SERVICE_UNAVAILABLE]: 503,
 };

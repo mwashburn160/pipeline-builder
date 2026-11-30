@@ -11,6 +11,12 @@ import { apiCoreMock } from './helpers/mock-api-core.js';
 
 const mockStreamText = jest.fn<(...args: any[]) => any>();
 
+class NoObjectGeneratedError extends Error {
+  constructor(fields: Record<string, unknown> = {}) { super(String(fields.message ?? 'No object generated.')); Object.assign(this, fields); }
+  static isInstance(e: unknown) { return e instanceof NoObjectGeneratedError; }
+}
+class JSONParseError extends Error { static isInstance(e: unknown) { return e instanceof JSONParseError; } }
+
 jest.unstable_mockModule('ai', () => ({
   generateText: jest.fn(),
   streamText: mockStreamText,
@@ -18,6 +24,11 @@ jest.unstable_mockModule('ai', () => ({
   tool: (def: unknown) => def,
   generateObject: jest.fn(),
   stepCountIs: jest.fn((n: number) => n),
+  // ai-core's output-failure classifier reads these (`isInstance`, the fields).
+  NoObjectGeneratedError,
+  NoOutputGeneratedError: { isInstance: () => false },
+  JSONParseError,
+  TypeValidationError: { isInstance: () => false },
 }));
 jest.unstable_mockModule('@ai-sdk/amazon-bedrock', () => ({
   createAmazonBedrock: jest.fn(() => jest.fn((modelId: string) => ({ provider: 'amazon-bedrock', modelId }))),
@@ -253,6 +264,26 @@ describe('ai-plugin-generation-service', () => {
       streamReturning(undefined, { error: providerError });
 
       await expect(generatePluginConfig(baseRequest, CALL)).rejects.toBe(providerError);
+    });
+
+    it('says the answer was not valid JSON — naming the model — instead of the bare fallback', async () => {
+      mockStreamText.mockImplementation((args: any) => {
+        async function* partials() { args.onChunk?.({ chunk: { type: 'text-delta', delta: 'S' } }); yield {}; }
+        const output = Promise.reject(new NoObjectGeneratedError({
+          message: 'No object generated: could not parse the response.',
+          cause: new JSONParseError('x'),
+          text: 'Sure! Here is your plugin',
+          finishReason: 'stop',
+          usage: { inputTokens: 900, outputTokens: 12 },
+        }));
+        output.catch(() => undefined);
+        return { partialOutputStream: partials(), output, totalUsage: Promise.resolve({}) };
+      });
+
+      const failure: any = await generatePluginConfig(baseRequest, CALL).catch((e) => e);
+      expect(failure.code).toBe('AI_OUTPUT_INVALID');
+      expect(failure.reason).toBe('invalid-json');
+      expect(failure.message).toContain(SELECTION.modelId);
     });
 
     it('returns every catalog Dockerfile rule a non-compliant Dockerfile breaks (never accepts it silently)', async () => {

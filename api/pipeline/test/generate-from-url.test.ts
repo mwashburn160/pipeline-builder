@@ -23,10 +23,12 @@ const mockDbSelect = jest.fn<AnyFn>();
 const mockReserveQuota = jest.fn<(...args: any[]) => any>().mockResolvedValue({ exceeded: false, quota: { type: 'aiCalls', limit: 1000, used: 1, remaining: 999 } });
 const mockDecrementQuota = jest.fn<AnyFn>();
 const mockRecordAudit = jest.fn<AnyFn>();
+const mockRouteLogger = { info: jest.fn<AnyFn>(), warn: jest.fn<AnyFn>(), error: jest.fn<AnyFn>(), debug: jest.fn<AnyFn>() };
 
 // Mocks  must be defined before imports
 
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
+  createLogger: () => mockRouteLogger,
   createSafeClient: (...args: any[]) => {
     mockCreateSafeClient(...args);
     return { post: mockPluginClientPost };
@@ -844,6 +846,31 @@ describe('POST /generate/from-url/stream', () => {
     const errorEvent = events.find((e: any) => e.type === 'error' && e.message?.includes('AI provider not configured'));
     expect(errorEvent).toBeDefined();
     expect(res.end).toHaveBeenCalled();
+  });
+
+  it('logs an unusable answer\'s diagnostics with the request id — never the model\'s text', async () => {
+    const { AIOutputInvalidError } = jest.requireActual('@pipeline-builder/api-core') as typeof import('@pipeline-builder/api-core');
+    mockStreamPipelineConfig.mockImplementation(() => {
+      throw new AIOutputInvalidError('schema-mismatch', "The answer from the AI model (qwen) didn't match the pipeline format.", {
+        provider: 'openai-compatible',
+        model: 'qwen',
+        finishReason: 'stop',
+        outputLength: 812,
+        issues: [{ path: 'synth.source', code: 'invalid_union' }],
+      });
+    });
+
+    await handler(mockReq(), mockSseRes());
+
+    const call = mockRouteLogger.error.mock.calls.find((c) => c[0] === 'AI pipeline generation from URL failed');
+    expect(call?.[1]).toEqual(expect.objectContaining({
+      requestId: expect.anything(),
+      provider: 'openai-compatible',
+      model: 'qwen',
+      finishReason: 'stop',
+      outputLength: 812,
+      issues: [{ path: 'synth.source', code: 'invalid_union' }],
+    }));
   });
 
   // Error before headers sent  returns HTTP error

@@ -47,7 +47,7 @@ const GENERATED = {
   stages: [{ stageName: 'Test', steps: [{ plugin: { name: 'jest-runner' } }] }],
 };
 
-function stream(events: Array<{ type: string; data?: unknown }>) {
+function stream(events: Array<{ type: string; data?: unknown; message?: string; code?: string; status?: number }>) {
   return (async function* run() { for (const e of events) yield e; })();
 }
 
@@ -143,6 +143,39 @@ describe('GitUrlTab inside the create modal', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Generate from URL/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /Generate from URL/ }));
     expect(await screen.findByText(/Repository not found|Generation failed/)).toBeInTheDocument();
+  });
+
+  it('a generation that ends in an error shows ONE panel: the error, with Regenerate — not also "didn\'t finish"', async () => {
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream([
+      { type: 'analyzing' },
+      { type: 'analyzed', data: { owner: 'dbarnett', repo: 'python-helloworld', provider: 'github', defaultBranch: 'main', projectType: 'python', languages: { Python: 100 }, frameworks: [], packageManager: 'unknown', hasDockerfile: false, hasCdkJson: false, description: '' } },
+      { type: 'partial', data: { project: 'python-helloworld' } },
+      { type: 'error', message: "The answer from the AI model (qwen2.5:7b) didn't match the pipeline format. Choose a larger or more capable model and try again.", code: 'AI_OUTPUT_INVALID', status: 502 },
+    ]));
+    renderModal();
+    await screen.findByLabelText('Git repository URL');
+    fireEvent.change(screen.getByLabelText('Git repository URL'), { target: { value: 'https://github.com/dbarnett/python-helloworld' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Generate from URL/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Generate from URL/ }));
+
+    const alert = (await screen.findByText(/didn't match the pipeline format/)).closest('[role="alert"]') as HTMLElement;
+    expect(within(alert).getByRole('button', { name: 'Regenerate' })).toBeInTheDocument();
+    expect(screen.queryByText(/Generation didn.t finish/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Regenerate' })).toHaveLength(1);
+
+    // Regenerate runs the generation again.
+    fireEvent.click(within(alert).getByRole('button', { name: 'Regenerate' }));
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+  });
+
+  it('a stream that ends with neither a result nor an error keeps the "didn\'t finish" panel', async () => {
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream([{ type: 'analyzing' }, { type: 'partial', data: { project: 'x' } }]));
+    renderModal();
+    await screen.findByLabelText('Git repository URL');
+    fireEvent.change(screen.getByLabelText('Git repository URL'), { target: { value: 'https://github.com/acme/web' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Generate from URL/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Generate from URL/ }));
+    expect(await screen.findByText(/Generation didn.t finish/)).toBeInTheDocument();
   });
 
   it('auto-generates from an initial URL once the providers have loaded', async () => {

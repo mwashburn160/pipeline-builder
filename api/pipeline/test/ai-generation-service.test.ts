@@ -11,6 +11,18 @@ import { apiCoreMock } from './helpers/mock-api-core.js';
 const mockGenerateText = jest.fn<(...args: any[]) => any>();
 const mockStreamText = jest.fn<(...args: any[]) => any>();
 
+/** The SDK's output errors, as far as ai-core's classifier reads them (`isInstance`, the fields). */
+class FakeSdkError extends Error {
+  constructor(fields: Record<string, unknown> = {}) {
+    super(String(fields.message ?? 'sdk error'));
+    Object.assign(this, fields);
+  }
+}
+class NoObjectGeneratedError extends FakeSdkError { static isInstance(e: unknown) { return e instanceof NoObjectGeneratedError; } }
+class NoOutputGeneratedError extends FakeSdkError { static isInstance(e: unknown) { return e instanceof NoOutputGeneratedError; } }
+class JSONParseError extends FakeSdkError { static isInstance(e: unknown) { return e instanceof JSONParseError; } }
+class TypeValidationError extends FakeSdkError { static isInstance(e: unknown) { return e instanceof TypeValidationError; } }
+
 jest.unstable_mockModule('ai', () => ({
   generateText: mockGenerateText,
   streamText: mockStreamText,
@@ -20,6 +32,10 @@ jest.unstable_mockModule('ai', () => ({
   tool: (def: unknown) => def,
   generateObject: jest.fn(),
   stepCountIs: jest.fn((n: number) => n),
+  NoObjectGeneratedError,
+  NoOutputGeneratedError,
+  JSONParseError,
+  TypeValidationError,
 }));
 
 jest.unstable_mockModule('@ai-sdk/amazon-bedrock', () => ({
@@ -498,6 +514,139 @@ describe('ai-generation-service', () => {
       streamReturning(undefined, { error: providerError });
 
       await expect(generatePipelineConfig(baseRequest, CALL)).rejects.toBe(providerError);
+    });
+
+    describe('an answer that is not a usable pipeline', () => {
+      /** `streamText` streams, then its output rejects with `error` (the SDK's parse/validate step). */
+      function outputRejecting(error: unknown) {
+        mockStreamText.mockImplementation((args: any) => {
+          async function* partials() {
+            args.onChunk?.({ chunk: { type: 'text-delta', delta: '{' } });
+            yield { project: 'partial' };
+          }
+          const output = Promise.reject(error);
+          output.catch(() => undefined);
+          return { partialOutputStream: partials(), output, totalUsage: Promise.resolve({ inputTokens: 5000, outputTokens: 4096 }) };
+        });
+      }
+
+      it('says the answer was cut off at the output limit — not the bare fallback', async () => {
+        outputRejecting(new NoObjectGeneratedError({
+          message: 'No object generated: could not parse the response.',
+          cause: new JSONParseError({ text: '{"project":"x"' }),
+          text: '{"project":"x"',
+          finishReason: 'length',
+          usage: { inputTokens: 5000, outputTokens: 4096 },
+        }));
+        const failure: any = await generatePipelineConfig(baseRequest, CALL).catch((e) => e);
+        expect(failure.code).toBe('AI_OUTPUT_INVALID');
+        expect(failure.statusCode).toBe(502);
+        expect(failure.reason).toBe('truncated');
+        expect(failure.message).toMatch(/cut off at the output limit/);
+      });
+
+      it('says the answer did not match the pipeline format, naming the model', async () => {
+        outputRejecting(new NoObjectGeneratedError({
+          message: 'No object generated: response did not match schema.',
+          cause: new TypeValidationError({ cause: { issues: [{ path: ['synth', 'source'], code: 'invalid_union' }] } }),
+          text: '{}',
+          finishReason: 'stop',
+          usage: { inputTokens: 5000, outputTokens: 10 },
+        }));
+        const failure: any = await streamPipelineConfig(baseRequest, CALL).final.then(() => undefined, (e: unknown) => e);
+        expect(failure.reason).toBe('schema-mismatch');
+        expect(failure.message).toContain('claude-sonnet-5');
+        expect(failure.message).toMatch(/didn't match the pipeline format/);
+        expect(failure.diagnostics.issues).toEqual([{ path: 'synth.source', code: 'invalid_union' }]);
+      });
+
+      it('says the model returned nothing when the stream reports NoOutputGeneratedError', async () => {
+        streamReturning(undefined, { error: new NoOutputGeneratedError({ message: 'No output generated. Check the stream for errors.' }) });
+        const failure: any = await generatePipelineConfig(baseRequest, CALL).catch((e) => e);
+        expect(failure.code).toBe('AI_OUTPUT_INVALID');
+        expect(failure.reason).toBe('no-output');
+      });
+    });
+
+    describe('a small context window (OPENAI_COMPATIBLE_CONTEXT_TOKENS)', () => {
+      const LOCAL = { selection: { model: { id: 'm' } as never, provider: 'openai-compatible', modelId: 'qwen2.5:7b-instruct-ctx8k', keySource: 'platform' as const } };
+      const manyPlugins = Array.from({ length: 200 }, (_, i) => ({
+        ...baseRequest.plugins[0]!,
+        name: `plugin-${i}`,
+        description: `A plugin with a long description that a small model's window cannot hold two hundred times over ${'x'.repeat(200)}`,
+      }));
+
+      it('offers the best-ranked plugins that fit, and says so', async () => {
+        process.env.OPENAI_COMPATIBLE_CONTEXT_TOKENS = '8192';
+        streamReturning({ project: 'p', organization: 'o', synth: { source: { type: 'github', options: { repo: 'a/b' } }, plugin: { name: 'cdk-synth' } } });
+
+        const result = await generatePipelineConfig({ ...baseRequest, plugins: manyPlugins }, LOCAL);
+
+        const system = systemText(mockStreamText.mock.calls[0][0]);
+        expect(system).toContain('"plugin-0"');
+        expect(system).not.toContain('"plugin-199"');
+        // The whole prompt, at 3.5 chars per token, leaves room for the answer.
+        expect(system.length + String(mockStreamText.mock.calls[0][0].prompt).length).toBeLessThan((8192 - 2048) * 3.5);
+        expect(result.validationWarnings?.join('\n')).toMatch(/of 200 available plugins.*8192-token context window/);
+      });
+
+      it('keeps 4096 tokens for the answer in a 16k window (room for a multi-stage pipeline)', async () => {
+        process.env.OPENAI_COMPATIBLE_CONTEXT_TOKENS = '16384';
+        streamReturning({ project: 'p', organization: 'o', synth: { source: { type: 'github', options: { repo: 'a/b' } }, plugin: { name: 'cdk-synth' } } });
+        const many = Array.from({ length: 400 }, (_, i) => ({ ...manyPlugins[0]!, name: `plugin-${i}` }));
+
+        await generatePipelineConfig({ ...baseRequest, plugins: many }, LOCAL);
+
+        const system = systemText(mockStreamText.mock.calls[0][0]);
+        expect(system.length + String(mockStreamText.mock.calls[0][0].prompt).length).toBeLessThan((16384 - 4096) * 3.5);
+      });
+
+      it('shortens the repository part of the prompt through fitPrompt before dropping plugins', async () => {
+        process.env.OPENAI_COMPATIBLE_CONTEXT_TOKENS = '8192';
+        streamReturning({ project: 'p', organization: 'o', synth: { source: { type: 'github', options: { repo: 'a/b' } }, plugin: { name: 'cdk-synth' } } });
+        const fitPrompt = jest.fn((max: number) => 'short prompt'.slice(0, max));
+
+        await generatePipelineConfig({ ...baseRequest, prompt: 'p'.repeat(60_000), fitPrompt }, LOCAL);
+
+        expect(fitPrompt).toHaveBeenCalledWith(expect.any(Number));
+        expect(mockStreamText.mock.calls[0][0].prompt).toBe('short prompt');
+      });
+
+      it('refuses BEFORE calling the model when the request cannot fit at all', async () => {
+        process.env.OPENAI_COMPATIBLE_CONTEXT_TOKENS = '2048';
+        const failure: any = await generatePipelineConfig({ ...baseRequest, prompt: 'p'.repeat(60_000) }, LOCAL).catch((e) => e);
+        expect(mockStreamText).not.toHaveBeenCalled();
+        expect(failure.reason).toBe('context-overflow');
+        expect(failure.message).toMatch(/context window \(2048 tokens\)/);
+      });
+
+      it('leaves the prompt alone when no window is declared, or for a hosted provider', async () => {
+        streamReturning({ project: 'p', organization: 'o', synth: { source: { type: 'github', options: { repo: 'a/b' } }, plugin: { name: 'cdk-synth' } } });
+        await generatePipelineConfig({ ...baseRequest, plugins: manyPlugins }, LOCAL);
+        expect(systemText(mockStreamText.mock.calls[0][0])).toContain('"plugin-199"');
+
+        process.env.OPENAI_COMPATIBLE_CONTEXT_TOKENS = '8192';
+        await generatePipelineConfig({ ...baseRequest, plugins: manyPlugins }, CALL);
+        expect(systemText(mockStreamText.mock.calls[1][0])).toContain('"plugin-199"');
+      });
+
+      it('blames the window when the provider reports a prompt that filled it', async () => {
+        process.env.OPENAI_COMPATIBLE_CONTEXT_TOKENS = '8192';
+        mockStreamText.mockImplementation((args: any) => {
+          async function* partials() { args.onChunk?.({ chunk: { type: 'text-delta', delta: '{' } }); yield {}; }
+          const output = Promise.reject(new NoObjectGeneratedError({
+            message: 'No object generated: response did not match schema.',
+            cause: new TypeValidationError({ cause: [] }),
+            text: '{}',
+            finishReason: 'stop',
+            usage: { inputTokens: 8100, outputTokens: 20 },
+          }));
+          output.catch(() => undefined);
+          return { partialOutputStream: partials(), output, totalUsage: Promise.resolve({}) };
+        });
+        const failure: any = await generatePipelineConfig(baseRequest, LOCAL).catch((e) => e);
+        expect(failure.reason).toBe('context-overflow');
+      });
     });
 
     it('passes system prompt with plugins and user prompt to generateText', async () => {

@@ -34,6 +34,11 @@ jest.unstable_mockModule('ai', () => ({
   tool: (def: unknown) => def,
   generateObject: jest.fn<AnyFn>(),
   stepCountIs: jest.fn((n: number) => n),
+  // ai-core's output-failure classifier links against these.
+  NoObjectGeneratedError: { isInstance: () => false },
+  NoOutputGeneratedError: { isInstance: () => false },
+  JSONParseError: { isInstance: () => false },
+  TypeValidationError: { isInstance: () => false },
 }));
 
 jest.unstable_mockModule('@ai-sdk/amazon-bedrock', () => ({

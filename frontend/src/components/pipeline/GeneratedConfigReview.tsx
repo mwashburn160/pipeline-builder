@@ -206,7 +206,7 @@ interface GeneratedConfigReviewProps {
   generatorWarnings?: readonly string[];
   /** Problems only the tab knows of (e.g. referenced plugins the org lacks); they block Create. */
   tabProblems?: readonly string[];
-  /** The last run ended without a result: say so and offer a new run. */
+  /** The last run ended with neither a result nor an error: say so and offer a new run (a FAILED run's error, shown by the tab, offers it instead). */
   incomplete: boolean;
   onRegenerate: () => void;
   /** Move the draft into the Upload tab's JSON editor. */

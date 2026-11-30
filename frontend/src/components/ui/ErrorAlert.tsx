@@ -14,6 +14,8 @@ interface ErrorAlertProps {
    *  `refresh` so a failed load isn't a dead end with a page reload as the
    *  only way forward. */
   onRetry?: () => void;
+  /** The retry action's label (default "Retry"), e.g. "Regenerate". */
+  retryLabel?: string;
   className?: string;
 }
 
@@ -22,6 +24,6 @@ interface ErrorAlertProps {
  * `null` when there's no message, so `<ErrorAlert message={error} onDismiss={…}/>`
  * renders nothing for an empty message.
  */
-export function ErrorAlert({ message, onDismiss, onRetry, className }: ErrorAlertProps) {
-  return <BaseAlert variant="error" message={message ?? undefined} onDismiss={onDismiss} onRetry={onRetry} className={className} />;
+export function ErrorAlert({ message, onDismiss, onRetry, retryLabel, className }: ErrorAlertProps) {
+  return <BaseAlert variant="error" message={message ?? undefined} onDismiss={onDismiss} onRetry={onRetry} retryLabel={retryLabel} className={className} />;
 }

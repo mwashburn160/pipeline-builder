@@ -57,11 +57,19 @@ export interface UseAiStreamGenerationResult {
   /** Set the preview string directly (e.g. from a tab-specific `onDone`). */
   setPreview: (value: string | null) => void;
   /**
-   * The last run settled WITHOUT a `done` event (it errored, or the provider
-   * produced nothing usable): its partial preview was dropped, and nothing it
-   * streamed may be offered as a result. Reset by the next run.
+   * The last run settled with NEITHER a `done` event NOR an error (the stream
+   * just ended — the provider produced nothing usable): its partial preview was
+   * dropped, and nothing it streamed may be offered as a result. A run that
+   * ended with an error is {@link failed} instead, so the review shows one
+   * panel, never both. Reset by the next run.
    */
   incomplete: boolean;
+  /**
+   * The last run ended with an error (an `error` event, or a thrown failure):
+   * `error` says what happened, and the tab offers Regenerate beside it. Its
+   * partial preview was dropped too. Reset by the next run.
+   */
+  failed: boolean;
   /**
    * Consume an SSE stream, driving generating/error/preview state. A newer call
    * supersedes the one in flight: the older request is aborted and nothing it
@@ -87,6 +95,7 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   // The run whose events may still be applied, and the controller of its
   // request (aborted when a newer run replaces it — a double-click on
@@ -109,7 +118,9 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
     setGenerating(true);
     setPreview(null);
     setIncomplete(false);
+    setFailed(false);
     let finished = false;
+    let errored = false;
 
     try {
       for await (const event of stream) {
@@ -129,6 +140,7 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
             break;
           case 'error':
             // Read like an HTTP failure would: AI turned off, or a busy provider's wait.
+            errored = true;
             setError(formatAIError(streamEventError(event, 'Generation failed'), 'Generation failed'));
             onError?.(event);
             break;
@@ -138,7 +150,10 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
       }
     } catch (err: unknown) {
       // An aborted run (superseded or unmounted) is cancelled, so its abort error is not shown.
-      if (!isCancelled()) setError(formatAIError(err, 'Generation failed'));
+      if (!isCancelled()) {
+        errored = true;
+        setError(formatAIError(err, 'Generation failed'));
+      }
     } finally {
       if (!isCancelled()) {
         currentRunRef.current = null;
@@ -146,12 +161,12 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
         // A partial is never a result: without `done` the preview is dropped.
         if (!finished) {
           setPreview(null);
-          setIncomplete(true);
+          if (errored) setFailed(true); else setIncomplete(true);
         }
         onSettled?.();
       }
     }
   }, []);
 
-  return { generating, error, preview, setError, setPreview, incomplete, generate };
+  return { generating, error, preview, setError, setPreview, incomplete, failed, generate };
 }

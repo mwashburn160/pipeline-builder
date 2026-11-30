@@ -168,6 +168,19 @@ export function getAvailableProviders(): AIProviderInfo[] {
 }
 
 /**
+ * The context window, in tokens, of a provider's models — when the deployment
+ * declares it. Only the self-hosted provider has one worth knowing: a local
+ * server runs whatever window it was started with (Ollama's default is 2048, the
+ * shipped model 8192), small enough for a generation prompt to overflow, and
+ * Ollama then silently drops the prompt's HEAD — the instructions. Hosted
+ * providers' windows dwarf every prompt this platform builds.
+ */
+export function modelContextWindow(providerId: string): number | undefined {
+  if (providerId !== OPENAI_COMPATIBLE_PROVIDER_ID) return undefined;
+  return aiCoreConfig.openAiCompatibleContextTokens || undefined;
+}
+
+/**
  * Returns the model list for a given provider ID (regardless of env var config).
  *
  * @param providerId - Provider identifier

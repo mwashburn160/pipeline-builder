@@ -28,7 +28,7 @@ import { ASK_MAX_TURN_GENERATIONS } from '../model.js';
 import { ASK_PROVENANCE, declined, type DeclinedProposal, type ProposalKind } from '../proposals.js';
 import type { AgentToolDeps } from '../tool-deps.js';
 import { ResourceId } from '../tool-deps.js';
-import { AI_QUOTA_EXHAUSTED, asRecord, quotaRefusalMessage, unwrap } from '../tool-helpers.js';
+import { AI_OUTPUT_UNUSABLE, AI_QUOTA_EXHAUSTED, asRecord, quotaRefusalMessage, unwrap } from '../tool-helpers.js';
 
 /** Shape the model drafts for a reusable pipeline template. */
 const TemplateSchema = z.object({
@@ -80,7 +80,8 @@ export function createTools(deps: AgentToolDeps): ToolSet {
    * own `aiCalls` slot). Claims the turn's generation budget first, uses the
    * generation timeout, and turns a peer's 429 into the same declined draft an
    * in-process quota denial produces — rather than a bare "-> 429" the model
-   * would read back to the user.
+   * would read back to the user. A peer's 502 `AI_OUTPUT_INVALID` (the model's
+   * answer was unusable) declines the same way, saying what to do about it.
    */
   const delegate = async (
     kind: ProposalKind,
@@ -95,6 +96,7 @@ export function createTools(deps: AgentToolDeps): ToolSet {
       return { data };
     } catch (err) {
       if (err instanceof DownstreamError && err.status === 429) return { declined: declined(kind, quotaRefusalMessage(err.code)) };
+      if (err instanceof DownstreamError && err.status === 502 && err.code === 'AI_OUTPUT_INVALID') return { declined: declined(kind, AI_OUTPUT_UNUSABLE) };
       throw err;
     }
   };

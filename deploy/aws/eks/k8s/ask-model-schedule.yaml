@@ -4,11 +4,12 @@
 # WHY, on this target. `ask-model` holds a GPU node for its own exclusive use
 # (nodeSelector + taint toleration in ask-model.yaml) and keeps the model
 # resident (OLLAMA_KEEP_ALIVE=24h), so the node never scales to zero on its
-# own: a g4dn.xlarge is ~$0.53/hr, about $384/month at 24/7 — the single
-# largest line in this cluster's bill. Scaling the Deployment to 0 lets
-# Karpenter deprovision the node, so the window is a REAL dollar saving here.
-# The default Mon-Fri 07:45-17:00 window is 201 h/month against 730, so
-# ~$106/month. Every day instead of weekdays is 281 h, ~$148.
+# own: a g6.xlarge (the cheapest card the 32B fits) is ~$0.80/hr, about
+# $587/month at 24/7 — the single largest line in this cluster's bill. Scaling
+# the Deployment to 0 lets Karpenter deprovision the node, so the window is a
+# REAL dollar saving here. The default Mon-Fri 07:45-17:00 window is 201
+# h/month against 730, so ~$162/month. Every day instead of weekdays is 281 h,
+# ~$226. (Estimates — cluster/nodepool.yaml has the table.)
 #
 # TIMES ARE READ IN ASK_SCHEDULE_TIMEZONE (default America/New_York), not UTC.
 # Both CronJobs carry `spec.timeZone`, so Kubernetes resolves the expressions in

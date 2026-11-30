@@ -65,8 +65,8 @@ spec:
         #
         # This is OUR floor, not Auto Mode's. The comment here used to claim
         # Auto Mode would not go below generation 5, and that is false: a
-        # gen-4 g4dn.xlarge provisioned fine on this cluster (see the
-        # ask-model-gpu pool below, where the cheaper gen-4 part is the point).
+        # gen-4 g4dn.xlarge provisioned fine on this cluster (it ran ask-model
+        # before that pool's GPU-memory floor excluded the 16GB T4).
         # Keep the floor here by choice for general workloads; do not repeat
         # the claim as a platform limit.
         - key: "eks.amazonaws.com/instance-generation"
@@ -134,19 +134,44 @@ spec:
 # =============================================================================
 # ask-model-gpu — the ONLY accelerated pool, and the only pod allowed on it
 # =============================================================================
-# `qwen2.5-coder:7b` has no GPU here, so ollama runs it on the CPU. Measured on
-# this cluster: 3.0 tokens/s prompt eval, 3.3 tokens/s generation — a
-# 300-token answer takes about a minute and a half, which reads as "Ask is
-# broken". The pool above is c/m/r only ("Nothing here needs local NVMe or
-# accelerators"), and that is still true of everything except this one pod.
+# ask-model serves Qwen 2.5 32B Instruct (k8s/ask-model.yaml). On a CPU node
+# even a 7B model measured 3.0 tokens/s prompt eval and 3.3 tokens/s
+# generation on this cluster — a 300-token answer in about a minute and a half,
+# which reads as "Ask is broken" — and the 32B is ~4x the work per token. The
+# pool above is c/m/r only ("Nothing here needs local NVMe or accelerators"),
+# and that is still true of everything except this one pod.
 #
-# COST. Karpenter picks the cheapest instance that fits, which is a g4dn.xlarge
-# (~$0.53/hr on-demand in us-east-1, roughly $385/month before the Auto Mode
-# fee); when g4dn is short it falls back to a g6.xlarge (~$0.80/hr) or a
-# g5.xlarge (~$1.00/hr, ~$734/month). The `limits` below cap this pool at
-# exactly one such node. (Prices read from the AWS Pricing API for us-east-1,
-# Linux/Shared, 2026-10-09, at 730 h/month; re-check before treating them as a
-# budget.)
+# THE CARD MUST HAVE >=24GB. The 32B's Q4_K_M weights are ~18.5GiB, and with
+# the 16k window's q8_0 KV cache (~2.1GiB) plus compute buffers the model needs
+# ~22GiB of VRAM: it fits an A10G (g5) or an L4 (g6), both 24GB, and does NOT
+# fit a T4 (g4dn, 16GB), where ollama would split layers onto the CPU and
+# generation would fall back to a few tokens/s. See instance-gpu-memory below.
+#
+# COST (ESTIMATES — on-demand us-east-1, Linux/Shared, before the Auto Mode
+# fee; re-check with the AWS Pricing API before treating any of it as a budget).
+# Karpenter picks the cheapest instance that fits, which is now a g6.xlarge;
+# when g6 is short in a zone it falls back to a g5.xlarge:
+#
+#                     $/hr    24/7 (730h)   every day (281h)   Mon-Fri (201h, default)
+#   g6.xlarge   L4    ~0.80   ~$587         ~$226              ~$162
+#   g5.xlarge   A10G  ~1.01   ~$734         ~$283              ~$202
+#   g6.2xlarge  L4    ~0.98   ~$714         ~$275              ~$197
+#   g5.2xlarge  A10G  ~1.21   ~$885         ~$341              ~$244
+#
+# The xlarge sizes (4 vCPU / 16GiB host RAM) are enough: with every layer on
+# the GPU the pod holds ~2-3GiB of host memory, and loading the ~20GB file goes
+# through the page cache, which is reclaimed rather than OOM-killed (see the
+# resources block in k8s/ask-model.yaml). The 2xlarge rows are what `limits`
+# below still admits if an xlarge is unavailable in a zone. For comparison the
+# previous 7B model ran on a g4dn.xlarge at ~$0.53/hr (~$106/month on the
+# default schedule).
+#
+# SPEED (ESTIMATES, memory-bandwidth bound): ~9-10 tokens/s generation on an L4,
+# ~18-20 on an A10G; ~350 tokens/s prompt eval on either. Karpenter's cheapest-
+# first choice is therefore the slower card. That is deliberate: ~9 tokens/s
+# still streams faster than people read, and the timeouts are sized for it. To
+# buy ~2x generation speed for ~25% more, add `eks.amazonaws.com/instance-family
+# In ["g5"]` to the requirements below.
 #
 # THE NODE ONLY GOES AWAY WHEN ask-model DOES, which is what
 # k8s/ask-model-schedule.yaml is for. The pod holds the model resident
@@ -155,9 +180,9 @@ spec:
 # that releases it. Two CronJobs do that outside the ASK_SCHEDULE_* window,
 # which on the default Mon-Fri 07:45-17:00 UTC is ~201 h/month instead of 730:
 #
-#   24/7                            730 h/mo   ~$384/mo
-#   07:45-17:00 every day           281 h/mo   ~$148/mo
-#   07:45-17:00 Mon-Fri (default)   201 h/mo   ~$106/mo
+#   24/7                            730 h/mo   ~$587/mo   (g6.xlarge; see COST above)
+#   07:45-17:00 every day           281 h/mo   ~$226/mo
+#   07:45-17:00 Mon-Fri (default)   201 h/mo   ~$162/mo
 #
 # This pool needs no change for that; it simply has nothing to schedule.
 #
@@ -207,27 +232,30 @@ spec:
         - key: "kubernetes.io/arch"
           operator: In
           values: ["amd64"]
-        # `g` only: the accelerated families (g4dn/g5/g6 — NVIDIA T4/A10G/L4).
-        # `p` is deliberately excluded, being multi-GPU training hardware this
-        # never needs and an order of magnitude dearer.
+        # `g` only: the accelerated families (g5/g6 — NVIDIA A10G/L4 — once the
+        # GPU-memory floor below drops g4dn). `p` is deliberately excluded,
+        # being multi-GPU training hardware this never needs and an order of
+        # magnitude dearer.
         - key: "eks.amazonaws.com/instance-category"
           operator: In
           values: ["g"]
-        # Gt 3, NOT Gt 4: generation 4 is g4dn, the T4 — about half a g5's
-        # price and measured fine for this model (100% GPU, 8k context, a
-        # 7k-token prompt in 8.4s). Gt 4 priced it out and put Ask on a g5 at
-        # roughly twice the cost. The G-instance vCPU quota (L-DB2E81BA) covers
-        # every generation alike, so this needs no quota change.
-        - key: "eks.amazonaws.com/instance-generation"
+        # >=24GB of GPU memory — what the 32B model needs (see THE CARD MUST
+        # HAVE >=24GB above). EKS Auto Mode's label, in MiB (the EC2 API's
+        # GpuInfo figure): a T4 reports 16384, an A10G and an L4 ~22-24k. Gt 20000 drops g4dn (and the fractional-GPU g6f
+        # sizes) and keeps g5/g6; the larger-memory g6e (L40S, 48GB) also
+        # passes but is never the cheapest fit, so Karpenter does not pick it.
+        # The G-instance vCPU quota (L-DB2E81BA) covers every family alike.
+        - key: "eks.amazonaws.com/instance-gpu-memory"
           operator: Gt
-          values: ["3"]
-        # One GPU is all a single 7B model uses; this keeps Karpenter off the
+          values: ["20000"]
+        # One GPU is all a single model uses; this keeps Karpenter off the
         # 4- and 8-GPU sizes, which cost several times more and would sit idle.
         - key: "eks.amazonaws.com/instance-gpu-count"
           operator: In
           values: ["1"]
         # On-demand: a spot reclamation on this RWO volume is a hard restart of
-        # the one pod that takes ~36s to become useful again.
+        # the one pod that takes minutes (the 32B's cold load) to become useful
+        # again.
         - key: "karpenter.sh/capacity-type"
           operator: In
           values: ["on-demand"]
@@ -248,8 +276,8 @@ spec:
     nvidia.com/gpu: "1"
 
   disruption:
-    # Never consolidate voluntarily. Moving this pod costs a fresh ~36s model
-    # load AND an EBS detach/attach, to save nothing — the pool holds exactly
+    # Never consolidate voluntarily. Moving this pod costs a fresh model load
+    # (~2.5 min for the 32B off gp3) AND an EBS detach/attach, to save nothing — the pool holds exactly
     # one node and one pod.
     consolidationPolicy: WhenEmpty
     consolidateAfter: 30m

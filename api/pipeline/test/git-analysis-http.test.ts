@@ -173,11 +173,30 @@ describe('analyzeGitHubRepo', () => {
       defaultBranch: 'trunk',
       description: 'web app',
       topics: ['cdk'],
-      languages: { TypeScript: 900 },
+      // GitHub answers BYTES per language; the analysis holds percentages.
+      languages: { TypeScript: 100 },
       detectedFiles: ['package.json', 'src', 'Dockerfile'],
       hasDockerfile: true,
       projectType: 'nodejs',
     }));
+  });
+
+  it('REGRESSION: turns GitHub\'s bytes per language into percentages ("Python 1272%" was 1272 bytes)', async () => {
+    route({
+      '/repos/acme/web': safeRes('{}'),
+      '/languages': safeRes(JSON.stringify({ Python: 1272 })),
+      '/contents/?ref=main': safeRes('[]'),
+    });
+    expect((await analyzeGitHubRepo(parsed)).languages).toEqual({ Python: 100 });
+
+    route({
+      '/repos/acme/web': safeRes('{}'),
+      '/languages': safeRes(JSON.stringify({ Python: 30_000, Shell: 9_000, Dockerfile: 1_000 })),
+      '/contents/?ref=main': safeRes('[]'),
+    });
+    const a = await analyzeGitHubRepo(parsed);
+    expect(a.languages).toEqual({ Python: 75, Shell: 22.5, Dockerfile: 2.5 });
+    expect(a.projectType).toBe('python');
   });
 
   it('degrades a failed languages / contents read to empty, and falls back on missing fields', async () => {

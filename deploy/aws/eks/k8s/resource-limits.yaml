@@ -36,7 +36,7 @@ spec:
       # emits `pods "..." is forbidden: maximum memory usage per Container is X,
       # but limit is Y` and the Deployment sits at 0/1 with no pod to inspect.
       #
-      # ask-model (the Ollama 7B, limits cpu 4 / memory 10Gi) is that largest
+      # ask-model (the Ollama 32B, limits cpu 4 / memory 10Gi) is that largest
       # container, so both values are literals sized to it — a smaller cap
       # silently forbids every ask-model pod.
       #

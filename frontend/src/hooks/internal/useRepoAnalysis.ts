@@ -115,7 +115,7 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
   // The Git URL form checks the Ask agent's model is answering before making it
   // the default; when it is not, the local provider is selected instead.
   const ai = useAIProviders(() => api.getAIProviders(), { askAgent: true });
-  const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, generate } = useAiStreamGeneration();
+  const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, failed, generate } = useAiStreamGeneration();
 
   // Set on unmount (e.g. the create modal closes or the user switches tab
   // mid-generation) so the async SSE loop stops consuming events + stops
@@ -320,6 +320,7 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
     setError,
     previewJson, setPreviewJson,
     incomplete,
+    failed,
     validationWarnings,
     repoNotAccessible,
     target, updateTarget,

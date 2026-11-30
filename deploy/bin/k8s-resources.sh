@@ -597,11 +597,16 @@ pb_install_istio_ambient() {
 # ServiceAccount that no longer existed to scale a Deployment that was never
 # applied: pure noise in a cluster the operator had deliberately slimmed.
 #
-# When ask-model is dropped, ask-agent.yaml's two env vars that POINT at it go too: a
-# set OPENAI_COMPATIBLE_BASE_URL registers a provider, so every Ask turn would
-# dial a Service that no longer exists instead of falling back to a cloud key
-# (or reporting "AI is not configured"). Unambiguous at that point in the pipe —
-# ask-model.yaml, the only other file naming them, has already been dropped.
+# When ask-model is dropped, the env vars that exist only for it go too
+# (ask-agent.yaml, pipeline.yaml, plugin.yaml): a set OPENAI_COMPATIBLE_BASE_URL
+# registers a provider, so every Ask turn would dial a Service that no longer
+# exists instead of falling back to a cloud key (or reporting "AI is not
+# configured"); OPENAI_COMPATIBLE_CONTEXT_TOKENS describes that model's window;
+# AI_REQUEST_TIMEOUT_MS / SSE_STREAM_TIMEOUT_MS are raised there
+# for the self-hosted model's CPU speed, and a cloud provider should keep the
+# code defaults. Unambiguous at that point in the pipe — ask-model.yaml, the
+# only other file naming them, has already been dropped, and no other manifest
+# sets them.
 #
 # The filter shapes the APPLY, which does not prune: flipping a provisioned
 # cluster from LEAN=0 to LEAN=1 leaves the dropped workloads running — delete
@@ -624,7 +629,7 @@ pb_lean_filter() {
   ' | sed -E 's/^(  replicas:) [0-9]+/\1 1/; s/^(  (min|max)Replicas:) [0-9]+/\1 1/; s/^(  (min|max)ReplicaCount:) [0-9]+/\1 1/' \
     | if [ "$_strip_ask_env" = 1 ]; then
         awk '
-          /- name: OPENAI_COMPATIBLE_(BASE_URL|MODELS)/ { skip=1; next }
+          /- name: (OPENAI_COMPATIBLE_(BASE_URL|MODELS|CONTEXT_TOKENS)|AI_REQUEST_TIMEOUT_MS|SSE_STREAM_TIMEOUT_MS)$/ { skip=1; next }
           skip && /^[[:space:]]*value:/               { skip=0; next }
           { skip=0; print }
         '

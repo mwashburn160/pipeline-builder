@@ -112,7 +112,25 @@ spec:
             - name: OPENAI_COMPATIBLE_BASE_URL
               value: "http://ask-model:11434/v1"
             - name: OPENAI_COMPATIBLE_MODELS
-              value: "qwen2.5:7b-instruct-ctx8k|Qwen 2.5 7B Instruct"
+              value: "qwen2.5:32b-instruct-ctx16k|Qwen 2.5 32B Instruct"
+            # The served model's window (ask-model.yaml's OLLAMA_NUM_CTX), so
+            # generation fits its prompt to it instead of overflowing it.
+            - name: OPENAI_COMPATIBLE_CONTEXT_TOKENS
+              value: "16384"
+            # Sized for the 32B on the slower of the two cards the GPU pool can
+            # buy (an L4: ~9 tok/s generation, ~350 tok/s prompt eval — estimates,
+            # see ask-model.yaml). The 120s default would cut drafts off: a
+            # ~3k-token pipeline draft alone is ~330s there, a 2048-token Ask step
+            # ~230s, and a full 16k prompt adds ~45s. 600s covers a full-window
+            # prompt plus ~5k output tokens. SSE_STREAM_TIMEOUT_MS is the socket's
+            # IDLE bound and must outlast a silent delegated generation (ask-agent
+            # waits AI_REQUEST_TIMEOUT_MS + 30s for one) while staying under
+            # nginx's 900s proxy_read_timeout and the ALB's 900s idle timeout.
+            # Identical in ask-agent.yaml, pipeline.yaml and plugin.yaml.
+            - name: AI_REQUEST_TIMEOUT_MS
+              value: "600000"
+            - name: SSE_STREAM_TIMEOUT_MS
+              value: "840000"
             - name: COMPLIANCE_SERVICE_HOST
               value: "compliance"
             - name: COMPLIANCE_SERVICE_PORT

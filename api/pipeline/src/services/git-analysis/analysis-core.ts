@@ -67,7 +67,7 @@ export interface RepoAnalysis {
   description: string;
   /** Repository topics/tags. */
   topics: string[];
-  /** Languages detected (e.g. { "TypeScript": 60, "JavaScript": 30 }). */
+  /** Each language's share in percent, summing to ~100 (e.g. { "TypeScript": 60, "JavaScript": 30 }) — see languageShares. */
   languages: Record<string, number>;
   /** Notable entries of the analyzed directory (the subdirectory, else the root). */
   detectedFiles: string[];
@@ -144,6 +144,26 @@ const FRAMEWORK_FILES: Record<string, string> = {
 };
 
 /**
+ * Each language's share of the repository as a percentage (one decimal, summing
+ * to ~100) — whatever the host measured. GitHub's `/languages` answers BYTES per
+ * language (a one-file repo read "Python 1272%"), GitLab's percentages,
+ * Bitbucket's analyzer sets its one language to 100; normalised here so
+ * `RepoAnalysis.languages` means percentages for every host (the review panel
+ * and the prompt both print it with a `%`). A share that rounds to 0 is left
+ * out; a non-finite or non-positive measure is ignored.
+ */
+export function languageShares(measured: Record<string, number>): Record<string, number> {
+  const entries = Object.entries(measured).filter(([, v]) => Number.isFinite(v) && v > 0);
+  const total = entries.reduce((sum, [, v]) => sum + v, 0);
+  const shares: Record<string, number> = {};
+  for (const [language, v] of entries) {
+    const pct = Math.round((v / total) * 1000) / 10;
+    if (pct > 0) shares[language] = pct;
+  }
+  return shares;
+}
+
+/**
  * Infer the primary project type from detected files and languages.
  *
  * @param files - List of filenames in the repository root
@@ -218,6 +238,7 @@ export function buildAnalysis(
     inspected?: boolean;
   },
 ): RepoAnalysis {
+  const languages = languageShares(raw.languages);
   return {
     owner: parsed.owner,
     repo: parsed.repo,
@@ -230,9 +251,9 @@ export function buildAnalysis(
     files: raw.files,
     description: raw.description,
     topics: raw.topics,
-    languages: raw.languages,
+    languages,
     detectedFiles: raw.detectedFiles,
-    projectType: inferProjectType(raw.detectedFiles, raw.languages),
+    projectType: inferProjectType(raw.detectedFiles, languages),
     hasDockerfile: raw.detectedFiles.some((f) => f === 'Dockerfile'),
     hasCdkJson: raw.detectedFiles.some((f) => f === 'cdk.json'),
     packageManager: inferPackageManager(raw.detectedFiles),

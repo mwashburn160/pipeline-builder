@@ -53,6 +53,14 @@ export function quotaRefusalMessage(code: string | undefined): string {
     : AI_QUOTA_EXHAUSTED;
 }
 
+/**
+ * A delegated generator answered 502 `AI_OUTPUT_INVALID`: the model replied, but
+ * not with a usable draft. Our wording — only the peer's CODE is read, never its
+ * body (see internal-http).
+ */
+export const AI_OUTPUT_UNUSABLE = 'The AI model\'s answer was not a usable draft: it was cut off, was not valid JSON, or did not match the required format. '
+  + 'Choose a larger or more capable model and try again.';
+
 /** A plain object, or `{}` — never an array. */
 export function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};

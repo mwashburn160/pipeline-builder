@@ -8,14 +8,29 @@
 # together: with no cloud provider key configured, removing either leaves the
 # ask-agent service with NO provider and every turn fails with "AI is not configured".
 #
-# (The minikube target keeps this opt-in — a 6Gi request will not schedule
-# beside the rest of the namespace on a typical laptop-sized cluster.)
+# (The minikube target keeps its own copy opt-in and runs a 1.5B model — even
+# a 6Gi request will not schedule beside the rest of a laptop-sized cluster.)
 #
-# Sizing: a 7.6B Q4_K_M model needs ~6-8Gi RAM on the CPU, or one GPU. This
-# target runs it ON A GPU (`ask-model-gpu` NodePool, ~$1/hr): on the CPU the
-# same model measured 3.0 tokens/s prompt eval and 3.3 tokens/s generation
-# here — about 90s for a 300-token answer — which is not usable interactively.
-# The ec2 and minikube copies stay on the CPU deliberately.
+# Model: Qwen 2.5 32B Instruct (`qwen2.5:32b-instruct`, Q4_K_M, a ~20GB
+# download), served with a 16k context window. THIS FILE IS THE REFERENCE for
+# the 32B setup — it needs ONE GPU WITH >=24GB (A10G / L4); see the sizing
+# under OLLAMA_NUM_CTX below and the `ask-model-gpu` pool in
+# cluster/nodepool.yaml, which only admits such cards. The ec2 target runs the
+# 14B model and the local targets the 1.5B coder model, on the CPU by default.
+#
+# Why a GPU at all: on the CPU a 7.6B model measured 3.0 tokens/s prompt eval
+# and 3.3 tokens/s generation here — about 90s for a 300-token answer — and a
+# 32B model is ~4x the work per token. On the CPU it would not answer at all
+# inside any sane timeout.
+#
+# Speed (ESTIMATES, from memory bandwidth — generation reads every weight once
+# per token, ~19.9GB here): L4 (g6, 300GB/s) ceiling 15 tok/s, ~9-10 in
+# practice; A10G (g5, 600GB/s) ceiling 30 tok/s, ~18-20 in practice. Prompt
+# eval, scaled from the 7B's measured 830 tok/s on a T4 (7k tokens in 8.4s) by
+# 4.3x the FLOPs and ~1.9x the card's compute: ~350 tok/s on either card, so
+# the ~3.4k-token Ask system prompt is ~10s cold and a full 16k window ~45s.
+# AI_REQUEST_TIMEOUT_MS / SSE_STREAM_TIMEOUT_MS on ask-agent, pipeline and
+# plugin are raised to match (see ask-agent.yaml).
 # Self-contained: bundles its ServiceAccount + istio authz + NetworkPolicy so
 # `kubectl apply -f ask-model.yaml` brings everything ask-agent needs to reach it.
 # =============================================================================
@@ -34,7 +49,10 @@ spec:
   storageClassName: pb-ebs
   resources:
     requests:
-      storage: 20Gi
+      # 50Gi: the 32B blobs are ~20GB; the rest is headroom for one model
+      # change (ollama pulls the new blobs before anything removes the old) and
+      # for the derived ctx16k model's small manifest/params layers.
+      storage: 50Gi
 ---
 apiVersion: v1
 kind: Service
@@ -130,7 +148,7 @@ spec:
               name: http
           env:
             - name: OLLAMA_MODEL
-              value: "qwen2.5:7b-instruct"
+              value: "qwen2.5:32b-instruct"
             - name: OLLAMA_HOST
               value: "0.0.0.0:11434"
             # Keep the model resident. The default is 5m, after which ollama
@@ -144,23 +162,52 @@ spec:
             - name: OLLAMA_NUM_PARALLEL
               value: "1"
             # THE CONTEXT WINDOW, and the name ask-agent actually calls (ask-agent.yaml's
-            # OPENAI_COMPATIBLE_MODELS must match OLLAMA_SERVED_MODEL).
+            # OPENAI_COMPATIBLE_MODELS must match OLLAMA_SERVED_MODEL; so must
+            # pipeline.yaml's and plugin.yaml's).
             #
-            # ollama's default window is 2048 tokens, smaller than the Ask
-            # agent's own prompt (~3.4k: system prompt + tool schemas), so every
-            # turn logged "truncating input prompt limit=2048 prompt=3395" —
-            # and ollama keeps the prompt's TAIL, so what it dropped was most of
-            # the system prompt and the tool definitions. The OpenAI-compatible
-            # endpoint takes no per-request num_ctx, and this image (0.6.5)
-            # predates OLLAMA_CONTEXT_LENGTH, so the window is baked into a
-            # derived model instead. `ollama create` FROM a local model reuses
-            # its weight blobs: instant, no extra disk. 8192 leaves room for
-            # conversation history; its KV cache (~450MiB) fits easily beside
-            # the 7B weights on the 16GB card.
+            # Why the window matters: ollama's old default was 2048 tokens,
+            # smaller than the Ask agent's own prompt (~3.4k: system prompt +
+            # tool schemas), so every turn logged "truncating input prompt
+            # limit=2048 prompt=3395" — and ollama keeps the prompt's TAIL, so
+            # what it dropped was most of the system prompt and the tool
+            # definitions. A too-small window fails SILENTLY that way, never with
+            # an error. The OpenAI-compatible endpoint takes no per-request
+            # num_ctx, so the window is baked into a derived model: `ollama
+            # create` FROM a local model reuses its weight blobs (instant, no
+            # extra disk). 0.40.6 also has OLLAMA_CONTEXT_LENGTH, but left unset
+            # it picks a window from VRAM (32k on a 24GB card, which does NOT
+            # fit beside 32B weights); the derived model pins it explicitly and
+            # puts the window in the name every caller uses.
+            #
+            # 16384, sized to a 24GB card (A10G/L4 expose ~22.5GiB usable):
+            #   weights   Q4_K_M 32.8B params   19.9GB  = ~18.5GiB
+            #   KV cache  64 layers x 8 KV heads x 128 dim x (K+V) x 2B
+            #             = 256KiB/token fp16; x16384 = 4.0GiB fp16,
+            #             ~2.1GiB at q8_0 (8.5 bits/value)
+            #   compute graph + CUDA context              ~1.0-1.5GiB
+            #   total at q8_0                             ~21.6-22.1GiB  -> fits
+            #   total at fp16 KV                          ~23.5-24GiB    -> does NOT
+            # So the 8-bit KV cache below is what buys the 16k window; with an
+            # fp16 cache the ~2.5-3GiB left after weights and buffers holds only
+            # ~10-12k tokens (at 256KiB each), so 8192 would be the safe choice. After warm-up the
+            # container logs `ollama ps`: it must say "100% GPU". A CPU/GPU split
+            # means some layers spilled to the host and generation drops to a few
+            # tokens/s — lower OLLAMA_NUM_CTX to 12288 if that ever happens.
             - name: OLLAMA_NUM_CTX
-              value: "8192"
+              value: "16384"
             - name: OLLAMA_SERVED_MODEL
-              value: "qwen2.5:7b-instruct-ctx8k"
+              value: "qwen2.5:32b-instruct-ctx16k"
+            # Flash attention + an 8-bit KV cache, both supported by this image
+            # (envconfig at v0.40.6: OLLAMA_FLASH_ATTENTION,
+            # OLLAMA_KV_CACHE_TYPE). Quantising the KV cache REQUIRES flash
+            # attention — without it ollama silently keeps f16. q8_0 halves the
+            # cache (4.0 -> ~2.1GiB at 16k) at a quality cost too small to
+            # measure on chat/tool use; q4_0 would save another ~1GiB but does
+            # degrade long-context recall, and is not needed to fit.
+            - name: OLLAMA_FLASH_ATTENTION
+              value: "1"
+            - name: OLLAMA_KV_CACHE_TYPE
+              value: "q8_0"
           # Run the server AND the pull as the container's main process.
           #
           # This was a lifecycle.postStart hook, which was a mistake: a blocking
@@ -203,11 +250,24 @@ spec:
               # the cold load all over again.
               ollama run "$OLLAMA_SERVED_MODEL" ok --keepalive 24h >/dev/null 2>&1 \
                 || echo "warm-up failed; first request will pay the model load" >&2
+              # Log where the model landed: PROCESSOR must read "100% GPU" (see
+              # the sizing under OLLAMA_NUM_CTX). A split here is the one
+              # visible sign that the 16k window no longer fits the card.
+              ollama ps >&2 || true
               wait
           volumeMounts:
             - name: models
               mountPath: /root/.ollama
           resources:
+            # HOST memory, not GPU memory. With every layer offloaded the
+            # weights and KV cache live in VRAM; the process itself holds ~2-3GiB
+            # (CUDA runtime, server, tokenizer). Loading streams the ~20GB GGUF
+            # through the page cache, which the kernel charges to this cgroup
+            # but RECLAIMS rather than OOM-kills (clean file pages), so a 10Gi
+            # limit loads a 20GB model fine. That is also why the pool stays on
+            # the 16GiB xlarge sizes: a 2xlarge would buy 16GiB of host RAM this
+            # pod never uses, for ~$0.17-0.21/hr more.
+            #
             # DELIBERATELY DIFFERENT from the ec2 copy, which requests 250m.
             # There, a fixed node plus the namespace ResourceQuota makes the
             # request a claim against a fixed budget, so parking a full core
@@ -231,7 +291,7 @@ spec:
           #
           # `/api/version` answers as soon as ollama's HTTP server binds — which
           # is almost immediately, while the `ollama pull` in the command above is
-          # still downloading (~1GB here, ~4.7GB for the 7B on the AWS targets).
+          # still downloading (~20GB for the 32B here).
           # With only that probe the pod went Ready, the Service routed chat
           # completions to a model that did not exist yet, and ollama closed the
           # connection: the caller saw
@@ -240,14 +300,20 @@ spec:
           # A startupProbe suspends the readiness/liveness probes until it
           # passes, so the pod stays out of the Service until `ollama list`
           # actually shows the model. failureThreshold x periodSeconds is the
-          # first-pull budget (~20 min); a pull that never lands restarts the
-          # container, which retries it — better than serving nothing forever.
+          # first-pull budget: 40 min. The ~20GB pull is bounded by the slower of
+          # the registry and the volume — pb-ebs is gp3 at its 125MiB/s baseline,
+          # so ~3 min at best, ~15 min on a 20MB/s registry day — plus up to four
+          # 30s retries. 40 min covers that with room; a pull that never lands
+          # restarts the container, which retries it — better than serving
+          # nothing forever. (The probe passes once `ollama create` is done; the
+          # warm-up load runs after it — ~20GB off gp3 at 125MiB/s is ~2.5 min,
+          # paid once per scale-up, and a request arriving meanwhile waits for it.)
           startupProbe:
             exec:
               # The SERVED model: it exists only once pull AND create are done.
               command: ["/bin/sh", "-c", "ollama list | grep -qF \"$OLLAMA_SERVED_MODEL\""]
             periodSeconds: 10
-            failureThreshold: 120
+            failureThreshold: 240
           readinessProbe:
             exec:
               command: ["ollama", "list"]

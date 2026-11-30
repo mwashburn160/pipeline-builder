@@ -8,10 +8,12 @@ import {
   cachedSystemPrompt,
   getAvailableProviders,
   getProviderModels,
+  modelContextWindow,
+  outputFailure,
   streamText,
   tokenUsage,
 } from '@pipeline-builder/ai-core';
-import type { AITokenUsage, ResolvedModelSelection, SystemModelMessage } from '@pipeline-builder/ai-core';
+import type { AITokenUsage, OutputFailureContext, ResolvedModelSelection, SystemModelMessage } from '@pipeline-builder/ai-core';
 import {
   PLUGIN_BASE_IMAGES, PLUGIN_COMPUTE_TYPES, STEP_PLUGIN_TYPES, createLogger, lintPluginDockerfile,
 } from '@pipeline-builder/api-core';
@@ -331,6 +333,14 @@ export function streamPluginConfig(request: PluginGenerationRequest, call: Plugi
     promptVersion: PLUGIN_PROMPT_VERSION,
   });
 
+  // An answer that is not a usable plugin (cut off, not JSON, wrong shape,
+  // nothing) becomes an AIOutputInvalidError the user can act on.
+  const failureContext: OutputFailureContext = {
+    provider: selection.provider,
+    model: selection.modelId,
+    format: 'plugin',
+    contextWindow: modelContextWindow(selection.provider),
+  };
   let failure: unknown;
   let responded = false;
   const result = streamText({
@@ -344,7 +354,7 @@ export function streamPluginConfig(request: PluginGenerationRequest, call: Plugi
       responded = true;
       call.onProviderResponse?.();
     },
-    onError: ({ error }) => { failure = error; },
+    onError: ({ error }) => { failure = outputFailure(error, failureContext) ?? error; },
   });
 
   const final = Promise.resolve(result.output).then(
@@ -352,7 +362,7 @@ export function streamPluginConfig(request: PluginGenerationRequest, call: Plugi
       if (failure !== undefined) throw failure;
       return resolved ? toPluginGenerationResult(resolved) : undefined;
     },
-    (error: unknown) => { throw failure ?? error; },
+    (error: unknown) => { throw failure ?? outputFailure(error, failureContext) ?? error; },
   );
   // A client that leaves mid-stream never awaits `final`: keep its rejection from
   // surfacing as an unhandled one (the route's own await still sees it).
