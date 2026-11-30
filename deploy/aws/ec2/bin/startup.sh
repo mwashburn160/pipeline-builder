@@ -427,8 +427,9 @@ bash "$BIN_DIR/verify-image-signatures.sh"
 # it is BY FAR the heaviest optional workload. Measured against the rendered
 # kustomize stream, LEAN steady state is 3.60 cpu / 11.56Gi WITH it and
 # 3.35 cpu / 5.56Gi without — it alone was 52% of the LEAN memory footprint when
-# it was a 7B asking for 6Gi (the 14B now asks for 12Gi), and LEAN targets a t3.xlarge (4 vCPU / 16Gi) where that
-# plus istiod/ztunnel/KEDA does not fit. It degrades cleanly: `ask-agent` falls back to
+# it was a 7B asking for 6Gi. The 1.5B now asks for 1.5Gi, but its 4-cpu burst
+# ceiling is the whole of the t3.xlarge (4 vCPU / 16Gi) LEAN targets, where a
+# generation would starve istiod/ztunnel/KEDA and the core stack. It degrades cleanly: `ask-agent` falls back to
 # whatever cloud provider key is in .env, and with none the assistant reports
 # "AI is not configured". Downsizing in place leaves it running (the apply does
 # not prune): kubectl delete -n pipeline-builder deploy/ask-model pvc/ask-model-models
@@ -458,8 +459,8 @@ mk kubectl wait --for=condition=Ready pod -l app=mongodb  -n "$NAMESPACE" --time
 # Two exclusions, without which this wait burns its full 300s and fails every
 # run — silently, since `|| true` swallows it:
 #   - ask-model: its startupProbe deliberately holds the pod NotReady until
-#     `ollama list` shows the model, and the first provision pulls ~9GB (the
-#     14B) — far longer than any timeout worth blocking a deploy on.
+#     `ollama list` shows the model, and the first provision pulls ~1GB —
+#     longer than any timeout worth blocking a deploy on.
 #   - Succeeded pods: `-l app` is an EXISTENCE selector, so it also matches
 #     one-shot Job pods (rustfs-init carries `app: rustfs-init`), whose Ready
 #     condition stays False/PodCompleted forever.
@@ -467,7 +468,7 @@ mk kubectl wait --for=condition=Ready pod -l app=mongodb  -n "$NAMESPACE" --time
 mk kubectl wait --for=condition=Ready pod -l 'app,app!=ask-model' -n "$NAMESPACE" \
   --field-selector=status.phase!=Succeeded --timeout=300s 2>/dev/null || true
 if mk kubectl get deploy ask-model -n "$NAMESPACE" >/dev/null 2>&1; then
-  echo "  ask-model: pulling the model in the background (~9GB on first run);"
+  echo "  ask-model: pulling the model in the background (~1GB on first run);"
   echo "             it stays NotReady until the model is present, then Ask works."
 fi
 

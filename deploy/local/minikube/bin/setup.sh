@@ -385,7 +385,7 @@ grep -Ev '^[[:space:]]*(#|$)' "$ENV_FILE" | sed "s|[\$]{PLATFORM_FRONTEND_URL}|$
 if [ "$ASK_MODEL" = "1" ]; then
   {
     echo "OPENAI_COMPATIBLE_BASE_URL=http://ask-model:11434/v1"
-    echo "OPENAI_COMPATIBLE_MODELS=qwen2.5-coder:1.5b-ctx16k|Qwen 2.5 Coder 1.5B"
+    echo "OPENAI_COMPATIBLE_MODELS=qwen2.5:1.5b-instruct-ctx16k|Qwen 2.5 1.5B Instruct"
     # The served model's window (k8s/ask-model.yaml OLLAMA_NUM_CTX).
     echo "OPENAI_COMPATIBLE_CONTEXT_TOKENS=16384"
   } >> "$CLEAN_ENV"

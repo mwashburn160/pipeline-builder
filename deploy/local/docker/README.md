@@ -45,13 +45,13 @@ Then uncomment both lines in `.env` and restart `ask-agent` so it picks them up:
 
 ```bash
 OPENAI_COMPATIBLE_BASE_URL=http://ask-model:11434/v1
-OPENAI_COMPATIBLE_MODELS=qwen2.5-coder:1.5b-ctx16k|Qwen 2.5 Coder 1.5B
+OPENAI_COMPATIBLE_MODELS=qwen2.5:1.5b-instruct-ctx16k|Qwen 2.5 1.5B Instruct
 
 docker compose up -d ask-agent
 ```
 
-The default model is the 1.5B coder model (`qwen2.5-coder:1.5b`, the same one the
-minikube target runs): the first start downloads ~1GB, it needs ~1.5-2GiB of RAM
+The default model is the 1.5B Instruct model (`qwen2.5:1.5b-instruct`, the same one the
+minikube and ec2 targets run, and the Instruct family eks runs at 32B): the first start downloads ~1GB, it needs ~1.5-2GiB of RAM
 with its 16k context window, and it runs on any machine that runs this stack. The
 container stays **unhealthy** until the model is actually present — that is
 deliberate, so `ask-agent` is never pointed at a server whose catalogue is still

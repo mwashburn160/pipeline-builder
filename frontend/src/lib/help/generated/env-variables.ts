@@ -1,6 +1,6 @@
 // GENERATED FROM docs/environment-variables.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 30cde1ceb9d0887f7db13d8d741c3142c5ef5c5516e88f9029d231f8210ae789
+// SOURCE-SHA256: 750a1a28bee3438b7ab31afd7e7d1465f8c21db70024e7837a37a2ec245b475e
 // SPDX-License-Identifier: Apache-2.0
 import { FileCode } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -5167,8 +5167,8 @@ export const envVariablesTopic: HelpTopic = {
             [
               "OPENAI_COMPATIBLE_MODELS",
               "Comma-separated model list the endpoint serves, each `id[",
-              "Display Name] (e.g. qwen2.5:14b-instruct-ctx16k",
-              "Qwen 2.5 14B Instruct, llama3.1:8b). Defaults to local",
+              "Display Name] (e.g. qwen2.5:1.5b-instruct-ctx16k",
+              "Qwen 2.5 1.5B Instruct, llama3.1:8b). Defaults to local",
               "Local model` when unset."
             ],
             [
@@ -5193,9 +5193,9 @@ export const envVariablesTopic: HelpTopic = {
           "type": "list",
           "items": [
             "aws/eks (deploy/aws/eks/k8s/ask-model.yaml) — deployed by default (listed in kustomization.yaml) on a dedicated GPU node, running Qwen 2.5 32B Instruct (qwen2.5:32b-instruct, Q4_K_M, a ~20GB pull) served as qwen2.5:32b-instruct-ctx16k with a 16k context window. OPENAI_COMPATIBLE_BASE_URL=http://ask-model:11434/v1, OPENAI_COMPATIBLE_MODELS=qwen2.5:32b-instruct-ctx16k|Qwen 2.5 32B Instruct and OPENAI_COMPATIBLE_CONTEXT_TOKENS=16384 are set on the ask-agent, pipeline and plugin Deployments. The 32B needs one GPU with ≥24GB (A10G or L4): ~18.5GiB of weights plus a ~2.1GiB 8-bit KV cache at 16k (OLLAMA_FLASH_ATTENTION=1, OLLAMA_KV_CACHE_TYPE=q8_0), so the ask-model-gpu NodePool requires eks.amazonaws.com/instance-gpu-memory above 20000 MiB, which excludes the 16GB T4 (g4dn). This manifest is the reference for running the 32B anywhere.",
-            "aws/ec2 (deploy/aws/ec2/k8s/ask-model.yaml) — deployed by default, running Qwen 2.5 14B Instruct (qwen2.5:14b-instruct, a ~9GB pull) served as qwen2.5:14b-instruct-ctx16k, with the matching OPENAI_COMPATIBLE_* values on the same three Deployments. It runs on the instance's CPU at a 12Gi request / 16Gi limit, which fits the default m5.4xlarge but not t3.2xlarge / m5.2xlarge (switch to qwen2.5:7b-instruct there; see the manifest header). On the CPU the 14B is slow — an estimated ~1.7 tokens/s, minutes per answer — so the recommended way to run it is the manifest's optional GPU block: a 16GB card is enough (~11GiB of VRAM at 16k). The 32B is not an option on ec2's CPU. LEAN=1 drops the model along with the env that points at it.",
-            "local/minikube — opt-in, because even a modest request will not schedule on a laptop-sized VM: ASK_MODEL=1 deploy/local/minikube/bin/setup.sh (or the same flag on startup.sh for an already-provisioned cluster) applies the manifest and wires OPENAI_COMPATIBLE_BASE_URL / _MODELS / _CONTEXT_TOKENS into the app-env ConfigMap. It runs the 1.5B coder model (qwen2.5-coder:1.5b, served as qwen2.5-coder:1.5b-ctx16k) at a 1536Mi request.",
-            "local/docker (deploy/local/docker/docker-compose.yml) — behind the ask-model compose profile: docker compose --profile ask-model up -d, then uncomment OPENAI_COMPATIBLE_BASE_URL/OPENAI_COMPATIBLE_MODELS (and OPENAI_COMPATIBLE_CONTEXT_TOKENS) in .env and docker compose up -d ask-agent so the change reaches the service. Same 1.5B coder model and 16k window as minikube."
+            "aws/ec2 (deploy/aws/ec2/k8s/ask-model.yaml) — deployed by default, running Qwen 2.5 1.5B Instruct (qwen2.5:1.5b-instruct, a ~1GB pull) served as qwen2.5:1.5b-instruct-ctx16k, with the matching OPENAI_COMPATIBLE_* values on the same three Deployments — the same model, 1536Mi request / 3Gi limit and default timeouts as docker and minikube. The 32B is not an option on ec2's CPU. LEAN=1 drops the model along with the env that points at it.",
+            "local/minikube — opt-in, because even a modest request will not schedule on a laptop-sized VM: ASK_MODEL=1 deploy/local/minikube/bin/setup.sh (or the same flag on startup.sh for an already-provisioned cluster) applies the manifest and wires OPENAI_COMPATIBLE_BASE_URL / _MODELS / _CONTEXT_TOKENS into the app-env ConfigMap. It runs the 1.5B Instruct model (qwen2.5:1.5b-instruct, served as qwen2.5:1.5b-instruct-ctx16k) at a 1536Mi request.",
+            "local/docker (deploy/local/docker/docker-compose.yml) — behind the ask-model compose profile: docker compose --profile ask-model up -d, then uncomment OPENAI_COMPATIBLE_BASE_URL/OPENAI_COMPATIBLE_MODELS (and OPENAI_COMPATIBLE_CONTEXT_TOKENS) in .env and docker compose up -d ask-agent so the change reaches the service. Same 1.5B Instruct model and 16k window as minikube."
           ]
         },
         {
@@ -5430,7 +5430,7 @@ export const envVariablesTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Override the model with OLLAMA_MODEL (defaults: qwen2.5:32b-instruct on eks, qwen2.5:14b-instruct on ec2, qwen2.5-coder:1.5b on docker and minikube) together with OLLAMA_SERVED_MODEL (the k8s manifests; docker derives it as <OLLAMA_MODEL>-ctx16k). OPENAI_COMPATIBLE_MODELS must name that served model — advertising one the container has not pulled sends the request to a server that has never heard of it, which closes the connection mid-stream (AI_APICallError: Cannot connect to API: other side closed). Guarding that is why the workload is held NotReady/unhealthy until ollama list actually shows the model (a startupProbe in k8s, a healthcheck on docker) rather than merely until the server is listening. Model weights persist on the ask-model-models volume/PVC."
+          "content": "Override the model with OLLAMA_MODEL (defaults: qwen2.5:32b-instruct on eks, qwen2.5:1.5b-instruct on ec2, docker and minikube) together with OLLAMA_SERVED_MODEL (the k8s manifests; docker derives it as <OLLAMA_MODEL>-ctx16k). OPENAI_COMPATIBLE_MODELS must name that served model — advertising one the container has not pulled sends the request to a server that has never heard of it, which closes the connection mid-stream (AI_APICallError: Cannot connect to API: other side closed). Guarding that is why the workload is held NotReady/unhealthy until ollama list actually shows the model (a startupProbe in k8s, a healthcheck on docker) rather than merely until the server is listening. Model weights persist on the ask-model-models volume/PVC."
         }
       ]
     },

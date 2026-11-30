@@ -125,7 +125,7 @@ if [ "$ASK_MODEL" = "1" ]; then
   # `ask-agent` reads app-env via envFrom, so patching the ConfigMap is all the
   # service needs — no manifest edit. Merge-patch keeps every other key.
   kubectl patch configmap app-env -n "$NAMESPACE" --type merge -p \
-    '{"data":{"OPENAI_COMPATIBLE_BASE_URL":"http://ask-model:11434/v1","OPENAI_COMPATIBLE_MODELS":"qwen2.5-coder:1.5b-ctx16k|Qwen 2.5 Coder 1.5B","OPENAI_COMPATIBLE_CONTEXT_TOKENS":"16384"}}' >/dev/null
+    '{"data":{"OPENAI_COMPATIBLE_BASE_URL":"http://ask-model:11434/v1","OPENAI_COMPATIBLE_MODELS":"qwen2.5:1.5b-instruct-ctx16k|Qwen 2.5 1.5B Instruct","OPENAI_COMPATIBLE_CONTEXT_TOKENS":"16384"}}' >/dev/null
   # envFrom values are injected at pod START — an existing ask-agent pod keeps the old
   # (absent) env until it is replaced.
   kubectl rollout restart deployment/ask-agent -n "$NAMESPACE" >/dev/null

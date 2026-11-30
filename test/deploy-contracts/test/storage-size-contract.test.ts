@@ -25,7 +25,7 @@
  *     place that says so.
  *   - THE EXCEPTIONS GOING UNDOCUMENTED. ask-model is deliberately NOT 1Gi
  *     locally: it holds a pulled ollama model, ~1-5GB for the quantized
- *     qwen2.5-coder:1.5b this target runs, so the uniform figure would be a
+ *     qwen2.5:1.5b-instruct this target runs, so the uniform figure would be a
  *     volume the model does not fit in. Likewise on eks, where the 32B model's
  *     ~20GB of blobs leave the uniform 20Gi no headroom. That is a real exception and it is
  *     listed below with its reason; what this guards is a FOURTH value

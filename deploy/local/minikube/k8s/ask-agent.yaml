@@ -88,7 +88,7 @@ spec:
             # - name: OPENAI_COMPATIBLE_BASE_URL
             #   value: "http://ask-model:11434/v1"
             # - name: OPENAI_COMPATIBLE_MODELS
-            #   value: "qwen2.5-coder:1.5b-ctx16k|Qwen 2.5 Coder 1.5B"
+            #   value: "qwen2.5:1.5b-instruct-ctx16k|Qwen 2.5 1.5B Instruct"
           resources:
             limits:
               cpu: "350m"

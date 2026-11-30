@@ -91,28 +91,11 @@ spec:
             - name: OPENAI_COMPATIBLE_BASE_URL
               value: "http://ask-model:11434/v1"
             - name: OPENAI_COMPATIBLE_MODELS
-              value: "qwen2.5:14b-instruct-ctx16k|Qwen 2.5 14B Instruct"
+              value: "qwen2.5:1.5b-instruct-ctx16k|Qwen 2.5 1.5B Instruct"
             # The served model's window (ask-model.yaml's OLLAMA_NUM_CTX), so
             # generation fits its prompt to it instead of overflowing it.
             - name: OPENAI_COMPATIBLE_CONTEXT_TOKENS
               value: "16384"
-            # Sized for the 14B on this target's default CPU node (ESTIMATES,
-            # scaled from the 7B's measured 3.0/3.3 tok/s by 1.9x the weights:
-            # ~1.6 tok/s prompt eval, ~1.7 tok/s generation — see ask-model.yaml).
-            # A warm Ask step (cached system prompt) answering ~300 tokens is
-            # ~3-5 min; a 1k-token draft ~10 min. 840s is the most the gateway
-            # allows: AI_REQUEST_TIMEOUT_MS + 15s (the route bound) must stay
-            # under nginx's 900s proxy_read_timeout, and SSE_STREAM_TIMEOUT_MS —
-            # the socket's IDLE bound — must outlast a silent delegated
-            # generation (ask-agent waits AI_REQUEST_TIMEOUT_MS + 30s = 870s)
-            # and stay under 900s too. A COLD prompt (the first turn after a
-            # model load, ~3.4k tokens at ~1.6 tok/s) does not fit even this;
-            # run the model on a GPU (ask-model.yaml) for interactive use.
-            # Identical in ask-agent.yaml, pipeline.yaml and plugin.yaml.
-            - name: AI_REQUEST_TIMEOUT_MS
-              value: "840000"
-            - name: SSE_STREAM_TIMEOUT_MS
-              value: "880000"
           resources:
             limits:
               cpu: "350m"

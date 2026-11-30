@@ -15,8 +15,9 @@
 # download), served with a 16k context window. THIS FILE IS THE REFERENCE for
 # the 32B setup — it needs ONE GPU WITH >=24GB (A10G / L4); see the sizing
 # under OLLAMA_NUM_CTX below and the `ask-model-gpu` pool in
-# cluster/nodepool.yaml, which only admits such cards. The ec2 target runs the
-# 14B model and the local targets the 1.5B coder model, on the CPU by default.
+# cluster/nodepool.yaml, which only admits such cards. The ec2 and local targets
+# run the same Qwen 2.5 Instruct family at 1.5B (`qwen2.5:1.5b-instruct`) on
+# the CPU.
 #
 # Why a GPU at all: on the CPU a 7.6B model measured 3.0 tokens/s prompt eval
 # and 3.3 tokens/s generation here — about 90s for a 300-token answer — and a

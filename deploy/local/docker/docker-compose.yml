@@ -399,9 +399,9 @@ services:
   # Opt-in self-hosted model (Ollama, OpenAI-compatible). Start with:
   #   docker compose --profile ask-model up -d
   # then set OPENAI_COMPATIBLE_BASE_URL=http://ask-model:11434/v1 and
-  #   OPENAI_COMPATIBLE_MODELS=qwen2.5-coder:1.5b-ctx16k|Qwen 2.5 Coder 1.5B
+  #   OPENAI_COMPATIBLE_MODELS=qwen2.5:1.5b-instruct-ctx16k|Qwen 2.5 1.5B Instruct
   # in your .env. (See the "Self-hosted Ask model" block in .env.example.)
-  # Same model and window as the minikube copy: the 1.5B coder model (~1GB
+  # Same model and window as the minikube and ec2 copies: the 1.5B Instruct model (~1GB
   # download, ~1.5-2GiB resident with its 16k window), which runs on any
   # machine that runs this stack. A larger model: set OLLAMA_MODEL (e.g.
   # qwen2.5:7b-instruct, ~6-8Gi RAM) and OPENAI_COMPATIBLE_MODELS to
@@ -415,7 +415,7 @@ services:
     profiles: [ask-model]
     restart: always
     environment:
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:1.5b}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b-instruct}
       OLLAMA_HOST: 0.0.0.0:11434
       # Keep the model resident and serve one request at a time — as the k8s
       # copies do (see deploy/aws/eks/k8s/ask-model.yaml for why).
@@ -430,7 +430,7 @@ services:
       # OPENAI_COMPATIBLE_MODELS must name THAT. 16k is cheap at 1.5B: 28 layers
       # x 2 KV heads x 128 dim x (K+V) x 2B = 28KiB/token, ~448MiB fp16 at 16k.
       OLLAMA_NUM_CTX: "16384"
-      OLLAMA_SERVED_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:1.5b}-ctx16k
+      OLLAMA_SERVED_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b-instruct}-ctx16k
       # Flash attention + an 8-bit KV cache (supported by this 0.40.6 image;
       # the KV quantisation requires flash attention). Halves the cache.
       OLLAMA_FLASH_ATTENTION: "1"

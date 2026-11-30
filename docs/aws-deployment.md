@@ -170,12 +170,10 @@ install it right after KEDA; policies live in `k8s/istio.yaml`. See
 - **EC2** is single-node Minikube; ambient installs trivially. The mesh adds
   ~0.3–0.7 GiB (istiod + ztunnel). The default is **m5.4xlarge** — the smallest
   allowed instance on which every HPA can reach maxReplicas at once alongside the
-  self-hosted 14B ask-model (Qwen 2.5 14B Instruct, 12Gi request / 16Gi limit, on the
-  CPU); **t3.2xlarge** still runs the stack at steady state (lower the ResourceQuota to
-  match — see `k8s/resource-limits.yaml` — and switch ask-model to the 7B, since the 14B
-  does not fit its 28Gi VM; see the header of `k8s/ask-model.yaml`). On the CPU the 14B
-  is slow (an estimated ~1.7 tokens/s); its optional GPU block — a 16GB card is enough —
-  is the recommended way to run it. The 32B model needs a ≥24GB GPU and runs only on
+  self-hosted ask-model (Qwen 2.5 1.5B Instruct, 1536Mi request / 3Gi limit, on the
+  CPU — the same model and values as docker and minikube); **t3.2xlarge** still runs
+  the stack at steady state (lower the ResourceQuota to match — see
+  `k8s/resource-limits.yaml`). The 32B model needs a ≥24GB GPU and runs only on
   eks (`deploy/aws/eks/k8s/ask-model.yaml` is the reference). To run a **t3.xlarge**
   instead, deploy with **`LEAN=1`** — it drops the
   optional observability/admin services and single-replicas every workload so the core

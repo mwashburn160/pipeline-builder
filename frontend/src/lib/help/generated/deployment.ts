@@ -1,6 +1,6 @@
 // GENERATED FROM docs/aws-deployment.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 1cc95e7b9440cc4e32faf057fa4e86195788a8170dbe7eef4574143dbf26c5c2
+// SOURCE-SHA256: bb16e14947dd7e252afb09879427c1dfe1949cc2888d95f615b36b1f7022c0bf
 // SPDX-License-Identifier: Apache-2.0
 import { Server } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -295,7 +295,7 @@ export const deploymentTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "~0.3–0.7 GiB (istiod + ztunnel). The default is m5.4xlarge — the smallest allowed instance on which every HPA can reach maxReplicas at once alongside the self-hosted 14B ask-model (Qwen 2.5 14B Instruct, 12Gi request / 16Gi limit, on the CPU); t3.2xlarge still runs the stack at steady state (lower the ResourceQuota to match — see k8s/resource-limits.yaml — and switch ask-model to the 7B, since the 14B does not fit its 28Gi VM; see the header of k8s/ask-model.yaml). On the CPU the 14B is slow (an estimated ~1.7 tokens/s); its optional GPU block — a 16GB card is enough — is the recommended way to run it. The 32B model needs a ≥24GB GPU and runs only on eks (deploy/aws/eks/k8s/ask-model.yaml is the reference). To run a t3.xlarge instead, deploy with LEAN=1 — it drops the optional observability/admin services and single-replicas every workload so the core stack + mesh fits. Set it at launch (CFN Lean param): LEAN=1 deploy/aws/ec2/bin/setup.sh (or pipeline-manager infra provision --target ec2 --lean --instance-type t3.xlarge), or on the box: LEAN=1 sudo -E bash deploy/aws/ec2/bin/startup.sh (-E preserves the env through sudo). See Service Mesh: LEAN mode."
+          "content": "~0.3–0.7 GiB (istiod + ztunnel). The default is m5.4xlarge — the smallest allowed instance on which every HPA can reach maxReplicas at once alongside the self-hosted ask-model (Qwen 2.5 1.5B Instruct, 1536Mi request / 3Gi limit, on the CPU — the same model and values as docker and minikube); t3.2xlarge still runs the stack at steady state (lower the ResourceQuota to match — see k8s/resource-limits.yaml). The 32B model needs a ≥24GB GPU and runs only on eks (deploy/aws/eks/k8s/ask-model.yaml is the reference). To run a t3.xlarge instead, deploy with LEAN=1 — it drops the optional observability/admin services and single-replicas every workload so the core stack + mesh fits. Set it at launch (CFN Lean param): LEAN=1 deploy/aws/ec2/bin/setup.sh (or pipeline-manager infra provision --target ec2 --lean --instance-type t3.xlarge), or on the box: LEAN=1 sudo -E bash deploy/aws/ec2/bin/startup.sh (-E preserves the env through sudo). See Service Mesh: LEAN mode."
         },
         {
           "type": "list",

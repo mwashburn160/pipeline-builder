@@ -15,12 +15,12 @@
 # SUBTRACTS optional workloads to fit a small laptop, so adding a workload under
 # the same flag would invert its meaning.
 #
-# Sizing: LAPTOP-sized here — the 1.5B coder model (`qwen2.5-coder:1.5b`, the
-# same model the docker target defaults to), served as
-# `qwen2.5-coder:1.5b-ctx16k` with a 16k window, at a 1536Mi request. A minikube
-# VM is ~75% of the host (≈7Gi on a 9.7Gi laptop) and the core stack already
-# fills most of it, so the AWS shapes (14B at 12Gi on ec2, 32B on a GPU on eks)
-# would sit Pending forever. For a bigger machine, raise the resources and set
+# Sizing: LAPTOP-sized here — the 1.5B Instruct model (`qwen2.5:1.5b-instruct`, the
+# same model the docker and ec2 targets run, and the Instruct family eks runs at
+# 32B), served as `qwen2.5:1.5b-instruct-ctx16k` with a 16k window, at a 1536Mi
+# request. A minikube VM is ~75% of the host (≈7Gi on a 9.7Gi laptop) and the
+# core stack already fills most of it, so the eks shape (32B on a GPU) would sit
+# Pending forever. For a bigger machine, raise the resources and set
 # OLLAMA_MODEL / OLLAMA_SERVED_MODEL here plus OPENAI_COMPATIBLE_MODELS in
 # bin/setup.sh and bin/startup.sh (e.g. `qwen2.5:7b-instruct` /
 # `qwen2.5:7b-instruct-ctx16k`, ~6-8Gi). For a GPU, uncomment the
@@ -127,7 +127,7 @@ spec:
               name: http
           env:
             - name: OLLAMA_MODEL
-              value: "qwen2.5-coder:1.5b"
+              value: "qwen2.5:1.5b-instruct"
             - name: OLLAMA_HOST
               value: "0.0.0.0:11434"
             # Keep the model resident. The default is 5m, after which ollama
@@ -155,7 +155,7 @@ spec:
             - name: OLLAMA_NUM_CTX
               value: "16384"
             - name: OLLAMA_SERVED_MODEL
-              value: "qwen2.5-coder:1.5b-ctx16k"
+              value: "qwen2.5:1.5b-instruct-ctx16k"
             # Flash attention + an 8-bit KV cache (both supported by this 0.40.6
             # image; the KV quantisation requires flash attention).
             - name: OLLAMA_FLASH_ATTENTION
@@ -207,10 +207,10 @@ spec:
             - name: models
               mountPath: /root/.ollama
           resources:
-            # Laptop-sized. ec2 runs the 14B at 12Gi/16Gi; a minikube
+            # Laptop-sized, the same as ec2 and docker; a minikube
             # VM is ~75% of the host (≈7Gi on a 9.7Gi laptop) and the core stack
             # already fills most of it, so a 6Gi REQUEST here would simply sit
-            # Pending forever. The 1.5B coder model answers the docs-grounded
+            # Pending forever. The 1.5B Instruct model answers the docs-grounded
             # Ask path acceptably in ~2Gi.
             requests:
               cpu: "500m"
