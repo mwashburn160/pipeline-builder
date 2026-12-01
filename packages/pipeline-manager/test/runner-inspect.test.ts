@@ -63,6 +63,7 @@ function setup(opts: { sm?: Record<string, string>; gh?: ReturnType<typeof githu
     codepipeline: (region) => fakeSender(() => { throw new Error('no CodePipeline call'); }, aws, region),
     codebuild: () => fakeSender(() => { throw new Error('no deploy here'); }, aws),
     kms: () => fakeSender(() => { throw new Error('no deploy here'); }, aws),
+    s3: () => fakeSender(() => { throw new Error('no S3 call'); }, aws),
     codeconnections: (region) => fakeSender(() => { throw new Error('no CodeConnections call'); }, aws, region),
     secrets: (region) => fakeSender(secrets(opts.sm ?? {}) as never, aws, region),
     github: gh.get,

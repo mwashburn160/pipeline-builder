@@ -108,6 +108,14 @@ describe('createRunRequestSigner', () => {
     expect(claimsOf(signer.sign({ runnerId: 'r', requestId: 'q', action: 'start', pipelineId: 'p', requestedBy: 'u' }))).not.toHaveProperty('sources');
   });
 
+  it('signs the inspectConnection block of the connection inspection, and no pipelineId', () => {
+    const signer = createRunRequestSigner(generateKeyPairSync('ed25519').privateKey, undefined);
+    const inspectConnection = { kind: 'status' as const, region: 'eu-west-2', buildId: 'pipeline-builder-inspect-r1:0b9d8c1e-3a4f-4b5c-8d7e-1f2a3b4c5d6e' };
+    const c = claimsOf(signer.sign({ runnerId: 'r', requestId: 'q', action: 'inspect_connection_status', inspectConnection, requestedBy: 'u' }));
+    expect(c.inspectConnection).toEqual(inspectConnection);
+    expect(c).not.toHaveProperty('pipelineId');
+  });
+
   it('signs the inspect block of inspect_repository, and no pipelineId', () => {
     const signer = createRunRequestSigner(current, undefined, () => NOW);
     const inspect = { orgId: 'org-1', region: 'eu-west-2', repository: { owner: 'acme', repo: 'api' }, reads: [{ kind: 'repo' as const }] };

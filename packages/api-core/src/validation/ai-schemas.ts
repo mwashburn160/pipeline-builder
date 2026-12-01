@@ -138,8 +138,8 @@ const RepositoryTargetShape = {
   subdirectory: SubdirectorySchema.optional(),
 };
 
-/** How the repository is read: anonymously (absent), with `repoToken`, with the stored token, or not at all. */
-export const REPOSITORY_READ_MODES = ['stored_token', 'skip'] as const;
+/** How the repository is read: anonymously (absent), with `repoToken`, with the stored token, through a connection, or not at all. */
+export const REPOSITORY_READ_MODES = ['stored_token', 'connection', 'skip'] as const;
 export type RepositoryReadMode = (typeof REPOSITORY_READ_MODES)[number];
 
 /**
@@ -147,6 +147,11 @@ export type RepositoryReadMode = (typeof REPOSITORY_READ_MODES)[number];
  *  - `stored_token` — the org's stored GitHub token, read inside the target AWS
  *    account by a pipeline runner (`inspect_repository`); `runnerId` / `region`
  *    pick it like the Source connection picker (else the usable runner);
+ *  - `connection` — through the CodeConnections connection `connectionArn`, any
+ *    provider: the runner clones it in a short CodeBuild job
+ *    (`inspect_connection_*`); `runnerId` picks the runner, and the connection's
+ *    own region is where it's read. That connection is also the generated
+ *    source's;
  *  - `skip` — don't read it: generate from the URL alone.
  * Absent: anonymously, or with `repoToken` when one is sent.
  */
@@ -154,6 +159,8 @@ const RepositoryReadShape = {
   repoRead: z.enum(REPOSITORY_READ_MODES).optional(),
   runnerId: z.string().uuid('runnerId must be a runner id').optional(),
   region: z.string().regex(AWS_REGION_PATTERN, 'region must be an AWS region').optional(),
+  /** The AWS CodeConnections connection the generated source uses — and, with `repoRead: 'connection'`, the one the repository is read through. */
+  connectionArn: z.string().refine(isConnectionArn, CONNECTION_ARN_MESSAGE).optional(),
 };
 
 /**
@@ -165,10 +172,13 @@ const GitUrlSchema = z.string()
   .max(500, 'URL must be 500 characters or fewer')
   .refine((url) => gitUrlCredentialProblem(url) === null, GIT_URL_CREDENTIALS_MESSAGE);
 
-/** A pasted token IS the read mode: it can't ride along with another one. */
-function oneReadMode(body: { repoToken?: string; repoRead?: RepositoryReadMode }, ctx: z.RefinementCtx): void {
+/** A pasted token IS the read mode: it can't ride along with another one. A read through a connection names it. */
+function oneReadMode(body: { repoToken?: string; repoRead?: RepositoryReadMode; connectionArn?: string }, ctx: z.RefinementCtx): void {
   if (body.repoToken && body.repoRead) {
     ctx.addIssue({ code: 'custom', path: ['repoRead'], message: 'Send either repoToken or repoRead, not both.' });
+  }
+  if (body.repoRead === 'connection' && !body.connectionArn) {
+    ctx.addIssue({ code: 'custom', path: ['connectionArn'], message: 'Reading through a connection needs connectionArn, the connection to read through.' });
   }
 }
 
@@ -199,9 +209,6 @@ export const AIGenerateFromUrlBodySchema = z.object({
 
   /** Start a run on every push to the branch (the source's trigger AUTO); default true. */
   runOnPush: z.boolean().optional(),
-
-  /** The AWS CodeConnections connection the generated source uses, when already chosen. */
-  connectionArn: z.string().refine(isConnectionArn, CONNECTION_ARN_MESSAGE).optional(),
 }).superRefine(oneReadMode);
 
 // Repository Analysis Request

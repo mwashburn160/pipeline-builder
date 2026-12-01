@@ -96,6 +96,7 @@ function setup(opts: { config?: Partial<RunnerConfig>; deploy?: Partial<RunnerCo
     codepipeline: (region) => fakeSender(() => ({}), aws, region),
     codebuild: () => fakeSender(opts.codebuild ?? codebuildFake(), aws, 'stack'),
     kms: () => fakeSender(opts.kms ?? (() => ({ CiphertextBlob: Buffer.from(CIPHERTEXT, 'base64') })), aws, 'stack'),
+    s3: () => fakeSender(() => { throw new Error('no S3 call'); }, aws),
     codeconnections: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
     secrets: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
     github: async () => { throw new Error('no GitHub read here'); },

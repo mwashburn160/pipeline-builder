@@ -74,8 +74,8 @@ export function updateCommandFor(runner: RunnerRow): string {
   return (runner.capabilities ?? []).includes(DEPLOY_CAPABILITY) ? DEPLOY_SETUP_COMMAND : SOURCES_SETUP_COMMAND;
 }
 
-/** The account-level reads a runner is chosen for: the source listing, or a repository inspection with the stored token. */
-export type AccountReadAction = 'list_sources' | 'inspect_repository';
+/** The account-level reads a runner is chosen for: the source listing, or a repository inspection (the stored token, or a connection). */
+export type AccountReadAction = 'list_sources' | 'inspect_repository' | 'inspect_connection_start';
 
 /** Why a runner can't do `action` for the org (null: it can). */
 export function listingBlocker(deps: RunnerDeps, entry: EligibleRunner, action: AccountReadAction = 'list_sources'): Unavailable | null {

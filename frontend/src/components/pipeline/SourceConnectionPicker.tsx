@@ -18,7 +18,11 @@
  * with the reason. The choice made for the person is `defaultSourcePick`'s.
  *
  * The create review follows the "Deploy with" runner / region; the edit page
- * reads the stored pipeline's options (its last deploy's runner).
+ * reads the stored pipeline's options (its last deploy's runner). When that
+ * moves to another account or region, a chosen connection the new listing
+ * doesn't have — or a GitHub-token choice the new account holds no token for —
+ * is cleared, with a note naming where it isn't, and the default choice is made
+ * afresh; one the new listing also has stays chosen.
  */
 
 import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
@@ -105,9 +109,30 @@ export function SourceConnectionPicker({
   const answer = location ? read.data : null;
   const options = answer?.available ? answer : null;
   const [pasting, setPasting] = useState(false);
-  // Once the person has chosen, nothing is chosen for them again.
+  // Once the person has chosen, nothing is chosen for them again — until a move
+  // to another account or region clears their choice.
   const [touched, setTouched] = useState(false);
+  // Where a chosen source was cleared from (`<account> · <region>`), said once until the next choice.
+  const [clearedFor, setClearedFor] = useState<string | null>(null);
   const isGitHub = !!location && providerForHost(location.host) === 'github';
+
+  // A new listing for another account / region: a choice it can't serve is cleared.
+  const listingKey = options ? `${options.runnerAccountId} · ${options.region}` : null;
+  const [seenListing, setSeenListing] = useState<string | null>(null);
+  const clearUnservable = useEffectEvent((listing: AvailableSourceOptions, where: string) => {
+    const chosenElsewhere = value.type === 'github'
+      ? !(isGitHub && listing.githubToken)
+      : !!value.connectionArn && !pasting && !listing.connections.some((c) => c.arn === value.connectionArn);
+    if (!chosenElsewhere) return;
+    setTouched(false);
+    setClearedFor(where);
+    onChange({ type: 'codestar', connectionArn: '' });
+  });
+  useEffect(() => {
+    if (!options || !listingKey || listingKey === seenListing) return;
+    if (seenListing !== null) clearUnservable(options, listingKey);
+    setSeenListing(listingKey);
+  }, [options, listingKey, seenListing]);
 
   // The choice made for the person, once per listing, while nothing is chosen.
   const applyDefault = useEffectEvent((listing: AvailableSourceOptions) => {
@@ -115,7 +140,8 @@ export function SourceConnectionPicker({
     const pick = defaultSourcePick(listing, location?.host ?? '', repoVisibility);
     if (pick) onChange(pick);
   });
-  useEffect(() => { if (options) applyDefault(options); }, [options]);
+  // Again after a clear: the new listing's default replaces the choice it couldn't serve.
+  useEffect(() => { if (options) applyDefault(options); }, [options, clearedFor]);
 
   // The stored token is a choice only on github.com with a token stored: once the
   // answer says otherwise (another host, no secret, no listing), a token pick
@@ -128,6 +154,7 @@ export function SourceConnectionPicker({
 
   const select = (next: string) => {
     setTouched(true);
+    setClearedFor(null);
     setPasting(next === PASTE);
     if (next === GITHUB_TOKEN) onChange({ type: 'github' });
     else if (next === PASTE || next === '') onChange({ type: 'codestar', connectionArn: '' });
@@ -238,6 +265,12 @@ export function SourceConnectionPicker({
           <option value={PASTE}>Paste a connection ARN…</option>
         </Select>
       </FormField>
+
+      {clearedFor && (
+        <p role="status" className="text-xs text-warning-strong" data-testid="source-cleared">
+          Source connection cleared — it isn&apos;t in {clearedFor}.
+        </p>
+      )}
 
       {value.type === 'github' && token && (
         <p className="text-xs text-fg-muted" data-testid="github-token-choice">

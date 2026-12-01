@@ -71,6 +71,12 @@ export interface UseAiStreamGenerationResult {
    */
   failed: boolean;
   /**
+   * Stop the run in flight at the person's request (a Cancel button): its
+   * request is aborted and it settles like one that never started — no error,
+   * no "didn't finish" notice, no preview. A no-op with nothing in flight.
+   */
+  cancel: () => void;
+  /**
    * Consume an SSE stream, driving generating/error/preview state. A newer call
    * supersedes the one in flight: the older request is aborted and nothing it
    * produces afterwards (events, `onDone`, `onSettled`) is applied. Stable
@@ -100,7 +106,7 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
   // The run whose events may still be applied, and the controller of its
   // request (aborted when a newer run replaces it — a double-click on
   // Generate, or a retry — or the component unmounts).
-  const currentRunRef = useRef<{ controller: AbortController } | null>(null);
+  const currentRunRef = useRef<{ controller: AbortController; stopped?: boolean } | null>(null);
   useEffect(() => () => {
     currentRunRef.current?.controller.abort();
     currentRunRef.current = null;
@@ -109,7 +115,7 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
   const generate = useCallback(async <TDone>(run: AiStreamRun<TDone>): Promise<void> => {
     const { onDone, onPartial, onEvent, onError, cancelledRef, onSettled } = run;
     currentRunRef.current?.controller.abort();
-    const self = { controller: new AbortController() };
+    const self: { controller: AbortController; stopped?: boolean } = { controller: new AbortController() };
     currentRunRef.current = self;
     const stream = run.stream(self.controller.signal);
     const isCancelled = () => (cancelledRef?.current ?? false) || currentRunRef.current !== self;
@@ -124,7 +130,7 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
 
     try {
       for await (const event of stream) {
-        if (isCancelled()) break; // unmounted/tab-switched mid-stream — stop reading
+        if (isCancelled() || self.stopped) break; // unmounted/tab-switched/cancelled mid-stream — stop reading
         switch (event.type) {
           case 'partial':
             if (event.data) {
@@ -149,8 +155,8 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
         }
       }
     } catch (err: unknown) {
-      // An aborted run (superseded or unmounted) is cancelled, so its abort error is not shown.
-      if (!isCancelled()) {
+      // An aborted run (superseded, unmounted or cancelled) shows no abort error.
+      if (!isCancelled() && !self.stopped) {
         errored = true;
         setError(formatAIError(err, 'Generation failed'));
       }
@@ -161,12 +167,20 @@ export function useAiStreamGeneration(): UseAiStreamGenerationResult {
         // A partial is never a result: without `done` the preview is dropped.
         if (!finished) {
           setPreview(null);
-          if (errored) setFailed(true); else setIncomplete(true);
+          // A run the person cancelled is neither failed nor unfinished: it just stopped.
+          if (errored) setFailed(true); else if (!self.stopped) setIncomplete(true);
         }
         onSettled?.();
       }
     }
   }, []);
 
-  return { generating, error, preview, setError, setPreview, incomplete, failed, generate };
+  const cancel = useCallback(() => {
+    const run = currentRunRef.current;
+    if (!run) return;
+    run.stopped = true;
+    run.controller.abort();
+  }, []);
+
+  return { generating, error, preview, setError, setPreview, incomplete, failed, cancel, generate };
 }

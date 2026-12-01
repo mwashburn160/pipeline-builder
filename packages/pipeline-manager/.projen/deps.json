@@ -119,6 +119,11 @@
       "type": "runtime"
     },
     {
+      "name": "@aws-sdk/client-s3",
+      "version": "3.1160.0",
+      "type": "runtime"
+    },
+    {
       "name": "@aws-sdk/client-secrets-manager",
       "version": "3.1160.0",
       "type": "runtime"

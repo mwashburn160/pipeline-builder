@@ -24,10 +24,12 @@ import { createPublicKey, verify as cryptoVerify, type KeyObject } from 'node:cr
 import {
   AWS_REGION_PATTERN, DEPLOY_GRANT_PATTERN, DEPLOY_IMAGE_DIGEST_PATTERN, DEPLOY_JOB_IMAGE_REPOSITORY, DEPLOY_JOB_MODES,
   RUN_REQUEST_ALG, RUN_REQUEST_CLOCK_SKEW_SECONDS, RUN_REQUEST_ISS, RUN_REQUEST_MAX_LIFETIME_SECONDS, RUN_REQUEST_TYP, RUNNER_ACTIONS,
-  INSPECT_MAX_READS, INSPECT_REPO_PATTERN, SOURCE_ACTION_CAPABILITY, SOURCE_HOST_PATTERN, SOURCE_ORG_ID_PATTERN, SOURCE_OWNER_PATTERN,
-  type DeployJobMode, type RepositoryRead, type RunClaims, type RunDeployClaim, type RunInspectClaim, type RunnerAction, type RunSourcesClaim,
+  INSPECT_BUILD_ID_PATTERN, INSPECT_CONNECTION_ACTION_CAPABILITY, INSPECT_MAX_READS, INSPECT_REPO_PATTERN, inspectConnectionRepositoryProblem,
+  SOURCE_ACTION_CAPABILITY, SOURCE_HOST_PATTERN, SOURCE_ORG_ID_PATTERN, SOURCE_OWNER_PATTERN,
+  type DeployJobMode, type RepositoryRead, type RunClaims, type RunDeployClaim, type RunInspectClaim, type RunInspectConnectionClaim, type RunnerAction,
+  type RunSourcesClaim,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import { CONNECTION_ARN_PATTERN, githubOwnerProblem, repositoryReadProblem } from '@pipeline-builder/api-core/pipeline-source';
+import { CONNECTION_ARN_PATTERN, gitBranchProblem, githubOwnerProblem, repositoryReadProblem, subdirectoryProblem } from '@pipeline-builder/api-core/pipeline-source';
 
 /** The claims a run request carries — the shared contract's. */
 export type { RunClaims };
@@ -222,8 +224,9 @@ export async function verifyRunRequest(
 
   const isSourceAction = Object.hasOwn(SOURCE_ACTION_CAPABILITY, action);
   const isInspect = action === 'inspect_repository';
-  // A ping, the source actions and an inspection are about the runner's account, not one pipeline.
-  if (action !== 'ping' && !isSourceAction && !isInspect && !isNonEmptyString(c.pipelineId)) throw new SignatureError('missing pipelineId');
+  const isInspectConnection = Object.hasOwn(INSPECT_CONNECTION_ACTION_CAPABILITY, action);
+  // A ping, the source actions and the inspections are about the runner's account, not one pipeline.
+  if (action !== 'ping' && !isSourceAction && !isInspect && !isInspectConnection && !isNonEmptyString(c.pipelineId)) throw new SignatureError('missing pipelineId');
   if ((action === 'stop' || action === 'status') && !isNonEmptyString(c.executionId)) throw new SignatureError('missing executionId');
   let hint: RunClaims['hint'];
   if (c.hint !== undefined && c.hint !== null) {
@@ -246,6 +249,8 @@ export async function verifyRunRequest(
   const sources = isSourceAction ? parseSourcesClaim(c.sources, action === 'check_source') : undefined;
   if (!isInspect && c.inspect !== undefined) throw new SignatureError('unexpected inspect claim');
   const inspect = isInspect ? parseInspectClaim(c.inspect) : undefined;
+  if (!isInspectConnection && c.inspectConnection !== undefined) throw new SignatureError('unexpected inspectConnection claim');
+  const inspectConnection = isInspectConnection ? parseInspectConnectionClaim(c.inspectConnection, action === 'inspect_connection_start') : undefined;
   if (takesBuild) {
     if (!isNonEmptyString(c.deployRequestId) || c.deployRequestId.length > 128) throw new SignatureError('missing deployRequestId');
     if (typeof c.buildId !== 'string' || !BUILD_ID_PATTERN.test(c.buildId)) throw new SignatureError('malformed buildId');
@@ -265,6 +270,7 @@ export async function verifyRunRequest(
     ...(takesBuild ? { deployRequestId: c.deployRequestId as string, buildId: c.buildId as string } : {}),
     ...(sources ? { sources } : {}),
     ...(inspect ? { inspect } : {}),
+    ...(inspectConnection ? { inspectConnection } : {}),
     requestedBy: c.requestedBy,
   };
 }
@@ -366,6 +372,44 @@ function parseInspectClaim(raw: unknown): RunInspectClaim {
     return { ...(r as RepositoryRead) };
   });
   return { orgId: b.orgId, region: b.region, repository: { owner: repo.owner, repo: repo.repo }, reads };
+}
+
+/**
+ * The `inspectConnection` claim block, every field checked: a start's host and
+ * path become the clone URL (api-core `inspectConnectionRepositoryProblem`
+ * keeps them to a DNS name and plain path segments), its branch and
+ * subdirectory ride into the build's source version and environment; a
+ * status names one of the runner's own inspect builds. Nothing else is accepted.
+ */
+function parseInspectConnectionClaim(raw: unknown, isStart: boolean): RunInspectConnectionClaim {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new SignatureError('missing inspectConnection claim');
+  const b = raw as Record<string, unknown>;
+  if (b.kind !== (isStart ? 'start' : 'status')) throw new SignatureError('inspectConnection kind is not the action');
+  if (typeof b.region !== 'string' || !AWS_REGION_PATTERN.test(b.region)) throw new SignatureError('malformed inspectConnection region');
+  if (!isStart) {
+    if (Object.keys(b).some((k) => !['kind', 'region', 'buildId'].includes(k))) throw new SignatureError('unexpected inspectConnection field');
+    if (typeof b.buildId !== 'string' || !INSPECT_BUILD_ID_PATTERN.test(b.buildId)) throw new SignatureError('malformed inspectConnection buildId');
+    return { kind: 'status', region: b.region, buildId: b.buildId };
+  }
+  if (Object.keys(b).some((k) => !['kind', 'region', 'connectionArn', 'repository', 'branch', 'subdirectory'].includes(k))) {
+    throw new SignatureError('unexpected inspectConnection field');
+  }
+  if (typeof b.connectionArn !== 'string' || !CONNECTION_ARN_PATTERN.test(b.connectionArn)) throw new SignatureError('malformed inspectConnection connectionArn');
+  const problem = inspectConnectionRepositoryProblem(b.repository);
+  if (problem) throw new SignatureError(`malformed inspectConnection repository: ${problem}`);
+  if (typeof b.branch !== 'string' || (b.branch !== '' && gitBranchProblem(b.branch) !== null)) throw new SignatureError('malformed inspectConnection branch');
+  if (typeof b.subdirectory !== 'string' || (b.subdirectory !== '' && subdirectoryProblem(b.subdirectory) !== null)) {
+    throw new SignatureError('malformed inspectConnection subdirectory');
+  }
+  const repository = b.repository as { host: string; path: string };
+  return {
+    kind: 'start',
+    region: b.region,
+    connectionArn: b.connectionArn,
+    repository: { host: repository.host, path: repository.path },
+    branch: b.branch,
+    subdirectory: b.subdirectory,
+  };
 }
 
 /** A remembered request: its final result once known. */

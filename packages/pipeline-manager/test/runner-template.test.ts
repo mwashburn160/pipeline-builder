@@ -59,7 +59,8 @@ describe('runner-stack.json', () => {
     expect(fn.ReservedConcurrentExecutions).toBe(2);
     expect(fn.Timeout).toBe(30);
     expect(Object.keys(fn.Environment.Variables).sort()).toEqual([
-      'ALLOWED_PIPELINE_PREFIXES', 'ALLOWED_REGIONS', 'DEPLOY_ENABLED', 'DEPLOY_GRANT_KEY_ARN', 'DEPLOY_PROJECT_NAME', 'NODE_ENV', 'PLATFORM_BASE_URL',
+      'ALLOWED_PIPELINE_PREFIXES', 'ALLOWED_REGIONS', 'DEPLOY_ENABLED', 'DEPLOY_GRANT_KEY_ARN', 'DEPLOY_PROJECT_NAME',
+      'INSPECT_PROJECT_NAME', 'INSPECT_RESULTS_BUCKET', 'NODE_ENV', 'PLATFORM_BASE_URL',
       'REGISTRY_CREDENTIAL_SECRET', 'REGISTRY_PULL_HOST', 'RUNNER_ID', 'RUNNER_VERSION',
     ]);
   });
@@ -505,11 +506,14 @@ describe('runner-stack.json: deploys (opt-in)', () => {
 
   it('the runner role gets only StartBuild / BatchGetBuilds / StopBuild / ListBuildsForProject on its own deploy project, and only with UseDeploy', () => {
     const tpl = deployTpl();
-    const always = ['FindPipelineByTag', 'PipelineActions', 'ListSourceConnections', 'ReadSourceConnections', 'DescribeGitHubTokenSecrets', 'ReadGitHubTokenSecrets'];
+    const always = [
+      'FindPipelineByTag', 'PipelineActions', 'ListSourceConnections', 'ReadSourceConnections', 'DescribeGitHubTokenSecrets', 'ReadGitHubTokenSecrets',
+      'InspectBuild', 'PassCodeConnectionToInspectBuild', 'PassCodeStarConnectionToInspectBuild', 'ReadInspectResults',
+    ];
     expect(runnerStatementsWhen(tpl, false).map((s) => s.Sid)).toEqual(always);
     const on = runnerStatementsWhen(tpl, true);
     expect(on.map((s) => s.Sid)).toEqual([...always, 'DeployBuild']);
-    expect(on[6]).toEqual({
+    expect(on[always.length]).toEqual({
       Sid: 'DeployBuild',
       Effect: 'Allow',
       Action: [...RUNNER_DEPLOY_BUILD_ACTIONS],
@@ -629,5 +633,26 @@ describe('runnerStackParameters: deploys', () => {
     ]));
     const declared = Object.keys(base().Parameters);
     for (const k of custom.map((kv) => kv.split('=')[0])) expect(declared).toContain(k);
+  });
+});
+
+describe('buildRunnerTemplate: the inspect build', () => {
+  it('fills in the inspect buildspec, which the raw template leaves as a placeholder that fails', async () => {
+    const { inspectBuildspec, INSPECT_BUILDSPEC_PLACEHOLDER } = await import('../src/utils/inspect-buildspec.js');
+    expect(base().Resources.InspectProject.Properties.Source.BuildSpec).toBe(INSPECT_BUILDSPEC_PLACEHOLDER);
+    const tpl = buildRunnerTemplate({ regions: ['us-east-1'], prefixes: ['acme-'] });
+    expect(tpl.Resources.InspectProject.Properties.Source.BuildSpec).toBe(inspectBuildspec());
+  });
+
+  it('tells the runner where the inspect build and its results are', () => {
+    const env = base().Resources.RunnerFunction.Properties.Environment.Variables;
+    expect(env.INSPECT_PROJECT_NAME).toEqual({ 'Fn::Sub': 'pipeline-builder-inspect-${RunnerId}' });
+    expect(env.INSPECT_RESULTS_BUCKET).toEqual({ Ref: 'InspectResultsBucket' });
+  });
+
+  it('stays under the 51,200 bytes `cloudformation deploy` takes inline, for a wide install', () => {
+    const regions = ['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'eu-west-1', 'eu-west-2', 'eu-central-1', 'ap-southeast-2'];
+    const tpl = buildRunnerTemplate({ regions, prefixes: ['acme-', 'beta-', 'gamma-'], apiGateway: true, allowIps: ['10.0.0.0/8'] });
+    expect(Buffer.byteLength(JSON.stringify(tpl))).toBeLessThan(51_200);
   });
 });

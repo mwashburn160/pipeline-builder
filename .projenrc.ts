@@ -957,6 +957,10 @@ const manager = new ManagerProject({
     // connections and hosts, for the create review's Source connection picker
     // and the pre-deploy source check (src/lambda/runner-sources.ts).
     `@aws-sdk/client-codeconnections@${awsSdkVersion}`,
+    // The runner's `inspect_connection_status`: the inspect build's snapshot,
+    // read once from the runner stack's results bucket and deleted
+    // (src/lambda/runner-inspect-connection.ts).
+    `@aws-sdk/client-s3@${awsSdkVersion}`,
     'form-data@4.0.6', 'commander@15.1.0', 'figlet@1.12.0',
     'axios@1.21.1', 'progress@2.0.3', 'picocolors@1.1.1', 'yaml@2.9.1', 'ora@10.0.0',
     'zod@4.6.7',

@@ -205,3 +205,41 @@ describe('SourceConnectionPicker', () => {
     await waitFor(() => expect(onSummary).toHaveBeenLastCalledWith({ accountId: ACCOUNT, via: { kind: 'connection', name: 'conn-a', providerType: 'GitHub' } }));
   });
 });
+
+describe('SourceConnectionPicker: Deploy with moves to another account or region', () => {
+  const OTHER = '222222222222';
+
+  it('clears a chosen connection the new runner\'s account / region doesn\'t have, and says so', async () => {
+    api.getSourceOptions.mockImplementation(async (q: { runnerId?: string }) => (q.runnerId === 'r2'
+      ? available({ runnerId: 'r2', runnerAccountId: OTHER, region: 'us-west-2', connections: [{ ...conn('z'), arn: arn('z', OTHER, 'us-west-2') }] })
+      : available({ connections: [conn('a'), conn('b')] })));
+    const { rerender } = render(<Harness deployTarget={{ runnerId: 'r1', region: 'us-east-1' }} />);
+    fireEvent.change(await screen.findByRole('combobox', { name: /Source connection/ }), { target: { value: arn('a') } });
+    expect(valueOf()).toEqual({ type: 'codestar', connectionArn: arn('a') });
+    rerender(<Harness deployTarget={{ runnerId: 'r2', region: 'us-west-2' }} />);
+    await waitFor(() => expect(screen.getByTestId('source-cleared')).toHaveTextContent(`Source connection cleared — it isn't in ${OTHER} · us-west-2`));
+    // The new listing's one usable connection is then chosen afresh.
+    await waitFor(() => expect(valueOf()).toEqual({ type: 'codestar', connectionArn: arn('z', OTHER, 'us-west-2') }));
+  });
+
+  it('keeps a chosen connection the new runner also lists', async () => {
+    api.getSourceOptions.mockImplementation(async (q: { region?: string }) => available({ region: q.region, connections: [conn('a'), conn('b')] }));
+    const { rerender } = render(<Harness deployTarget={{ runnerId: 'r1', region: 'us-east-1' }} />);
+    fireEvent.change(await screen.findByRole('combobox', { name: /Source connection/ }), { target: { value: arn('b') } });
+    rerender(<Harness deployTarget={{ runnerId: 'r3', region: 'us-east-1' }} />);
+    await waitFor(() => expect(api.getSourceOptions).toHaveBeenLastCalledWith(expect.objectContaining({ runnerId: 'r3' }), expect.anything()));
+    expect(valueOf()).toEqual({ type: 'codestar', connectionArn: arn('b') });
+    expect(screen.queryByTestId('source-cleared')).not.toBeInTheDocument();
+  });
+
+  it('clears a GitHub-token choice the new account holds no token for, and says so', async () => {
+    api.getSourceOptions.mockImplementation(async (q: { runnerId?: string }) => (q.runnerId === 'r2'
+      ? available({ runnerId: 'r2', runnerAccountId: OTHER, region: 'us-west-2' })
+      : available({ githubToken: orgToken, connections: [conn('a')] })));
+    const { rerender } = render(<Harness deployTarget={{ runnerId: 'r1', region: 'us-east-1' }} />);
+    fireEvent.change(await screen.findByRole('combobox', { name: /Source connection/ }), { target: { value: '__github_token__' } });
+    rerender(<Harness deployTarget={{ runnerId: 'r2', region: 'us-west-2' }} />);
+    await waitFor(() => expect(screen.getByTestId('source-cleared')).toHaveTextContent(`Source connection cleared — it isn't in ${OTHER} · us-west-2`));
+    expect(valueOf()).toEqual({ type: 'codestar', connectionArn: '' });
+  });
+});

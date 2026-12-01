@@ -73,6 +73,7 @@ function setup(opts: { config?: Partial<RunnerConfig>; cc?: Responder; sm?: Resp
     codepipeline: (region) => fakeSender(() => { throw new Error('no CodePipeline call'); }, aws, region),
     codebuild: () => fakeSender(() => { throw new Error('no deploy here'); }, aws),
     kms: () => fakeSender(() => { throw new Error('no deploy here'); }, aws),
+    s3: () => fakeSender(() => { throw new Error('no S3 call'); }, aws),
     codeconnections: (region) => fakeSender(opts.cc ?? connections([]), aws, region),
     secrets: (region) => fakeSender(opts.sm ?? secrets({}), aws, region),
     github: async () => { throw new Error('no GitHub read for a source action'); },

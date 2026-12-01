@@ -28,6 +28,14 @@ import { FormField } from '@/components/ui/FormField';
 import { Switch } from '@/components/ui/Switch';
 import { asGeneratedStages, asGeneratedSynth, type BuilderProps } from '@/types';
 
+/** What the runner's clone is doing, as the progress line says it. */
+const INSPECT_STATE_TEXT: Readonly<Record<string, string>> = {
+  starting: 'starting the build',
+  queued: 'waiting for the build to start',
+  running: 'cloning and reading the build files',
+  succeeded: 'done',
+};
+
 /** Methods exposed to the parent modal via ref. */
 export interface GitUrlTabRef {
   /** Returns generated BuilderProps, or null if not yet generated. */
@@ -103,6 +111,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       ai, generating, error, setError,
       previewJson, setPreviewJson,
       incomplete, failed, readBlock, storedToken, readMode, setReadMode,
+      readConnections, readConnectionArn, setReadConnectionArn, connectionProblem, inspectState, cancel,
       target, updateTarget,
       generate: runGenerate,
       refine,
@@ -250,6 +259,10 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           runnerChosen={!!deployTarget}
           storedToken={storedToken}
           offerStoredAndSkip={!routesViaAskAgent(ai.selectedProvider)}
+          connections={readConnections}
+          connectionArn={readConnectionArn}
+          onConnectionChange={setReadConnectionArn}
+          connectionProblem={connectionProblem}
           mode={readMode}
           onModeChange={setReadMode}
           token={repoToken}
@@ -281,12 +294,23 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           </Button>
         </div>
 
-        {generating && !previewJson && (
+        {generating && !previewJson && (inspectState ? (
+          // A read through a connection: the runner's clone, about a minute — and the person can stop it.
+          <div className="space-y-2">
+            <GenerationProgress
+              title="Reading the repository through the connection… (about a minute)"
+              detail={`Cloning in your AWS account — ${INSPECT_STATE_TEXT[inspectState] ?? inspectState}`}
+            />
+            <div className="flex justify-end">
+              <Button variant="secondary" size="sm" onClick={cancel}>Cancel</Button>
+            </div>
+          </div>
+        ) : (
           <GenerationProgress
             title={analyzing ? 'Analyzing repository structure...' : 'Generating pipeline configuration...'}
             detail={analyzing ? 'Scanning files, languages, and frameworks' : stageProgress(stageCount)}
           />
-        )}
+        ))}
 
         {/* Error — after a failed generation it is the ONE panel, with Regenerate
             (the review's "didn't finish" notice is only for a run that ended

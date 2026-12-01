@@ -1,6 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { REPOSITORY_BUILD_FILES, REPOSITORY_MAX_WORKFLOWS, REPOSITORY_WORKFLOWS_DIR } from '@pipeline-builder/api-core/pipeline-source';
 import type { RepoFile } from './analysis-core.js';
 
 /**
@@ -8,7 +9,8 @@ import type { RepoFile } from './analysis-core.js';
  *
  * The prompt used to tell the model to "use the commands from buildspec.yml"
  * without ever fetching it. These are the few files that actually say how a
- * repository builds — read through the analyzers' SSRF-safe
+ * repository builds ({@link REPOSITORY_BUILD_FILES}, shared with the runner's
+ * inspect build, which collects the same files from a clone) — read through the analyzers' SSRF-safe
  * `fetchWithTimeout`, each response capped at {@link MAX_FILE_RESPONSE_BYTES},
  * at most {@link MAX_FILES} of them, and each summarized to
  * {@link MAX_FILE_CHARS} characters. Everything read is the repository owner's
@@ -18,18 +20,11 @@ import type { RepoFile } from './analysis-core.js';
 
 /** Most files read per analysis (root + subdirectory + workflows together). */
 export const MAX_FILES = 8;
-/** Most GitHub Actions workflows read. */
-export const MAX_WORKFLOWS = 3;
 /** Cap on one file read's RESPONSE (bytes) — a larger file is skipped, never streamed in. */
 export const MAX_FILE_RESPONSE_BYTES = 128 * 1024;
 /** Characters of one file's summary that reach the prompt. */
 export const MAX_FILE_CHARS = 6_000;
 
-/** The files that say how a directory builds, in the order they are read. */
-const BUILD_FILES = ['package.json', 'buildspec.yml', 'buildspec.yaml', 'Dockerfile', '.gitlab-ci.yml', 'bitbucket-pipelines.yml'] as const;
-
-/** The workflows directory GitHub Actions reads. */
-export const WORKFLOWS_DIR = '.github/workflows';
 
 /** An entry of a directory listing. */
 export interface DirEntry {
@@ -49,7 +44,7 @@ function isWorkflow(name: string): boolean {
 
 /**
  * The paths to read: the subdirectory's build files, then the root's (when a
- * subdirectory is analyzed), then up to {@link MAX_WORKFLOWS} workflows —
+ * subdirectory is analyzed), then up to {@link REPOSITORY_MAX_WORKFLOWS} workflows —
  * {@link MAX_FILES} in all.
  */
 export function filesToRead(input: {
@@ -61,12 +56,12 @@ export function filesToRead(input: {
   const out: string[] = [];
   const pick = (dir: string, entries: DirEntry[]) => {
     const names = new Set(entries.filter((e) => e.type === 'file').map((e) => e.name));
-    for (const f of BUILD_FILES) if (names.has(f)) out.push(joinPath(dir, f));
+    for (const f of REPOSITORY_BUILD_FILES) if (names.has(f)) out.push(joinPath(dir, f));
   };
   pick(input.subdirectory, input.dirEntries);
   if (input.subdirectory) pick('', input.rootEntries);
-  const workflows = input.workflowEntries.filter((e) => e.type === 'file' && isWorkflow(e.name)).slice(0, MAX_WORKFLOWS);
-  for (const w of workflows) out.push(joinPath(WORKFLOWS_DIR, w.name));
+  const workflows = input.workflowEntries.filter((e) => e.type === 'file' && isWorkflow(e.name)).slice(0, REPOSITORY_MAX_WORKFLOWS);
+  for (const w of workflows) out.push(joinPath(REPOSITORY_WORKFLOWS_DIR, w.name));
   return [...new Set(out)].slice(0, MAX_FILES);
 }
 
@@ -145,7 +140,7 @@ export function requireTarget(
  * ({@link requireTarget}), the GitHub Actions workflows when the root has a
  * `.github` directory, and the build/CI files ({@link filesToRead},
  * {@link readRepoFiles}). `detectedFiles` is the analyzed directory's entry
- * names, plus {@link WORKFLOWS_DIR} when workflows were listed.
+ * names, plus {@link REPOSITORY_WORKFLOWS_DIR} when workflows were listed.
  */
 export async function readRepoContents(opts: {
   branch: string;
@@ -159,9 +154,9 @@ export async function readRepoContents(opts: {
   const { branch, defaultBranch, subdirectory, list, read } = opts;
   const { rootEntries, dirEntries } = requireTarget(await list(''), subdirectory ? await list(subdirectory) : undefined, { branch, defaultBranch, subdirectory });
   const hasGithubDir = rootEntries.some((e) => e.type === 'dir' && e.name === '.github');
-  const workflowEntries = hasGithubDir ? (await list(WORKFLOWS_DIR) ?? []) : [];
+  const workflowEntries = hasGithubDir ? (await list(REPOSITORY_WORKFLOWS_DIR) ?? []) : [];
   const files = await readRepoFiles(filesToRead({ subdirectory, dirEntries, rootEntries, workflowEntries }), read);
   const detectedFiles = dirEntries.map((e) => e.name);
-  if (workflowEntries.length > 0) detectedFiles.push(WORKFLOWS_DIR);
+  if (workflowEntries.length > 0) detectedFiles.push(REPOSITORY_WORKFLOWS_DIR);
   return { detectedFiles, files };
 }

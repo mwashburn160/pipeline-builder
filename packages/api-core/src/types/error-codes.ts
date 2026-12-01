@@ -289,6 +289,11 @@ export enum ErrorCode {
    *  GitHub token, and no pipeline runner can (none usable, one that needs an
    *  update, or one that can't be reached) or no token is stored — `details.reason`. */
   REPOSITORY_STORED_TOKEN_UNAVAILABLE = 'REPOSITORY_STORED_TOKEN_UNAVAILABLE',
+  /** A from-URL generation / analysis asked to read the repository through a
+   *  CodeConnections connection (`repoRead: 'connection'`) and it didn't happen:
+   *  no runner can, the runner refused the connection, the clone failed, or it
+   *  took too long — `details.reason` (and `refusal` / `updateCommand`). */
+  REPOSITORY_CONNECTION_READ_FAILED = 'REPOSITORY_CONNECTION_READ_FAILED',
   /** Plugin security fixes are turned off on this deployment by its operator
    *  (`PLUGIN_REMEDIATION_ENABLED=false`). */
   PLUGIN_REMEDIATION_DISABLED = 'PLUGIN_REMEDIATION_DISABLED',
@@ -444,6 +449,7 @@ export const ErrorCodeStatus: Record<ErrorCode, number> = {
   [ErrorCode.PIPELINE_SOURCE_INVALID]: 400,
   [ErrorCode.REPOSITORY_NOT_ACCESSIBLE]: 400,
   [ErrorCode.REPOSITORY_STORED_TOKEN_UNAVAILABLE]: 409,
+  [ErrorCode.REPOSITORY_CONNECTION_READ_FAILED]: 409,
   [ErrorCode.PLUGIN_REMEDIATION_DISABLED]: 503,
   [ErrorCode.PLUGIN_NAME_LOCKED]: 409,
   [ErrorCode.IMAGE_SCAN_UNAVAILABLE]: 422,

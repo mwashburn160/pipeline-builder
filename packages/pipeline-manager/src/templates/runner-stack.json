@@ -295,6 +295,58 @@
                   ]
                 },
                 {
+                  "Sid": "InspectBuild",
+                  "Effect": "Allow",
+                  "Action": [
+                    "codebuild:StartBuild",
+                    "codebuild:BatchGetBuilds"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/pipeline-builder-inspect-${RunnerId}"
+                  }
+                },
+                {
+                  "Sid": "PassCodeConnectionToInspectBuild",
+                  "Effect": "Allow",
+                  "Action": [
+                    "codeconnections:PassConnection"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:codeconnections:${AWS::Region}:${AWS::AccountId}:connection/*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "codeconnections:PassedToService": "codebuild.amazonaws.com"
+                    }
+                  }
+                },
+                {
+                  "Sid": "PassCodeStarConnectionToInspectBuild",
+                  "Effect": "Allow",
+                  "Action": [
+                    "codestar-connections:PassConnection"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:codestar-connections:${AWS::Region}:${AWS::AccountId}:connection/*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "codestar-connections:PassedToService": "codebuild.amazonaws.com"
+                    }
+                  }
+                },
+                {
+                  "Sid": "ReadInspectResults",
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:DeleteObject"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "${InspectResultsBucket.Arn}/*"
+                  }
+                },
+                {
                   "Fn::If": [
                     "UseDeploy",
                     {
@@ -390,7 +442,13 @@
                 ""
               ]
             },
-            "NODE_ENV": "production"
+            "NODE_ENV": "production",
+            "INSPECT_PROJECT_NAME": {
+              "Fn::Sub": "pipeline-builder-inspect-${RunnerId}"
+            },
+            "INSPECT_RESULTS_BUCKET": {
+              "Ref": "InspectResultsBucket"
+            }
           }
         }
       }
@@ -722,6 +780,265 @@
             "Status": "ENABLED",
             "GroupName": {
               "Fn::Sub": "/aws/codebuild/pipeline-builder-runner-deploy-${RunnerId}"
+            }
+          }
+        }
+      }
+    },
+    "InspectResultsBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "ExpireInspectSnapshots",
+              "Status": "Enabled",
+              "ExpirationInDays": 1,
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "InspectResultsBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "InspectResultsBucket"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyInsecureTransport",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "InspectResultsBucket",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::Sub": "${InspectResultsBucket.Arn}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            },
+            {
+              "Sid": "OnlyTheInspectBuildWrites",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:PutObject",
+              "Resource": {
+                "Fn::Sub": "${InspectResultsBucket.Arn}/*"
+              },
+              "Condition": {
+                "ArnNotEquals": {
+                  "aws:PrincipalArn": {
+                    "Fn::GetAtt": [
+                      "InspectBuildRole",
+                      "Arn"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "Sid": "OnlyTheRunnerReads",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": [
+                "s3:GetObject",
+                "s3:DeleteObject"
+              ],
+              "Resource": {
+                "Fn::Sub": "${InspectResultsBucket.Arn}/*"
+              },
+              "Condition": {
+                "ArnNotEquals": {
+                  "aws:PrincipalArn": {
+                    "Fn::GetAtt": [
+                      "RunnerRole",
+                      "Arn"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "InspectLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/codebuild/pipeline-builder-inspect-${RunnerId}"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "InspectBuildRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {
+          "Fn::Sub": "pipeline-builder-inspect-${RunnerId}"
+        },
+        "Description": "Pipeline Builder runner inspect build: clones one repository through a CodeConnections connection and writes a bounded snapshot to the results bucket.",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "codebuild.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                },
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/pipeline-builder-inspect-${RunnerId}"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "inspect-build",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "UseConnections",
+                  "Effect": "Allow",
+                  "Action": [
+                    "codeconnections:GetConnection",
+                    "codeconnections:GetConnectionToken",
+                    "codeconnections:UseConnection",
+                    "codestar-connections:GetConnection",
+                    "codestar-connections:GetConnectionToken",
+                    "codestar-connections:UseConnection"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:codeconnections:${AWS::Region}:${AWS::AccountId}:connection/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:codestar-connections:${AWS::Region}:${AWS::AccountId}:connection/*"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "WriteResults",
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:PutObject"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "${InspectResultsBucket.Arn}/*"
+                  }
+                },
+                {
+                  "Sid": "WriteLogs",
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/pipeline-builder-inspect-${RunnerId}:*"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "InspectProject": {
+      "Type": "AWS::CodeBuild::Project",
+      "DependsOn": "InspectLogGroup",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "pipeline-builder-inspect-${RunnerId}"
+        },
+        "Description": "Pipeline Builder runner inspect build (Generate from Git): the runner starts it with the repository as a CodeConnections source override; it writes what an analysis reads to the results bucket.",
+        "ServiceRole": {
+          "Fn::GetAtt": [
+            "InspectBuildRole",
+            "Arn"
+          ]
+        },
+        "Source": {
+          "Type": "NO_SOURCE",
+          "BuildSpec": "version: 0.2\nphases:\n  build:\n    commands:\n      - echo 'Deploy this stack with pipeline-manager infra setup-runner, which fills in the inspect buildspec.' && exit 1\n"
+        },
+        "Artifacts": {
+          "Type": "NO_ARTIFACTS"
+        },
+        "Environment": {
+          "Type": "LINUX_CONTAINER",
+          "ComputeType": "BUILD_GENERAL1_SMALL",
+          "Image": "aws/codebuild/amazonlinux-x86_64-standard:5.0",
+          "PrivilegedMode": false,
+          "EnvironmentVariables": [
+            {
+              "Name": "INSPECT_RESULTS_BUCKET",
+              "Type": "PLAINTEXT",
+              "Value": {
+                "Ref": "InspectResultsBucket"
+              }
+            }
+          ]
+        },
+        "TimeoutInMinutes": 10,
+        "QueuedTimeoutInMinutes": 5,
+        "ConcurrentBuildLimit": 2,
+        "LogsConfig": {
+          "CloudWatchLogs": {
+            "Status": "ENABLED",
+            "GroupName": {
+              "Fn::Sub": "/aws/codebuild/pipeline-builder-inspect-${RunnerId}"
             }
           }
         }

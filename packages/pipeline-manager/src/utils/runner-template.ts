@@ -14,7 +14,9 @@
  * describe secrets of exactly the allowlisted regions. So do the source actions
  * (list_sources / check_source): GetConnection / GetHost on the allowlisted
  * regions' connections and hosts, and DescribeSecret on their GitHub token
- * secrets only ({@link runnerSourceResources}).
+ * secrets only ({@link runnerSourceResources}). The inspect build's buildspec
+ * is filled in from `inspect-buildspec.ts` (the raw template carries a
+ * placeholder that fails, so the stack still deploys on its own).
  * {@link runnerStackParameters} is the matching parameter set. Pure
  * functions: the CLI writes the result to a temp file.
  */
@@ -24,6 +26,7 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { DEPLOY_BUILD_TIMEOUT_MINUTES } from '@pipeline-builder/api-core/pipeline-runners';
+import { inspectBuildspec } from './inspect-buildspec.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -231,6 +234,10 @@ export function buildRunnerTemplate(opts: RunnerTemplateOptions, base: Record<st
     if (!st) throw new Error(`runner-stack.json's DeployRole has no ${sid} statement`);
     st.Resource = resources;
   }
+  // The inspect build's collector reads the analyzer's own file list (api-core): rendered here, never copied.
+  const inspect = tpl.Resources.InspectProject;
+  if (!inspect) throw new Error('runner-stack.json has no InspectProject');
+  inspect.Properties.Source.BuildSpec = inspectBuildspec();
   if (opts.apiGateway) keyApiDeployment(tpl, opts.allowIps ?? []);
   return tpl;
 }

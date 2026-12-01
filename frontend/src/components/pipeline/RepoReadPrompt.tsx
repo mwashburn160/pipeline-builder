@@ -2,11 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useId } from 'react';
+import type { SourceConnectionDto } from '@pipeline-builder/api-core/pipeline-source';
 import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
+import { PROVIDER_LABEL } from '@/lib/source-options';
 import { storedTokenOffered, type RepoReadBlock } from '@/hooks/internal/useRepoAnalysis';
 
 /** How Generate from Git reads a repository it couldn't read anonymously. */
-export type RepoReadMode = 'stored_token' | 'token' | 'skip';
+export type RepoReadMode = 'stored_token' | 'connection' | 'token' | 'skip';
+
+/** Why the last read through a connection didn't happen (REPOSITORY_CONNECTION_READ_FAILED), with the runner's update command when it needs one. */
+export interface ConnectionReadProblem {
+  message: string;
+  updateCommand?: string;
+}
 
 /**
  * Whether the org's stored GitHub token can read the repository — the
@@ -32,6 +41,13 @@ const STORED_TOKEN_UNAVAILABLE_COPY: Readonly<Record<string, string>> = {
   token_missing: 'No GitHub token is stored for your organization yet.',
 };
 
+/** The question, by why it is asked. */
+const LEGEND: Readonly<Record<RepoReadBlock['kind'], string>> = {
+  not_accessible: 'This repository is private (or doesn\'t exist). How should it be read?',
+  rate_limited: 'The Git host\'s limit on anonymous reads is used up. How should it be read?',
+  not_inspected: 'This server can\'t be read directly. How should it be read?',
+};
+
 interface RepoReadPromptProps {
   /**
    * Why to ask how to read it (null: don't ask): the repository couldn't be read
@@ -45,6 +61,13 @@ interface RepoReadPromptProps {
   offerStoredAndSkip: boolean;
   /** A runner is chosen under "Deploy with" (a stored-token read goes through it). */
   runnerChosen?: boolean;
+  /** The account's AVAILABLE connections that match the repository; empty / null: no connection choice. */
+  connections?: SourceConnectionDto[] | null;
+  /** The connection to read through (with `mode` 'connection'). */
+  connectionArn?: string;
+  onConnectionChange?: (arn: string) => void;
+  /** Why the last read through a connection failed. */
+  connectionProblem?: ConnectionReadProblem | null;
   mode: RepoReadMode;
   onModeChange: (mode: RepoReadMode) => void;
   token: string;
@@ -62,13 +85,23 @@ interface RepoReadPromptProps {
  *  - "Use the stored GitHub token" — the org's token, read inside its AWS
  *    account by a pipeline runner; offered when a runner can (else, for a
  *    runner that needs an update, the command that updates it);
+ *  - "Read through a CodeConnections connection" — any provider: the runner
+ *    clones it in a short CodeBuild job (about a minute); offered when the
+ *    account has a usable connection for the repository's host;
  *  - "Paste a token for this one inspection" — never stored, never used to deploy;
  *  - "Generate without inspecting" — from the URL alone.
+ *
+ * A self-hosted server is never read directly: once a draft was generated from
+ * its URL alone, the same question offers a connection (`not_inspected`), with
+ * keeping that draft as the other answer.
  *
  * A typed token stays visible after the repository becomes readable, so it
  * doesn't vanish once the retry with it succeeds.
  */
-export function RepoReadPrompt({ block, storedToken, offerStoredAndSkip, runnerChosen = false, mode, onModeChange, token, onTokenChange, disabled }: RepoReadPromptProps) {
+export function RepoReadPrompt({
+  block, storedToken, offerStoredAndSkip, runnerChosen = false, connections = null, connectionArn = '', onConnectionChange, connectionProblem = null,
+  mode, onModeChange, token, onTokenChange, disabled,
+}: RepoReadPromptProps) {
   const name = useId();
   const tokenField = (
     <Input
@@ -84,7 +117,9 @@ export function RepoReadPrompt({ block, storedToken, offerStoredAndSkip, runnerC
   );
   if (!block) return token ? <div>{tokenField}</div> : null;
 
-  const offerStored = offerStoredAndSkip && storedTokenOffered(storedToken);
+  const notInspected = block.kind === 'not_inspected';
+  const offerStored = offerStoredAndSkip && !notInspected && storedTokenOffered(storedToken);
+  const offerConnection = offerStoredAndSkip && !!connections && connections.length > 0;
   // Several runners could read with it and none was named: "Deploy with" names one —
   // and lists them only once a draft exists, so before one it says how to get there.
   const chooseRunner = offerStored && storedToken?.reason === 'runner_choice_required'
@@ -107,16 +142,34 @@ export function RepoReadPrompt({ block, storedToken, offerStoredAndSkip, runnerC
   return (
     <fieldset role="radiogroup" aria-labelledby={`${name}-legend`} className="space-y-2 rounded-md border border-warning-border bg-warning-bg p-3">
       <legend id={`${name}-legend`} className="text-sm font-medium text-warning-strong px-1">
-        {block.kind === 'rate_limited'
-          ? 'The Git host\'s limit on anonymous reads is used up. How should it be read?'
-          : 'This repository is private (or doesn\'t exist). How should it be read?'}
+        {LEGEND[block.kind]}
       </legend>
       {block.kind === 'rate_limited' && block.message && <p className="text-xs text-warning-strong">{block.message}</p>}
       {offerStored && radio('stored_token', 'Use the stored GitHub token (read in your AWS account)')}
       {chooseRunner && <p className="text-xs text-warning-strong pl-6" data-testid="stored-token-choose-runner">{chooseRunner}</p>}
-      {radio('token', 'Paste a token for this one inspection')}
-      {mode === 'token' && <div className="pl-6">{tokenField}</div>}
-      {offerStoredAndSkip && radio('skip', 'Generate without inspecting (less accurate)')}
+      {offerConnection && radio('connection', 'Read through a CodeConnections connection (about a minute)')}
+      {offerConnection && mode === 'connection' && (
+        <div className="pl-6">
+          <Select
+            aria-label="Connection to read through"
+            className="text-sm max-sm:text-base"
+            value={connectionArn}
+            onChange={(e) => onConnectionChange?.(e.target.value)}
+            disabled={disabled}
+          >
+            {connections!.map((c) => <option key={c.arn} value={c.arn}>{c.name} ({PROVIDER_LABEL[c.providerType]})</option>)}
+          </Select>
+          <p className="text-xs text-fg-subtle mt-1">A pipeline runner clones it in your AWS account with this connection; it also becomes the pipeline&apos;s source.</p>
+        </div>
+      )}
+      {connectionProblem && (
+        <p className="text-xs text-warning-strong pl-6" data-testid="connection-read-problem">
+          {connectionProblem.message}{connectionProblem.updateCommand && <> <code className="break-all">{connectionProblem.updateCommand}</code></>}
+        </p>
+      )}
+      {!notInspected && radio('token', 'Paste a token for this one inspection')}
+      {!notInspected && mode === 'token' && <div className="pl-6">{tokenField}</div>}
+      {offerStoredAndSkip && radio('skip', notInspected ? 'Keep the draft generated from the URL alone' : 'Generate without inspecting (less accurate)')}
       {unavailable && (
         <p className="text-xs text-fg-subtle" data-testid="stored-token-unavailable">
           {unavailable}{updateCommand && <> <code className="break-all">{updateCommand}</code></>}

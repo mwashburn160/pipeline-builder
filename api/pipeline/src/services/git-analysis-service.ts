@@ -159,10 +159,20 @@ function urlOnlyAnalysis(parsed: ParsedGitUrl, target: AnalysisTarget): RepoAnal
 
 // Main Entry Point
 
-/** How a repository is read: not at all (`skip`), or a GitHub repository through another reader (the runner's). */
+/**
+ * How a repository is read: not at all (`skip`); a GitHub repository through
+ * another reader (`githubReader`: the runner's, with the stored token); or ANY
+ * provider's from a snapshot (`snapshotReader`: a runner's clone through a
+ * CodeConnections connection, ready once the clone is — `onProgress` hears each
+ * state, `signal` stops the wait). The analysis is the GitHub analyzer's for a
+ * snapshot whatever the host: the snapshot answers its reads.
+ */
 export interface AnalysisReadOptions {
   skip?: boolean;
   githubReader?: GitHubReader;
+  snapshotReader?: (wait: { onProgress?: (state: string) => void; signal?: AbortSignal }) => Promise<GitHubReader>;
+  onProgress?: (state: string) => void;
+  signal?: AbortSignal;
 }
 
 /**
@@ -170,7 +180,8 @@ export interface AnalysisReadOptions {
  *
  * @param parsed - Parsed Git URL
  * @param target - Token (private repos), branch and subdirectory to read
- * @param opts - `skip`: answer from the URL alone; `githubReader`: read a GitHub repository through it
+ * @param opts - `skip`: answer from the URL alone; `githubReader`: read a GitHub repository through it;
+ *   `snapshotReader`: read any provider's repository from a runner's clone
  * @returns Repository analysis
  * @throws RepositoryNotAccessibleError when the provider answers 401/403/404 for the repository
  */
@@ -179,9 +190,11 @@ export async function analyzeRepository(parsed: ParsedGitUrl, target: AnalysisTa
 
   const analysis = opts.skip
     ? urlOnlyAnalysis(parsed, target)
-    : parsed.provider === 'github' && opts.githubReader
-      ? await analyzeGitHubRepo(parsed, target, opts.githubReader)
-      : await ANALYZERS[parsed.provider](parsed, target);
+    : opts.snapshotReader
+      ? await analyzeGitHubRepo(parsed, target, await opts.snapshotReader({ onProgress: opts.onProgress, signal: opts.signal }))
+      : parsed.provider === 'github' && opts.githubReader
+        ? await analyzeGitHubRepo(parsed, target, opts.githubReader)
+        : await ANALYZERS[parsed.provider](parsed, target);
   // Counts only — never the contents, which are the repository owner's text.
   logger.info('Repository analyzed', { provider: parsed.provider, filesRead: analysis.files.length, subdirectory: analysis.subdirectory !== '' });
   return analysis;

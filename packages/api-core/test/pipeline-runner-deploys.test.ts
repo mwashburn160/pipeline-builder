@@ -43,16 +43,16 @@ describe('deploy actions and outcomes', () => {
     expect([...RUN_REQUEST_ACTIONS]).toEqual(['start', 'stop', 'probe', 'deploy', 'undeploy']);
   });
 
-  it('gates every deploy action on deploy:1, the source actions on sources:1, inspect_repository on inspect:1, and nothing else', () => {
-    expect([...RUNNER_CAPABILITIES]).toEqual(['deploy:1', 'sources:1', 'inspect:1']);
+  it('gates every deploy action on deploy:1, the source actions on sources:1, inspect_repository on inspect:1, the connection inspection on inspect_connection:1, and nothing else', () => {
+    expect([...RUNNER_CAPABILITIES]).toEqual(['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1']);
     expect(DEPLOY_CAPABILITY).toBe('deploy:1');
     expect(Object.keys(DEPLOY_ACTION_CAPABILITY).sort()).toEqual(['deploy', 'deploy_cancel', 'deploy_status', 'undeploy']);
     const sourceActions = ['check_source', 'list_sources'];
-    const inspectActions = ['inspect_repository'];
+    const inspectActions = ['inspect_repository', 'inspect_connection_start', 'inspect_connection_status'];
     for (const a of RUNNER_ACTIONS) {
       const gated = a in DEPLOY_ACTION_CAPABILITY || sourceActions.includes(a) || inspectActions.includes(a);
       expect([a, runnerSupportsAction([], a)]).toEqual([a, !gated]);
-      expect([a, runnerSupportsAction(['deploy:1', 'sources:1', 'inspect:1'], a)]).toEqual([a, true]);
+      expect([a, runnerSupportsAction(['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1'], a)]).toEqual([a, true]);
       expect([a, runnerSupportsAction(['deploy:1'], a)]).toEqual([a, !sourceActions.includes(a) && !inspectActions.includes(a)]);
     }
     // An old runner, or one that lists an unknown capability only.

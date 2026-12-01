@@ -23,11 +23,17 @@
  * And inspect_repository's: which GitHub reads a claim may ask for
  * ({@link repositoryReadProblem}) and what a runner's answer to each may hold
  * ({@link parseRunnerRepositoryReads}, {@link parseRepositoryReadBody}).
+ *
+ * And the connection inspection's (inspect_connection_start / _status): the
+ * build files every analysis reads ({@link REPOSITORY_BUILD_FILES} — the
+ * pipeline service's analyzer and the runner's inspect build share the list),
+ * the snapshot the build leaves ({@link parseRepositorySnapshot}) and the
+ * runner's replies.
  */
 
 import {
-  AWS_REGION_PATTERN, INSPECT_MAX_LISTING_ENTRIES, INSPECT_MAX_READS,
-  type RepositoryRead, type SourceOptionsUnavailableReason,
+  AWS_REGION_PATTERN, INSPECT_BUILD_ID_PATTERN, INSPECT_CONNECTION_FAILED_PHASES, INSPECT_CONNECTION_STATES, INSPECT_MAX_LISTING_ENTRIES, INSPECT_MAX_READS,
+  type InspectConnectionFailedPhase, type InspectConnectionState, type RepositoryRead, type SourceOptionsUnavailableReason,
 } from './pipeline-runners.js';
 
 /**
@@ -645,4 +651,107 @@ export function parseRepositoryReadBody(read: RepositoryRead, body: unknown): un
   const { name, type, encoding, content } = body;
   if (typeof name !== 'string' || name.length > 255 || type !== 'file' || encoding !== 'base64' || typeof content !== 'string' || content.length > MAX_BASE64_CHARS) return null;
   return { name, type, encoding, content };
+}
+
+// -----------------------------------------------------------------------------
+// The files every repository analysis reads (the analyzer's and the inspect build's)
+// -----------------------------------------------------------------------------
+
+/** The files that say how a directory builds, in the order they are read. */
+export const REPOSITORY_BUILD_FILES = ['package.json', 'buildspec.yml', 'buildspec.yaml', 'Dockerfile', '.gitlab-ci.yml', 'bitbucket-pipelines.yml'] as const;
+/** The workflows directory GitHub Actions reads. */
+export const REPOSITORY_WORKFLOWS_DIR = '.github/workflows';
+/** Most GitHub Actions workflows read. */
+export const REPOSITORY_MAX_WORKFLOWS = 3;
+
+// -----------------------------------------------------------------------------
+// inspect_connection_*: the snapshot the inspect build leaves, and the replies
+// -----------------------------------------------------------------------------
+
+/**
+ * What the runner's inspect build collects from a clone — exactly what a
+ * repository analysis reads, nothing more: the root, analyzed-directory and
+ * workflows listings (`''` = the root), the build/CI files among them (base64),
+ * and bytes per language (by file extension). `branch` is the one cloned, null
+ * when the build couldn't name it.
+ */
+export interface RepositorySnapshot {
+  branch: string | null;
+  listings: Record<string, Array<{ name: string; type: 'file' | 'dir' }>>;
+  files: Record<string, string>;
+  languages: Record<string, number>;
+}
+
+/** Most listings a snapshot holds (root, analyzed directory, workflows — and room for one more). */
+const MAX_SNAPSHOT_LISTINGS = 4;
+/** Most files a snapshot holds (root + directory build files + workflows). */
+const MAX_SNAPSHOT_FILES = 20;
+const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** A repository path a snapshot names ('' = the root): never `.`, `..` or an empty segment. */
+function snapshotPathOk(path: string): boolean {
+  if (path === '') return true;
+  if (path.length > MAX_READ_PATH) return false;
+  return path.split('/').every((seg) => seg !== '.' && seg !== '..' && READ_SEGMENT_PATTERN.test(seg));
+}
+
+/** The inspect build's snapshot, every part checked and bounded; null for anything else. */
+export function parseRepositorySnapshot(raw: unknown): RepositorySnapshot | null {
+  if (!isRecord(raw)) return null;
+  if (Object.keys(raw).some((k) => !['branch', 'listings', 'files', 'languages'].includes(k))) return null;
+  const { branch, listings, files, languages } = raw;
+  if (branch !== null && (typeof branch !== 'string' || !READ_REF_PATTERN.test(branch))) return null;
+  if (!isRecord(listings) || !isRecord(files) || !isRecord(languages)) return null;
+
+  const listingEntries = Object.entries(listings);
+  if (listingEntries.length > MAX_SNAPSHOT_LISTINGS) return null;
+  const outListings: RepositorySnapshot['listings'] = {};
+  for (const [path, entries] of listingEntries) {
+    if (!snapshotPathOk(path) || !Array.isArray(entries) || entries.length > INSPECT_MAX_LISTING_ENTRIES) return null;
+    const kept: Array<{ name: string; type: 'file' | 'dir' }> = [];
+    for (const e of entries) {
+      if (!isRecord(e) || typeof e.name !== 'string' || !READ_SEGMENT_PATTERN.test(e.name) || (e.type !== 'file' && e.type !== 'dir')) return null;
+      kept.push({ name: e.name, type: e.type });
+    }
+    outListings[path] = kept;
+  }
+
+  const fileEntries = Object.entries(files);
+  if (fileEntries.length > MAX_SNAPSHOT_FILES) return null;
+  for (const [path, content] of fileEntries) {
+    if (path === '' || !snapshotPathOk(path) || typeof content !== 'string' || content.length > MAX_BASE64_CHARS || !BASE64_PATTERN.test(content)) return null;
+  }
+
+  const langEntries = Object.entries(languages);
+  if (langEntries.length > MAX_LANGUAGES || langEntries.some(([k, v]) => k.length > 100 || typeof v !== 'number' || !Number.isFinite(v) || v < 0)) return null;
+
+  return { branch, listings: outListings, files: Object.fromEntries(fileEntries) as Record<string, string>, languages: Object.fromEntries(langEntries) as Record<string, number> };
+}
+
+/** The runner's `inspection_started` details: the build it started (one of its inspect builds). */
+export function parseInspectionStartedReply(raw: unknown): { buildId: string } | null {
+  if (!isRecord(raw) || typeof raw.buildId !== 'string' || !INSPECT_BUILD_ID_PATTERN.test(raw.buildId)) return null;
+  return { buildId: raw.buildId };
+}
+
+/** The runner's `inspection_status` details. */
+export type InspectionStatus =
+  | { state: Exclude<InspectConnectionState, 'succeeded' | 'failed'> }
+  | { state: 'succeeded'; snapshot: RepositorySnapshot }
+  | { state: 'failed'; failedPhase: InspectConnectionFailedPhase };
+
+/** An `inspection_status` reply: a snapshot exactly when succeeded, a failed phase exactly when failed; null otherwise. */
+export function parseInspectionStatusReply(raw: unknown): InspectionStatus | null {
+  if (!isRecord(raw) || !(INSPECT_CONNECTION_STATES as readonly unknown[]).includes(raw.state)) return null;
+  const state = raw.state as InspectConnectionState;
+  if (state === 'succeeded') {
+    if (raw.failedPhase !== undefined) return null;
+    const snapshot = parseRepositorySnapshot(raw.snapshot);
+    return snapshot ? { state, snapshot } : null;
+  }
+  if (raw.snapshot !== undefined) return null;
+  if (state === 'failed') {
+    return (INSPECT_CONNECTION_FAILED_PHASES as readonly unknown[]).includes(raw.failedPhase) ? { state, failedPhase: raw.failedPhase as InspectConnectionFailedPhase } : null;
+  }
+  return raw.failedPhase === undefined ? { state } : null;
 }

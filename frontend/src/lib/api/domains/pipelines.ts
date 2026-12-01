@@ -47,11 +47,12 @@ interface FromUrlStreamOptions {
   connectionArn?: string;
   /**
    * How a repository that can't be read anonymously is read: the org's stored
-   * GitHub token through a pipeline runner, or not at all (from the URL alone).
-   * Never with `repoToken`.
+   * GitHub token through a pipeline runner, through the CodeConnections
+   * connection `connectionArn` (a runner's clone; that connection is also the
+   * source's), or not at all (from the URL alone). Never with `repoToken`.
    */
-  repoRead?: 'stored_token' | 'skip';
-  /** The runner (and region) a stored-token read goes through — the create form's "Deploy with" choice; absent: the server picks. */
+  repoRead?: 'stored_token' | 'connection' | 'skip';
+  /** The runner (and region) a stored-token or connection read goes through — the create form's "Deploy with" choice; absent: the server picks. */
   runnerId?: string;
   region?: string;
   /** Aborts the stream (see `streamRequest`). */

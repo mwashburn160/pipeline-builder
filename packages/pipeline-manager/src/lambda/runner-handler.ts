@@ -40,7 +40,11 @@
  *   the stack's deploy CodeBuild project instead: runner-deploy.ts. The source
  *   actions (list_sources / check_source) skip the pipeline lookup and read the
  *   account's CodeConnections connections and GitHub token secret metadata in
- *   an allowlisted region: runner-sources.ts.
+ *   an allowlisted region: runner-sources.ts. The inspections skip it too:
+ *   inspect_repository reads a github.com repository with the stored token
+ *   (runner-inspect.ts); inspect_connection_start / _status clone one through
+ *   a CodeConnections connection in the stack's inspect build and read back
+ *   its snapshot (runner-inspect-connection.ts).
  *
  * Steps 1-2 run before any AWS call; the jti cache is per container (see
  * ReplayCache) and clientRequestToken is what makes a start idempotent.
@@ -53,7 +57,8 @@
  * Env: RUNNER_ID, PLATFORM_BASE_URL, ALLOWED_REGIONS (csv), ALLOWED_PIPELINE_PREFIXES
  *      (csv, '*' = every pipeline), RUNNER_VERSION; with EnableDeploy also
  *      DEPLOY_ENABLED=true, DEPLOY_PROJECT_NAME, REGISTRY_PULL_HOST,
- *      REGISTRY_CREDENTIAL_SECRET, DEPLOY_GRANT_KEY_ARN.
+ *      REGISTRY_CREDENTIAL_SECRET, DEPLOY_GRANT_KEY_ARN; INSPECT_PROJECT_NAME and
+ *      INSPECT_RESULTS_BUCKET (the inspect build; AWS_REGION is its region).
  */
 
 import { CodeBuildClient } from '@aws-sdk/client-codebuild';
@@ -63,14 +68,16 @@ import {
 } from '@aws-sdk/client-codepipeline';
 import { KMSClient } from '@aws-sdk/client-kms';
 import { GetResourcesCommand, ResourceGroupsTaggingAPIClient } from '@aws-sdk/client-resource-groups-tagging-api';
+import { S3Client } from '@aws-sdk/client-s3';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import {
-  DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, INSPECT_CAPABILITY, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath, SOURCE_ACTION_CAPABILITY, SOURCES_CAPABILITY,
+  DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, INSPECT_CAPABILITY, INSPECT_CONNECTION_ACTION_CAPABILITY, INSPECT_CONNECTION_CAPABILITY, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath, SOURCE_ACTION_CAPABILITY, SOURCES_CAPABILITY,
   type DeployBuildState, type DeployJobResultCode, type DeployStage, type RunnerCapability, type RunnerOutcome, type RunnerReplyErrorCode,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import type { RepositoryReadResult } from '@pipeline-builder/api-core/pipeline-source';
+import type { InspectionStatus, RepositoryReadResult } from '@pipeline-builder/api-core/pipeline-source';
 import { readPipelineIdTag, type Sender } from './pipeline-tag.js';
 import { deployConfigFromEnv, runDeployAction, type DeployConfig } from './runner-deploy.js';
+import { inspectionStatus, startInspection, type InspectConnectionConfig } from './runner-inspect-connection.js';
 import { githubGet, inspectRepository, type GitHubGet } from './runner-inspect.js';
 import {
   JwksCache, JwksUnavailableError, ReplayCache, SignatureError, verifyRunRequest,
@@ -109,6 +116,10 @@ export interface OutcomeDetails {
   truncated?: SourcesDetails['truncated'];
   /** inspect_repository: one `{ status, body? }` per read, in order (runner-inspect.ts). */
   results?: RepositoryReadResult[];
+  /** inspect_connection_status: the build's state, its failed phase, its snapshot (runner-inspect-connection.ts). */
+  state?: InspectionStatus['state'];
+  failedPhase?: Extract<InspectionStatus, { state: 'failed' }>['failedPhase'];
+  snapshot?: Extract<InspectionStatus, { state: 'succeeded' }>['snapshot'];
 }
 
 export interface RunnerResult {
@@ -131,6 +142,8 @@ export interface RunnerConfig {
   version: string;
   /** Deploys through this runner (EnableDeploy): the stack's deploy project, pull host, credential and grant key. */
   deploy: DeployConfig;
+  /** The stack's inspect build and results bucket (inspect_connection_*); absent = the stack has none. */
+  inspectConnection?: InspectConnectionConfig;
 }
 
 export type { Sender };
@@ -144,6 +157,8 @@ export interface RunnerDeps {
   codebuild: () => Sender;
   /** The stack region's KMS (the deploy grant key). */
   kms: () => Sender;
+  /** The stack region's S3 (the inspect build's results bucket). */
+  s3: () => Sender;
   /** A region's CodeConnections (list_sources / check_source). */
   codeconnections: (region: string) => Sender;
   /**
@@ -179,7 +194,16 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     allowedPrefixes,
     version: env.RUNNER_VERSION?.trim() || '0.0.0',
     deploy: deployConfigFromEnv(env),
+    ...inspectConnectionFromEnv(env),
   };
+}
+
+/** The inspect build's project, bucket and region, when the stack has them. */
+function inspectConnectionFromEnv(env: Record<string, string | undefined>): { inspectConnection?: InspectConnectionConfig } {
+  const projectName = env.INSPECT_PROJECT_NAME?.trim();
+  const bucket = env.INSPECT_RESULTS_BUCKET?.trim();
+  const region = env.AWS_REGION?.trim();
+  return projectName && bucket && region ? { inspectConnection: { projectName, bucket, region } } : {};
 }
 
 function defaultLog(level: 'INFO' | 'WARN' | 'ERROR', msg: string, data?: Record<string, unknown>): void {
@@ -194,6 +218,7 @@ export function defaultDeps(): RunnerDeps {
   const cp = new Map<string, CodePipelineClient>();
   let codebuild: CodeBuildClient | undefined;
   let kms: KMSClient | undefined;
+  let s3: S3Client | undefined;
   const cc = new Map<string, CodeConnectionsClient>();
   const sm = new Map<string, SecretsManagerClient>();
   return {
@@ -209,6 +234,7 @@ export function defaultDeps(): RunnerDeps {
     },
     codebuild: () => (codebuild ??= new CodeBuildClient({})),
     kms: () => (kms ??= new KMSClient({})),
+    s3: () => (s3 ??= new S3Client({})),
     codeconnections: (region) => {
       if (!cc.has(region)) cc.set(region, new CodeConnectionsClient({ region }));
       return cc.get(region)!;
@@ -477,14 +503,33 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
     return answer === 'GITHUB_TOKEN_MISSING' ? fail(answer) : ok('repository_reads', { results: answer.results });
   }
 
+  /**
+   * inspect_connection_start / _status: no pipeline lookup; an allowlisted
+   * region only, and a stack with the inspect build (runner-inspect-connection.ts).
+   */
+  async function inspectConnectionAction(claims: RunClaims, account: AccountContext | undefined): Promise<RunnerResult> {
+    const claim = claims.inspectConnection!;
+    if (!config.allowedRegions.includes(claim.region)) return fail('SOURCE_REGION_NOT_ALLOWED');
+    const inspect = config.inspectConnection;
+    if (!inspect) return fail('INSPECT_REGION_UNSUPPORTED');
+    if (claim.kind === 'start') {
+      if (!account) return internal();
+      const started = await startInspection(claim, account.accountId, inspect, deps);
+      return typeof started === 'string' ? fail(started) : ok('inspection_started', { buildId: started.buildId });
+    }
+    const status = await inspectionStatus(claim, inspect, deps);
+    return typeof status === 'string' ? fail(status) : ok('inspection_status', { ...status });
+  }
+
   async function act(claims: RunClaims, account: AccountContext | undefined): Promise<RunnerResult> {
     if (claims.action === 'ping') {
-      return ok('pong', {
-        regions: [...config.allowedRegions],
-        capabilities: config.deploy.enabled ? [DEPLOY_CAPABILITY, SOURCES_CAPABILITY, INSPECT_CAPABILITY] : [SOURCES_CAPABILITY, INSPECT_CAPABILITY],
-        pipelinePrefixes: [...config.allowedPrefixes],
-      });
+      const capabilities: RunnerCapability[] = [
+        ...(config.deploy.enabled ? [DEPLOY_CAPABILITY] : []), SOURCES_CAPABILITY, INSPECT_CAPABILITY,
+        ...(config.inspectConnection ? [INSPECT_CONNECTION_CAPABILITY] : []),
+      ];
+      return ok('pong', { regions: [...config.allowedRegions], capabilities, pipelinePrefixes: [...config.allowedPrefixes] });
     }
+    if (Object.hasOwn(INSPECT_CONNECTION_ACTION_CAPABILITY, claims.action)) return inspectConnectionAction(claims, account);
     if (Object.hasOwn(DEPLOY_ACTION_CAPABILITY, claims.action)) return deployAction(claims);
     if (Object.hasOwn(SOURCE_ACTION_CAPABILITY, claims.action)) return sourceAction(claims, account);
     if (claims.action === 'inspect_repository') return inspectAction(claims);

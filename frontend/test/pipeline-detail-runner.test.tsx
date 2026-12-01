@@ -273,6 +273,8 @@ describe('Re-run through a pipeline runner', () => {
       // The runner's source checks (the pre-deploy check of the pipeline's source).
       'GITHUB_TOKEN_MISSING', 'SOURCE_CONNECTION_NOT_AVAILABLE', 'SOURCE_CONNECTION_NOT_FOUND', 'SOURCE_CONNECTION_WRONG_ACCOUNT',
       'SOURCE_CONNECTION_WRONG_PROVIDER', 'SOURCE_CONNECTION_WRONG_REGION', 'SOURCE_REGION_NOT_ALLOWED',
+      // The connection inspection's (Generate from Git reading through a CodeConnections connection).
+      'INSPECT_BUILD_NOT_FOUND', 'INSPECT_BUSY', 'INSPECT_REGION_UNSUPPORTED',
     ].sort());
   });
 

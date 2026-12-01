@@ -331,8 +331,9 @@ describe('analyzers read the chosen branch and directory, and their build files'
     expect(encodePath('a b/c')).toBe('a%20b/c');
   });
 
-  it('reads at most MAX_FILES files and at most MAX_WORKFLOWS workflows', async () => {
-    const { filesToRead, MAX_FILES, MAX_WORKFLOWS } = await import('../src/services/git-analysis/repo-files.js');
+  it('reads at most MAX_FILES files and at most REPOSITORY_MAX_WORKFLOWS workflows', async () => {
+    const { filesToRead, MAX_FILES } = await import('../src/services/git-analysis/repo-files.js');
+    const { REPOSITORY_MAX_WORKFLOWS: MAX_WORKFLOWS } = await import('@pipeline-builder/api-core/pipeline-source');
     const files = (names: string[]) => names.map((name) => ({ name, type: 'file' as const }));
     const all = ['package.json', 'buildspec.yml', 'buildspec.yaml', 'Dockerfile', '.gitlab-ci.yml', 'bitbucket-pipelines.yml'];
     const paths = filesToRead({ subdirectory: 'app', dirEntries: files(all), rootEntries: files(all), workflowEntries: files(['a.yml', 'b.yaml', 'c.yml', 'd.yml']) });

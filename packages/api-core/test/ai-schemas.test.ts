@@ -197,3 +197,27 @@ describe('from-URL bodies: how a repository is read (repoRead, runnerId, region)
     expect(AIGenerateFromUrlBodySchema.safeParse({ ...base, repoRead: 'skip', repoToken: 'ghp_x' }).success).toBe(false);
   });
 });
+
+describe('repoRead: connection', () => {
+  const ARN = 'arn:aws:codeconnections:eu-west-2:123456789012:connection/0a1b2c3d-4e5f-6789-abcd-ef0123456789';
+  const gen = (extra: Record<string, unknown>) => AIGenerateFromUrlBodySchema.safeParse({ gitUrl: 'https://gitlab.com/g/r', provider: 'p', model: 'm', ...extra });
+  const analyze = (extra: Record<string, unknown>) => AnalyzeFromUrlBodySchema.safeParse({ gitUrl: 'https://gitlab.com/g/r', ...extra });
+
+  it('reads through the named connection, on both from-URL bodies', () => {
+    expect(gen({ repoRead: 'connection', connectionArn: ARN }).success).toBe(true);
+    expect(analyze({ repoRead: 'connection', connectionArn: ARN }).success).toBe(true);
+  });
+
+  it('needs the connection to read through', () => {
+    for (const r of [gen({ repoRead: 'connection' }), analyze({ repoRead: 'connection' })]) {
+      expect(r.success).toBe(false);
+      expect(JSON.stringify(r.error?.issues)).toMatch(/connectionArn/);
+    }
+  });
+
+  it('is answered REPOSITORY_CONNECTION_READ_FAILED (409) when it can\'t', async () => {
+    const { ErrorCode, ErrorCodeStatus } = await import('../src/types/error-codes.js');
+    expect(ErrorCode.REPOSITORY_CONNECTION_READ_FAILED).toBe('REPOSITORY_CONNECTION_READ_FAILED');
+    expect(ErrorCodeStatus[ErrorCode.REPOSITORY_CONNECTION_READ_FAILED]).toBe(409);
+  });
+});

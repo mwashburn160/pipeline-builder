@@ -26,13 +26,14 @@ import {
   subdirectoryProblem,
 } from '@pipeline-builder/api-core';
 import type { QuotaService, RepositoryReadMode, SseStream } from '@pipeline-builder/api-core';
-import { INSPECT_REPO_PATTERN, SOURCE_OWNER_PATTERN } from '@pipeline-builder/api-core/pipeline-runners';
+import { INSPECT_CONNECTION_DEADLINE_MS, INSPECT_REPO_PATTERN, inspectConnectionRepositoryProblem, SOURCE_OWNER_PATTERN } from '@pipeline-builder/api-core/pipeline-runners';
 import { createAuthenticatedWithOrgRoute, extendRequestTimeout, withRoute, rateLimitByOrg, withAiCallReservation } from '@pipeline-builder/api-server';
 import { CoreConstants } from '@pipeline-builder/pipeline-core';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { pipelineOrganizationOf } from '../helpers/pipeline-organization.js';
+import { connectionReadMessage, ConnectionReadError, connectionReadRoute, inspectThroughConnection, snapshotGitHubReader } from '../runners/connection-inspect.js';
 import { runnerDeps } from '../runners/deps.js';
 import { runnerGitHubReader, storedTokenMessage, storedTokenRoute, StoredTokenUnavailableError } from '../runners/repository-inspect.js';
 import { asRunnerRouteError } from '../runners/routing.js';
@@ -124,14 +125,16 @@ interface RouteFailure { status: number; message: string; code: string; details?
 
 /**
  * How the repository is read (`repoRead`): anonymously or with the pasted token
- * (absent), not at all (`skip`), or with the org's stored GitHub token through a
- * pipeline runner (`stored_token`, github.com only). A failure here is answered
- * before any aiCalls slot is reserved.
+ * (absent), not at all (`skip`), with the org's stored GitHub token through a
+ * pipeline runner (`stored_token`, github.com only), or through a CodeConnections
+ * connection (`connection`, any provider — {@link connectionReadPlan}). A
+ * failure here is answered before any aiCalls slot is reserved.
  */
 async function readPlanOf(
-  parsed: ParsedGitUrl, body: { repoRead?: RepositoryReadMode; runnerId?: string; region?: string }, asker: Asker,
+  parsed: ParsedGitUrl, target: AnalysisTarget, body: { repoRead?: RepositoryReadMode; runnerId?: string; region?: string; connectionArn?: string }, asker: Asker,
 ): Promise<{ opts: AnalysisReadOptions } | RouteFailure> {
   if (body.repoRead === 'skip') return { opts: { skip: true } };
+  if (body.repoRead === 'connection') return connectionReadPlan(parsed, target, body, asker);
   if (body.repoRead !== 'stored_token') return { opts: {} };
   if (parsed.provider !== 'github' || !SOURCE_OWNER_PATTERN.test(parsed.owner) || !INSPECT_REPO_PATTERN.test(parsed.repo)) {
     return { status: 400, message: 'The stored GitHub token reads github.com repositories only (https://github.com/<owner>/<repo>).', code: ErrorCode.VALIDATION_ERROR };
@@ -160,6 +163,43 @@ async function readPlanOf(
 }
 
 /**
+ * A read through the CodeConnections connection `connectionArn` (the schema
+ * requires it): the runner that can (the one named, else the usable one) clones
+ * the repository on the branch / directory this request analyzes, once the
+ * analysis starts. The repository's host and `owner/…/repo` path become the
+ * clone URL on the runner, so a path it would refuse is a 400 here.
+ */
+async function connectionReadPlan(
+  parsed: ParsedGitUrl, target: AnalysisTarget, body: { runnerId?: string; connectionArn?: string }, asker: Asker,
+): Promise<{ opts: AnalysisReadOptions } | RouteFailure> {
+  const connectionArn = body.connectionArn!;
+  const repository = { host: parsed.host.toLowerCase(), path: `${parsed.owner}/${parsed.repo}` };
+  if (inspectConnectionRepositoryProblem(repository)) {
+    return { status: 400, message: 'This repository URL can\'t be read through a connection: use https://<host>/<owner>/<repo>.', code: ErrorCode.VALIDATION_ERROR };
+  }
+  const deps = runnerDeps();
+  const route = await connectionReadRoute(deps, { ...asker, ...(body.runnerId ? { runnerId: body.runnerId } : {}), connectionArn });
+  if (!route.available) {
+    return {
+      status: 409,
+      message: connectionReadMessage(route.reason),
+      code: ErrorCode.REPOSITORY_CONNECTION_READ_FAILED,
+      details: { reason: route.reason, ...(route.updateCommand ? { updateCommand: route.updateCommand } : {}) },
+    };
+  }
+  // The same branch and directory the analyzer resolves (the default branch when neither names one).
+  const branch = target.branch ?? parsed.ref ?? '';
+  const subdirectory = target.subdirectory ?? parsed.subpath ?? '';
+  return {
+    opts: {
+      snapshotReader: async ({ onProgress, signal }) => snapshotGitHubReader(await inspectThroughConnection(
+        deps, route, { userId: asker.userId, connectionArn, repository, branch, subdirectory }, { ...(onProgress ? { onProgress } : {}), ...(signal ? { signal } : {}) },
+      )),
+    },
+  };
+}
+
+/**
  * Whether the org's stored GitHub token could read this github.com repository
  * (the "Use the stored GitHub token" choice after REPOSITORY_NOT_ACCESSIBLE):
  * a runner that can, or why none can. Never throws.
@@ -183,6 +223,14 @@ async function storedTokenChoice(asker: Asker): Promise<Record<string, unknown>>
  */
 async function analysisFailure(error: unknown, parsed: ParsedGitUrl, repoRead: RepositoryReadMode | undefined, asker: Asker): Promise<RouteFailure> {
   const offer = async () => (parsed.provider === 'github' && repoRead === undefined ? { details: { storedToken: await storedTokenChoice(asker) } } : {});
+  if (error instanceof ConnectionReadError) {
+    return {
+      status: 409,
+      message: error.message,
+      code: ErrorCode.REPOSITORY_CONNECTION_READ_FAILED,
+      details: { reason: error.reason, ...(error.refusal ? { refusal: error.refusal } : {}), ...(error.updateCommand ? { updateCommand: error.updateCommand } : {}) },
+    };
+  }
   if (error instanceof StoredTokenUnavailableError) {
     return {
       status: 409,
@@ -221,6 +269,7 @@ interface FromUrlBody {
   repoRead?: RepositoryReadMode;
   runnerId?: string;
   region?: string;
+  connectionArn?: string;
 }
 
 /** A from-URL request ready to analyze. */
@@ -250,12 +299,21 @@ async function prepareFromUrl(res: ExpressResponse, asker: Asker, body: FromUrlB
     sendBadRequest(res, target, ErrorCode.VALIDATION_ERROR);
     return null;
   }
-  const plan = await readPlanOf(parsed, body, asker);
+  const plan = await readPlanOf(parsed, target, body, asker);
   if (!('opts' in plan)) {
     sendFailure(res, plan);
     return null;
   }
   return { parsed, target, asker, read: plan.opts, ...(body.repoRead ? { repoRead: body.repoRead } : {}) };
+}
+
+/**
+ * The read plan with the request's wait attached — only a read that WAITS (a
+ * runner's clone through a connection) takes the caller's abort signal and a
+ * progress listener; any other plan is passed on as it is.
+ */
+function withWait(read: AnalysisReadOptions, wait: { signal?: AbortSignal; onProgress?: (state: string) => void }): AnalysisReadOptions {
+  return read.snapshotReader ? { ...read, ...wait } : read;
 }
 
 /** The repository fields a from-URL log line carries — never the raw `gitUrl`, which a client may have sent with credentials. */
@@ -555,8 +613,9 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
   router.post( '/generate/from-url',
     ...generateGuards,
     // One JSON answer after a whole model call: the server's 25s default would
-    // answer 503 while a slower (e.g. self-hosted) model is still working.
-    extendRequestTimeout(AI_ROUTE_TIMEOUT_MS),
+    // answer 503 while a slower (e.g. self-hosted) model is still working — and
+    // a read through a connection waits for the runner's clone first.
+    extendRequestTimeout(AI_ROUTE_TIMEOUT_MS + INSPECT_CONNECTION_DEADLINE_MS),
     audited('pipeline.ai.generate'),
     withRoute(async ({ req, res, ctx, orgId, userId }) => {
       const validation = validateBody(req, AIGenerateFromUrlBodySchema);
@@ -564,7 +623,7 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
         return sendBadRequest(res, validation.error);
       }
       const { gitUrl, repoToken, branch, subdirectory, runOnPush, connectionArn, repoRead, runnerId, region, ...modelRequest } = validation.value;
-      const from = await prepareFromUrl(res, askerOf(req, orgId, userId), { gitUrl, repoToken, branch, subdirectory, repoRead, runnerId, region });
+      const from = await prepareFromUrl(res, askerOf(req, orgId, userId), { gitUrl, repoToken, branch, subdirectory, repoRead, runnerId, region, connectionArn });
       if (!from) return;
       const { parsed } = from;
       const run = newRun(req, 'from-url', orgId, userId, 0, ctx.log);
@@ -576,7 +635,7 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
 
         let analysis;
         try {
-          analysis = await analyzeRepository(parsed, from.target, from.read);
+          analysis = await analyzeRepository(parsed, from.target, withWait(from.read, { signal }));
         } catch (analyzeError) {
           logger.warn('Repository analysis failed', { requestId: ctx.requestId, error: errorMessage(analyzeError) });
           // Failed before any LLM call — give the slot back.
@@ -618,6 +677,8 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
     ...createAuthenticatedWithOrgRoute(),
     requirePermission('pipelines:write'),
     requireFeature('ai_generation'),
+    // A read through a connection waits for the runner's clone (about a minute, at most the deadline).
+    extendRequestTimeout(INSPECT_CONNECTION_DEADLINE_MS + 30_000),
     rateLimitByOrg({
       name: 'pipeline-analyze',
       max: config.generate.rateLimitPerMin,
@@ -632,7 +693,7 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
       const from = await prepareFromUrl(res, askerOf(req, orgId, userId), validation.value);
       if (!from) return;
       try {
-        const analysis = await analyzeRepository(from.parsed, from.target, from.read);
+        const analysis = await analyzeRepository(from.parsed, from.target, withWait(from.read, { signal: clientAbortSignal(res) }));
         ctx.log('COMPLETED', 'Repository analyzed', repositoryLogFields(from.parsed));
         return sendSuccess(res, 200, { analysis: summarizeAnalysis(analysis) });
       } catch (analyzeError) {
@@ -650,6 +711,8 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
    *
    * Events
    * - `{type:"analyzing"}` — fetching repo metadata
+   * - `{type:"inspecting", data:{state}}` — with `repoRead: 'connection'`: the
+   *   runner's clone, `starting` → `queued` → `running` → `succeeded`
    * - `{type:"analyzed", data:{...}}` — repo analysis summary
    * - `{type:"partial", data:{...}}` — streaming AI generation partial
    * - `{type:"done", data:{props,...}}` — final generated config
@@ -669,7 +732,7 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
         return sendBadRequest(res, validation.error);
       }
       const { gitUrl, repoToken, branch, subdirectory, runOnPush, connectionArn, repoRead, runnerId, region, ...modelRequest } = validation.value;
-      const from = await prepareFromUrl(res, askerOf(req, orgId, userId), { gitUrl, repoToken, branch, subdirectory, repoRead, runnerId, region });
+      const from = await prepareFromUrl(res, askerOf(req, orgId, userId), { gitUrl, repoToken, branch, subdirectory, repoRead, runnerId, region, connectionArn });
       if (!from) return;
       const { parsed } = from;
       const run = newRun(req, 'from-url-stream', orgId, userId, 0, ctx.log);
@@ -680,12 +743,15 @@ export function createGeneratePipelineRoutes(quotaService: QuotaService): Router
 
         const sse = initSSEStream(req, res, CoreConstants.SSE_STREAM_TIMEOUT_MS);
 
-        // Step 1: analyze the repository.
+        // Step 1: analyze the repository (a read through a connection streams the clone's progress).
         sse.send({ type: 'analyzing' });
 
         let analysis;
         try {
-          analysis = await analyzeRepository(parsed, from.target, from.read);
+          analysis = await analyzeRepository(parsed, from.target, withWait(from.read, {
+            signal: sse.signal,
+            onProgress: (state) => sse.send({ type: 'inspecting', data: { state } }),
+          }));
         } catch (analyzeError) {
           logger.warn('Repository analysis failed', { requestId: ctx.requestId, error: errorMessage(analyzeError) });
           // Repo analysis failed before any LLM call — roll back the slot.

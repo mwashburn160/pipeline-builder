@@ -302,6 +302,61 @@ describe('verifyRunRequest: inspect_repository', () => {
   });
 });
 
+const INSPECT_ARN = 'arn:aws:codeconnections:eu-west-2:123456789012:connection/0a1b2c3d-4e5f-6789-abcd-ef0123456789';
+const startBlock = (over: Record<string, unknown> = {}) => ({
+  kind: 'start',
+  region: 'eu-west-2',
+  connectionArn: INSPECT_ARN,
+  repository: { host: 'gitlab.example.com', path: 'group/sub/api' },
+  branch: 'main',
+  subdirectory: 'services/api',
+  ...over,
+});
+const BUILD = 'pipeline-builder-inspect-r1:0b9d8c1e-3a4f-4b5c-8d7e-1f2a3b4c5d6e';
+
+describe('verifyRunRequest: inspect_connection_start / _status', () => {
+  it('returns the validated start block, no pipelineId needed', async () => {
+    const { verify } = setup();
+    const c = await verify(signJws(key, claims({ action: 'inspect_connection_start', pipelineId: undefined, inspectConnection: startBlock() })));
+    expect(c.inspectConnection).toEqual(startBlock());
+  });
+
+  it('returns the validated status block', async () => {
+    const { verify } = setup();
+    const c = await verify(signJws(key, claims({ action: 'inspect_connection_status', pipelineId: undefined, inspectConnection: { kind: 'status', region: 'eu-west-2', buildId: BUILD } })));
+    expect(c.inspectConnection).toEqual({ kind: 'status', region: 'eu-west-2', buildId: BUILD });
+  });
+
+  it.each([
+    ['no block', undefined, /missing inspectConnection claim/],
+    ['a status block', { kind: 'status', region: 'eu-west-2', buildId: BUILD }, /kind/],
+    ['a bad region', startBlock({ region: 'mars' }), /region/],
+    ['a bad connection', startBlock({ connectionArn: 'arn:aws:iam::1:role/x' }), /connectionArn/],
+    ['a path that leaves the repository', startBlock({ repository: { host: 'github.com', path: 'acme/..' } }), /repository/],
+    ['an uppercase host', startBlock({ repository: { host: 'GitHub.com', path: 'a/b' } }), /repository/],
+    ['a bad branch', startBlock({ branch: 'a..b' }), /branch/],
+    ['a bad subdirectory', startBlock({ subdirectory: '../x' }), /subdirectory/],
+    ['an extra field', startBlock({ token: 'x' }), /unexpected/],
+  ])('start with %s is refused', async (_n, block, reason) => {
+    const { verify } = setup();
+    await rejects(verify(signJws(key, claims({ action: 'inspect_connection_start', inspectConnection: block }))), reason);
+  });
+
+  it.each([
+    ['a start block', startBlock(), /kind/],
+    ['a build of another project', { kind: 'status', region: 'eu-west-2', buildId: 'pipeline-builder-deploy-r1:0b9d8c1e-3a4f-4b5c-8d7e-1f2a3b4c5d6e' }, /buildId/],
+    ['no build', { kind: 'status', region: 'eu-west-2' }, /buildId/],
+  ])('status with %s is refused', async (_n, block, reason) => {
+    const { verify } = setup();
+    await rejects(verify(signJws(key, claims({ action: 'inspect_connection_status', inspectConnection: block }))), reason);
+  });
+
+  it('refuses an inspectConnection block on any other action', async () => {
+    const { verify } = setup();
+    await rejects(verify(signJws(key, claims({ action: 'inspect_repository', inspect: inspectBlock(), inspectConnection: startBlock() }))), /unexpected inspectConnection claim/);
+  });
+});
+
 describe('JwksCache', () => {
   it('refuses an unknown kid without refetching within a minute, then refetches after', async () => {
     const keys = [key.jwk];

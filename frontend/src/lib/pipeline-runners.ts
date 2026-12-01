@@ -398,6 +398,21 @@ const COPY = {
     body: 'Store one in the runner\'s account with pipeline-manager infra store-github-token (add --owner <owner> for one GitHub owner only), or choose a CodeConnections connection instead.',
     link: null,
   },
+  INSPECT_BUILD_NOT_FOUND: {
+    title: 'The pipeline runner has no record of that repository read.',
+    body: 'Generate again to read the repository through the connection afresh.',
+    link: null,
+  },
+  INSPECT_REGION_UNSUPPORTED: {
+    title: 'That connection is outside the pipeline runner\'s own region.',
+    body: 'A repository is read through a connection in the region the runner\'s stack is in. Choose a connection in that region.',
+    link: null,
+  },
+  INSPECT_BUSY: {
+    title: 'The pipeline runner is already reading other repositories.',
+    body: 'Try again in a minute.',
+    link: null,
+  },
 } satisfies Record<Exclude<RunnerErrorCode, GenericCopyCode>, RunnerErrorCopy>;
 
 /** {@link COPY}, indexable by any string (a server may send a code this build does not know). */

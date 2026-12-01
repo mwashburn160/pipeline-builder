@@ -12,6 +12,8 @@ export interface StreamEvent {
     // From-URL generation: the plugins the config references but the org lacks,
     // PROPOSED for the user to confirm — nothing is created by the stream.
     | 'missing-plugins'
+    // A read through a CodeConnections connection: the runner's clone (`data.state`).
+    | 'inspecting'
     // "Ask" agent stream: grounded sources, answer tokens, tool activity, and
     // reviewable drafts (proposals) from the tool-calling agent.
     | 'sources' | 'token' | 'tool-call' | 'proposal';

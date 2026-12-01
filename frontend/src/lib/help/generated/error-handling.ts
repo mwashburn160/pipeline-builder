@@ -1,6 +1,6 @@
 // GENERATED FROM docs/error-handling.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 08c88a5fb42df7006e58fea58d01034c22c63acad8e2b0a003420a8a2d98b7ba
+// SOURCE-SHA256: 2e004e62c76e85a4e5b17991c3ad607cfbe3924f935eb84de5237a2047c31a87
 // SPDX-License-Identifier: Apache-2.0
 import { TriangleAlert } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -224,6 +224,11 @@ export const errorHandlingTopic: HelpTopic = {
               "REPOSITORY_STORED_TOKEN_UNAVAILABLE",
               "409",
               "A from-URL generation or analysis asked to read with the org's stored GitHub token (repoRead: 'stored_token') that can't: details.reason is no_runner, runner_choice_required (several pipeline runners could, and none was named or is the one last deployed through), runner_update_required (with details.updateCommand), runner_unreachable, team_deploys_not_shared (no pipeline runner can read with it), or token_missing (no github-token secret for the owner or the org in the runner's region). Before the stream starts it is the HTTP answer, after it the error event's code"
+            ],
+            [
+              "REPOSITORY_CONNECTION_READ_FAILED",
+              "409",
+              "A from-URL generation or analysis asked to read the repository through a CodeConnections connection (repoRead: 'connection') and it didn't happen: details.reason is no_runner, runner_choice_required, runner_update_required (with details.updateCommand), runner_unreachable, team_deploys_not_shared, connection_unusable (the runner refused the connection — details.refusal names how: SOURCE_CONNECTION_NOT_FOUND, _NOT_AVAILABLE, _WRONG_ACCOUNT, _WRONG_REGION, _WRONG_PROVIDER), region_unsupported (the connection isn't in the runner stack's own region), busy (the inspect project is at its build limit), clone_failed (the connection couldn't clone it — its app isn't installed on the owner, or the branch isn't there), inspection_failed or timed_out. Before the stream starts it is the HTTP answer, after it the error event's code"
             ],
             [
               "ORG_SLUG_IMMUTABLE",

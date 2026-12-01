@@ -201,3 +201,48 @@ describe('RepoReadPrompt', () => {
     expect(screen.getByLabelText('Personal access token')).toHaveValue('ghp_x');
   });
 });
+
+describe('RepoReadPrompt: reading through a CodeConnections connection', () => {
+  const ARN_A = 'arn:aws:codeconnections:eu-west-2:123456789012:connection/a';
+  const ARN_B = 'arn:aws:codeconnections:eu-west-2:123456789012:connection/b';
+  const connections = [
+    { arn: ARN_A, name: 'acme-gitlab', providerType: 'GitLab' as const, status: 'AVAILABLE' as const },
+    { arn: ARN_B, name: 'acme-gitlab-2', providerType: 'GitLab' as const, status: 'AVAILABLE' as const },
+  ];
+  const base = {
+    block: { kind: 'not_accessible' } as RepoReadBlock | null, storedToken: null, offerStoredAndSkip: true, mode: 'connection' as const,
+    token: '', onModeChange: jest.fn<AnyFn>(), onTokenChange: jest.fn<AnyFn>(),
+    connections, connectionArn: ARN_A, onConnectionChange: jest.fn<AnyFn>(),
+  };
+
+  it('offers the account\'s connections, and picks one', () => {
+    const onConnectionChange = jest.fn<AnyFn>();
+    render(<RepoReadPrompt {...base} onConnectionChange={onConnectionChange} />);
+    expect(screen.getByRole('radio', { name: 'Read through a CodeConnections connection (about a minute)' })).toBeChecked();
+    const select = screen.getByRole('combobox', { name: 'Connection to read through' });
+    expect(select).toHaveValue(ARN_A);
+    fireEvent.change(select, { target: { value: ARN_B } });
+    expect(onConnectionChange).toHaveBeenCalledWith(ARN_B);
+  });
+
+  it('offers no connection choice when the account has none, or through the Ask agent', () => {
+    const { rerender } = render(<RepoReadPrompt {...base} mode="token" connections={[]} />);
+    expect(screen.queryByRole('radio', { name: /CodeConnections/ })).not.toBeInTheDocument();
+    rerender(<RepoReadPrompt {...base} mode="token" offerStoredAndSkip={false} />);
+    expect(screen.queryByRole('radio', { name: /CodeConnections/ })).not.toBeInTheDocument();
+  });
+
+  it('says why a read through the connection failed, with the update command when the runner needs one', () => {
+    render(<RepoReadPrompt {...base} connectionProblem={{ message: 'The pipeline runner needs an update.', updateCommand: 'pipeline-manager infra setup-runner' }} />);
+    expect(screen.getByTestId('connection-read-problem')).toHaveTextContent('The pipeline runner needs an update. pipeline-manager infra setup-runner');
+  });
+
+  it('asks a self-hosted server it couldn\'t read directly, keeping the URL-only draft as the other choice', () => {
+    const onModeChange = jest.fn<AnyFn>();
+    render(<RepoReadPrompt {...base} block={{ kind: 'not_inspected' }} onModeChange={onModeChange} />);
+    expect(screen.getByRole('radiogroup', { name: "This server can't be read directly. How should it be read?" })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /Paste a token/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Keep the draft generated from the URL alone' }));
+    expect(onModeChange).toHaveBeenCalledWith('skip');
+  });
+});

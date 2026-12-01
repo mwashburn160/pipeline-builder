@@ -85,6 +85,9 @@ export const RUNNER_ACTIONS = [
   'list_sources', 'check_source',
   // Reading a private GitHub repository for Generate from Git with the stored token, inside the account.
   'inspect_repository',
+  // Reading any private repository for Generate from Git through a CodeConnections connection: a short
+  // CodeBuild job in the account clones it and leaves a bounded snapshot the platform reads back.
+  'inspect_connection_start', 'inspect_connection_status',
 ] as const;
 export type RunnerAction = (typeof RUNNER_ACTIONS)[number];
 
@@ -98,6 +101,7 @@ export const RUNNER_OUTCOMES = [
   'deploying', 'deploy_status', 'deploy_cancelled', 'undeploying',
   'sources', 'source_ok',
   'repository_reads',
+  'inspection_started', 'inspection_status',
 ] as const;
 export type RunnerOutcome = (typeof RUNNER_OUTCOMES)[number];
 
@@ -115,6 +119,8 @@ export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOut
   list_sources: ['sources'],
   check_source: ['source_ok'],
   inspect_repository: ['repository_reads'],
+  inspect_connection_start: ['inspection_started'],
+  inspect_connection_status: ['inspection_status'],
 };
 
 // -----------------------------------------------------------------------------
@@ -133,13 +139,17 @@ export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOut
  * org's GitHub token secrets' VALUES (GetSecretValue on
  * `pipeline-builder/<any org>/github-token[/<owner>]`) to read a private repository for
  * Generate from Git — the token never leaves the account.
+ * `inspect_connection:1`: the bundle speaks inspect_connection_start /
+ * inspect_connection_status and its stack has the inspect CodeBuild project and
+ * results bucket — a repository read through a CodeConnections connection.
  */
-export const RUNNER_CAPABILITIES = ['deploy:1', 'sources:1', 'inspect:1'] as const;
+export const RUNNER_CAPABILITIES = ['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1'] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 
 export const DEPLOY_CAPABILITY = 'deploy:1' as const satisfies RunnerCapability;
 export const SOURCES_CAPABILITY = 'sources:1' as const satisfies RunnerCapability;
 export const INSPECT_CAPABILITY = 'inspect:1' as const satisfies RunnerCapability;
+export const INSPECT_CONNECTION_CAPABILITY = 'inspect_connection:1' as const satisfies RunnerCapability;
 
 /**
  * The capability each gated action needs. The platform checks it BEFORE
@@ -164,8 +174,16 @@ export const INSPECT_ACTION_CAPABILITY = {
   inspect_repository: INSPECT_CAPABILITY,
 } as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
 
+/** The connection-inspection actions' capability. */
+export const INSPECT_CONNECTION_ACTION_CAPABILITY = {
+  inspect_connection_start: INSPECT_CONNECTION_CAPABILITY,
+  inspect_connection_status: INSPECT_CONNECTION_CAPABILITY,
+} as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
+
 /** Every gated action's capability. */
-const ACTION_CAPABILITY: Partial<Record<RunnerAction, RunnerCapability>> = { ...DEPLOY_ACTION_CAPABILITY, ...SOURCE_ACTION_CAPABILITY, ...INSPECT_ACTION_CAPABILITY };
+const ACTION_CAPABILITY: Partial<Record<RunnerAction, RunnerCapability>> = {
+  ...DEPLOY_ACTION_CAPABILITY, ...SOURCE_ACTION_CAPABILITY, ...INSPECT_ACTION_CAPABILITY, ...INSPECT_CONNECTION_ACTION_CAPABILITY,
+};
 
 /** Whether a runner reporting `capabilities` may be sent `action`. */
 export function runnerSupportsAction(capabilities: readonly string[], action: RunnerAction): boolean {
@@ -487,6 +505,13 @@ export const RUNNER_ERRORS = {
   SOURCE_CONNECTION_WRONG_PROVIDER: { httpStatus: 409, retryable: false, category: 'runner' },
   /** A token-less GitHub source, and neither the owner's nor the org's GitHub token secret exists in the region. */
   GITHUB_TOKEN_MISSING: { httpStatus: 409, retryable: false, category: 'runner' },
+  // -- A runner's answers to the connection inspection (its start also answers the source refusals above) --
+  /** inspect_connection_status: no such build in the runner's own inspect project. */
+  INSPECT_BUILD_NOT_FOUND: { httpStatus: 404, retryable: false, category: 'runner' },
+  /** The inspect project lives in the runner stack's own region; the connection must be there too. */
+  INSPECT_REGION_UNSUPPORTED: { httpStatus: 409, retryable: false, category: 'runner' },
+  /** The inspect project is at its concurrent build limit. */
+  INSPECT_BUSY: { httpStatus: 409, retryable: false, category: 'runner' },
   // -- Recorded by the platform --
   /** Not delivered within the request's lifetime. */
   RUN_REQUEST_EXPIRED: { httpStatus: null, retryable: false, category: 'recorded' },
@@ -610,6 +635,8 @@ export interface RunClaims {
   sources?: RunSourcesClaim;
   /** inspect_repository only. */
   inspect?: RunInspectClaim;
+  /** inspect_connection_start and inspect_connection_status only. */
+  inspectConnection?: RunInspectConnectionClaim;
   requestedBy: string;
 }
 
@@ -724,6 +751,76 @@ export const INSPECT_MAX_REPLY_BYTES = 1024 * 1024;
 export const INSPECT_MAX_LISTING_ENTRIES = 1000;
 /** A repository name segment. */
 export const INSPECT_REPO_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
+
+// -----------------------------------------------------------------------------
+// Repository inspection through a CodeConnections connection (a CodeBuild job)
+// -----------------------------------------------------------------------------
+
+/**
+ * The `inspectConnection` claim block. Start: clone `repository` on `branch`
+ * through `connectionArn` (which must be AVAILABLE, in the runner's account and
+ * in `region` — the runner stack's own region, where its inspect project is) and
+ * collect a bounded snapshot. Status: how build `buildId` (one of this runner's
+ * inspect builds) is doing, with the snapshot once it succeeded. The runner
+ * builds the clone URL from the validated host and path only.
+ */
+export type RunInspectConnectionClaim =
+  | {
+    kind: 'start';
+    region: string;
+    connectionArn: string;
+    repository: InspectConnectionRepository;
+    /** '' = the repository's default branch. */
+    branch: string;
+    /** '' = the root. */
+    subdirectory: string;
+  }
+  | { kind: 'status'; region: string; buildId: string };
+
+/** The repository a connection inspection clones: its host (lowercased) and its `owner/…/repo` path. */
+export interface InspectConnectionRepository {
+  host: string;
+  path: string;
+}
+
+/** Most path segments a repository path has (a GitLab group may nest). */
+const INSPECT_CONNECTION_MAX_SEGMENTS = 10;
+
+/** Why `raw` is not a repository a connection inspection may clone, or null. */
+export function inspectConnectionRepositoryProblem(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'not a repository';
+  const r = raw as Record<string, unknown>;
+  if (Object.keys(r).some((k) => k !== 'host' && k !== 'path')) return 'unexpected fields';
+  if (typeof r.host !== 'string' || !SOURCE_HOST_PATTERN.test(r.host)) return 'malformed host';
+  if (typeof r.path !== 'string') return 'malformed path';
+  const segments = r.path.split('/');
+  if (segments.length < 2 || segments.length > INSPECT_CONNECTION_MAX_SEGMENTS) return 'malformed path';
+  if (segments.some((seg) => seg === '.' || seg === '..' || !SOURCE_OWNER_PATTERN.test(seg))) return 'malformed path';
+  return null;
+}
+
+/** A connection inspection's state, as inspect_connection_status answers it. */
+export const INSPECT_CONNECTION_STATES = ['queued', 'running', 'succeeded', 'failed', 'timed_out'] as const;
+export type InspectConnectionState = (typeof INSPECT_CONNECTION_STATES)[number];
+
+/**
+ * Where a failed inspection failed: `source` — the clone (the connection can't
+ * read the repository, or the branch isn't there); `build` — collecting the
+ * snapshot; `other` — anything else.
+ */
+export const INSPECT_CONNECTION_FAILED_PHASES = ['source', 'build', 'other'] as const;
+export type InspectConnectionFailedPhase = (typeof INSPECT_CONNECTION_FAILED_PHASES)[number];
+
+/** How often the platform asks how an inspect build is doing. */
+export const INSPECT_CONNECTION_POLL_MS = 5_000;
+/** How long the platform waits for an inspect build in all, starting it included. */
+export const INSPECT_CONNECTION_DEADLINE_MS = 6 * 60_000;
+/** The inspect project's build timeout (runner-stack.json): CodeBuild stops a build past it. */
+export const INSPECT_BUILD_TIMEOUT_MINUTES = 10;
+/** The inspect project's name before the runner's name suffix (`pipeline-builder-inspect-<runnerId>`). */
+export const INSPECT_PROJECT_PREFIX = 'pipeline-builder-inspect';
+/** One of a runner's inspect builds: `pipeline-builder-inspect<suffix>:<uuid>`. */
+export const INSPECT_BUILD_ID_PATTERN = /^pipeline-builder-inspect[A-Za-z0-9_-]{0,200}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * Why the source options could not be listed (the picker falls back to pasting

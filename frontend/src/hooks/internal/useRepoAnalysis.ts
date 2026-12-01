@@ -11,9 +11,10 @@ import { routesViaAskAgent } from '@/lib/ai-constants';
 import { streamAgentDraft } from '@/lib/ask-agent-draft';
 import { browseUrl } from '@/lib/pipeline-source-draft';
 import { refineStream } from '@/lib/refine-draft';
-import { gitUrlCredentialProblem, repositoryLocation, type RepoVisibility } from '@pipeline-builder/api-core/pipeline-source';
+import { gitUrlCredentialProblem, repositoryLocation, type RepoVisibility, type SourceConnectionDto } from '@pipeline-builder/api-core/pipeline-source';
+import { lookupGitUrl, usableConnections } from '@/lib/source-options';
 import { useUnmountedRef } from '../useUnmountedRef';
-import type { RepoReadMode, StoredTokenChoice } from '@/components/pipeline/RepoReadPrompt';
+import type { ConnectionReadProblem, RepoReadMode, StoredTokenChoice } from '@/components/pipeline/RepoReadPrompt';
 import { useGeneratedDraft, type GeneratedDraftResult } from './useGeneratedDraft';
 
 /** Analysis data returned by the backend analyzing event. */
@@ -87,6 +88,20 @@ export interface RepoTargetChoice {
 
 /** The stored-token read couldn't run (`details.reason`; `runner_choice_required`: several runners, none named). */
 const REPOSITORY_STORED_TOKEN_UNAVAILABLE = 'REPOSITORY_STORED_TOKEN_UNAVAILABLE';
+/** The read through a connection didn't happen (`details.reason`, `updateCommand`). */
+const REPOSITORY_CONNECTION_READ_FAILED = 'REPOSITORY_CONNECTION_READ_FAILED';
+
+/**
+ * The first answer to "how should it be read?" — in order: the stored token on
+ * github.com when a runner can read with it; else a connection when the account
+ * has one (the main option for GitLab, Bitbucket and self-hosted servers); else
+ * a pasted token (a self-hosted server, never read directly: keeping the URL-only draft).
+ */
+function defaultReadMode(opts: { storedTokenAvailable: boolean; connections: number; block: RepoReadBlock['kind'] }): RepoReadMode {
+  if (opts.storedTokenAvailable && opts.block !== 'not_inspected') return 'stored_token';
+  if (opts.connections > 0) return 'connection';
+  return opts.block === 'not_inspected' ? 'skip' : 'token';
+}
 
 /** Whether the stored token is a choice: a runner can read with it, or several can and one must be named. */
 export function storedTokenOffered(choice: StoredTokenChoice | null | undefined): boolean {
@@ -98,8 +113,12 @@ const REPOSITORY_NOT_ACCESSIBLE = 'REPOSITORY_NOT_ACCESSIBLE';
 /** The Git host's request limit (during the analysis) — also any platform rate limit (before it). */
 const RATE_LIMIT_EXCEEDED = 'RATE_LIMIT_EXCEEDED';
 
-/** Why the tab asks how to read the repository: it couldn't be read, or the host's request limit is used up (with the server's reason). */
-export type RepoReadBlock = { kind: 'not_accessible' } | { kind: 'rate_limited'; message: string };
+/**
+ * Why the tab asks how to read the repository: it couldn't be read, the host's
+ * request limit is used up (with the server's reason), or it is on a
+ * self-hosted server, which is only ever read through a connection.
+ */
+export type RepoReadBlock = { kind: 'not_accessible' } | { kind: 'rate_limited'; message: string } | { kind: 'not_inspected' };
 
 /**
  * Everything behind "generate a pipeline from a Git URL": the form inputs, the
@@ -127,7 +146,17 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
   const repoNotAccessible = readBlock !== null;
   // Whether the org's stored GitHub token could read it (the answer's details), and the person's choice.
   const [storedToken, setStoredToken] = useState<StoredTokenChoice | null>(null);
-  const [readMode, setReadMode] = useState<RepoReadMode>('token');
+  const [readMode, setReadModeState] = useState<RepoReadMode>('token');
+  // Once the person answers, the default is never applied over their answer again.
+  const readModeTouchedRef = useRef(false);
+  const setReadMode = useCallback((mode: RepoReadMode) => { readModeTouchedRef.current = true; setReadModeState(mode); }, []);
+  // The account's usable connections for the repository (the "Read through a
+  // connection" choice), the one to read through, and why the last read failed.
+  const [readConnections, setReadConnections] = useState<SourceConnectionDto[] | null>(null);
+  const [readConnectionArn, setReadConnectionArn] = useState('');
+  const [connectionProblem, setConnectionProblem] = useState<ConnectionReadProblem | null>(null);
+  // The runner's clone, while a read through a connection runs (the `inspecting` events).
+  const [inspectState, setInspectState] = useState<string | null>(null);
   // The review's choices for the source (patched client-side; re-sent on a regeneration).
   const [target, setTarget] = useState<RepoTargetChoice>({ branch: '', subdirectory: '', runOnPush: true, connectionArn: '' });
   const updateTarget = useCallback((patch: Partial<RepoTargetChoice>) => setTarget((t) => ({ ...t, ...patch })), []);
@@ -135,7 +164,7 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
   // The Git URL form checks the Ask agent's model is answering before making it
   // the default; when it is not, the local provider is selected instead.
   const ai = useAIProviders(() => api.getAIProviders(), { askAgent: true });
-  const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, failed, generate } = useAiStreamGeneration();
+  const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, failed, cancel, generate } = useAiStreamGeneration();
   const draft = useGeneratedDraft(setPreviewJson);
   const { reset: resetDraft, onPartial, accept } = draft;
 
@@ -160,7 +189,11 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
     setAnalysis(null);
     setReadBlock(null);
     setStoredToken(null);
-    setReadMode('token');
+    setReadModeState('token');
+    readModeTouchedRef.current = false;
+    setReadConnections(null);
+    setReadConnectionArn('');
+    setConnectionProblem(null);
   }, [setError]);
 
   /**
@@ -174,9 +207,45 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
   // The read the person can actually make: a choice no longer offered (the stored
   // token after it couldn't read, or anything but a pasted token through the Ask
   // agent) falls back to pasting a token — never a choice the prompt doesn't show.
-  const effectiveReadMode: RepoReadMode = (readMode === 'stored_token' && !storedTokenOffered(storedToken)) || (readMode !== 'token' && viaAgent)
-    ? 'token'
+  const fallbackMode: RepoReadMode = readBlock?.kind === 'not_inspected' ? 'skip' : 'token';
+  const effectiveReadMode: RepoReadMode = (readMode === 'stored_token' && !storedTokenOffered(storedToken))
+    || (readMode === 'connection' && !(readConnections && readConnections.length > 0))
+    || (readMode !== 'token' && viaAgent)
+    ? fallbackMode
     : readMode;
+
+  // Asked how to read it: which connections the account has for the repository
+  // (through the "Deploy with" runner / region when one is chosen). None through the Ask agent.
+  const runnerId = deployTarget?.runnerId;
+  const region = deployTarget?.region;
+  const askingKind = readBlock?.kind ?? null;
+  useEffect(() => {
+    if (!askingKind || viaAgent || !repositoryLocation(gitUrl)) return undefined;
+    const controller = new AbortController();
+    void (async () => {
+      let usable: SourceConnectionDto[] = [];
+      let lastUsed: string | null = null;
+      try {
+        const res = await api.getSourceOptions({ gitUrl: lookupGitUrl(gitUrl), ...(runnerId ? { runnerId } : {}), ...(region ? { region } : {}) }, { signal: controller.signal });
+        if (res?.data?.available) {
+          usable = usableConnections(res.data);
+          lastUsed = res.data.lastUsedConnectionArn;
+        }
+      } catch {
+        // No listing: no connection choice (the other answers stay).
+      }
+      if (controller.signal.aborted) return;
+      setReadConnections(usable);
+      setReadConnectionArn((arn) => (usable.some((c) => c.arn === arn) ? arn : (usable.find((c) => c.arn === lastUsed) ?? usable[0])?.arn ?? ''));
+    })();
+    return () => controller.abort();
+  }, [askingKind, viaAgent, gitUrl, runnerId, region]);
+
+  // The first answer is chosen for the person once the connections are known — never over theirs.
+  useEffect(() => {
+    if (!askingKind || readModeTouchedRef.current || readConnections === null) return;
+    setReadModeState(defaultReadMode({ storedTokenAvailable: !!storedToken?.available, connections: readConnections.length, block: askingKind }));
+  }, [askingKind, readConnections, storedToken]);
 
   const runGenerate = useCallback(async (choice?: RepoTargetChoice) => {
     if (!gitUrl.trim()) {
@@ -206,9 +275,15 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
     // the stored token or no read at all (never with a pasted token), or the token they paste.
     const repoRead = repoNotAccessible && effectiveReadMode !== 'token' ? effectiveReadMode : undefined;
     const tokenToUse = repoRead ? undefined : repoToken.trim() || undefined;
-    // A stored-token read goes through the "Deploy with" runner when one is chosen.
-    const via = repoRead === 'stored_token' && deployTarget ? { runnerId: deployTarget.runnerId, region: deployTarget.region } : {};
-    const arn = choice?.connectionArn.trim() || undefined;
+    // A stored-token read goes through the "Deploy with" runner (and region) when
+    // one is chosen; a read through a connection through its runner, in the connection's region.
+    const via = repoRead === 'stored_token' && deployTarget
+      ? { runnerId: deployTarget.runnerId, region: deployTarget.region }
+      : repoRead === 'connection' && deployTarget ? { runnerId: deployTarget.runnerId } : {};
+    // Read through a connection, and it becomes the generated source's too.
+    const arn = (repoRead === 'connection' ? readConnectionArn : choice?.connectionArn.trim()) || undefined;
+    setConnectionProblem(null);
+    setInspectState(null);
     // A RATE_LIMIT_EXCEEDED once the analysis has started is the Git host's limit;
     // before it (no `analyzing` event yet) it is the platform's own, a plain error.
     let analysisStarted = false;
@@ -234,6 +309,12 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
       onPartial,
       onDone: (data) => accept(data, 'generate'),
       onError: (event) => {
+        // A read through a connection that didn't happen: the question stays, saying why.
+        if (event.code === REPOSITORY_CONNECTION_READ_FAILED) {
+          const details = event.details as { updateCommand?: string } | undefined;
+          setConnectionProblem({ message: event.message ?? 'Reading the repository through the connection failed.', ...(details?.updateCommand ? { updateCommand: details.updateCommand } : {}) });
+          return;
+        }
         // Several runners could read with the stored token and none was named: the
         // choice stays, and says to pick one under "Deploy with".
         if (event.code === REPOSITORY_STORED_TOKEN_UNAVAILABLE && (event.details as { reason?: string } | undefined)?.reason === 'runner_choice_required') {
@@ -243,8 +324,9 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
         const hostLimit = event.code === RATE_LIMIT_EXCEEDED && analysisStarted;
         if (event.code !== REPOSITORY_NOT_ACCESSIBLE && !hostLimit) return;
         const offered = (event.details as { storedToken?: StoredTokenChoice } | undefined)?.storedToken ?? null;
-        // The first time it is asked, the stored token is chosen when a runner can read with it.
-        if (!repoNotAccessible) setReadMode(offered?.available ? 'stored_token' : 'token');
+        // The first time it is asked, the stored token is chosen when a runner can read with it
+        // (a connection, once the account's are known — see the default above).
+        if (!repoNotAccessible) setReadModeState(offered?.available ? 'stored_token' : 'token');
         setReadBlock(hostLimit ? { kind: 'rate_limited', message: event.message ?? '' } : { kind: 'not_accessible' });
         setStoredToken(offered);
       },
@@ -254,13 +336,20 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
             analysisStarted = true;
             setAnalyzing(true);
             break;
+          case 'inspecting':
+            setInspectState(((event.data as { state?: string } | undefined)?.state) ?? 'running');
+            break;
           case 'analyzed':
             setAnalyzing(false);
+            setInspectState(null);
             if (event.data) {
               const a = event.data as RepoAnalysisData;
               setAnalysis(a);
-              // It was read (or deliberately not): the "how should it be read?" question is answered.
-              setReadBlock(null);
+              // It was read (or deliberately not): the "how should it be read?" question is answered —
+              // except a self-hosted server read from its URL alone, which a connection can still read.
+              const selfHostedUnread = a.inspected === false && a.provider === 'unknown' && repoRead !== 'skip' && !viaAgent;
+              setReadBlock(selfHostedUnread ? { kind: 'not_inspected' } : null);
+              if (selfHostedUnread) readModeTouchedRef.current = false;
               // The review starts from what was analyzed.
               setTarget((t) => ({ ...t, branch: a.branch ?? a.defaultBranch ?? '', subdirectory: a.subdirectory ?? '' }));
             }
@@ -274,9 +363,9 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
             break;
         }
       },
-      onSettled: () => setAnalyzing(false),
+      onSettled: () => { setAnalyzing(false); setInspectState(null); },
     });
-  }, [gitUrl, urlProblem, repoToken, repoNotAccessible, effectiveReadMode, viaAgent, deployTarget, ai.selectedProvider, ai.selectedModel, ai.customApiKey, generate, setError, resetDraft, onPartial, accept, cancelledRef]);
+  }, [gitUrl, urlProblem, repoToken, repoNotAccessible, effectiveReadMode, readConnectionArn, viaAgent, deployTarget, ai.selectedProvider, ai.selectedModel, ai.customApiKey, generate, setError, resetDraft, onPartial, accept, cancelledRef]);
 
   /**
    * Refine the draft: the instruction plus the current draft as
@@ -361,6 +450,9 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
     readBlock,
     storedToken,
     readMode: effectiveReadMode, setReadMode,
+    readConnections, readConnectionArn, setReadConnectionArn, connectionProblem,
+    inspectState,
+    cancel,
     target, updateTarget,
     generate: runGenerate,
     refine,

@@ -273,6 +273,28 @@ jest.unstable_mockModule('../src/runners/repository-inspect.js', () => ({
   storedTokenMessage: (reason: string) => `stored token unavailable: ${reason}`,
   StoredTokenUnavailableError,
 }));
+/** The read through a CodeConnections connection (runners/connection-inspect.ts). */
+class ConnectionReadError extends Error {
+  constructor(readonly reason: string, readonly extra: { refusal?: string; updateCommand?: string } = {}) {
+    super(`connection read failed: ${reason}`);
+    this.name = 'ConnectionReadError';
+  }
+
+  get refusal() { return this.extra.refusal; }
+  get updateCommand() { return this.extra.updateCommand; }
+}
+const mockConnectionReadRoute = jest.fn<AnyFn>(async () => ({ available: false, reason: 'no_runner' }));
+const SNAPSHOT = { branch: 'main', listings: {}, files: {}, languages: {} };
+const SNAPSHOT_READER = { authenticated: true, repo: jest.fn(), languages: jest.fn(), contents: jest.fn() };
+const mockInspectThroughConnection = jest.fn<AnyFn>(async () => SNAPSHOT);
+const mockSnapshotGitHubReader = jest.fn<AnyFn>(() => SNAPSHOT_READER);
+jest.unstable_mockModule('../src/runners/connection-inspect.js', () => ({
+  connectionReadRoute: (...a: unknown[]) => mockConnectionReadRoute(...a),
+  inspectThroughConnection: (...a: unknown[]) => mockInspectThroughConnection(...a),
+  snapshotGitHubReader: (...a: unknown[]) => mockSnapshotGitHubReader(...a),
+  connectionReadMessage: (reason: string) => `connection read failed: ${reason}`,
+  ConnectionReadError,
+}));
 const RUNNER_DEPS = { fake: 'runner-deps' };
 jest.unstable_mockModule('../src/runners/deps.js', () => ({ runnerDeps: () => RUNNER_DEPS }));
 
@@ -1547,16 +1569,22 @@ describe('POST /generate/from-url (JSON) — BYOK spends no aiCalls unit', () =>
 describe('AI route deadline', () => {
   const layerFor = (path: string) => (router as any).stack.find((l: any) => l.route?.path === path && l.route?.methods.post);
 
-  it('gives the JSON generate routes the AI route deadline', () => {
-    for (const path of ['/generate', '/generate/from-url']) {
-      const handles = layerFor(path).route.stack.map((l: any) => l.handle);
-      const deadline = deadlineLayers.find((d) => handles.includes(d.handle));
-      expect(deadline?.ms).toBe(135_000);
-    }
+  const deadlineOf = (path: string) => {
+    const handles = layerFor(path).route.stack.map((l: any) => l.handle);
+    return deadlineLayers.find((d) => handles.includes(d.handle))?.ms;
+  };
+
+  it('gives the JSON generate routes the AI route deadline — the from-URL one plus a read through a connection', () => {
+    expect(deadlineOf('/generate')).toBe(135_000);
+    expect(deadlineOf('/generate/from-url')).toBe(135_000 + 6 * 60_000);
+  });
+
+  it('gives the analysis route the deadline of a read through a connection', () => {
+    expect(deadlineOf('/analyze/from-url')).toBe(6 * 60_000 + 30_000);
   });
 
   it('leaves the streaming and AI-free routes on their own deadlines', () => {
-    for (const path of ['/generate/stream', '/generate/from-url/stream', '/analyze/from-url', '/generate/missing-plugins']) {
+    for (const path of ['/generate/stream', '/generate/from-url/stream', '/generate/missing-plugins']) {
       const handles = layerFor(path).route.stack.map((l: any) => l.handle);
       expect(deadlineLayers.some((d) => handles.includes(d.handle))).toBe(false);
     }
@@ -1801,5 +1829,88 @@ describe('a renamed or moved repository', () => {
     await getHandler('post', '/analyze/from-url')(mockReq(), res);
     expect(mockSendBadRequest).toHaveBeenCalledWith(res, new RepositoryMovedError().message, 'VALIDATION_ERROR');
     expect(mockStoredTokenRoute).not.toHaveBeenCalled();
+  });
+});
+
+describe('repoRead connection', () => {
+  const streamHandler = getHandler('post', '/generate/from-url/stream');
+  const jsonHandler = getHandler('post', '/generate/from-url');
+  const ARN = 'arn:aws:codeconnections:eu-west-2:123456789012:connection/0a1b2c3d-4e5f-6789-abcd-ef0123456789';
+  const GITLAB = { ...VALID_PARSED_URL, host: 'gitlab.example.com', provider: 'unknown', owner: 'group/sub', repo: 'api' };
+  const ANALYZED = { ...MOCK_ANALYSIS, branch: 'main', subdirectory: '', inspected: true, files: [] };
+  const body = (extra: Record<string, unknown> = {}) => ({ gitUrl: 'https://gitlab.example.com/group/sub/api', provider: 'anthropic', model: 'claude-sonnet-5', ...extra });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParseGitUrl.mockReturnValue(GITLAB);
+    mockAnalyzeRepository.mockResolvedValue(ANALYZED);
+    mockBuildEnhancedPrompt.mockReturnValue('prompt');
+    mockStreamPipelineConfig.mockImplementation(() => createMockStreamResult([], MOCK_FINAL_OUTPUT));
+    mockConnectionReadRoute.mockResolvedValue({ available: true, runner: { id: 'r-1' }, region: 'eu-west-2' });
+  });
+
+  it('reads through the connection on the chosen runner, streaming its progress, into the same analyzer', async () => {
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'connection', connectionArn: ARN, branch: 'main' }) });
+    mockAnalyzeRepository.mockImplementation(async (_p: unknown, _t: unknown, opts: any) => {
+      expect(await opts.snapshotReader({ onProgress: opts.onProgress, signal: opts.signal })).toBe(SNAPSHOT_READER);
+      return ANALYZED;
+    });
+    mockInspectThroughConnection.mockImplementation(async (_d: unknown, _r: unknown, _q: unknown, o: any) => { o.onProgress?.('starting'); o.onProgress?.('running'); return SNAPSHOT; });
+    const res = mockSseRes();
+    await streamHandler(mockReq({ user: { parentOrganizationId: 'parent-1' } }), res);
+    expect(mockConnectionReadRoute).toHaveBeenCalledWith(RUNNER_DEPS, { orgId: 'test-org', parentOrgId: 'parent-1', userId: 'test-user', connectionArn: ARN });
+    expect(mockInspectThroughConnection).toHaveBeenCalledWith(
+      RUNNER_DEPS, { available: true, runner: { id: 'r-1' }, region: 'eu-west-2' },
+      { userId: 'test-user', connectionArn: ARN, repository: { host: 'gitlab.example.com', path: 'group/sub/api' }, branch: 'main', subdirectory: '' },
+      expect.objectContaining({ onProgress: expect.any(Function) }),
+    );
+    expect(mockSnapshotGitHubReader).toHaveBeenCalledWith(SNAPSHOT);
+    const events = parseSseEvents(res.chunks);
+    expect(events).toContainEqual({ type: 'inspecting', data: { state: 'starting' } });
+    expect(events).toContainEqual({ type: 'inspecting', data: { state: 'running' } });
+    expect(events.some((e: any) => e.type === 'analyzed')).toBe(true);
+  });
+
+  it('with no runner able to read it answers 409 REPOSITORY_CONNECTION_READ_FAILED before reserving anything', async () => {
+    mockConnectionReadRoute.mockResolvedValue({ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner' });
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'connection', connectionArn: ARN }) });
+    for (const h of [streamHandler, jsonHandler]) {
+      const res = mockSseRes();
+      await h(mockReq(), res);
+      expect(mockSendError).toHaveBeenLastCalledWith(res, 409, 'connection read failed: runner_update_required', 'REPOSITORY_CONNECTION_READ_FAILED', {
+        reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner',
+      });
+    }
+    expect(mockReserveQuota).not.toHaveBeenCalled();
+    expect(mockAnalyzeRepository).not.toHaveBeenCalled();
+  });
+
+  it('a read that fails (the clone, a refused connection) is REPOSITORY_CONNECTION_READ_FAILED on the stream and in JSON, and the slot is given back', async () => {
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'connection', connectionArn: ARN }) });
+    mockAnalyzeRepository.mockRejectedValue(new ConnectionReadError('connection_unusable', { refusal: 'SOURCE_CONNECTION_NOT_AVAILABLE' }));
+    const res = mockSseRes();
+    await streamHandler(mockReq(), res);
+    expect(parseSseEvents(res.chunks)).toContainEqual({
+      type: 'error',
+      code: 'REPOSITORY_CONNECTION_READ_FAILED',
+      message: 'connection read failed: connection_unusable',
+      details: { reason: 'connection_unusable', refusal: 'SOURCE_CONNECTION_NOT_AVAILABLE' },
+    });
+    const jsonRes = mockSseRes();
+    await jsonHandler(mockReq(), jsonRes);
+    expect(mockSendError).toHaveBeenCalledWith(jsonRes, 409, 'connection read failed: connection_unusable', 'REPOSITORY_CONNECTION_READ_FAILED', {
+      reason: 'connection_unusable', refusal: 'SOURCE_CONNECTION_NOT_AVAILABLE',
+    });
+    // Failed before any model call: the aiCalls slot was given back.
+    expect(auditRows().every((r: any) => r.details.quota.slot === 'refunded')).toBe(true);
+  });
+
+  it('a repository path a runner would refuse is a 400, before anything is reserved', async () => {
+    mockParseGitUrl.mockReturnValue({ ...GITLAB, owner: '..', repo: 'api' });
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'connection', connectionArn: ARN }) });
+    const res = mockSseRes();
+    await jsonHandler(mockReq(), res);
+    expect(mockSendBadRequest).toHaveBeenCalledWith(res, expect.stringContaining('connection'), 'VALIDATION_ERROR');
+    expect(mockConnectionReadRoute).not.toHaveBeenCalled();
   });
 });

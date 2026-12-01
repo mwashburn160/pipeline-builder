@@ -390,3 +390,76 @@ describe('the stored-token read and the "Deploy with" runner', () => {
     expect(lastOpts()).toEqual(expect.objectContaining({ repoRead: 'stored_token', runnerId: target.runnerId }));
   });
 });
+
+describe('reading through a CodeConnections connection', () => {
+  const ARN = 'arn:aws:codeconnections:eu-west-2:123456789012:connection/a';
+  const lastOpts = () => at(apiFn('streamPipelineFromUrl').mock.calls, -1)[3] as Record<string, unknown>;
+  const generateAgain = () => fireEvent.click(screen.getByRole('button', { name: /Generate from URL/ }));
+  const options = (connections: unknown[]) => ({
+    success: true,
+    data: { available: true, runnerId: 'r1', region: 'eu-west-2', runnerAccountId: '123456789012', connections, githubToken: null, truncated: false, lastUsedConnectionArn: null },
+  });
+  const gitlab = { arn: ARN, name: 'acme-gitlab', providerType: 'GitLab', status: 'AVAILABLE' };
+  const notAccessible = { type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: 'private' };
+
+  it('a private GitLab repository: the connection is the default choice, and Generate again reads through it', async () => {
+    apiFn('getSourceOptions').mockResolvedValue(options([gitlab]));
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream([notAccessible as never]));
+    render(<GitUrlTab initialUrl="https://gitlab.com/acme/web" autoGenerate />);
+    // Chosen once the account's connections are known.
+    const radio = await screen.findByRole('radio', { name: /CodeConnections connection/ });
+    await waitFor(() => expect(radio).toBeChecked());
+    expect(apiFn('getSourceOptions')).toHaveBeenCalledWith({ gitUrl: 'https://gitlab.com/acme/web' }, expect.anything());
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+    expect(lastOpts()).toEqual(expect.objectContaining({ repoRead: 'connection', connectionArn: ARN }));
+  });
+
+  it('shows the clone\'s progress, with Cancel', async () => {
+    apiFn('getSourceOptions').mockResolvedValue(options([gitlab]));
+    let release: () => void = () => {};
+    apiFn('streamPipelineFromUrl')
+      .mockImplementationOnce(() => stream([notAccessible as never]))
+      .mockImplementationOnce(({ signal }: never) => (async function* run() {
+        yield { type: 'analyzing' };
+        yield { type: 'inspecting', data: { state: 'running' } };
+        await new Promise<void>((resolve) => { release = resolve; (signal as unknown as AbortSignal | undefined)?.addEventListener('abort', () => resolve()); });
+      })() as never);
+    render(<GitUrlTab initialUrl="https://gitlab.com/acme/web" autoGenerate />);
+    await screen.findByRole('radio', { name: /CodeConnections connection/ });
+    generateAgain();
+    expect(await screen.findByText('Reading the repository through the connection… (about a minute)')).toBeInTheDocument();
+    expect(screen.getByText(/Cloning in your AWS account/)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+    release();
+    await waitFor(() => expect(screen.queryByText('Reading the repository through the connection… (about a minute)')).not.toBeInTheDocument());
+  });
+
+  it('a read that fails says why, and the question stays', async () => {
+    apiFn('getSourceOptions').mockResolvedValue(options([gitlab]));
+    apiFn('streamPipelineFromUrl')
+      .mockImplementationOnce(() => stream([notAccessible as never]))
+      .mockImplementationOnce(() => stream([{ type: 'error', code: 'REPOSITORY_CONNECTION_READ_FAILED', message: "The connection couldn't clone the repository.", details: { reason: 'clone_failed' } } as never]));
+    render(<GitUrlTab initialUrl="https://gitlab.com/acme/web" autoGenerate />);
+    await screen.findByRole('radio', { name: /CodeConnections connection/ });
+    generateAgain();
+    expect(await screen.findByTestId('connection-read-problem')).toHaveTextContent("The connection couldn't clone the repository.");
+    expect(screen.getByRole('radio', { name: /CodeConnections connection/ })).toBeChecked();
+  });
+
+  it('a self-hosted server read from its URL alone is asked about once its draft is in', async () => {
+    apiFn('getSourceOptions').mockResolvedValue(options([{ ...gitlab, providerType: 'GitLabSelfManaged', hostEndpoint: 'https://git.acme.dev' }]));
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream([
+      { type: 'analyzing' },
+      { type: 'analyzed', data: { owner: 'acme', repo: 'web', provider: 'unknown', defaultBranch: 'main', branch: 'main', subdirectory: '', inspected: false, visibility: 'unknown', filesRead: [], projectType: 'unknown', languages: {}, frameworks: [], packageManager: 'unknown', hasDockerfile: false, hasCdkJson: false, description: '' } },
+      { type: 'done', data: { props: GENERATED } },
+    ]));
+    render(<GitUrlTab initialUrl="https://git.acme.dev/acme/web" autoGenerate />);
+    expect(await screen.findByRole('radiogroup', { name: "This server can't be read directly. How should it be read?" })).toBeInTheDocument();
+    const radio = await screen.findByRole('radio', { name: /CodeConnections connection/ });
+    await waitFor(() => expect(radio).toBeChecked());
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+    expect(lastOpts()).toEqual(expect.objectContaining({ repoRead: 'connection', connectionArn: ARN }));
+  });
+});

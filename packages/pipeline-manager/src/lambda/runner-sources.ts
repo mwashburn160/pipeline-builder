@@ -153,20 +153,22 @@ export async function listSources(claim: RunSourcesClaim, accountId: string, dep
   };
 }
 
-/** check_source: null when the source can be used, else the refusal. */
-export async function checkSource(claim: RunSourcesClaim, accountId: string, deps: SourcesDeps): Promise<SourceCheckRefusal | null> {
-  const source = claim.source!;
-  if (source.type === 'github') {
-    if (!claim.repository || providerForHost(claim.repository.host) !== 'github') return 'SOURCE_CONNECTION_WRONG_PROVIDER';
-    return (await githubTokenFor(claim, deps)) ? null : 'GITHUB_TOKEN_MISSING';
-  }
-  // The ARN alone settles account and region — no AWS call for another account's connection.
-  const parts = connectionArnParts(source.connectionArn);
-  if (!parts || parts.accountId !== accountId) return 'SOURCE_CONNECTION_WRONG_ACCOUNT';
-  if (parts.region !== claim.region) return 'SOURCE_CONNECTION_WRONG_REGION';
+/**
+ * One connection checked for use: in this account and `region` (from the ARN
+ * alone — no AWS call for another account's connection), existing, AVAILABLE,
+ * and serving `repoHost` when one is named. The connection when it can be
+ * used, else the refusal. check_source and the connection inspection share it.
+ */
+export async function checkConnection(
+  deps: Pick<SourcesDeps, 'codeconnections'>,
+  q: { connectionArn: string; region: string; accountId: string; repoHost?: string },
+): Promise<SourceConnectionDto | Exclude<SourceCheckRefusal, 'GITHUB_TOKEN_MISSING' | 'SOURCE_REGION_NOT_ALLOWED'>> {
+  const parts = connectionArnParts(q.connectionArn);
+  if (!parts || parts.accountId !== q.accountId) return 'SOURCE_CONNECTION_WRONG_ACCOUNT';
+  if (parts.region !== q.region) return 'SOURCE_CONNECTION_WRONG_REGION';
   let connection: AwsConnection | undefined;
   try {
-    const out = await deps.codeconnections(claim.region).send(new GetConnectionCommand({ ConnectionArn: source.connectionArn })) as { Connection?: AwsConnection };
+    const out = await deps.codeconnections(q.region).send(new GetConnectionCommand({ ConnectionArn: q.connectionArn })) as { Connection?: AwsConnection };
     connection = out.Connection;
   } catch (err) {
     if (isNotFound(err)) return 'SOURCE_CONNECTION_NOT_FOUND';
@@ -177,7 +179,7 @@ export async function checkSource(claim: RunSourcesClaim, accountId: string, dep
   let hostEndpoint: string | undefined;
   if (connection.HostArn) {
     try {
-      const host = await deps.codeconnections(claim.region).send(new GetHostCommand({ HostArn: connection.HostArn })) as AwsHost;
+      const host = await deps.codeconnections(q.region).send(new GetHostCommand({ HostArn: connection.HostArn })) as AwsHost;
       hostEndpoint = host.ProviderEndpoint;
     } catch (err) {
       if (!isNotFound(err)) throw err;
@@ -186,5 +188,16 @@ export async function checkSource(claim: RunSourcesClaim, accountId: string, dep
   const dto = toDto(connection, hostEndpoint);
   if (!dto) return 'SOURCE_CONNECTION_WRONG_PROVIDER';
   // No repository named (the deploy pre-check of a saved pipeline): the provider can't be matched.
-  return !claim.repository || connectionMatchesRepository(dto, claim.repository.host) ? null : 'SOURCE_CONNECTION_WRONG_PROVIDER';
+  return !q.repoHost || connectionMatchesRepository(dto, q.repoHost) ? dto : 'SOURCE_CONNECTION_WRONG_PROVIDER';
+}
+
+/** check_source: null when the source can be used, else the refusal. */
+export async function checkSource(claim: RunSourcesClaim, accountId: string, deps: SourcesDeps): Promise<SourceCheckRefusal | null> {
+  const source = claim.source!;
+  if (source.type === 'github') {
+    if (!claim.repository || providerForHost(claim.repository.host) !== 'github') return 'SOURCE_CONNECTION_WRONG_PROVIDER';
+    return (await githubTokenFor(claim, deps)) ? null : 'GITHUB_TOKEN_MISSING';
+  }
+  const checked = await checkConnection(deps, { connectionArn: source.connectionArn, region: claim.region, accountId, repoHost: claim.repository?.host });
+  return typeof checked === 'string' ? checked : null;
 }

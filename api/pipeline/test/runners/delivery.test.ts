@@ -253,3 +253,26 @@ describe('deliverPush: the reply cap', () => {
     expect(deps.fetchMock.mock.calls[1]![1].maxResponseBytes).toBe(64 * 1024);
   });
 });
+
+describe('interpretReply: the connection inspection replies', () => {
+  const BUILD = 'pipeline-builder-inspect-r1:0b9d8c1e-3a4f-4b5c-8d7e-1f2a3b4c5d6e';
+  const snapshot = { branch: 'main', listings: { '': [{ name: 'a', type: 'file' }] }, files: {}, languages: {} };
+
+  it('inspection_started carries the build; inspection_status its parsed status', () => {
+    expect(interpretReply(200, { outcome: 'inspection_started', buildId: BUILD, runnerVersion: '9.9.9' })).toMatchObject({ kind: 'success', inspectionBuildId: BUILD });
+    expect(interpretReply(200, { outcome: 'inspection_status', state: 'succeeded', snapshot })).toMatchObject({ kind: 'success', inspection: { state: 'succeeded', snapshot } });
+    expect(interpretReply(200, { outcome: 'inspection_status', state: 'running' })).toMatchObject({ kind: 'success', inspection: { state: 'running' } });
+  });
+
+  it('a malformed build or status is RUNNER_ERROR', () => {
+    expect(interpretReply(200, { outcome: 'inspection_started', buildId: 'pipeline-builder-runner-deploy-r1:x' })).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
+    expect(interpretReply(200, { outcome: 'inspection_status', state: 'succeeded' })).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
+  });
+
+  it('lets an inspect_connection_status reply be as large as a snapshot (plus its envelope)', async () => {
+    const deps = testDeps();
+    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'inspection_status', state: 'running' }));
+    await deliverPush(deps, runnerRow(), { runnerId: 'r-1', requestId: 'q-1', action: 'inspect_connection_status', inspectConnection: { kind: 'status', region: 'eu-west-2', buildId: BUILD }, requestedBy: 'u' });
+    expect(deps.fetchMock.mock.calls[0]![1].maxResponseBytes).toBe(1024 * 1024 + 64 * 1024);
+  });
+});
