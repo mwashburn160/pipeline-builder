@@ -61,7 +61,7 @@ describe('the plugin scaling query tracks the build ladder', () => {
     // replica need double-counts (36 builds across six tiers asked for 21.7
     // replicas to run work already fitting on 8).
     expect(query).toContain('max(');
-    expect(query).toContain('on(tier) group_left() plugin_build_tier_concurrency');
+    expect(query).toContain('on(tier) group_left() max by (tier) (plugin_build_tier_concurrency)');
     // Threshold is 1 precisely because the query is denominated in REPLICAS.
     expect(read(`${tree}/k8s/plugin.yaml`)).toMatch(/plugin_build_tier_concurrency[\s\S]{0,200}?threshold: "1"/);
   });
