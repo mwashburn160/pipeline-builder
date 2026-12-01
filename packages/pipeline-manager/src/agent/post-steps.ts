@@ -56,7 +56,7 @@ export interface PostStepOptions {
    *  via provision, not a deploy-managed init.) */
   readonly autoInit?: boolean;
   readonly smokeTest: boolean;
-  /** `--with-events`: the AWS event-ingestion bundle (store-token → setup-events). */
+  /** `--with-events`: the AWS event-ingestion bundle (store-token ×4 → setup-account --no-runner). */
   readonly events: boolean;
   /** Raw operator `--post-step` commands, in order. */
   readonly steps: readonly string[];
@@ -133,38 +133,35 @@ export function resolvePostSteps(opts: PostStepOptions): ResolvedPostSteps {
 
   if (opts.events) {
     if (opts.target === 'ec2' || opts.target === 'eks') {
-      // Event ingestion is a THREE-step bundle, in this order:
+      // Event ingestion is a bundle, in this order:
       //   1. store-token          — the org's full-privilege SERVICE-ACCOUNT key
       //                             (synth/deploy callbacks and CodeBuild's registry
-      //                             credentials read it; --schedule auto-rotates it).
-      //   2. store-token --scope reporting:ingest --schedule
+      //                             credentials read it).
+      //   2. store-token --scope reporting:ingest
       //                           — a DISTINCT least-privilege KEY whose exchanged
       //                             token carries exactly `reporting:ingest` and no
       //                             permissions at all. The ingest endpoint requires
       //                             that scope and `hasScope` is a single-value
       //                             equality check, so the platform key (no scope)
-      //                             can NEVER ingest — the Lambda must read this
-      //                             dedicated secret. Stored at `.../reporting-ingest`.
-      //                             --schedule deploys its OWN rotation stack (named
-      //                             `-reporting-ingest`, distinct from the platform
-      //                             one), which rotates the key in place so it never
-      //                             lapses. See setup-events --scoped-ingest.
-      //   2b. store-token --scope registry:push --schedule
+      //                             can NEVER ingest — the events Lambda reads this
+      //                             dedicated secret (`.../reporting-ingest`).
+      //   2b. store-token --scope registry:push
       //                           — the CI registry credential CodeBuild presents
       //                             as Basic auth. Synth wires
       //                             `.../registry-push` into every build image's
       //                             `secretsManagerCredentials`, so a deployment
       //                             without it cannot pull its build images.
-      //   2c. store-token --scope pipeline_registry:write --schedule
+      //   2c. store-token --scope pipeline_registry:write
       //                           — the key `pipeline deploy --store-tokens`
       //                             registers the pipeline with; ingest resolves
       //                             an event's org through that registry.
-      //   3. setup-events --scoped-ingest
-      //                           — deploys the EventBridge → SQS → Lambda and points
-      //                             the Lambda at the reporting-ingest secret from #2.
-      //                             WITHOUT --scoped-ingest the Lambda reads the
-      //                             platform secret and every ingest 403s
-      //                             ("Token must carry the 'reporting:ingest' scope").
+      //   3. setup-account --no-runner
+      //                           — the account connector without a runner:
+      //                             EventBridge → SQS → the events Lambda (reading
+      //                             the reporting-ingest secret from #2), and the
+      //                             key renewal that rotates every credential above
+      //                             daily, so none of them lapses. Re-run it with a
+      //                             runner (no --no-runner) to add the runner later.
       // Both store-token steps are step-up gated on the platform, so they need
       // PLATFORM_PASSWORD in the environment (provision already passes it).
       // provision surfaces (does not auto-run) the bundle on AWS — it needs a
@@ -172,48 +169,47 @@ export function resolvePostSteps(opts: PostStepOptions): ResolvedPostSteps {
       const region = opts.region ? ` --region ${opts.region}` : '';
       // Mirror the register branch's target rule: bake PLATFORM_BASE_URL only on
       // ec2 (the in-VPC URL resolves on the box). On eks the public ALB/DNS isn't
-      // up yet, so baking it would point store-token/setup-events at an
+      // up yet, so baking it would point store-token/setup-account at an
       // unresolvable host — the operator sets PLATFORM_BASE_URL when running the
       // surfaced bundle, once the ALB is ready.
       const env = opts.target === 'ec2' && opts.url ? { PLATFORM_BASE_URL: opts.url } : undefined;
       steps.push({
         id: 'store-token',
-        label: 'Store the platform service-account key in AWS Secrets Manager (+ daily auto-rotation)',
-        // --schedule: synth/deploy callbacks read this key, so install the
-        // rotation stack so it never lapses (store-token does not deploy it by default).
-        command: `pipeline-manager infra store-token --schedule${region}`,
+        label: 'Store the platform service-account key in AWS Secrets Manager',
+        // Rotated daily by the account connector's key renewal (the events step).
+        command: `pipeline-manager infra store-token${region}`,
         env,
       });
       steps.push({
         id: 'store-token-registry',
-        label: 'Store the registry-push (scoped) service-account key in AWS Secrets Manager (+ auto-rotation)',
+        label: 'Store the registry-push (scoped) service-account key in AWS Secrets Manager',
         // CodeBuild's `secretsManagerCredentials` reads THIS secret, not the
         // platform one: its exchanged token carries only `registry:push`, so a
         // leaked build credential can move images inside the org's namespace and
         // nothing else. Synth points at `.../registry-push` unconditionally, so
         // this step is not optional on AWS.
-        command: `pipeline-manager infra store-token --scope registry:push --schedule${region}`,
+        command: `pipeline-manager infra store-token --scope registry:push${region}`,
         env,
       });
       steps.push({
         id: 'store-token-registration',
-        label: 'Store the pipeline-registration service-account key in AWS Secrets Manager (+ auto-rotation)',
+        label: 'Store the pipeline-registration service-account key in AWS Secrets Manager',
         // `pipeline deploy --store-tokens` registers the deployed stack + step
         // manifest with THIS key (Pipeline Registration Role); the platform key
         // cannot, and event ingest attributes events through that registry.
-        command: `pipeline-manager infra store-token --scope ${PIPELINE_REGISTRATION_CAPABILITY} --schedule${region}`,
+        command: `pipeline-manager infra store-token --scope ${PIPELINE_REGISTRATION_CAPABILITY}${region}`,
         env,
       });
       steps.push({
         id: 'store-token-ingest',
-        label: 'Store the reporting-ingest (scoped) service-account key in AWS Secrets Manager (+ auto-rotation)',
-        command: `pipeline-manager infra store-token --scope reporting:ingest --schedule${region}`,
+        label: 'Store the reporting-ingest (scoped) service-account key in AWS Secrets Manager',
+        command: `pipeline-manager infra store-token --scope reporting:ingest${region}`,
         env,
       });
       steps.push({
         id: 'events',
-        label: 'EventBridge ingestion (setup-events, scoped-ingest)',
-        command: `pipeline-manager infra setup-events --scoped-ingest${region}`,
+        label: 'Account connector: EventBridge reporting + key renewal (setup-account --no-runner)',
+        command: `pipeline-manager infra setup-account --no-runner${region}`,
         env,
       });
     } else {

@@ -349,7 +349,7 @@ The full docs hub is **[docs/]({{ '/docs/' | relative_url }})**, grouped by task
 
 | Document | Description |
 |----------|-------------|
-| [Onboarding a New Organization]({{ '/docs/onboarding.html' | relative_url }}) | First admin: login → org → members → access key → `store-token` → `setup-events` → first pipeline |
+| [Onboarding a New Organization]({{ '/docs/onboarding.html' | relative_url }}) | First admin: login → org → members → access key → `store-token` → `setup-account` → first pipeline |
 | [Pipeline Manager CLI]({{ '/docs/pipeline-manager.html' | relative_url }}) | Provision the platform, build and deploy pipelines, author plugins, run audits |
 | [AWS Deployment]({{ '/docs/aws-deployment.html' | relative_url }}) | Deploy to EC2 or EKS: modes, post-deploy setup, reporting, teardown |
 

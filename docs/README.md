@@ -62,7 +62,7 @@ The path from nothing to a working pipeline:
 
 | Guide | For |
 |-------|-----|
-| [**Onboarding a New Organization**](onboarding.md) | First admin: login, org, members, access key, service-account keys (`store-token`), `setup-events`, first pipeline |
+| [**Onboarding a New Organization**](onboarding.md) | First admin: login, org, members, access key, service-account keys (`store-token`), `setup-account`, first pipeline |
 | [AWS Deployment](aws-deployment.md) | Deploy to EC2 / EKS — modes, post-deploy setup, reporting, teardown |
 | [Pipeline Manager (CLI)](pipeline-manager.md) | The `pipeline-manager` CLI — `infra provision`, build/deploy pipelines, audits |
 | [Deploy Operations](deploy-operations.md) | Ops runbook — preflight, secrets rotation, backups, teardown |

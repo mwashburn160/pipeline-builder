@@ -91,6 +91,8 @@ async function judgeTargets(
     return {
       id: e.runner.id,
       label: e.runner.label,
+      awsAccountId: e.runner.awsAccountId ?? null,
+      awsHomeRegion: e.runner.awsHomeRegion ?? null,
       isOwn: e.depth === 0,
       ownerOrgName: e.depth === 0 ? null : (names[e.runner.orgId.toLowerCase()] ?? e.runner.orgId),
       regions: e.runner.regions ?? [],
@@ -152,7 +154,7 @@ const unsupported = (label: string) => new RunnerRouteError('RUNNER_DEPLOY_UNSUP
 
 const REASON_TEXT: Record<DeployTargetReason, string> = {
   deploy_not_enabled: `deploys are not enabled on it (${DEPLOY_SETUP_COMMAND})`,
-  update_required: 'it runs an unsupported version (re-run pipeline-manager infra setup-runner)',
+  update_required: 'it runs an unsupported version (re-run pipeline-manager infra setup-account)',
   unhealthy: 'it is unreachable',
   prefix_mismatch: "its stack's pipeline-name allowlist does not cover this pipeline",
   team_deploys_not_shared: 'its owner has not shared deploys with teams',

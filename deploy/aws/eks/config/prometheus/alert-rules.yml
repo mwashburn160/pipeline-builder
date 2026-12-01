@@ -4620,7 +4620,7 @@ groups:
           tenancy: platform
         annotations:
           summary: "{{ $value | humanize }} pipeline runner(s) unhealthy"
-          description: "At least one active runner failed its signed health pings (2 in a row by default, or at once on a SIGNATURE_INVALID or RUNNER_REFUSED reply) or repeated deliveries (DNS gone, Function URL deleted, timeouts, 5xx). Every run and stop of the pipelines in that runner's AWS account is failing: runners are the only execution path and there is no failover. The owning org's admins (and admins of teams it is shared with) got an unhealthy notice and see a banner under Settings -> Organization -> Pipeline runners; queued runs resume on the first good pong. Usually the customer deleted or broke the stack: re-run setup-runner or revoke it. Check last_delivery_error on its recent run requests."
+          description: "At least one active runner failed its signed health pings (2 in a row by default, or at once on a SIGNATURE_INVALID or RUNNER_REFUSED reply) or repeated deliveries (DNS gone, Function URL deleted, timeouts, 5xx). Every run and stop of the pipelines in that runner's AWS account is failing: runners are the only execution path and there is no failover. The owning org's admins (and admins of teams it is shared with) got an unhealthy notice and see a banner under Settings -> Organization -> Pipeline runners; queued runs resume on the first good pong. Usually the customer deleted or broke the stack: re-run setup-account or revoke it. Check last_delivery_error on its recent run requests."
 
       # ONE bad signature is enough. Platform-signed requests only ever reach a
       # runner signed with a key its org publishes, so a runner refusing the
@@ -4725,6 +4725,21 @@ groups:
         annotations:
           summary: "{{ $value | humanize }} runner deploy(s) are running past their deadline"
           description: "At least one deploy or undeploy through a runner has been running past its deadline for 10 minutes, so the runner sweep is not finishing it (deploy_cancel + DEPLOY_TIMED_OUT). Check that the runner sweep is running (its leader lock, the pipeline service logs for 'Runner deploy poll'), and the database the sweep writes to."
+
+      # Account connector reporting: CodePipeline events waiting in the reporting
+      # dead-letter queues of all active connectors (each connector's last events:1
+      # health ping; the sweep leader's gauge). Failed three times: reports are
+      # missing runs until they are redriven. 30 minutes rides out a transient blip.
+      - alert: RunnerReportingEventsFailing
+        expr: max(pipeline_runner_reporting_failed_events) > 0
+        for: 30m
+        labels:
+          severity: warning
+          component: pipeline
+          tenancy: platform
+        annotations:
+          summary: "{{ $value | humanize }} CodePipeline event(s) stuck in account connector dead-letter queues"
+          description: "An account connector's events Lambda failed to deliver CodePipeline state changes to the platform three times, so runs are missing from reports and DORA. The Pipeline runners page shows which connector ('Reporting: … failed'). Check that connector's events Lambda logs in its AWS account (the reporting-ingest key, the platform URL), then redrive: pipeline-manager infra redrive-events --region <home region>."
 
       # Source connection listings failing because the runner can't be reached
       # (or its answer does not parse). Not paging: the picker falls back to

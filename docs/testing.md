@@ -285,7 +285,7 @@ Found by looking, and recorded as `no-ui` dispositions. None is reachable from t
 | `compliance POST /compliance/validate/pipeline`, `POST /compliance/validate/plugin` | The enforcing (non dry-run) validation, called by the CDK at deploy time. The client layer only has the `/dry-run` variants. |
 | `plugin POST /plugins/runtime-check` | `pipeline-manager plugin verify`, the report-only run-time grade of a pipeline's plugin images. |
 | `pipeline POST /pipelines/:id/security-reports` | A pipeline run uploading its scanner report (`pipeline-manager security-report upload`, or a plugin step). |
-| `pipeline POST /pipelines/runners` | `pipeline-manager infra setup-runner`, registering a pending runner before it deploys the runner stack. |
+| `pipeline POST /pipelines/runners` | `pipeline-manager infra setup-account`, registering a pending runner before it deploys the runner stack. |
 | `ask-agent POST /ask-agent`, `POST /ask-agent/stream` | API / CLI answer endpoints; the dashboard's Ask panel drives only `/ask-agent/agent/stream`. |
 
 The table is not exhaustive; `ROUTE_DISPOSITIONS` is the full list. `plugin POST /plugins/lookup` is `same-control` — the pipeline editor previews a step's plugin resolution through it (`PluginResolutionWarnings.tsx`), behind the plugin list's `plugins:read` gate.

@@ -50,6 +50,12 @@ export function runnerRow(over: Partial<RunnerRow> = {}): RunnerRow {
     capabilities: [],
     pipelinePrefixes: [],
     shareDeploysWithTeams: false,
+    awsAccountId: null,
+    awsHomeRegion: null,
+    accountMismatchId: null,
+    homeRegionMismatch: null,
+    reportingFailedEvents: null,
+    reportingLastEventAt: null,
     ...over,
   };
 }
@@ -99,6 +105,7 @@ export function fakeStore(): FakeStore {
       const next = { ...r, health: 'unreachable' as const }; runners.set(id, next); return next;
     },
     async countUnhealthyRunners() { return [...runners.values()].filter((r) => r.status === 'active' && r.health !== 'healthy').length; },
+    async sumReportingFailedEvents() { return [...runners.values()].filter((r) => r.status === 'active').reduce((n, r) => n + (r.reportingFailedEvents ?? 0), 0); },
     async insertRequest(row) {
       const r: RunRequestRow = {
         id: row.id ?? uuid(),

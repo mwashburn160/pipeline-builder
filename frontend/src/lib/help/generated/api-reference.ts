@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: f62316a8012dbf3592eafc0ee2b10ea0592b6bd508d607ad05e20f8752412a8f
+// SOURCE-SHA256: 5a17d352f260d8a414f0bcc75cb7c7e082a4b167063a51087ac0e9649607bcbe
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -2102,7 +2102,7 @@ export const apiReferenceTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "82 routes, from frontend/src/generated/route-table/pipeline.json."
+          "content": "83 routes, from frontend/src/generated/route-table/pipeline.json."
         },
         {
           "type": "table",
@@ -2603,6 +2603,13 @@ export const apiReferenceTopic: HelpTopic = {
               "org_settings:write; MFA session (aal2); step-up",
               "apiCalls",
               "pipeline.runner.update"
+            ],
+            [
+              "POST",
+              "/pipelines/runners/:id/confirm-account",
+              "org_settings:write; MFA session (aal2); step-up",
+              "apiCalls",
+              "pipeline.runner.confirm-account"
             ],
             [
               "GET",

@@ -1647,11 +1647,11 @@ describe('from-URL generation: branch, subdirectory, the repository source and a
       type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: expect.stringContaining('private or doesn'), details: { storedToken: { available: true } },
     });
 
-    mockStoredTokenRoute.mockResolvedValue({ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner' });
+    mockStoredTokenRoute.mockResolvedValue({ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account' });
     const jsonRes = mockSseRes();
     await jsonHandler(mockReq(), jsonRes);
     expect(mockSendError).toHaveBeenCalledWith(jsonRes, 400, expect.stringContaining('private or doesn'), 'REPOSITORY_NOT_ACCESSIBLE', {
-      storedToken: { available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner' },
+      storedToken: { available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account' },
     });
     expect(mockGeneratePipelineConfig).not.toHaveBeenCalled();
   });
@@ -1872,13 +1872,13 @@ describe('repoRead connection', () => {
   });
 
   it('with no runner able to read it answers 409 REPOSITORY_CONNECTION_READ_FAILED before reserving anything', async () => {
-    mockConnectionReadRoute.mockResolvedValue({ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner' });
+    mockConnectionReadRoute.mockResolvedValue({ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account' });
     mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'connection', connectionArn: ARN }) });
     for (const h of [streamHandler, jsonHandler]) {
       const res = mockSseRes();
       await h(mockReq(), res);
       expect(mockSendError).toHaveBeenLastCalledWith(res, 409, 'connection read failed: runner_update_required', 'REPOSITORY_CONNECTION_READ_FAILED', {
-        reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner',
+        reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account',
       });
     }
     expect(mockReserveQuota).not.toHaveBeenCalled();

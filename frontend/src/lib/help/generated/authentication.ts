@@ -1,6 +1,6 @@
 // GENERATED FROM docs/authentication.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 27568a5e3da5368aa6ce539163dfe2919a5fac80c2f6a5117bbdb9baa9872d2e
+// SOURCE-SHA256: e135d8f83eac31c4876d4e1accaf005e9e119475f94867eef840de89b254dfe8
 // SPDX-License-Identifier: Apache-2.0
 import { Lock } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -4234,7 +4234,7 @@ export const authenticationTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Because creating an account and issuing a key are step-up gated, store-token needs the operator's password — PLATFORM_PASSWORD (preferred) or --password. --schedule installs the daily rotation stack described above."
+          "content": "Because creating an account and issuing a key are step-up gated, store-token needs the operator's password — PLATFORM_PASSWORD (preferred) or --password. The account connector's key renewal (infra setup-account) is the daily rotation described above: it rotates every credential of the org stored in its home region."
         },
         {
           "type": "text",

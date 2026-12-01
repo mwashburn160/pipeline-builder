@@ -1,26 +1,19 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { execFileSync } from 'child_process';
-import { createHash } from 'crypto';
 import * as fs from 'fs';
-import { fileURLToPath } from 'node:url';
-import * as os from 'os';
-import path from 'path';
 import readline from 'readline/promises';
-import { LambdaClient, UpdateFunctionCodeCommand } from '@aws-sdk/client-lambda';
 import { AUTOMATION_ACCOUNT_BUNDLES, errorMessage, SEED_BUNDLES } from '@pipeline-builder/api-core';
 import type { SeedBundleId, TokenScope } from '@pipeline-builder/api-core';
 import { PIPELINE_REGISTRATION_CAPABILITY } from '@pipeline-builder/pipeline-core';
 import { Command } from 'commander';
-import { APP_VERSION, cliEnv, validateNumber } from '../config/cli.constants.js';
+import { cliEnv, validateNumber } from '../config/cli.constants.js';
 import type { ApiClient } from '../utils/api-client.js';
 import { auditLog } from '../utils/audit-log.js';
 import { resolveAwsRegion } from '../utils/aws-env.js';
 import { upsertSecret, getSecretArn, getSecretJson } from '../utils/aws-secrets.js';
 import { createAuthenticatedClientAsync, printCommandHeader, printSslWarning, withProfileOption, withRegionOption, withSslOptions } from '../utils/command-utils.js';
 import { httpTimeoutMs } from '../utils/config-loader.js';
-import { toEventBridgeCron } from '../utils/cron.js';
 import { beginDeviceApproval, pollForDeviceToken } from '../utils/device-auth.js';
 import { ERROR_CODES, handleError } from '../utils/error-handler.js';
 import { printInfo, printKeyValue, printSection, printSuccess, printWarning } from '../utils/output-utils.js';
@@ -30,28 +23,6 @@ import {
   type ProvisionedKey, type StepUpProvider,
 } from '../utils/service-account.js';
 import { platformHttpsAgent } from '../utils/tls.js';
-
-// ESM has no __dirname; derive it from this module's URL.
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-const RENEW_STACK_NAME = 'pipeline-builder-token-renew';
-// CFN-managed Lambda function name — keep in sync with token-renew-stack.json.
-const RENEW_LAMBDA_NAME = 'pipeline-builder-token-renew';
-// Default 5-field cron (daily at midnight) when neither --cron nor TOKEN_RENEW_SCHEDULE is set.
-const DEFAULT_RENEW_CRON = '0 0 * * *';
-
-/** A validated rotation schedule: the operator's 5-field cron and its EventBridge form. */
-export interface RenewSchedule { fiveFieldCron: string; expression: string }
-
-/**
- * The rotation schedule `--schedule` installs: `--cron`, else
- * `TOKEN_RENEW_SCHEDULE`, else daily at midnight — validated (shape and the
- * 15-minute floor) so the command can refuse it before it writes anything.
- */
-export function resolveRenewSchedule(cron: string | undefined, env: NodeJS.ProcessEnv = process.env): RenewSchedule {
-  const fiveFieldCron = cron || cliEnv('TOKEN_RENEW_SCHEDULE', env) || DEFAULT_RENEW_CRON;
-  return { fiveFieldCron, expression: toEventBridgeCron(fiveFieldCron) };
-}
 
 /** One least-privilege machine identity `store-token` can provision. */
 interface CatalogEntry {
@@ -116,99 +87,6 @@ function roleFor(entry: CatalogEntry): SeedBundleId | undefined {
   return AUTOMATION_ACCOUNT_BUNDLES[entry.account] ?? undefined;
 }
 
-/** IAM role, Lambda function and EventBridge rule names are capped at 64 characters. */
-const RENEW_RESOURCE_NAME_MAX = 64;
-
-/**
- * The rotation stack's name suffix for `secretName`: its trailing path segment
- * plus a short hash of the WHOLE name (`-platform-<hash>`,
- * `-reporting-ingest-<hash>`, …). Per-secret, so each credential's stack
- * coexists with the others instead of colliding on the (account-global) IAM
- * role / Lambda / rule names — including another org's secret with the same
- * leaf (`…/<org>/platform`) rotated from the same account. The leaf is
- * truncated so the resource names fit {@link RENEW_RESOURCE_NAME_MAX}.
- */
-export function renewNameSuffix(secretName: string): string {
-  const hash = createHash('sha256').update(secretName).digest('hex').slice(0, 8);
-  const room = RENEW_RESOURCE_NAME_MAX - RENEW_LAMBDA_NAME.length - hash.length - 2;
-  const leaf = secretName.replace(/.*\//, '').replace(/[^a-z0-9]+/gi, '-').slice(0, room).replace(/-+$/, '');
-  return `${leaf ? `-${leaf}` : ''}-${hash}`;
-}
-
-/**
- * Deploy (or update) the once-a-day KEY ROTATION stack: a scheduled Lambda that
- * replaces the service-account key in this secret before it expires. Mirrors
- * setup-events — `aws cloudformation deploy` for the infra, then a direct
- * UpdateFunctionCode with the rotator handler compiled alongside this CLI (see
- * src/lambda/token-renew-handler.ts).
- */
-async function deployRenewSchedule(opts: {
-  secretName: string;
-  days: number;
-  schedule: RenewSchedule;
-  region: string;
-  profile?: string;
-}): Promise<string> {
-  const scheduleExpression = opts.schedule.expression;
-
-  const nameSuffix = renewNameSuffix(opts.secretName);
-  const stackName = `${RENEW_STACK_NAME}${nameSuffix}`;
-  const lambdaName = `${RENEW_LAMBDA_NAME}${nameSuffix}`;
-
-  printSection('Schedule Rotation');
-  printInfo('Parameters', {
-    stack: stackName,
-    schedule: opts.schedule.fiveFieldCron,
-    eventbridge: scheduleExpression,
-    keyLifetimeDays: opts.days,
-  });
-
-  // Step 1: infra (Lambda gets placeholder code on first create).
-  const templatePath = path.join(__dirname, '../templates/token-renew-stack.json');
-  const cfnArgs = [
-    'cloudformation', 'deploy',
-    '--stack-name', stackName,
-    '--template-file', templatePath,
-    '--parameter-overrides',
-    `PlatformSecretName=${opts.secretName}`,
-    `KeyLifetimeDays=${opts.days}`,
-    `ScheduleExpression=${scheduleExpression}`,
-    `NameSuffix=${nameSuffix}`,
-    // Recorded for provenance only — the rotator does not install the CLI at
-    // runtime (it speaks to the platform directly), but knowing which CLI
-    // deployed a stack is worth keeping.
-    `PipelineManagerVersion=${APP_VERSION}`,
-    '--capabilities', 'CAPABILITY_NAMED_IAM',
-    '--no-fail-on-empty-changeset',
-    '--region', opts.region,
-  ];
-  if (opts.profile) cfnArgs.push('--profile', opts.profile);
-  execFileSync('aws', cfnArgs, { stdio: 'inherit' });
-
-  // Step 2: upload the real handler. It's ESM, so the zip entry must be index.mjs
-  // (Handler stays index.handler — nodejs26.x resolves the .mjs extension).
-  const handlerSrc = path.join(__dirname, '../lambda/token-renew-handler.js');
-  if (!fs.existsSync(handlerSrc)) {
-    throw new Error(`Token-renew handler not found at ${handlerSrc} — was the package built?`);
-  }
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'token-renew-'));
-  try {
-    fs.copyFileSync(handlerSrc, path.join(tmpDir, 'index.mjs'));
-    const zipPath = path.join(tmpDir, 'index.zip');
-    execFileSync('zip', ['-j', zipPath, 'index.mjs'], { cwd: tmpDir, stdio: 'pipe' });
-
-    const lambdaClient = new LambdaClient({ region: opts.region });
-    await lambdaClient.send(new UpdateFunctionCodeCommand({
-      FunctionName: lambdaName,
-      ZipFile: fs.readFileSync(zipPath),
-    }));
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-
-  printSuccess(`Rotation scheduled (${scheduleExpression})`);
-  return scheduleExpression;
-}
 
 /** Read the key id a previous run stored, so this run can retire it. */
 async function previousKeyId(
@@ -396,9 +274,8 @@ export function printStoredKey(r: {
   accountName: string;
   provisioned: ProvisionedKey;
   days: number;
-  scheduleExpression: string | undefined;
 }): void {
-  const { secretName, arn, region, accountName, provisioned, days, scheduleExpression } = r;
+  const { secretName, arn, region, accountName, provisioned, days } = r;
   if (r.json) {
     console.log(JSON.stringify({
       success: true,
@@ -411,7 +288,6 @@ export function printStoredKey(r: {
       scope: provisioned.scope,
       expiresInDays: days,
       expiresAt: provisioned.expiresAt,
-      schedule: scheduleExpression ?? null,
     }, null, 2));
   } else {
     console.log('');
@@ -426,7 +302,7 @@ export function printStoredKey(r: {
       'Key Id': provisioned.keyId,
       'Expires In': `${days} days`,
       'Renew By': provisioned.expiresAt,
-      'Auto-Rotate': scheduleExpression ? `✓ ${scheduleExpression}` : 'off (pass --schedule to enable)',
+      'Auto-Rotate': 'by this account\'s connector (infra setup-account), once it is set up in this region',
       'Status': '✓ Stored',
     });
 
@@ -435,12 +311,8 @@ export function printStoredKey(r: {
     printInfo(`  export PLATFORM_SECRET_NAME=${secretName}`);
     printInfo('  pipeline-manager pipeline synth --id <pipeline-id> --store-tokens');
     console.log('');
-    if (scheduleExpression) {
-      printInfo(`Auto-rotation is active (${scheduleExpression}); the secret is replaced before ${provisioned.expiresAt}.`);
-    } else {
-      printInfo(`Rotate before ${provisioned.expiresAt} with: pipeline-manager infra store-token --expires-days ${days}`);
-      printInfo('  (or pass --schedule to install a daily auto-rotation stack)');
-    }
+    printInfo(`The account connector's key renewal rotates it daily once set up (re-run \`pipeline-manager infra setup-account --region ${region}\` after storing a NEW credential so the renewal picks it up);`);
+    printInfo(`  without one, rotate before ${provisioned.expiresAt} with: pipeline-manager infra store-token --expires-days ${days}`);
   }
 }
 
@@ -457,17 +329,17 @@ export function printStoredKey(r: {
  * the operator's password — `--password`, or the `PLATFORM_PASSWORD` env var
  * (preferred: it keeps the password out of shell history and plan output).
  *
- * By default it ONLY writes the secret. Pass --schedule to also deploy the daily
- * KEY ROTATION stack (a Lambda that replaces the key before it expires).
+ * It ONLY writes the secret. Its daily rotation is the account connector's key
+ * renewal (`infra setup-account`), which rotates every credential of the org
+ * stored in the connector's home region.
  *
  * @example
  * ```bash
  * PLATFORM_PASSWORD=*** pipeline-manager infra store-token --region us-east-1
  * PLATFORM_PASSWORD=*** pipeline-manager infra store-token --expires-days 90 --region us-east-1
- * PLATFORM_PASSWORD=*** pipeline-manager infra store-token --schedule --region us-east-1     # + daily rotation
- * PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope reporting:ingest --schedule
- * PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope registry:push --schedule
- * PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope pipeline_registry:write --schedule
+ * PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope reporting:ingest
+ * PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope registry:push
+ * PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope pipeline_registry:write
  * pipeline-manager infra store-token --dry-run
  * pipeline-manager infra store-token -u admin -p '***' --region us-east-1
  * ```
@@ -488,8 +360,6 @@ export function storeToken(program: Command): void {
         .option('--from-key <file>', 'Store a key you issued in the web UI instead of issuing one here — a file path, or - for stdin. No password needed: for accounts that sign in with Google/GitHub/SSO or a passkey. The key is checked (account + scope), replaced with a fresh one, and the pasted one retired.')
         .option('--dry-run', 'Show what would be provisioned without calling the platform or writing to Secrets Manager', false)),
     )
-      .option('--schedule', 'Also deploy the daily key-rotation stack that replaces this key before it expires (off by default)', false)
-      .option('--cron <expr>', 'Rotation schedule as a 5-field cron, used with --schedule (default: TOKEN_RENEW_SCHEDULE env or "0 0 * * *"; min every 15 minutes)')
       .option('--json', 'Output result as JSON', false),
   )
     .action(async (options) => {
@@ -511,9 +381,6 @@ export function storeToken(program: Command): void {
         const days = validateNumber(options.expiresDays, 'expires-days', 1, 365);
         const expiresInSeconds = days * 24 * 60 * 60;
 
-        // Validated up front: a bad schedule found after the key is minted and
-        // stored (and its predecessor retired) would leave it with no rotation.
-        const renewSchedule = options.schedule ? resolveRenewSchedule(options.cron as string | undefined) : undefined;
 
         const scope = options.scope as string | undefined;
         const catalogued = scope ? SCOPE_CATALOG[scope] : undefined;
@@ -636,18 +503,6 @@ export function storeToken(program: Command): void {
 
         await retirePreviousKey(client, provisioned, previous, adoptedKeyId);
 
-        // Optionally install the once-a-day rotation stack so this key never lapses.
-        let scheduleExpression: string | undefined;
-        if (renewSchedule) {
-          scheduleExpression = await deployRenewSchedule({
-            secretName,
-            days,
-            schedule: renewSchedule,
-            region,
-            profile: options.profile,
-          });
-        }
-
         printStoredKey({
           json: !!options.json,
           secretName,
@@ -656,7 +511,6 @@ export function storeToken(program: Command): void {
           accountName,
           provisioned,
           days,
-          scheduleExpression,
         });
 
       } catch (error) {

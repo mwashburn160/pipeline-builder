@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-portal.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 8be47c312e2e07b7352fcac00e76de41d867d8fa1166aacf71481000f8894fec
+// SOURCE-SHA256: 77cfaadf5e78bef93c3e2d4b150a84765264691e0540241b9c59749b06750692
 // SPDX-License-Identifier: Apache-2.0
 import { LayoutDashboard } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -97,7 +97,7 @@ export const developerPortalTopic: HelpTopic = {
           "type": "list",
           "items": [
             "Enable Advanced Reporting to expose scorecards. They are gated by the advanced_reporting feature — included in Business and Enterprise, or the Advanced Reporting add-on — the same feature that gates DORA. With it off, the card is hidden.",
-            "Run pipeline-manager infra setup-events --with-dora if you want measured lead time. Without it, lead time has no rating and the DORA dimension is computed from the remaining bands. See DORA Metrics.",
+            "Run pipeline-manager infra setup-account --dora if you want measured lead time. Without it, lead time has no rating and the DORA dimension is computed from the remaining bands. See DORA Metrics.",
             "Decide template visibility. New templates default to visibility: private. org shares one org-wide; public puts it in the shared golden-path catalog and requires templates:publish.",
             "Grant the template permissions you intend: templates:write to author, templates:publish to publish org-wide golden paths.",
             "Audit for shadowing before rolling out the ecosystem catalog: GET /api/plugins/shadowing lists every own-org plugin name that shadows a listing."

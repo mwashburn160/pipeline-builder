@@ -245,7 +245,7 @@ export async function runDeployWithRetry(
 
 /**
  * Execute the post-install steps (register → loads → smoke → events → custom). On
- * EC2/EKS the register step + the events bundle (store-token → setup-events) are
+ * EC2/EKS the register step + the events bundle (store-token → setup-account) are
  * SURFACED as ordered manual next-steps instead of auto-run: ec2 register must run
  * ON the box (the minikube user owns the cluster), and the events bundle needs a
  * registered platform + AWS creds. (eks register itself port-forwards, so it runs

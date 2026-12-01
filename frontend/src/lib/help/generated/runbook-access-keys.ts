@@ -1,6 +1,6 @@
 // GENERATED FROM docs/runbooks/access-key-cutover.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 61671f1eaa8dc8022fd86667f1e75cf38f8f049ff3a5633e5d3852f8283ab385
+// SOURCE-SHA256: 78f00baf048000ff9ecaa00efa9a6dfa33bea3b25993cede3d01a0c8b42810df
 // SPDX-License-Identifier: Apache-2.0
 import { Lock } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -32,7 +32,7 @@ export const runbookAccessKeysTopic: HelpTopic = {
             "A key is shown once. Only its SHA-256 is stored, so a lost key is reissued, never recovered.",
             "Every step is repeatable. Re-running it rotates rather than duplicates.",
             "registry-push is not optional on AWS — synth wires it into every build image unconditionally.",
-            "Run infra setup-events --scoped-ingest after storing the ingest key, or the Lambda reads the platform secret and every ingest is refused 403 (no reporting:ingest scope).",
+            "Run infra setup-account after storing the ingest key, or the Lambda reads the platform secret and every ingest is refused 403 (no reporting:ingest scope).",
             "Keys are per organization. The stored secrets live at pipeline-builder/{orgId}/…, so each org you onboard needs its own.",
             "audit tokens is the check that matters — it lists every stored credential, its expiry, and whether it is a key at all."
           ]
@@ -83,7 +83,7 @@ export const runbookAccessKeysTopic: HelpTopic = {
             "the registry-push credential CodeBuild presents as Basic auth — required, because synth wires it into every build image unconditionally;",
             "the pipeline_registry:write credential pipeline deploy --store-tokens registers the pipeline with — event ingestion attributes events through that registry;",
             "the reporting:ingest credential the events Lambda reads.",
-            "Redeploy the ingestion Lambda with --scoped-ingest so it reads the reporting-ingest secret.",
+            "Redeploy the ingestion Lambda with  so it reads the reporting-ingest secret.",
             "Verify with pipeline-manager audit tokens — every stored credential, its expiry, and whether it is a key at all.",
             "Repeat per organization. These secrets are org-scoped; onboarding another org means provisioning its keys too."
           ]
@@ -267,7 +267,7 @@ export const runbookAccessKeysTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "export PLATFORM_BASE_URL=https://<your-platform>\nexport PLATFORM_PASSWORD='…'          # the operator's own password\nexport AWS_REGION=<region>\n\npipeline-manager infra store-token --schedule\n\npipeline-manager infra store-token --scope registry:push --schedule\n\npipeline-manager infra store-token --scope pipeline_registry:write --schedule\n\npipeline-manager infra store-token --scope reporting:ingest --schedule\n\npipeline-manager infra setup-events --scoped-ingest",
+          "content": "export PLATFORM_BASE_URL=https://<your-platform>\nexport PLATFORM_PASSWORD='…'          # the operator's own password\nexport AWS_REGION=<region>\n\npipeline-manager infra store-token\n\npipeline-manager infra store-token --scope registry:push\n\npipeline-manager infra store-token --scope pipeline_registry:write\n\npipeline-manager infra store-token --scope reporting:ingest\n\npipeline-manager infra setup-account",
           "language": "bash"
         },
         {
@@ -276,11 +276,11 @@ export const runbookAccessKeysTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "What --schedule installs"
+          "content": "What the account connector's key renewal does"
         },
         {
           "type": "text",
-          "content": "The daily Lambda is a key rotator, not a token re-minter. It calls two pre-auth platform endpoints where the key itself is the authorization, in this order:"
+          "content": "The connector's daily renewal Lambda (infra setup-account) is a key rotator, not a token re-minter. It rotates every credential of the org stored in the connector's home region, each on its own. It calls two pre-auth platform endpoints where the key itself is the authorization, in this order:"
         },
         {
           "type": "list",

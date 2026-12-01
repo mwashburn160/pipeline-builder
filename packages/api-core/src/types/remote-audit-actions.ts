@@ -127,10 +127,12 @@ export const REMOTE_AUDIT_ACTIONS = [
   // Cross-account pipeline runners (api/pipeline runner admin routes) — an org
   // admin registering, renaming / re-sharing / re-pointing, testing and revoking
   // a runner Lambda in its own AWS account. `targetId` is the runner id;
-  // `details` never carry the Function URL or an AWS account id.
+  // `details` never carry the Function URL; only confirm-account carries AWS
+  // account ids (the previously pinned one and the accepted one).
   'pipeline.runner.register',
   'pipeline.runner.update',
   'pipeline.runner.test',
+  'pipeline.runner.confirm-account',
   'pipeline.runner.revoke',
   // A runner's health changed (unreachable / offline / recovered), recorded by
   // the dispatcher as the system actor.

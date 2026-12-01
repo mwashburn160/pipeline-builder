@@ -1,6 +1,6 @@
 // GENERATED FROM docs/permissions.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 10c7ae6e875791847121812c6ad0a067088538035907f58810ad4f2e788873dc
+// SOURCE-SHA256: 92b60d7488626cb5ffcc041d0d3d734a7c4c5e951516fe5465d9026bde4d3ac3
 // SPDX-License-Identifier: Apache-2.0
 import { UserCog } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1610,7 +1610,7 @@ export const permissionsTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Key rotation keeps the Role. The rotation Lambda (store-token --schedule) mints a sibling key on the same account through /auth/key/rotate. Roles belong to the account, not the key, so every rotated key has the same authority."
+          "content": "Key rotation keeps the Role. The rotation Lambda (store-token) mints a sibling key on the same account through /auth/key/rotate. Roles belong to the account, not the key, so every rotated key has the same authority."
         },
         {
           "type": "text",
@@ -1618,7 +1618,7 @@ export const permissionsTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope pipeline_registry:write --schedule",
+          "content": "PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope pipeline_registry:write",
           "language": "bash"
         },
         {

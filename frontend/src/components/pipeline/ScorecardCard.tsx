@@ -173,7 +173,7 @@ export function ScorecardCard({ pipelineId }: { pipelineId: string }) {
             </div>
           </div>
           <p className="text-2xs text-fg-subtle mt-3">
-            DORA metrics need deploy events (enable with <code className="font-mono">setup-events --with-dora</code> and deploy to production); the compliance score needs enforced rules.
+            DORA metrics need deploy events (enable with <code className="font-mono">setup-account --dora</code> and deploy to production); the compliance score needs enforced rules.
           </p>
         </div>
       ) : (

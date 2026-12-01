@@ -162,7 +162,7 @@ describe('ScorecardCard', () => {
   it('does not blame missing data when the SERVER could not compute the card', async () => {
     // `unavailable` arrives looking exactly like the empty state — null score,
     // N/A grade — so before this flag was carried, a failed computation rendered
-    // "Not enough data yet" and told the reader to run `setup-events --with-dora`
+    // "Not enough data yet" and told the reader to run `setup-account --dora`
     // in answer to a server-side error.
     getPipelineScorecard.mockResolvedValue({
       success: true,
@@ -180,7 +180,7 @@ describe('ScorecardCard', () => {
     render(<ScorecardCard pipelineId="p1" />);
     expect(await screen.findByText(/Scorecard unavailable/i)).toBeInTheDocument();
     expect(screen.queryByText('Not enough data yet')).not.toBeInTheDocument();
-    expect(screen.queryByText(/setup-events/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/setup-account/)).not.toBeInTheDocument();
   });
 
   it('shows an unavailable message when the scorecard fetch fails', async () => {

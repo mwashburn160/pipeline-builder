@@ -1,6 +1,6 @@
 // GENERATED FROM docs/onboarding.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 51c256cbaad1646c18e03e093f634c9edbc12fa34a56f0bd62311d43b5e247da
+// SOURCE-SHA256: a869e670253f41703767817423c636684a6b4c584fa649f5b226c8200a82d460
 // SPDX-License-Identifier: Apache-2.0
 import { Rocket } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -30,7 +30,7 @@ export const onboardingTopic: HelpTopic = {
           "items": [
             "infra provision is the recommended installer, and it does far more than deploy: it also registers the initial system admin, loads the catalogs, and wires event reporting on AWS.",
             "If you provisioned that way, skip to Step 2. Steps 1, 5 and 6 are the manual equivalents.",
-            "--with-events covers only the org you provisioned with. For each additional organization, don't re-provision — run the standalone store-token and setup-events commands.",
+            "--with-events covers only the org you provisioned with. For each additional organization, don't re-provision — run the standalone store-token and setup-account commands.",
             "Steps 5–6 are AWS-only. Local and Minikube have no CodePipeline to stream events back from.",
             "Set real admin credentials before onboarding anything shared. The default bootstrap identifier is not a real address.",
             "Issuing a key is step-up gated, so store-token needs your password even when you are already signed in.",
@@ -102,7 +102,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "When you provision this way, the platform-bootstrap steps are already done — you don't run init-platform.sh, store-token, or setup-events by hand:"
+          "content": "When you provision this way, the platform-bootstrap steps are already done — you don't run init-platform.sh, store-token, or setup-account by hand:"
         },
         {
           "type": "table",
@@ -140,7 +140,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "note",
-          "content": "Per organization: the store-token secrets are scoped per org (pipeline-builder/{orgId}/platform). --with-events covers only the org you provisioned with. For each new organization you onboard, don't re-provision — run the standalone pipeline-manager infra store-token and pipeline-manager infra setup-events commands (Steps 5–6) to provision and wire that org's keys."
+          "content": "Per organization: the store-token secrets are scoped per org (pipeline-builder/{orgId}/platform). --with-events covers only the org you provisioned with. For each new organization you onboard, don't re-provision — run the standalone pipeline-manager infra store-token and pipeline-manager infra setup-account commands (Steps 5–6) to provision and wire that org's keys."
         },
         {
           "type": "text",
@@ -195,13 +195,13 @@ export const onboardingTopic: HelpTopic = {
               "6",
               "Set up event reporting (AWS)",
               "✅ --with-events",
-              "infra setup-events --scoped-ingest"
+              "infra setup-account"
             ],
             [
               "6b",
               "Install a pipeline runner (before your first Run; one per AWS account)",
               "— run in that account",
-              "infra setup-runner"
+              "infra setup-account"
             ],
             [
               "7",
@@ -335,7 +335,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "note",
-          "content": "The in-app setup guide surfaces this same store-token → setup-events sequence, with a region field and a with/without-DORA toggle — on the AWS targets only (DEPLOY_TARGET=aws-ec2/aws-eks). Org admins see it once as a popup on the dashboard (until an admin chooses \"Done — don't show again\"; \"Remind me later\" holds it off for a day), and it stays on the Downloads page with live progress: which of the four keys below exist, and whether events are arriving."
+          "content": "The in-app setup guide surfaces this same store-token → setup-account sequence, with a region field and a with/without-DORA toggle — on the AWS targets only (DEPLOY_TARGET=aws-ec2/aws-eks). Org admins see it once as a popup on the dashboard (until an admin chooses \"Done — don't show again\"; \"Remind me later\" holds it off for a day), and it stays on the Downloads page with live progress: which of the four keys below exist, and whether events are arriving."
         },
         {
           "type": "text",
@@ -343,7 +343,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "export PLATFORM_BASE_URL=https://pipeline.example.com\npipeline-manager auth login      # or export an access key as PLATFORM_TOKEN\n\npipeline-manager infra store-token --expires-days 30 --schedule --region us-east-1\npipeline-manager infra store-token --scope registry:push --schedule --region us-east-1\npipeline-manager infra store-token --scope pipeline_registry:write --schedule --region us-east-1\npipeline-manager infra store-token --scope reporting:ingest --schedule --region us-east-1",
+          "content": "export PLATFORM_BASE_URL=https://pipeline.example.com\npipeline-manager auth login      # or export an access key as PLATFORM_TOKEN\n\npipeline-manager infra store-token --expires-days 30 --region us-east-1\npipeline-manager infra store-token --scope registry:push --region us-east-1\npipeline-manager infra store-token --scope pipeline_registry:write --region us-east-1\npipeline-manager infra store-token --scope reporting:ingest --region us-east-1",
           "language": "bash"
         },
         {
@@ -356,7 +356,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "pipeline-manager infra store-token --scope reporting:ingest --from-key - --schedule --region us-east-1",
+          "content": "pipeline-manager infra store-token --scope reporting:ingest --from-key - --region us-east-1",
           "language": "bash"
         },
         {
@@ -365,7 +365,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "--schedule also installs a small daily key-rotation Lambda so the key never lapses — recommended, since the event Lambda depends on it. Without it, re-run store-token before expiry. Full detail: Store Service Credentials."
+          "content": "The account connector (infra setup-account, step 6) rotates every stored key daily so none lapses — the event Lambda depends on it. Without a connector, re-run store-token before expiry. Full detail: Store Service Credentials."
         },
         {
           "type": "note",
@@ -395,16 +395,16 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "export PLATFORM_BASE_URL=https://pipeline.example.com\npipeline-manager infra setup-events --scoped-ingest --region us-east-1",
+          "content": "export PLATFORM_BASE_URL=https://pipeline.example.com\npipeline-manager infra setup-account --region us-east-1",
           "language": "bash"
         },
         {
           "type": "text",
-          "content": "It creates the pipeline-builder-events stack (EventBridge rule + SQS + DLQ + Lambda). The Lambda authenticates with the reporting:ingest service-account key from Step 5 — which it exchanges for a short-lived token per batch — so run Step 5 first. --scoped-ingest is required: without it the Lambda reads the platform key, which carries no scope, and the reporting service refuses every batch with 403 (\"Token must carry the 'reporting:ingest' scope\")."
+          "content": "It creates the pipeline-builder-events stack (EventBridge rule + SQS + DLQ + Lambda). The Lambda authenticates with the reporting:ingest service-account key from Step 5 — which it exchanges for a short-lived token per batch — so run Step 5 first. `` is required: without it the Lambda reads the platform key, which carries no scope, and the reporting service refuses every batch with 403 (\"Token must carry the 'reporting:ingest' scope\")."
         },
         {
           "type": "note",
-          "content": "Measured lead time (optional — --with-dora): add --with-dora to also resolve source commit timestamps in your AWS account, so the Reports page shows measured commit→deploy lead time (the fourth DORA metric). Why it's a separate opt-in: deployment frequency, change-failure rate, and MTTR all work without it — only lead time needs it, and it's off by default because it adds an SCM call + a pipeline-builder/<orgId>/github-token secret read on every deploy event (latency/cost). Enable it for orgs on the Advanced Reporting add-on; with it off, lead time simply reports unknown. Re-run setup-events --with-dora any time to toggle."
+          "content": "Measured lead time (optional — --dora): add --dora to also resolve source commit timestamps in your AWS account, so the Reports page shows measured commit→deploy lead time (the fourth DORA metric). Why it's a separate opt-in: deployment frequency, change-failure rate, and MTTR all work without it — only lead time needs it, and it's off by default because it adds an SCM call + a pipeline-builder/<orgId>/github-token secret read on every deploy event (latency/cost). Enable it for orgs on the Advanced Reporting add-on; with it off, lead time simply reports unknown. Re-run setup-account --dora any time to toggle."
         },
         {
           "type": "note",
@@ -426,20 +426,20 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "A runner is a small Lambda in your account. The platform queues run requests and pushes them, signed, to the runner's Function URL; the runner finds the pipeline by its pb.pipeline-id tag and starts or stops it with its own role. The platform holds no AWS access to the account, no account number, and the runner holds no platform credential. One runner per AWS account per organization covers every region it lists; setup-runner refuses a second one of your org in an account and warns when another org's runner is already there (a shared AWS account is a shared trust boundary: give each org distinct --pipeline-prefix values). Run this once per AWS account, with credentials for that account (an org admin with org_settings:write; it asks for a step-up):"
+          "content": "A runner is a small Lambda in your account. The platform queues run requests and pushes them, signed, to the runner's Function URL; the runner finds the pipeline by its pb.pipeline-id tag and starts or stops it with its own role. The platform holds no AWS access to the account, no account number, and the runner holds no platform credential. One runner per AWS account per organization covers every region it lists; setup-account refuses a second one of your org in an account and warns when another org's runner is already there (a shared AWS account is a shared trust boundary: give each org distinct --allowed-prefixes values). Run this once per AWS account, with credentials for that account (an org admin with org_settings:write; it asks for a step-up):"
         },
         {
           "type": "code",
-          "content": "export PLATFORM_BASE_URL=https://pipeline.example.com\npipeline-manager auth login\npipeline-manager infra setup-runner --region us-east-1 --regions us-east-1,eu-west-2 --label prod",
+          "content": "export PLATFORM_BASE_URL=https://pipeline.example.com\npipeline-manager auth login\npipeline-manager infra setup-account --region us-east-1 --regions us-east-1,eu-west-2 --label prod",
           "language": "bash"
         },
         {
           "type": "text",
-          "content": "It registers the runner with the platform, deploys its stack and runs a test. Your organization's first runner also creates its runner signing key: every run request is signed with it, and only your org's runners trust it. View and rotate it on the Signing key card, or with pipeline-manager runner signing-key status|rotate|finish. A team uses its parent's shared runners and key with no setup; a team's first runner creates its top-level organization's key if that organization has none yet. Manage runners under Settings → Organization → Pipelines → Pipeline runners; remove one with pipeline-manager infra setup-runner --delete."
+          "content": "It registers the runner with the platform, deploys its stack and runs a test. Your organization's first runner also creates its runner signing key: every run request is signed with it, and only your org's runners trust it. View and rotate it on the Signing key card, or with pipeline-manager runner signing-key status|rotate|finish. A team uses its parent's shared runners and key with no setup; a team's first runner creates its top-level organization's key if that organization has none yet. Manage runners under Settings → Organization → Pipelines → Pipeline runners; remove one with pipeline-manager infra remove-account."
         },
         {
           "type": "text",
-          "content": "Let the dashboard deploy new pipelines (optional). Add --enable-deploy to setup-runner (after infra store-token --scope registry:push --region <stack-region> and infra bootstrap in each allowlisted region, or pass --bootstrap) and the runner can also deploy a never-deployed pipeline into its account: the create form's Create and deploy (its Deploy with shows the runner) and a new pipeline's page then offer Deploy to runner (region) behind a step-up, with no AWS credentials on your machine. Deploying needs a two-factor session (sign in with a passkey or an authenticator app), and you get an inbox notification when the deploy finishes. No CLI at hand? A runner without deploys shows Enable deploys in AWS, which opens its stack's Update page in the CloudFormation console with EnableDeploy=true and the checklist to finish first. What a deploy may create is limited by the account's CDK bootstrap execution policy. Full detail: Deploying a pipeline through a runner."
+          "content": "Let the dashboard deploy new pipelines (optional). Add --deploy to setup-account (after infra store-token --scope registry:push --region <stack-region> and infra bootstrap in each allowlisted region, or pass --bootstrap) and the runner can also deploy a never-deployed pipeline into its account: the create form's Create and deploy (its Deploy with shows the runner) and a new pipeline's page then offer Deploy to runner (region) behind a step-up, with no AWS credentials on your machine. Deploying needs a two-factor session (sign in with a passkey or an authenticator app), and you get an inbox notification when the deploy finishes. No CLI at hand? A runner without deploys shows Enable deploys in AWS, which opens its stack's Update page in the CloudFormation console with EnableDeploy=true and the checklist to finish first. What a deploy may create is limited by the account's CDK bootstrap execution policy. Full detail: Deploying a pipeline through a runner."
         },
         {
           "type": "text",
@@ -469,7 +469,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "A pipeline created in the dashboard is a config until it is deployed. With a deploy-enabled runner (Step 6b) the create flow deploys it for you; otherwise deploy it with pipeline-manager pipeline deploy --id <pipelineId>. A pipeline generated from a Git URL reads the repository through an AWS CodeConnections connection: create one for your Git provider in the AWS console (Developer Tools → Settings → Connections) before you start, and paste its ARN into the review's Source connection. For a GitHub repository, DORA lead time (setup-events --with-dora) still reads a GitHub token from pipeline-builder/<orgId>/github-token in the deploy account — the connection does not cover commit lookups (DORA Metrics). The review's automatic Check says what would refuse the create before you click it (Developer Guide → AI Prompt)."
+          "content": "A pipeline created in the dashboard is a config until it is deployed. With a deploy-enabled runner (Step 6b) the create flow deploys it for you; otherwise deploy it with pipeline-manager pipeline deploy --id <pipelineId>. A pipeline generated from a Git URL reads the repository through an AWS CodeConnections connection: create one for your Git provider in the AWS console (Developer Tools → Settings → Connections) before you start, and paste its ARN into the review's Source connection. For a GitHub repository, DORA lead time (setup-account --dora) still reads a GitHub token from pipeline-builder/<orgId>/github-token in the deploy account — the connection does not cover commit lookups (DORA Metrics). The review's automatic Check says what would refuse the create before you click it (Developer Guide → AI Prompt)."
         },
         {
           "type": "list",

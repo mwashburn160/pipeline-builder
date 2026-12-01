@@ -21,7 +21,7 @@ import {
   type RunnerErrorCode, type RunnerSigningKeyDto, type RunnerSigningKeySummary, type RunnersUnavailableReason,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import { Command } from 'commander';
-import { refusalUnavailableReason, runnersUnavailableMessage } from './setup-runner.js';
+import { refusalUnavailableReason, runnersUnavailableMessage } from './setup-account.js';
 import { buildStepUpProvider, chooseStepUp } from './store-token.js';
 import { cliEnv } from '../config/cli.constants.js';
 import { auditLog } from '../utils/audit-log.js';

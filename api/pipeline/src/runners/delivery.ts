@@ -15,6 +15,7 @@ import {
   DEPLOY_BUILD_STATES, DEPLOY_STAGES, INSPECT_MAX_REPLY_BYTES, RUNNER_DEPLOY_METRICS, EXPECTED_OUTCOMES, isDeployJobResultCode, isRunnerKeyServiceUnavailable, parsePipelinePrefixes, parseRunnerCapabilities,
   RUNNER_DELIVERY_FAILURE_CLASSES, RUNNER_ERROR_CODES,
   type DeployBuildState, type DeployJobResultCode, type DeployStage, type RunnerCapability, type RunnersUnavailableReason,
+  claimRegion, IDENTITY_CAPABILITY, parseRunnerReplyIdentity, parseRunnerReporting, type RunnerReplyIdentity, type RunnerReportingHealth,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import {
   parseInspectionStartedReply, parseInspectionStatusReply, parseRunnerRepositoryReads, parseRunnerSourcesReply,
@@ -44,6 +45,10 @@ export type ReplyVerdict =
     pipelinePrefixes?: string[];
     buildId?: string;
     buildState?: DeployBuildState;
+    /** What the runner echoed (identity:1); consumed by deliverPush, never returned. */
+    identity?: RunnerReplyIdentity;
+    /** An events:1 pong's reporting health. */
+    reporting?: RunnerReportingHealth;
     stage?: DeployStage | null;
     resultCode?: DeployJobResultCode | null;
     /** `sources` (list_sources): the listing, parsed and kept to what can be trusted. */
@@ -68,7 +73,7 @@ export type ReplyVerdict =
    * Final refusal with the runner's code. A platform RUNNERS_UNAVAILABLE carries
    * its `reason` (the operator pause, or the key service unreachable).
    */
-  | { kind: 'fail'; code: string; runnerVersion?: string; reason?: RunnersUnavailableReason };
+  | { kind: 'fail'; code: string; runnerVersion?: string; reason?: RunnersUnavailableReason; identity?: RunnerReplyIdentity };
 
 /**
  * A runner reply's size cap: a status or a listing fits easily in 64 KiB; an
@@ -96,6 +101,10 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
   const b = (body && typeof body === 'object' && !Array.isArray(body)) ? body as Record<string, unknown> : {};
   const runnerVersion = str(b.runnerVersion, 32);
   const code = str(b.errorCode, 64);
+  // identity:1 echo: a malformed one makes the reply unusable (never trusted half-way).
+  const identity = parseRunnerReplyIdentity(b.identity);
+  if (identity === null && status < 500 && status !== 429) return { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' };
+  const withIdentity = identity ? { identity } : {};
   if (status === 429) return { kind: 'retry', code: 'http_429', transport: true };
   if (status >= 500) return { kind: 'retry', code: 'http_5xx', transport: true };
   // A 403 the RUNNER did not write (no errorCode): AWS refusing a deleted
@@ -110,7 +119,7 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
     // DEPLOY_IN_PROGRESS: the one platform-catalog code a runner may send (its
     // deploy project already builds this pipeline for another request id).
     const known = REPLY_ERRORS.has(code) || code === 'DEPLOY_IN_PROGRESS';
-    return { kind: 'fail', code: known ? code : 'RUNNER_ERROR', ...(runnerVersion ? { runnerVersion } : {}) };
+    return { kind: 'fail', code: known ? code : 'RUNNER_ERROR', ...(runnerVersion ? { runnerVersion } : {}), ...withIdentity };
   }
   if (status < 200 || status >= 300) return { kind: 'fail', code: 'RUNNER_ERROR' };
   // The longest outcome (`inspection_started`) is 18 characters; the set check below is the real gate.
@@ -144,6 +153,8 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
     ...(reads ? { reads } : {}),
     ...(started ? { inspectionBuildId: started.buildId } : {}),
     ...(inspection ? { inspection } : {}),
+    ...(outcome === 'pong' && parseRunnerReporting(b.reporting) ? { reporting: parseRunnerReporting(b.reporting) } : {}),
+    ...withIdentity,
   };
 }
 
@@ -198,6 +209,8 @@ export async function deliverPush(deps: RunnerDeps, runner: RunnerRow, claims: R
   // The system-org pause: nothing is signed or delivered while it is on.
   if (await deps.deliveriesPaused()) return { kind: 'fail', code: 'RUNNERS_UNAVAILABLE', reason: 'paused' };
   if (!runner.functionUrl) return { kind: 'fail', code: 'RUNNER_ERROR' };
+  // A connector that answered from another AWS account gets nothing until an admin confirms it.
+  if (runner.accountMismatchId) return { kind: 'fail', code: 'RUNNER_ACCOUNT_CHANGED' };
   // The OWNING org's effective key, from the runner row — never from the request.
   let signer: RunRequestSigner;
   try {
@@ -209,7 +222,7 @@ export async function deliverPush(deps: RunnerDeps, runner: RunnerRow, claims: R
     const reason = isRunnerKeyServiceUnavailable(err) ? err.reason : e?.details?.reason;
     return { kind: 'fail', code: 'RUNNERS_UNAVAILABLE', ...(reason === 'key_service' ? { reason } : {}) };
   }
-  const jws = signer.sign(claims);
+  const jws = signer.sign({ ...claims, name: runner.label });
   let verdict: ReplyVerdict;
   try {
     const res = await deps.fetch(runner.functionUrl, {
@@ -230,10 +243,47 @@ export async function deliverPush(deps: RunnerDeps, runner: RunnerRow, claims: R
     const cls = failureClassOf(err);
     verdict = { kind: 'retry', code: cls.code, transport: true, ...(cls.immediate ? { immediate: true } : {}) };
   }
+  verdict = await checkIdentity(deps, runner, claims.requestId, claimRegion(claims), verdict);
   const expected = EXPECTED_OUTCOMES[claims.action] ?? [];
   if (verdict.kind === 'success' && !expected.includes(verdict.outcome)) verdict = { kind: 'fail', code: 'RUNNER_ERROR' };
   deps.metrics.inc(DELIVERY_METRIC, { outcome: deliveryOutcomeLabel(verdict), code: deliveryCodeLabel(verdict) });
   return verdict;
+}
+
+/**
+ * The echoed identity (identity:1): the connector id and request id must be
+ * this request's — an identity:1 connector's success must carry them — and the
+ * AWS account is pinned: recorded from the first reply that names one; a reply
+ * from another account flags the connector (`account_mismatch_id`, unhealthy)
+ * and is refused until an admin confirms the new account. The identity is
+ * consumed here and never returned. The name is informational.
+ */
+async function checkIdentity(deps: RunnerDeps, runner: RunnerRow, requestId: string, region: string | undefined, verdict: ReplyVerdict): Promise<ReplyVerdict> {
+  if (verdict.kind !== 'success' && verdict.kind !== 'fail') return verdict;
+  const { identity, ...rest } = verdict;
+  if (!identity) {
+    return verdict.kind === 'success' && (runner.capabilities ?? []).includes(IDENTITY_CAPABILITY)
+      ? { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' } : rest;
+  }
+  if (identity.runnerId.toLowerCase() !== runner.id.toLowerCase() || identity.requestId.toLowerCase() !== requestId.toLowerCase()) {
+    return { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' };
+  }
+  // An action whose claim named a region must have acted there.
+  if (region && identity.region !== undefined && identity.region !== region) return { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' };
+  if (identity.accountId) {
+    const account = identity.accountId;
+    const home = identity.homeRegion ?? runner.awsHomeRegion ?? null;
+    if (!runner.awsAccountId) {
+      await deps.store.updateRunner(runner.id, { awsAccountId: account, awsHomeRegion: home });
+    } else if (account !== runner.awsAccountId || (runner.awsHomeRegion && home && home !== runner.awsHomeRegion)) {
+      // The account and home region are pinned TOGETHER: either changing flags the connector.
+      await deps.store.updateRunner(runner.id, { accountMismatchId: account, homeRegionMismatch: home, health: 'unreachable' });
+      return { kind: 'fail', code: 'RUNNER_ACCOUNT_CHANGED' };
+    } else if (!runner.awsHomeRegion && home) {
+      await deps.store.updateRunner(runner.id, { awsHomeRegion: home });
+    }
+  }
+  return rest;
 }
 
 // -- Metrics ---------------------------------------------------------------------

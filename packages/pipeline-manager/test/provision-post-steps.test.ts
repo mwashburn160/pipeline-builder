@@ -65,7 +65,7 @@ describe('resolvePostSteps', () => {
     expect(steps.map((s) => s.id)).toEqual(['register']);
   });
 
-  it('orders register → smoke → events bundle (store-token ×4 → setup-events --scoped-ingest) → custom', () => {
+  it('orders register → smoke → events bundle (store-token ×4 → setup-account --no-runner) → custom', () => {
     const { steps } = resolvePostSteps({
       ...base,
       target: 'ec2',
@@ -82,32 +82,34 @@ describe('resolvePostSteps', () => {
     // operator copy-pastes a correct line regardless of their shell's PLATFORM_BASE_URL.
     const reg = steps.find((s) => s.id === 'register')!;
     expect(reg.command).toBe('PLATFORM_BASE_URL=https://x.example.com ./deploy/bin/init-platform.sh ec2');
-    // The platform token store-token comes first (synth/deploy read it; --schedule
-    // auto-renews it).
+    // The platform token store-token comes first (synth/deploy read it; the account
+    // connector's key renewal rotates it, so no --schedule).
     const storeToken = steps.find((s) => s.id === 'store-token')!;
-    expect(storeToken.command).toContain('store-token --schedule --region us-east-1');
+    expect(storeToken.command).toContain('store-token --region us-east-1');
     expect(storeToken.command).not.toContain('--secret-name'); // derives the pattern, never passed
     expect(storeToken.command).not.toContain('--scope'); // full-privilege, unscoped
     // Then the CI registry credential CodeBuild presents as Basic auth. Synth
     // wires `.../registry-push` into every build image unconditionally, so this
     // step is not optional on AWS.
     const storeTokenRegistry = steps.find((s) => s.id === 'store-token-registry')!;
-    expect(storeTokenRegistry.command).toContain('store-token --scope registry:push --schedule --region us-east-1');
+    expect(storeTokenRegistry.command).toContain('store-token --scope registry:push --region us-east-1');
     // Then the dedicated reporting-ingest (scoped) key — the ingest endpoint
-    // requires the `reporting:ingest` scope; --schedule installs its own key
-    // rotation stack. It must precede setup-events.
+    // requires the `reporting:ingest` scope. It must precede setup-account, which
+    // refuses reporting without it.
     // The pipeline-registration key: the platform key cannot register a
     // deployed pipeline (`pipeline deploy --store-tokens` warns and skips), and
     // event ingest attributes events to an org through that registry — so a
     // provisioned org whose bundle lacked it deployed pipelines nothing counted.
     const storeTokenRegistration = steps.find((s) => s.id === 'store-token-registration')!;
-    expect(storeTokenRegistration.command).toContain('store-token --scope pipeline_registry:write --schedule --region us-east-1');
+    expect(storeTokenRegistration.command).toContain('store-token --scope pipeline_registry:write --region us-east-1');
     const storeTokenIngest = steps.find((s) => s.id === 'store-token-ingest')!;
-    expect(storeTokenIngest.command).toContain('store-token --scope reporting:ingest --schedule --region us-east-1');
-    // setup-events points the Lambda at the scoped secret (else every ingest 403s).
+    expect(storeTokenIngest.command).toContain('store-token --scope reporting:ingest --region us-east-1');
+    // The account connector without a runner: reporting (the events Lambda reads the
+    // scoped secret, else every ingest 403s) and the key renewal of every credential above.
     const events = steps.find((s) => s.id === 'events')!;
-    expect(events.command).toContain('setup-events --scoped-ingest --region us-east-1');
+    expect(events.command).toContain('setup-account --no-runner --region us-east-1');
     expect(events.command).not.toContain('--secret-name');
+    for (const s of steps) expect(s.command).not.toContain('--schedule');
   });
 
   it('events is skipped (not silently dropped) on non-AWS targets', () => {

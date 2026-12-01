@@ -3,7 +3,7 @@
 
 /**
  * True on the AWS targets (EC2/EKS), where the per-org `pipeline-manager infra`
- * setup (store-token / setup-events) applies. The target arrives at RUNTIME via
+ * setup (store-token / setup-account) applies. The target arrives at RUNTIME via
  * `/config` (`useFeatures().deployTarget`), not a `NEXT_PUBLIC_*` build-time
  * inline, because one prebuilt frontend image serves every target.
  */

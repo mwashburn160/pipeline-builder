@@ -36,7 +36,7 @@ import type {
 } from '@/lib/api/domains/pipelines';
 import { ApiError, MfaRequiredError } from '@/lib/api/errors';
 import { formatError } from '@/lib/constants';
-import {
+import { connectorSecondary,
   ONE_RUNNER_PER_ACCOUNT_COPY,
   PIPELINE_RUNNERS_ANCHOR,
   RUNNER_UPDATE_COPY,
@@ -56,6 +56,7 @@ import { DEFAULT_SETUP_REGION, isAwsRegion } from '@/lib/setup-guide';
 type RunnerWrite =
   | { kind: 'update'; runner: PipelineRunner; body: PipelineRunnerUpdate }
   | { kind: 'test'; runner: PipelineRunner }
+  | { kind: 'confirmAccount'; runner: PipelineRunner }
   | { kind: 'revoke'; runner: PipelineRunner };
 /** A runner write, or one to the org's signing key (the Signing key card). */
 type PendingWrite = RunnerWrite | KeyWrite;
@@ -68,7 +69,7 @@ function pendingWidens(p: PendingWrite): boolean {
     || (p.body.shareDeploysWithTeams === true && !p.runner.shareDeploysWithTeams);
 }
 
-/** Whether the runner's stack was set up with --enable-deploy (its bundle lists `deploy:1`). */
+/** Whether the runner's stack was set up with --deploy (its bundle lists `deploy:1`). */
 function deploysEnabled(r: Pick<PipelineRunner, 'capabilities'>): boolean {
   return (r.capabilities ?? []).includes(DEPLOY_CAPABILITY);
 }
@@ -116,6 +117,17 @@ const PENDING_WRITES: { [K in WriteKind]: WriteSpec<K> } = {
     action: (p) => `Send a test request to the pipeline runner ${p.runner.label}`,
     details: () => <p>The platform sends the runner a signed ping now. If it answers, paused deliveries resume.</p>,
   },
+  confirmAccount: {
+    send: (p, stepUpToken) => api.confirmPipelineRunnerAccount(p.runner.id, stepUpToken),
+    title: (p) => `Accept AWS account ${p.runner.accountMismatchId} for ${p.runner.label}?`,
+    action: (p) => `Accept the AWS account of the account connector ${p.runner.label}`,
+    details: (p) => (
+      <p>
+        {p.runner.label} was set up in {connectorSecondary(p.runner)} and now answers from {connectorSecondary({ awsAccountId: p.runner.accountMismatchId, awsHomeRegion: p.runner.homeRegionMismatch })}.
+        Accept it only if you moved or redeployed the connector there yourself: the platform then delivers to it again.
+      </p>
+    ),
+  },
   revoke: {
     send: (p, stepUpToken) => api.revokePipelineRunner(p.runner.id, stepUpToken),
     title: (p) => `Revoke ${p.runner.label}?`,
@@ -125,7 +137,7 @@ const PENDING_WRITES: { [K in WriteKind]: WriteSpec<K> } = {
         Re-run and Stop will no longer reach pipelines through this runner{p.runner.shareWithTeams ? ', for this organization or its teams' : ''}.
         {p.runner.pipelineCount > 0 && <> <strong data-testid="runner-revoke-affected">{pipelinesCount(p.runner.pipelineCount)} linked to it will need another runner.</strong></>}
         {' '}Pending requests expire. This cannot be undone. The runner stack stays in
-        your AWS account — remove it with <code>pipeline-manager infra setup-runner --delete</code>.
+        your AWS account — remove it with <code>pipeline-manager infra remove-account</code>.
       </p>
     ),
   },
@@ -229,8 +241,8 @@ function InstallInstructions({ egressIps }: { egressIps: string[] | null }) {
         >
           <Input value={region} onChange={(e) => setRegion(e.target.value.trim())} className="max-w-[12rem] font-mono" spellCheck={false} />
         </FormField>
-        <FormField label="Runner label (optional)" error={labelError ?? undefined}>
-          <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={RUNNER_LABEL_MAX_LENGTH} placeholder="production" spellCheck={false} autoCapitalize="none" />
+        <FormField label="Connector name (optional)" error={labelError ?? undefined}>
+          <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={RUNNER_LABEL_MAX_LENGTH} placeholder="Production — US East" />
         </FormField>
       </div>
       <p className="text-fg-muted">
@@ -287,6 +299,42 @@ function RunnerPipelines({ runner }: { runner: PipelineRunner }) {
 }
 
 /** The runner's own JWKS URL: the public keys it verifies requests with. */
+/** The connector's secondary line: its AWS account and home region (plain form). */
+function RunnerAccount({ runner }: { runner: PipelineRunner }) {
+  const secondary = connectorSecondary(runner);
+  if (!secondary) return null;
+  return <div className="text-xs text-fg-muted font-mono" data-testid={`runner-account-${runner.id}`}>{secondary}</div>;
+}
+
+/** The connector id, in its details only: the short form, and the full id to copy. */
+function RunnerId({ runner }: { runner: PipelineRunner }) {
+  return (
+    <div className="text-xs mt-1 flex items-center gap-2">
+      <span className="text-fg-subtle font-mono" data-testid={`runner-short-id-${runner.id}`}>{runner.id.slice(0, 8)}</span>
+      <CopyableId value={runner.id} size="sm" label={`Copy the connector id of ${runner.label}`} />
+    </div>
+  );
+}
+
+/** "N min ago" for a past ISO time (whole minutes, then hours, then days). */
+function ago(iso: string): string {
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+}
+
+/** EventBridge reporting health (events:1): the last event delivered and the failed ones waiting. */
+function RunnerReporting({ runner }: { runner: PipelineRunner }) {
+  const r = runner.reporting;
+  if (!r) return null;
+  return (
+    <div className={`text-xs mt-1 ${r.failedEvents > 0 ? 'text-warning-strong' : 'text-fg-muted'}`} data-testid={`runner-reporting-${runner.id}`}>
+      {`Reporting: ${r.lastEventAt ? `last event ${ago(r.lastEventAt)}` : 'no event yet'} · ${r.failedEvents} failed`}
+    </div>
+  );
+}
+
 function RunnerJwks({ runner }: { runner: PipelineRunner }) {
   if (!runner.jwksUrl) return null;
   return (
@@ -347,7 +395,7 @@ function OwnRunnerCard({
   // A runner whose setup has not finished can be renamed, shared or
   // revoked, but not tested (it has never answered a ping).
   const manageable = active || runner.status === 'pending';
-  // Checked as it is typed: the CLI's label rule, and no other live runner's label.
+  // Checked as it is typed: the name rule (free text), and no other live connector's name (ignoring case).
   const renameDraft = renameLabel?.trim() ?? '';
   const renameProblem = renameLabel !== null && renameDraft && renameDraft !== runner.label ? runnerLabelProblem(renameDraft, takenLabels) : null;
   return (
@@ -355,10 +403,13 @@ function OwnRunnerCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="font-medium text-sm">{runner.label}</span>
+            <span className="font-medium text-sm" data-testid={`runner-name-${runner.id}`}>{runner.label}</span>
             <RunnerHealthBadge runner={runner} />
           </div>
+          <RunnerAccount runner={runner} />
           <RunnerMeta runner={runner} />
+          <RunnerId runner={runner} />
+          <RunnerReporting runner={runner} />
           <UpdateRequired runner={runner} />
           <RunnerPipelines runner={runner} />
           <RunnerJwks runner={runner} />
@@ -389,6 +440,22 @@ function OwnRunnerCard({
         )}
       </div>
 
+      {runner.accountMismatchId && (
+        <div className="mt-2" data-testid={`runner-account-changed-${runner.id}`}>
+        <Callout variant="danger" title={`${runner.label}'s AWS account changed`}>
+          <p>
+            It answered from {connectorSecondary({ awsAccountId: runner.accountMismatchId, awsHomeRegion: runner.homeRegionMismatch })}, not {connectorSecondary(runner)}, so the platform stopped delivering to it.
+            If you redeployed it there on purpose, accept the new account; otherwise revoke it.
+          </p>
+          {!readOnly && (
+            <Button type="button" size="sm" variant="secondary" className="mt-2" disabled={locked}
+              onClick={() => onWrite({ kind: 'confirmAccount', runner })}>
+              {`Confirm account ${runner.accountMismatchId}`}
+            </Button>
+          )}
+        </Callout>
+        </div>
+      )}
       <UnhealthyBanner runner={runner} readOnly={readOnly} locked={locked} onTest={() => onWrite({ kind: 'test', runner })} />
 
       {manageable && (
@@ -440,8 +507,8 @@ function OwnRunnerCard({
             onWrite({ kind: 'update', runner, body: { label } });
           }}
         >
-          <FormField label="Label" error={renameProblem ?? undefined}>
-            <Input value={renameLabel} onChange={(e) => onRenameLabel(e.target.value)} maxLength={RUNNER_LABEL_MAX_LENGTH} spellCheck={false} autoCapitalize="none" />
+          <FormField label="Name" error={renameProblem ?? undefined}>
+            <Input value={renameLabel} onChange={(e) => onRenameLabel(e.target.value)} maxLength={RUNNER_LABEL_MAX_LENGTH} />
           </FormField>
           <Button type="button" variant="ghost" size="sm" onClick={() => onRenameLabel(null)}>Cancel</Button>
           <Button type="submit" size="sm" disabled={saving || !renameLabel.trim() || !!renameProblem}>Save</Button>
@@ -459,7 +526,7 @@ function OwnRunnerCard({
  * account's pipelines with its own role, on requests signed with this
  * organization's own key — the platform holds no AWS access and no account
  * number. It is installed and registered with the CLI
- * (`pipeline-manager infra setup-runner`); this panel lists them and renames,
+ * (`pipeline-manager infra setup-account`); this panel lists them and renames,
  * shares, tests and revokes them, and (the Signing key card) generates,
  * rotates and revokes the key they verify requests with.
  *

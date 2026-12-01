@@ -44,7 +44,7 @@ describe('deploy actions and outcomes', () => {
   });
 
   it('gates every deploy action on deploy:1, the source actions on sources:1, inspect_repository on inspect:1, the connection inspection on inspect_connection:1, and nothing else', () => {
-    expect([...RUNNER_CAPABILITIES]).toEqual(['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1']);
+    expect([...RUNNER_CAPABILITIES]).toEqual(['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1', 'identity:1', 'events:1']);
     expect(DEPLOY_CAPABILITY).toBe('deploy:1');
     expect(Object.keys(DEPLOY_ACTION_CAPABILITY).sort()).toEqual(['deploy', 'deploy_cancel', 'deploy_status', 'undeploy']);
     const sourceActions = ['check_source', 'list_sources'];
@@ -283,7 +283,7 @@ describe('deploy job', () => {
       buildId: 'pipeline-builder-runner-deploy-r-1:0b6f9a52-6a0c-4c39-9d77-1f1f6b1c2e3a',
     });
     expect(deployLogHint('r-1', null).buildId).toBeNull();
-    expect(DEPLOY_SETUP_COMMAND).toBe('pipeline-manager infra setup-runner --enable-deploy');
+    expect(DEPLOY_SETUP_COMMAND).toBe('pipeline-manager infra setup-account --deploy');
   });
 
   it('bounds the build timeout as the stack parameter does', () => {

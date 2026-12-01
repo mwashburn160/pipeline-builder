@@ -19,7 +19,7 @@ jest.unstable_mockModule('../src/utils/service-account.js', () => ({
   revokeSiblingKey,
 }));
 
-const { buildSecretValue, chooseStepUp, printDryRunPlan, printStoredKey, readKeyInput, renewNameSuffix, retirePreviousKey } = await import('../src/commands/store-token.js');
+const { buildSecretValue, chooseStepUp, printDryRunPlan, printStoredKey, readKeyInput, retirePreviousKey } = await import('../src/commands/store-token.js');
 
 const provisioned = {
   key: 'pb_sa_new',
@@ -35,30 +35,6 @@ const client = {} as Parameters<typeof retirePreviousKey>[0];
 afterEach(() => {
   jest.restoreAllMocks();
   revokeSiblingKey.mockReset();
-});
-
-describe('renewNameSuffix', () => {
-  it('names every secret\'s rotation stack after its trailing path segment, plus a hash of the whole name', () => {
-    expect(renewNameSuffix('pipeline-builder/acme/platform')).toMatch(/^-platform-[0-9a-f]{8}$/);
-    expect(renewNameSuffix('pipeline-builder/acme/reporting-ingest')).toMatch(/^-reporting-ingest-[0-9a-f]{8}$/);
-    expect(renewNameSuffix('pipeline-builder/acme/registry_push')).toMatch(/^-registry-push-[0-9a-f]{8}$/);
-    expect(renewNameSuffix('pipeline-builder/acme/platform')).toBe(renewNameSuffix('pipeline-builder/acme/platform'));
-  });
-
-  // Regression: the suffix was the leaf alone, and every org's platform secret
-  // ends in `/platform` — two orgs rotated from one AWS account shared one
-  // stack, role and Lambda, the second deploy re-pointing the first org's
-  // rotation at its own secret (the first org's key then expired unrotated).
-  it('keeps two orgs\' same-leaf secrets on separate stacks', () => {
-    expect(renewNameSuffix('pipeline-builder/org-a/platform')).not.toBe(renewNameSuffix('pipeline-builder/org-b/platform'));
-  });
-
-  // The suffix lands in IAM role, Lambda function and EventBridge rule names (64 characters each).
-  it('fits the 64-character resource-name limit for a long leaf', () => {
-    const suffix = renewNameSuffix(`pipeline-builder/acme/${'x'.repeat(80)}`);
-    expect(`pipeline-builder-token-renew${suffix}`.length).toBeLessThanOrEqual(64);
-    expect(suffix).toMatch(/^-x+-[0-9a-f]{8}$/);
-  });
 });
 
 describe('buildSecretValue', () => {
@@ -157,7 +133,7 @@ describe('store-token output', () => {
     expect(log.mock.calls.flat().join('\n')).toContain('automation');
   });
 
-  it('prints the stored key as JSON, with the schedule', () => {
+  it('prints the stored key as JSON (its rotation is the account connector\'s, no schedule)', () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     printStoredKey({
       json: true,
@@ -167,12 +143,13 @@ describe('store-token output', () => {
       accountName: 'automation',
       provisioned,
       days: 30,
-      scheduleExpression: 'cron(0 0 * * ? *)',
     });
-    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({ success: true, keyId: 'key-2', schedule: 'cron(0 0 * * ? *)' });
+    const out = JSON.parse(String(log.mock.calls[0]?.[0]));
+    expect(out).toMatchObject({ success: true, keyId: 'key-2' });
+    expect(out).not.toHaveProperty('schedule');
   });
 
-  it('prints the stored key for a person, with the manual-rotation hint when unscheduled', () => {
+  it('prints the stored key for a person: rotated by the account connector, else by hand', () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     printStoredKey({
       json: false,
@@ -182,9 +159,10 @@ describe('store-token output', () => {
       accountName: 'automation',
       provisioned,
       days: 30,
-      scheduleExpression: undefined,
     });
-    expect(log.mock.calls.flat().join('\n')).toContain('store-token --expires-days 30');
+    const text = log.mock.calls.flat().join('\n');
+    expect(text).toContain('setup-account --region us-east-1');
+    expect(text).toContain('store-token --expires-days 30');
   });
 });
 

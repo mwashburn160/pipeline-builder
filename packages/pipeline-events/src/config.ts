@@ -22,7 +22,7 @@ export interface EventsConfig {
   platformBaseUrl: string | undefined;
   /** `PLATFORM_SECRET_NAME` — the Secrets Manager secret holding `{ password: <pb_sa_ key> }`. */
   platformSecretName: string | undefined;
-  /** `DORA_ENABLED` — resolve commit ranges in-account for DORA lead time (`setup-events --with-dora`). */
+  /** `DORA_ENABLED` — resolve commit ranges in-account for DORA lead time (`setup-account --dora`). */
   doraEnabled: boolean;
   /** `EVENT_DLQ_ARN` — the dead-letter queue the health probe reads and redrives; undefined → `<main-queue>-dlq`. */
   dlqArn: string | undefined;

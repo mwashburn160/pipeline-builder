@@ -913,7 +913,7 @@ registration (`POST /pipelines/runners`) comes from a team that inherits, the
 API creates the **inherited-from org's** key, audited as
 `pipeline.runner.key.generate` on that org by the system actor, with
 `details.auto: true` and `details.onBehalfOfOrgId` the team; the team's user is
-not recorded as its creator. `setup-runner` is stricter: it refuses an
+not recorded as its creator. `setup-account` is stricter: it refuses an
 inheriting team whose parent has no key before it registers anything, and tells
 it to ask the parent's admins or switch to its own key. An org with no
 effective key gets 409 `RUNNER_KEY_MISSING`; nothing falls back to a shared
@@ -1138,8 +1138,8 @@ An exchange after expiry is refused as `DEPLOY_GRANT_EXPIRED` (`reason="expired"
    check CloudTrail for `kms:Decrypt` on `DeployGrantKey` by any principal other than the stack's DeployRole
    (the key policy allows only it), for edits to the key policy, the DeployRole or the DeployProject, and for
    `StartBuild` calls not made by the RunnerRole.
-4. If the account is suspect, turn deploys off for that runner (re-run `pipeline-manager infra setup-runner` without
-   `--enable-deploy`) or revoke it from **Settings → Organization → Pipelines → Pipeline runners**, and review the
+4. If the account is suspect, turn deploys off for that runner (re-run `pipeline-manager infra setup-account` without
+   `--deploy`) or revoke it from **Settings → Organization → Pipelines → Pipeline runners**, and review the
    stacks its deploys created (`pb.pipeline-id` tags).
 5. A job that ran twice (a CodeBuild retry) also triggers it: its second exchange is refused and it fails
    `DEPLOY_GRANT_REJECTED` without deploying. Confirm with the build history of `pipeline-builder-runner-deploy-<runnerId>`.

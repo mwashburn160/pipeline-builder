@@ -6,7 +6,7 @@ import { correlationHeaders } from '@pipeline-builder/pipeline-core/runtime';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { _resetAuthForTests, getAuthToken, invalidateCredential } from './auth.js';
 import { loadEventsConfig } from './config.js';
-import { _resetHealthForTests, recordForwarded, reportHealthAndRedrive } from './health.js';
+import { _resetHealthForTests, recordForwarded, reportHealthAndRedrive, stampLastEvent } from './health.js';
 import { parseRecord, type ParsedEvent } from './parse.js';
 import { _resetScmForTests } from './scm.js';
 import { _resetTagsForTests } from './tags.js';
@@ -168,6 +168,7 @@ export const handler = async (event: SQSEvent, context?: Pick<Context, 'awsReque
   // post-success health + self-healing DLQ redrive (best-effort, never fails batch).
   recordForwarded(delivered);
   await reportHealthAndRedrive(baseUrl, event.Records[0]?.eventSourceARN, requestId);
+  await stampLastEvent();
 
   return batchResponse(failures);
 };

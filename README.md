@@ -345,7 +345,7 @@ The full docs hub is **[docs/](docs/README.md)**, grouped by task. For a term, s
 
 | Document | Description |
 |----------|-------------|
-| [Onboarding a New Organization](docs/onboarding.md) | First admin: login → org → members → access key → `store-token` → `setup-events` → first pipeline |
+| [Onboarding a New Organization](docs/onboarding.md) | First admin: login → org → members → access key → `store-token` → `setup-account` → first pipeline |
 | [Pipeline Manager CLI](docs/pipeline-manager.md) | Provision the platform, build and deploy pipelines, author plugins, run audits |
 | [AWS Deployment](docs/aws-deployment.md) | Deploy to EC2 or EKS: modes, post-deploy setup, reporting, teardown |
 

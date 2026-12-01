@@ -45,7 +45,7 @@ Written for developers and platform teams using the dashboard. Template *syntax*
 ## Configuration
 
 1. **Enable Advanced Reporting** to expose scorecards. They are gated by the `advanced_reporting` feature — included in Business and Enterprise, or the Advanced Reporting add-on — the same feature that gates DORA. With it off, the card is hidden.
-2. **Run `pipeline-manager infra setup-events --with-dora`** if you want measured lead time. Without it, lead time has no rating and the DORA dimension is computed from the remaining bands. See [DORA Metrics](dora-metrics.md#how-each-metric-is-defined).
+2. **Run `pipeline-manager infra setup-account --dora`** if you want measured lead time. Without it, lead time has no rating and the DORA dimension is computed from the remaining bands. See [DORA Metrics](dora-metrics.md#how-each-metric-is-defined).
 3. **Decide template visibility.** New templates default to `visibility: private`. `org` shares one org-wide; `public` puts it in the shared golden-path catalog and requires `templates:publish`.
 4. **Grant the template permissions** you intend: `templates:write` to author, `templates:publish` to publish org-wide golden paths.
 5. **Audit for shadowing** before rolling out the ecosystem catalog: `GET /api/plugins/shadowing` lists every own-org plugin name that shadows a listing.

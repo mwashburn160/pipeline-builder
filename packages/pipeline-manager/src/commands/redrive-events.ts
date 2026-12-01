@@ -1,30 +1,49 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
+import { CloudFormationClient, DescribeStacksCommand, ListStacksCommand } from '@aws-sdk/client-cloudformation';
 import {
   SQSClient,
   GetQueueAttributesCommand,
   ListMessageMoveTasksCommand,
   StartMessageMoveTaskCommand,
 } from '@aws-sdk/client-sqs';
+import { REPORTING_STACK_PREFIX, RUNNER_STACK_PREFIX } from '@pipeline-builder/api-core/pipeline-runners';
 import { Command } from 'commander';
-import { EVENTS_STACK_NAME } from '../config/cli.constants.js';
 import { applyAwsProfile, resolveAwsRegion } from '../utils/aws-env.js';
 import { printCommandHeader, withProfileOption, withRegionOption } from '../utils/command-utils.js';
 import { ERROR_CODES, handleError } from '../utils/error-handler.js';
 import { printError, printInfo, printKeyValue, printSection, printSuccess, printWarning } from '../utils/output-utils.js';
 
-// CFN stack that setup-events deploys — the queues live here.
-const STACK_NAME = EVENTS_STACK_NAME;
+/**
+ * The account connector stacks in a region that hold reporting queues
+ * (`setup-account` without --no-reporting): their EventDeadLetterQueueUrl output.
+ */
+async function reportingStacks(cfn: CloudFormationClient): Promise<string[]> {
+  const names: string[] = [];
+  let next: string | undefined;
+  do {
+    const page = await cfn.send(new ListStacksCommand({ StackStatusFilter: ['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'UPDATE_ROLLBACK_COMPLETE'], ...(next ? { NextToken: next } : {}) }));
+    for (const s of page.StackSummaries ?? []) {
+      if (s.StackName && (s.StackName.startsWith(RUNNER_STACK_PREFIX) || s.StackName.startsWith(REPORTING_STACK_PREFIX))) names.push(s.StackName);
+    }
+    next = page.NextToken;
+  } while (next);
+  const withQueues = await Promise.all(names.map(async (name) => {
+    const out = (await cfn.send(new DescribeStacksCommand({ StackName: name }))).Stacks?.[0]?.Outputs ?? [];
+    return out.some((o) => o.OutputKey === 'EventDeadLetterQueueUrl') ? name : undefined;
+  }));
+  return withQueues.filter((n): n is string => !!n);
+}
 
 /**
  * Registers the `redrive-events` command with the CLI program.
  *
  * Manual fallback for the events Lambda's self-healing redrive: calls
- * SQS `StartMessageMoveTask(DLQ → main queue)` for the `pipeline-builder-events`
- * stack, moving messages that exhausted their receive count in the dead-letter
- * queue back onto `pipeline-builder-events` so the ingestion Lambda re-processes
+ * SQS `StartMessageMoveTask(DLQ → main queue)` for an account connector's
+ * reporting queues (`--stack`, or the region's only connector stack with
+ * reporting), moving messages that exhausted their receive count in the
+ * dead-letter queue back onto the event queue so the events Lambda re-processes
  * them. Idempotent ingest (dedupe on `idempotencyKey`) prevents double-counting.
  *
  * The Lambda already does this automatically after a successful batch; this
@@ -43,41 +62,53 @@ export function redriveEvents(program: Command): void {
   withProfileOption(
     withRegionOption(program
       .command('redrive-events')
-      .description('Redrive dead-lettered CodePipeline events back onto the ingestion queue (manual fallback for the Lambda self-healing redrive)')),
+      .description('Redrive dead-lettered CodePipeline events back onto the ingestion queue (manual fallback for the Lambda self-healing redrive)')
+      .option('--stack <name>', "The account connector stack (default: the region's only connector stack with reporting)")),
   )
     .action(async (options) => {
       const executionId = printCommandHeader('Redrive Events');
 
       try {
         const region = resolveAwsRegion(options.region);
-        // Honor --profile for the SDK clients below (mirrors setup-events) — without
+        // Honor --profile for the SDK clients below (mirrors setup-account) — without
         // this the SDK hits the DEFAULT account while any accompanying CLI call
         // honored --profile (silent split-brain).
         applyAwsProfile(options.profile);
 
+        const cfnClient = new CloudFormationClient({ region });
+        let STACK_NAME = options.stack as string | undefined;
+        if (!STACK_NAME) {
+          const found = await reportingStacks(cfnClient);
+          if (found.length !== 1) {
+            throw new Error(found.length === 0
+              ? `No account connector stack with reporting in ${region}: run \`pipeline-manager infra setup-account\` first.`
+              : `Several account connector stacks with reporting in ${region} (${found.join(', ')}): pass --stack <name>.`);
+          }
+          STACK_NAME = found[0]!;
+        }
         printInfo('Parameters', { stack: STACK_NAME, region });
 
         // Step 1: resolve the queue URLs from the stack outputs (source of truth —
-        // no hardcoded queue names). setup-events must have run first.
+        // no hardcoded queue names).
         printSection('Resolve Queues');
 
-        const cfnClient = new CloudFormationClient({ region });
         const describeResult = await cfnClient.send(new DescribeStacksCommand({ StackName: STACK_NAME }));
         const outputs = describeResult.Stacks?.[0]?.Outputs ?? [];
         const outputMap = Object.fromEntries(outputs.map(o => [o.OutputKey ?? '', o.OutputValue ?? '']));
 
-        const eventQueueArn = outputMap.EventQueueArn;
         const eventQueueUrl = outputMap.EventQueueUrl;
-        const dlqUrl = outputMap.DeadLetterQueueUrl;
+        const dlqUrl = outputMap.EventDeadLetterQueueUrl;
 
-        if (!eventQueueArn || !dlqUrl) {
+        if (!eventQueueUrl || !dlqUrl) {
           printError(`Stack ${STACK_NAME} is missing expected outputs`, {
-            hint: 'Run `pipeline-manager infra setup-events` first.',
+            hint: 'Set it up with reporting: `pipeline-manager infra setup-account`.',
           });
-          throw new Error('Stack outputs EventQueueArn / DeadLetterQueueUrl not found');
+          throw new Error('Stack outputs EventQueueUrl / EventDeadLetterQueueUrl not found');
         }
 
         const sqs = new SQSClient({ region });
+        const eventQueueArn = (await sqs.send(new GetQueueAttributesCommand({ QueueUrl: eventQueueUrl, AttributeNames: ['QueueArn'] }))).Attributes?.QueueArn;
+        if (!eventQueueArn) throw new Error(`Could not resolve the event queue ARN from ${eventQueueUrl}`);
 
         // The stack exposes the DLQ URL but not its ARN — StartMessageMoveTask needs
         // the source ARN, so resolve it from the queue's attributes.
@@ -145,7 +176,7 @@ export function redriveEvents(program: Command): void {
         handleError(error, ERROR_CODES.API_REQUEST, {
           debug: program.opts().debug,
           exit: true,
-          context: { command: 'redrive-events', executionId, stack: STACK_NAME },
+          context: { command: 'redrive-events', executionId, stack: options.stack ?? '(discovered)' },
         });
       }
     });

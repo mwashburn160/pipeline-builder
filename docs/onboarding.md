@@ -16,7 +16,7 @@ The end-to-end path from a freshly deployed platform to a working organization w
 
 - **`infra provision` is the recommended installer**, and it does far more than deploy: it also registers the initial `system` admin, loads the catalogs, and wires event reporting on AWS.
 - **If you provisioned that way, skip to [Step 2](#step-2--create-your-organization).** Steps 1, 5 and 6 are the manual equivalents.
-- **`--with-events` covers only the org you provisioned with.** For each *additional* organization, don't re-provision — run the standalone `store-token` and `setup-events` commands.
+- **`--with-events` covers only the org you provisioned with.** For each *additional* organization, don't re-provision — run the standalone `store-token` and `setup-account` commands.
 - **Steps 5–6 are AWS-only.** Local and Minikube have no CodePipeline to stream events back from.
 - **Set real admin credentials before onboarding anything shared.** The default bootstrap identifier is not a real address.
 - **Issuing a key is step-up gated**, so `store-token` needs your password even when you are already signed in.
@@ -52,14 +52,14 @@ rules, and sample pipeline templates**, plus wires up **event reporting** on AWS
 pipeline-manager infra provision --target docker \
   --admin-email admin@acme.com --admin-password 's3cret!' --with-all
 
-# AWS (EC2/EKS) — same, plus the event-reporting bundle (store-token + setup-events)
+# AWS (EC2/EKS) — same, plus the event-reporting bundle (store-token + setup-account)
 pipeline-manager infra provision --target eks --region us-east-1 \
   --domain pipeline.example.com --hosted-zone-id Z123 \
   --admin-email admin@acme.com --admin-password 's3cret!' --with-all --with-events
 ```
 
 When you provision this way, the platform-bootstrap steps are **already done** — you
-don't run `init-platform.sh`, `store-token`, or `setup-events` by hand:
+don't run `init-platform.sh`, `store-token`, or `setup-account` by hand:
 
 | What `infra provision` completes | Flag | Covers |
 |---|---|---|
@@ -77,7 +77,7 @@ don't run `init-platform.sh`, `store-token`, or `setup-events` by hand:
 > (`pipeline-builder/{orgId}/platform`). `--with-events` covers only the org you provisioned
 > with. For **each new organization** you onboard, don't re-provision — run the standalone
 > [`pipeline-manager infra store-token`](#step-5--store-the-service-account-keys-aws-targets) and
-> [`pipeline-manager infra setup-events`](#step-6--set-up-event-reporting-aws-targets)
+> [`pipeline-manager infra setup-account`](#step-6--set-up-event-reporting-aws-targets)
 > commands (Steps 5–6) to provision and wire that org's keys.
 
 **After provisioning, skip straight to [Step 2 — Create your organization](#step-2--create-your-organization).**
@@ -96,8 +96,8 @@ additional organization.
 | 3 | Invite members & assign roles | — you do this | Dashboard / API |
 | 4 | Create an access key | — you do this | `auth pat` |
 | 5 | Store the service-account keys *(AWS)* | ✅ `--with-events` | `infra store-token` (×4: platform, `registry:push`, `pipeline_registry:write`, `reporting:ingest`) |
-| 6 | Set up event reporting *(AWS)* | ✅ `--with-events` | `infra setup-events --scoped-ingest` |
-| 6b | Install a pipeline runner *(before your first Run; one per AWS account)* | — run in that account | `infra setup-runner` |
+| 6 | Set up event reporting *(AWS)* | ✅ `--with-events` | `infra setup-account` |
+| 6b | Install a pipeline runner *(before your first Run; one per AWS account)* | — run in that account | `infra setup-account` |
 | 7 | Create your first pipeline | — you do this | Dashboard / CLI / CDK |
 
 Steps 5–6 apply to the AWS targets (EC2/EKS), where pipelines run on CodePipeline
@@ -217,7 +217,7 @@ within 14 days, and one that has never been used.
 **Provisioned with `--with-events`?** This is already done — skip to
 [Step 7](#step-7--create-your-first-pipeline).
 
-> The in-app **setup guide** surfaces this same `store-token` → `setup-events`
+> The in-app **setup guide** surfaces this same `store-token` → `setup-account`
 > sequence, with a region field and a with/without-DORA toggle — on the AWS targets
 > only (`DEPLOY_TARGET=aws-ec2`/`aws-eks`). Org admins see it once as a popup on the
 > dashboard (until an admin chooses "Done — don't show again"; "Remind me later"
@@ -236,10 +236,10 @@ pipeline-manager auth login      # or export an access key as PLATFORM_TOKEN
 # the browser (passkey, SSO, Google/GitHub or password); in CI, export
 # PLATFORM_PASSWORD. --step-up totp prompts for an authenticator code instead.
 
-pipeline-manager infra store-token --expires-days 30 --schedule --region us-east-1
-pipeline-manager infra store-token --scope registry:push --schedule --region us-east-1
-pipeline-manager infra store-token --scope pipeline_registry:write --schedule --region us-east-1
-pipeline-manager infra store-token --scope reporting:ingest --schedule --region us-east-1
+pipeline-manager infra store-token --expires-days 30 --region us-east-1
+pipeline-manager infra store-token --scope registry:push --region us-east-1
+pipeline-manager infra store-token --scope pipeline_registry:write --region us-east-1
+pipeline-manager infra store-token --scope reporting:ingest --region us-east-1
 ```
 
 Each run confirms it's you **once** (the platform issues the key in a single
@@ -251,15 +251,15 @@ once per key.
 > without a password:
 >
 > ```bash
-> pipeline-manager infra store-token --scope reporting:ingest --from-key - --schedule --region us-east-1
+> pipeline-manager infra store-token --scope reporting:ingest --from-key - --region us-east-1
 > ```
 >
 > Paste the key and press Ctrl-D. The CLI checks it is on the right account with the
 > right scope, replaces it with a fresh key, and retires the pasted one — what ends up
 > in Secrets Manager never passed through your clipboard.
 
-`--schedule` also installs a small **daily key-rotation** Lambda so the key never
-lapses — recommended, since the event Lambda depends on it. Without it, re-run
+The **account connector** (`infra setup-account`, step 6) rotates every stored key
+daily so none lapses — the event Lambda depends on it. Without a connector, re-run
 `store-token` before expiry. Full detail: [Store Service Credentials](aws-deployment.md#2-store-service-credentials).
 
 > The `pipeline_registry:write` key lets a deployed pipeline register itself
@@ -286,27 +286,27 @@ CodePipeline/CodeBuild execution events into the reporting service — this powe
 
 ```bash
 export PLATFORM_BASE_URL=https://pipeline.example.com
-pipeline-manager infra setup-events --scoped-ingest --region us-east-1
+pipeline-manager infra setup-account --region us-east-1
 ```
 
 It creates the `pipeline-builder-events` stack (EventBridge rule + SQS + DLQ + Lambda).
-The Lambda authenticates with the `reporting:ingest` service-account key from Step 5 — which it exchanges for a short-lived token per batch — so run Step 5 first. **`--scoped-ingest` is required:** without it the Lambda reads the platform key, which carries no scope, and the reporting service refuses every batch with 403 ("Token must carry the 'reporting:ingest' scope").
+The Lambda authenticates with the `reporting:ingest` service-account key from Step 5 — which it exchanges for a short-lived token per batch — so run Step 5 first. **`` is required:** without it the Lambda reads the platform key, which carries no scope, and the reporting service refuses every batch with 403 ("Token must carry the 'reporting:ingest' scope").
 
-> **Measured lead time (optional — `--with-dora`):** add `--with-dora` to also resolve
+> **Measured lead time (optional — `--dora`):** add `--dora` to also resolve
 > source commit timestamps in your AWS account, so the Reports page shows **measured**
 > commit→deploy lead time (the fourth DORA metric). **Why it's a separate opt-in:**
 > deployment frequency, change-failure rate, and MTTR all work without it — only lead
 > time needs it, and it's off by default because it adds an SCM call + a
 > `pipeline-builder/<orgId>/github-token` secret read on every deploy event (latency/cost). Enable it for orgs on the
 > **Advanced Reporting** add-on; with it off, lead time simply reports `unknown`. Re-run
-> `setup-events --with-dora` any time to toggle.
+> `setup-account --dora` any time to toggle.
 
 > **Privacy:** the Lambda runs inside your AWS account and forwards only execution
 > telemetry (pipeline id, stage/action, status, timing, commit). Your **AWS account
 > number and the pipeline ARN are never forwarded** — see
 > [What is (and isn't) forwarded](aws-deployment.md#what-is-and-isnt-forwarded-to-the-platform).
 
-Full detail: [Deploy EventBridge Reporting Infrastructure](aws-deployment.md#3-deploy-eventbridge-reporting-infrastructure) · [DORA Metrics](dora-metrics.md).
+Full detail: [Deploy EventBridge Reporting Infrastructure](aws-deployment.md#3-set-up-the-account-connector-reporting) · [DORA Metrics](dora-metrics.md).
 
 ---
 
@@ -324,17 +324,17 @@ requests and pushes them, signed, to the runner's Function URL; the runner finds
 the pipeline by its `pb.pipeline-id` tag and starts or stops it with its own
 role. The platform holds no AWS access to the account, no account number, and
 the runner holds no platform credential. **One runner per AWS account per
-organization** covers every region it lists; `setup-runner` refuses a second one
+organization** covers every region it lists; `setup-account` refuses a second one
 of your org in an account and warns when another org's runner is already there
 (a shared AWS account is a shared trust boundary: give each org distinct
-`--pipeline-prefix` values). Run this once per AWS account, with
+`--allowed-prefixes` values). Run this once per AWS account, with
 credentials for that account (an org admin with `org_settings:write`; it asks
 for a step-up):
 
 ```bash
 export PLATFORM_BASE_URL=https://pipeline.example.com
 pipeline-manager auth login
-pipeline-manager infra setup-runner --region us-east-1 --regions us-east-1,eu-west-2 --label prod
+pipeline-manager infra setup-account --region us-east-1 --regions us-east-1,eu-west-2 --label prod
 ```
 
 It registers the runner with the platform, deploys its stack and runs a test.
@@ -344,10 +344,10 @@ rotate it on the **Signing key** card, or with
 `pipeline-manager runner signing-key status|rotate|finish`. A team uses its
 parent's shared runners and key with no setup; a team's first runner creates
 its top-level organization's key if that organization has none yet. Manage runners under **Settings → Organization → Pipelines → Pipeline runners**;
-remove one with `pipeline-manager infra setup-runner --delete`.
+remove one with `pipeline-manager infra remove-account`.
 
-**Let the dashboard deploy new pipelines (optional).** Add `--enable-deploy` to
-`setup-runner` (after `infra store-token --scope registry:push --region <stack-region>`
+**Let the dashboard deploy new pipelines (optional).** Add `--deploy` to
+`setup-account` (after `infra store-token --scope registry:push --region <stack-region>`
 and `infra bootstrap` in each allowlisted region, or pass `--bootstrap`) and the runner can also deploy a
 never-deployed pipeline into its account: the create form's **Create and deploy**
 (its **Deploy with** shows the runner) and a new pipeline's page then offer
@@ -384,7 +384,7 @@ generated from a Git URL reads the repository through an **AWS CodeConnections
 connection**: create one for your Git provider in the AWS console (Developer
 Tools → Settings → Connections) before you start, and paste its ARN into the
 review's **Source connection**. For a GitHub repository, DORA lead time
-(`setup-events --with-dora`) still reads a GitHub token from
+(`setup-account --dora`) still reads a GitHub token from
 `pipeline-builder/<orgId>/github-token` in the deploy account — the connection
 does not cover commit lookups ([DORA Metrics](dora-metrics.md#3-turn-on-lead-time-if-you-want-it)).
 The review's automatic **Check** says what would

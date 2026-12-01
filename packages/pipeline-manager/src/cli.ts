@@ -32,8 +32,7 @@ import { register } from './commands/register.js';
 import { report } from './commands/report.js';
 import { runnerSigningKey } from './commands/runner-signing-key.js';
 import { securityReport } from './commands/security-report.js';
-import { setupEvents } from './commands/setup-events.js';
-import { setupRunner } from './commands/setup-runner.js';
+import { removeAccount, setupAccount } from './commands/setup-account.js';
 import { status } from './commands/status.js';
 import { storeGithubToken } from './commands/store-github-token.js';
 import { storeToken } from './commands/store-token.js';
@@ -186,7 +185,7 @@ Command groups:
   pipeline  Create, inspect, and deploy pipelines (create, list, get, register, deregister, delete, synth, deploy, run, stop)
   plugin    Author, validate, and publish plugins (new, validate, test, publish, upload, get, list, deprecate, yank, verify)
   template  Instantiate golden-path pipeline templates and validate {{ ... }} syntax (instantiate, validate)
-  infra     Set up and operate platform infrastructure (bootstrap, setup-events, redrive-events, setup-runner, store-token, provision)
+  infra     Set up and operate platform infrastructure (bootstrap, setup-account, remove-account, redrive-events, store-token, provision)
   runner    Your organization's pipeline runners (signing-key status, generate, rotate, finish)
   audit     Operator audits, cron-friendly (tokens, stacks)
   org       Organization data operations (export)
@@ -253,7 +252,7 @@ function registerTaskNamespaces(): void {
   deletePipeline(pipeline); // pipeline delete — delete a pipeline configuration
   synth(pipeline); // pipeline synth — CDK synthesis from pipeline config
   deploy(pipeline); // pipeline deploy — CDK deploy (--app prints boilerplate path)
-  deployJobCommand(pipeline); // pipeline deploy-job — hidden: the runner's deploy CodeBuild job (setup-runner --enable-deploy)
+  deployJobCommand(pipeline); // pipeline deploy-job — hidden: the runner's deploy CodeBuild job (setup-account --deploy)
   runPipeline(pipeline); // pipeline run — start with your own AWS credentials (tag-checked)
   stopPipeline(pipeline); // pipeline stop — stop an execution with your own AWS credentials
 
@@ -278,15 +277,15 @@ function registerTaskNamespaces(): void {
   // infra — set up and operate platform infrastructure
   const infra = program.command('infra').description('Set up and operate platform infrastructure');
   bootstrap(infra); // infra bootstrap — CDK toolkit stack
-  setupEvents(infra); // infra setup-events — EventBridge event ingestion
   redriveEvents(infra); // infra redrive-events — manual DLQ → queue redrive fallback
-  setupRunner(infra); // infra setup-runner — cross-account pipeline runner (signed pushes to its Function URL)
+  setupAccount(infra); // infra setup-account — the account connector: runner, EventBridge reporting, key renewal
+  removeAccount(infra); // infra remove-account — revoke the connector, delete its stacks
   storeToken(infra); // infra store-token — service-account key in Secrets Manager for CDK
   storeGithubToken(infra); // infra store-github-token — the org's GitHub token as pipeline-builder/<orgId>/github-token
   provision(infra); // infra provision — AI-assisted deploy/teardown of the platform
 
-  // runner — the org's pipeline runners (install one with infra setup-runner: one per AWS account per org)
-  const runner = program.command('runner').description('Your organization\'s pipeline runners (install one per AWS account with infra setup-runner)');
+  // runner — the org's pipeline runners (install one with infra setup-account: one per AWS account per org)
+  const runner = program.command('runner').description('Your organization\'s pipeline runners (install one per AWS account with infra setup-account)');
   runnerSigningKey(runner); // runner signing-key — status / generate / rotate / finish of the org's runner signing key
 
   // audit — operator audits (cron-friendly: exit 1 on findings)

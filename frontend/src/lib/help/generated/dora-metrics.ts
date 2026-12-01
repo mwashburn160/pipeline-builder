@@ -1,6 +1,6 @@
 // GENERATED FROM docs/dora-metrics.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 10357374e5564a340dfa5b9ec01f222c0ce468eb60cfc92988bb9f26bfe91f8c
+// SOURCE-SHA256: b78dcb526ff4befe0aaaf72476e780fd0af4b01e6409d79607f6c7ce11f1ee50
 // SPDX-License-Identifier: Apache-2.0
 import { Gauge } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -31,7 +31,7 @@ export const doraMetricsTopic: HelpTopic = {
             "Deploy-basis only. Every metric derives from real deploy-stage executions. A pipeline that only builds and tests produces no DORA data.",
             "The panel starts empty and fills forward. Deploy attribution comes from tags pipeline-core writes at synth time, so a pipeline contributes only after it is synthesized with an environment on its deploy stage and runs.",
             "Lead time is measured, not proxied — commit → deploy. It reports unknown rather than substituting a run-duration guess.",
-            "Lead time is off by default. Commit resolution makes SCM calls in your AWS account, so it needs setup-events --with-dora.",
+            "Lead time is off by default. Commit resolution makes SCM calls in your AWS account, so it needs setup-account --dora.",
             "Change failure rate is two-class: deploy-time failures plus post-deploy failures, deduped so a deploy flagged by both an incident and a manual outcome counts once.",
             "Post-deploy failures are anchored to their deploy: they count in the window (and trend bucket) the deploy completed in, whenever they were flagged.",
             "Time to restore is a median, measured from the failure. It is production-only, and incidents take precedence over manual outcomes when a deploy has both. (The API field keeps its historical name, meanTimeToRestore.)",
@@ -68,7 +68,7 @@ export const doraMetricsTopic: HelpTopic = {
           "type": "list",
           "items": [
             "Declare — a user sets an environment on each deploy stage. pipeline-core derives the pb.deploys tag (see Declaring deployments).",
-            "Ingest — events are recorded only for a pipeline with a deploy registration (a pipeline_registry row). pipeline-manager pipeline deploy registers it; a pipeline deployed any other way (CDK directly, CI) registers itself on its first pipeline event — see Registration. The events Lambda parses pb.deploys, sets environment on the deploy-stage events, resolves the source commit range in-account (oldest unshipped commit time plus count) — only when enabled with setup-events --with-dora — and forwards normalized events to the reporting service.",
+            "Ingest — events are recorded only for a pipeline with a deploy registration (a pipeline_registry row). pipeline-manager pipeline deploy registers it; a pipeline deployed any other way (CDK directly, CI) registers itself on its first pipeline event — see Registration. The events Lambda parses pb.deploys, sets environment on the deploy-stage events, resolves the source commit range in-account (oldest unshipped commit time plus count) — only when enabled with setup-account --dora — and forwards normalized events to the reporting service.",
             "Compute — DORA is derived over the deploy-stage executions in the window: deployment frequency, two-class change-failure rate, measured lead time, production median time to restore, and coverage.",
             "Classify — each metric gets a level band (elite / high / medium / low; insufficient below the minimum sample; null when there is no sample) and its sample size n.",
             "Surface — results render as per-environment Reports-page cards, with production as the headline, or are consumed via the endpoints."
@@ -102,7 +102,7 @@ export const doraMetricsTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "pipeline-manager infra setup-events --scoped-ingest --with-dora",
+          "content": "pipeline-manager infra setup-account --dora",
           "language": "bash"
         },
         {
@@ -311,7 +311,7 @@ export const doraMetricsTopic: HelpTopic = {
             [
               "no_commit_data",
               "No commit data was reported at all",
-              "Turn on commit resolution: pipeline-manager infra setup-events --scoped-ingest --with-dora"
+              "Turn on commit resolution: pipeline-manager infra setup-account --dora"
             ]
           ]
         },

@@ -1,6 +1,6 @@
 // GENERATED FROM docs/environment-variables.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 984875ced083d64988766dbe075b0e0d17dae3cc892b0fe08e9e8e6768b69110
+// SOURCE-SHA256: 46f4104b889c3f21fa20655197a63d531d38988371a378c150450dae8a432121
 // SPDX-License-Identifier: Apache-2.0
 import { FileCode } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -161,7 +161,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "DEPLOY_TARGET",
               "local",
-              "Deployment target (aws-ec2, aws-eks, local, docker, minikube). Served by the platform /config endpoint at runtime (the frontend is one shared prebuilt image, so this is NOT a NEXT_PUBLIC_* build-time inline); the onboarding CLI-setup step shows the AWS-only store-token/setup-events section only on the AWS targets"
+              "Deployment target (aws-ec2, aws-eks, local, docker, minikube). Served by the platform /config endpoint at runtime (the frontend is one shared prebuilt image, so this is NOT a NEXT_PUBLIC_* build-time inline); the onboarding CLI-setup step shows the AWS-only store-token/setup-account section only on the AWS targets"
             ],
             [
               "PORT",
@@ -3909,7 +3909,7 @@ export const envVariablesTopic: HelpTopic = {
       "blocks": [
         {
           "type": "text",
-          "content": "Event reporting (setup-events → the reporting service) and DORA metrics. All are optional — the platform runs on the defaults. DORA metrics sit behind the advanced_reporting entitlement; see DORA Metrics. Retention windows are tier-aware and bundle-extendable (effective window = tier baseline + Σ retention-pack grant, computed by billing and synced into dora_settings) and additionally per-organization overridable via the org's reporting settings; the REPORTING_* values below are the deployment-wide fallback used when neither a tier baseline nor an org override applies. The per-tier baselines are set by PLAN_TIER_<TIER>_EVENT_RETENTION_DAYS / PLAN_TIER_<TIER>_DORA_RETENTION_DAYS (see below)."
+          "content": "Event reporting (setup-account → the reporting service) and DORA metrics. All are optional — the platform runs on the defaults. DORA metrics sit behind the advanced_reporting entitlement; see DORA Metrics. Retention windows are tier-aware and bundle-extendable (effective window = tier baseline + Σ retention-pack grant, computed by billing and synced into dora_settings) and additionally per-organization overridable via the org's reporting settings; the REPORTING_* values below are the deployment-wide fallback used when neither a tier baseline nor an org override applies. The per-tier baselines are set by PLAN_TIER_<TIER>_EVENT_RETENTION_DAYS / PLAN_TIER_<TIER>_DORA_RETENTION_DAYS (see below)."
         },
         {
           "type": "table",
@@ -3922,22 +3922,22 @@ export const envVariablesTopic: HelpTopic = {
             [
               "PLATFORM_ACCESS_KEY",
               "—",
-              "Set on the event-ingestion Lambda (not a service var) to hand it the reporting:ingest service-account key directly, skipping the Secrets Manager read. Normally unset: setup-events points the Lambda at PLATFORM_SECRET_NAME instead, which is also the only form the key ROTATOR can replace — an env-provided key cannot change without a redeploy. A JWT here is refused at startup with the fix named."
+              "Set on the event-ingestion Lambda (not a service var) to hand it the reporting:ingest service-account key directly, skipping the Secrets Manager read. Normally unset: setup-account points the Lambda at PLATFORM_SECRET_NAME instead, which is also the only form the key ROTATOR can replace — an env-provided key cannot change without a redeploy. A JWT here is refused at startup with the fix named."
             ],
             [
               "PLATFORM_SECRET_NAME",
               "—",
-              "Set on the event-ingestion Lambda and the key-rotation Lambda (not a service var) to the Secrets Manager secret holding the service-account key in its password field (pipeline-builder/{orgId}/reporting-ingest). Written by pipeline-manager infra store-token; wired by infra setup-events --scoped-ingest."
+              "Set on the event-ingestion Lambda and the key-rotation Lambda (not a service var) to the Secrets Manager secret holding the service-account key in its password field (pipeline-builder/{orgId}/reporting-ingest). Written by pipeline-manager infra store-token; wired by infra setup-account."
             ],
             [
               "KEY_TTL_DAYS",
               "30",
-              "Set on the key-rotation Lambda (not a service var) by its stack's KeyLifetimeDays parameter, from infra store-token --schedule --expires-days. The lifetime (1–365 days; blank means 30) of each key the rotator mints — not how often it rotates (the schedule is daily)."
+              "Set on the key-rotation Lambda (not a service var) by its stack's KeyLifetimeDays parameter, from infra store-token --expires-days. The lifetime (1–365 days; blank means 30) of each key the rotator mints — not how often it rotates (the schedule is daily)."
             ],
             [
               "DORA_ENABLED",
               "false",
-              "Set on the event-ingestion Lambda (not a service var) to enable DORA lead-time commit-range resolution in your AWS account (SCM calls + github-token read). Toggle via pipeline-manager infra setup-events --with-dora, not by hand. Must be true or false; anything else stops the Lambda. Off ⇒ standard reporting still works and DORA lead time reports unknown."
+              "Set on the event-ingestion Lambda (not a service var) to enable DORA lead-time commit-range resolution in your AWS account (SCM calls + github-token read). Toggle via pipeline-manager infra setup-account --dora, not by hand. Must be true or false; anything else stops the Lambda. Off ⇒ standard reporting still works and DORA lead time reports unknown."
             ],
             [
               "DORA_INCIDENT_WINDOW_HOURS",
@@ -3957,7 +3957,12 @@ export const envVariablesTopic: HelpTopic = {
             [
               "EVENT_DLQ_ARN",
               "set by the events stack",
-              "The event consumer's dead-letter queue, which the health probe reads and redrives. Set by the events stack (setup-events) to its DeadLetterQueue ARN; leave it alone. Unset falls back to <main-queue>-dlq derived from the SQS trigger ARN. A value that is not an SQS queue ARN (arn:<partition>:sqs:<region>:<account>:<name>) stops the Lambda"
+              "The event consumer's dead-letter queue, which the health probe reads and redrives. Set by the account connector's stack (setup-account) to its EventDeadLetterQueue ARN; leave it alone. Unset falls back to <main-queue>-dlq derived from the SQS trigger ARN. A value that is not an SQS queue ARN (arn:<partition>:sqs:<region>:<account>:<name>) stops the Lambda"
+            ],
+            [
+              "LAST_EVENT_PARAMETER",
+              "set by the account connector",
+              "The SSM parameter the events Lambda stamps (at most once a minute) with the time it last delivered events to the platform; the runner's health ping reports it as the connector's reporting health. Set by the account connector's stack (setup-account); unset = no stamp"
             ],
             [
               "SCM_FETCH_TIMEOUT_MS",
@@ -5606,11 +5611,6 @@ export const envVariablesTopic: HelpTopic = {
               "UPLOAD_TIMEOUT_MS",
               "900000",
               "Plugin-upload request timeout (ms). Must be a positive whole number; anything else stops the command"
-            ],
-            [
-              "TOKEN_RENEW_SCHEDULE",
-              "0 0 * * *",
-              "infra store-token --schedule rotation schedule when --cron is not given: a 5-field cron, at most every 15 minutes"
             ],
             [
               "PIPELINE_ID",

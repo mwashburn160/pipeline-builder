@@ -50,6 +50,8 @@ function setup(opts: { config?: Partial<RunnerConfig>; tagging?: Responder; cp?:
     s3: () => fakeSender(() => { throw new Error('no S3 call'); }, aws),
     codeconnections: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
     secrets: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
+    sqs: () => { throw new Error('no SQS'); },
+    ssm: () => { throw new Error('no SSM'); },
     github: async () => { throw new Error('no GitHub read here'); },
     log: (level, msg, data) => { logs.push({ level, msg, ...(data ? { data } : {}) }); },
   });
@@ -254,7 +256,7 @@ describe('actions', () => {
 
   it('ping: pong with the allowed regions, no AWS call', async () => {
     const t = setup();
-    expect(await t.send({ action: 'ping', pipelineId: undefined })).toEqual({ status: 200, body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['sources:1', 'inspect:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' } });
+    expect(await t.send({ action: 'ping', pipelineId: undefined })).toEqual({ status: 200, body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['sources:1', 'inspect:1', 'identity:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' } });
     expect(t.aws).toEqual([]);
   });
 });
@@ -399,6 +401,8 @@ describe('replay', () => {
       s3: () => ({ send: async () => ({}) }),
       codeconnections: () => ({ send: async () => ({}) }),
       secrets: () => ({ send: async () => ({}) }),
+      sqs: () => { throw new Error('no SQS'); },
+      ssm: () => { throw new Error('no SSM'); },
       github: async () => ({ status: 404, text: null }),
     });
     return { send: () => r.process(signJws(key, claims()), { account: { partition: 'aws', accountId: ACCOUNT } }) };
@@ -416,7 +420,12 @@ describe('push handler', () => {
     const res = await t.runner.handler(urlEvent(signJws(key, claims())), { invokedFunctionArn: FN_ARN }) as any;
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toBe('application/json');
-    expect(JSON.parse(res.body)).toEqual({ outcome: 'started', executionId: 'exec-1', runnerVersion: '9.9.9' });
+    expect(JSON.parse(res.body)).toEqual({
+      outcome: 'started',
+      executionId: 'exec-1',
+      runnerVersion: '9.9.9',
+      identity: { runnerId: 'runner-1', requestId: 'req-1', accountId: ACCOUNT },
+    });
   });
 
   it('base64 bodies are decoded; API Gateway (REST) events work', async () => {

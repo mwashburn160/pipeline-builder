@@ -151,7 +151,9 @@ describe('listRunners / runnerDto', () => {
     const { own: o, inherited } = await listRunners(deps, ORG);
     expect(o).toEqual([expect.objectContaining({ id: own.id, functionUrl: URL_A })]);
     expect(inherited).toEqual([expect.objectContaining({ id: inh.id, functionUrl: null, fromOrgId: PARENT, fromOrgName: expect.any(String) })]);
-    expect(Object.keys(runnerDto(own, ORG)).sort()).toEqual(['capabilities', 'createdAt', 'enableDeploy', 'functionUrl', 'health', 'id', 'jwksUrl', 'label', 'lastDeliveryAt', 'orgId', 'pipelineCount', 'pipelinePrefixes', 'regions', 'shareDeploysWithTeams', 'shareWithTeams', 'status', 'updateRequired', 'version'].sort());
+    expect(Object.keys(runnerDto(own, ORG)).sort()).toEqual(['capabilities', 'createdAt', 'enableDeploy', 'functionUrl', 'health', 'id', 'jwksUrl', 'label', 'lastDeliveryAt', 'orgId', 'pipelineCount', 'pipelinePrefixes', 'regions', 'shareDeploysWithTeams', 'shareWithTeams', 'status', 'updateRequired', 'version',
+      // The account connector: pinned account and home region, a pending change, reporting health.
+      'awsAccountId', 'awsHomeRegion', 'accountMismatchId', 'homeRegionMismatch', 'reporting'].sort());
   });
 
   it('enableDeploy: only the owning org, only an active runner without deploy:1, with the stack region read from its endpoint', () => {

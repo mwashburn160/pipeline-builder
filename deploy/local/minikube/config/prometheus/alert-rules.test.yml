@@ -3996,7 +3996,7 @@ tests:
           - exp_labels: { severity: warning, component: pipeline, tenancy: platform }
             exp_annotations:
               summary: "2 pipeline runner(s) unhealthy"
-              description: "At least one active runner failed its signed health pings (2 in a row by default, or at once on a SIGNATURE_INVALID or RUNNER_REFUSED reply) or repeated deliveries (DNS gone, Function URL deleted, timeouts, 5xx). Every run and stop of the pipelines in that runner's AWS account is failing: runners are the only execution path and there is no failover. The owning org's admins (and admins of teams it is shared with) got an unhealthy notice and see a banner under Settings -> Organization -> Pipeline runners; queued runs resume on the first good pong. Usually the customer deleted or broke the stack: re-run setup-runner or revoke it. Check last_delivery_error on its recent run requests."
+              description: "At least one active runner failed its signed health pings (2 in a row by default, or at once on a SIGNATURE_INVALID or RUNNER_REFUSED reply) or repeated deliveries (DNS gone, Function URL deleted, timeouts, 5xx). Every run and stop of the pipelines in that runner's AWS account is failing: runners are the only execution path and there is no failover. The owning org's admins (and admins of teams it is shared with) got an unhealthy notice and see a banner under Settings -> Organization -> Pipeline runners; queued runs resume on the first good pong. Usually the customer deleted or broke the stack: re-run setup-account or revoke it. Check last_delivery_error on its recent run requests."
 
   # b) Zero unhealthy runners, however long, stays quiet.
   - interval: 1m
@@ -4606,6 +4606,29 @@ tests:
       - eval_time: 20m
         alertname: PluginQueueStalled
         exp_alerts: []
+
+  # Account connector reporting: failed events waiting for 30 minutes warn; a
+  # shorter spike does not.
+  - interval: 1m
+    input_series:
+      - series: 'pipeline_runner_reporting_failed_events{service="pipeline",pod="pipeline-a"}'
+        values: '0 3x20 0x20'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: RunnerReportingEventsFailing
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'pipeline_runner_reporting_failed_events{service="pipeline",pod="pipeline-a"}'
+        values: '0 2x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: RunnerReportingEventsFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, component: pipeline, tenancy: platform }
+            exp_annotations:
+              summary: "2 CodePipeline event(s) stuck in account connector dead-letter queues"
+              description: "An account connector's events Lambda failed to deliver CodePipeline state changes to the platform three times, so runs are missing from reports and DORA. The Pipeline runners page shows which connector ('Reporting: … failed'). Check that connector's events Lambda logs in its AWS account (the reporting-ingest key, the platform URL), then redrive: pipeline-manager infra redrive-events --region <home region>."
 
   # Source connection listings that can't reach a runner: five in 30 minutes
   # warn; four do not.

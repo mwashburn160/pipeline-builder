@@ -906,16 +906,16 @@ if (pipelineEvents.jest) {
     '^@aws-sdk/client-sqs$': '<rootDir>/test/aws-sdk-stub.js',
     '^@aws-sdk/client-codecommit$': '<rootDir>/test/aws-sdk-stub.js',
     '^@aws-sdk/client-cloudwatch$': '<rootDir>/test/aws-sdk-stub.js',
+    // The account connector's last-event stamp (src/health.ts stampLastEvent).
+    '^@aws-sdk/client-ssm$': '<rootDir>/test/aws-sdk-stub.js',
   };
 }
-// Published to npm: `pipeline-manager infra setup-events` runs `npm install
-// @pipeline-builder/pipeline-events@<version>` to fetch the Lambda handler it
-// uploads (see commands/setup-events.ts), so it must be on the registry and
-// version-synced; publishToNpm registers it with the release workflow.
+// Published to npm and version-synced with the release (publishToNpm). The
+// account connector does NOT download it: pipeline-manager bundles this
+// package's src/index.ts into its own dist/lambda/events-handler.js at build
+// time, and `infra setup-account` uploads that file.
 publishToNpm(pipelineEvents);
-// The root entry IS the bundled Lambda handler (lib/index.js). `infra
-// setup-events` copies that file out of the installed package by path, not by
-// import, so it needs no further entry.
+// The root entry IS the bundled Lambda handler (lib/index.js).
 setPublicSurface(pipelineEvents, { '.': entry('lib/index') });
 addPackageMetadata(pipelineEvents, 'Lambda that forwards CodePipeline state changes to Pipeline Builder reporting.');
 
@@ -975,11 +975,14 @@ publishToNpm(manager);
 setPublicSurface(manager, {});
 addPackageMetadata(manager, 'CLI for Pipeline Builder — deploy and run software factories on AWS.');
 manager.addPackageIgnore('/dist/js/');
-// `infra store-token --schedule` uploads the token-renew handler as the ONE file
-// in its Lambda zip, so the build bundles it (shared platform-credential code).
+// `infra setup-account` uploads each of the account connector's Lambdas as the
+// ONE file in its zip, so the build bundles them: the key renewal (shared
+// platform-credential code), the runner, and the EventBridge events handler —
+// bundled from pipeline-events' source into this release, so setup never
+// downloads anything.
 manager.postCompileTask.exec(LAMBDA_BUNDLE('src/lambda/token-renew-handler.ts', 'dist/lambda/token-renew-handler.js'));
-// `infra setup-runner` uploads the cross-account runner the same way: one bundled file.
 manager.postCompileTask.exec(LAMBDA_BUNDLE('src/lambda/runner-handler.ts', 'dist/lambda/runner-handler.js'));
+manager.postCompileTask.exec(LAMBDA_BUNDLE('../pipeline-events/src/index.ts', 'dist/lambda/events-handler.js'));
 manager.postCompileTask.exec('copyfiles -f ./cdk.json dist/ --verbose --error');
 manager.postCompileTask.exec('copyfiles -f ./config.yml dist/ --verbose --error');
 manager.postCompileTask.exec('copyfiles -f ./src/templates/*.json dist/templates/ --verbose --error');

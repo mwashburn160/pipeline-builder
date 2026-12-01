@@ -138,6 +138,9 @@
           "exec": "esbuild src/lambda/runner-handler.ts --bundle --platform=node --format=esm --target=node26 --external:@aws-sdk/* --log-level=warning --outfile=dist/lambda/runner-handler.js"
         },
         {
+          "exec": "esbuild ../pipeline-events/src/index.ts --bundle --platform=node --format=esm --target=node26 --external:@aws-sdk/* --log-level=warning --outfile=dist/lambda/events-handler.js"
+        },
+        {
           "exec": "copyfiles -f ./cdk.json dist/ --verbose --error"
         },
         {

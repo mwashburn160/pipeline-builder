@@ -99,6 +99,8 @@ function setup(opts: { config?: Partial<RunnerConfig>; deploy?: Partial<RunnerCo
     s3: () => fakeSender(() => { throw new Error('no S3 call'); }, aws),
     codeconnections: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
     secrets: (region) => fakeSender(() => { throw new Error('no source action here'); }, aws, region),
+    sqs: () => { throw new Error('no SQS'); },
+    ssm: () => { throw new Error('no SSM'); },
     github: async () => { throw new Error('no GitHub read here'); },
     log: (level, msg, data) => { logs.push({ level, msg, ...(data ? { data } : {}) }); },
   });
@@ -115,13 +117,13 @@ describe('capability', () => {
     const t = setup();
     expect(await t.send({ action: 'ping', pipelineId: undefined })).toEqual({
       status: 200,
-      body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['deploy:1', 'sources:1', 'inspect:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' },
+      body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['deploy:1', 'sources:1', 'inspect:1', 'identity:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' },
     });
   });
 
   it('…and no deploy capability without EnableDeploy (sources:1 and the prefixes are still reported)', async () => {
     const t = setup({ deploy: { enabled: false } });
-    expect((await t.send({ action: 'ping', pipelineId: undefined })).body).toMatchObject({ capabilities: ['sources:1', 'inspect:1'], pipelinePrefixes: ['acme-'] });
+    expect((await t.send({ action: 'ping', pipelineId: undefined })).body).toMatchObject({ capabilities: ['sources:1', 'inspect:1', 'identity:1'], pipelinePrefixes: ['acme-'] });
   });
 
   it.each([

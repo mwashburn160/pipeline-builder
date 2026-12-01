@@ -362,7 +362,7 @@ describe('the stored-token read and the "Deploy with" runner', () => {
   const notAccessible = { type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: 'private', details: { storedToken: { available: true } } };
   const lastOpts = () => at(apiFn('streamPipelineFromUrl').mock.calls, -1)[3] as Record<string, unknown>;
   const generateAgain = () => fireEvent.click(screen.getByRole('button', { name: /Generate from URL/ }));
-  const target = { runnerId: '0f1e2d3c-4b5a-4968-8776-655443322110', region: 'us-west-2', label: 'prod · us-west-2', runnerLabel: 'prod' };
+  const target = { runnerId: '0f1e2d3c-4b5a-4968-8776-655443322110', region: 'us-west-2', label: 'prod · us-west-2', runnerLabel: 'prod', runnerSecondary: null };
 
   it('a stored-token read is sent through the runner and region chosen under "Deploy with"', async () => {
     apiFn('streamPipelineFromUrl').mockImplementation(() => stream([notAccessible as never]));

@@ -3,8 +3,8 @@
 
 /**
  * OrgSetupStep AWS-gating: the "pipeline event metrics" section (store-token →
- * setup-events, ± DORA) is AWS-target-only — it renders on aws-ec2 / aws-eks and
- * is hidden on local/docker/minikube, where the store-token/setup-events infra
+ * setup-account, ± DORA) is AWS-target-only — it renders on aws-ec2 / aws-eks and
+ * is hidden on local/docker/minikube, where the store-token/setup-account infra
  * commands don't apply. The CLI-install step + Done button show on every target.
  */
 
@@ -69,8 +69,8 @@ describe('OrgSetupStep — install a pipeline runner (before the first run)', ()
     expect(step).toHaveTextContent(/Install a pipeline runner/);
     expect(step).toHaveTextContent(/before your first run/);
     expect(step).not.toHaveTextContent(/optional/);
-    expect(step).toHaveTextContent('pipeline-manager infra setup-runner --region us-east-1');
-    expect(screen.getByTestId('setup-runner-one-per-account')).toHaveTextContent(/one runner per AWS account/i);
+    expect(step).toHaveTextContent('pipeline-manager infra setup-account --region us-east-1');
+    expect(screen.getByTestId('setup-account-one-per-account')).toHaveTextContent(/one runner per AWS account/i);
     expect(screen.getByRole('link', { name: /Pipeline runners/ })).toHaveAttribute('href', '/dashboard/settings?tab=organization&section=pipelines#pipeline-runners');
     // Listed in the overview too.
     expect(screen.getAllByText(/Install a pipeline runner/).length).toBe(2);

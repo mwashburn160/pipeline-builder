@@ -65,6 +65,8 @@ export interface RunnerStore {
   /** healthy → unreachable, only if it is still healthy: the row when THIS call made the transition, else null. */
   markRunnerUnreachable(id: string): Promise<RunnerRow | null>;
   countUnhealthyRunners(): Promise<number>;
+  /** Failed reporting events (each active connector's last events:1 pong), summed. */
+  sumReportingFailedEvents(): Promise<number>;
 
   insertRequest(row: RunRequestInsert): Promise<RunRequestRow>;
   getRequest(id: string): Promise<RunRequestRow | null>;
@@ -177,6 +179,8 @@ export function createDrizzleRunnerStore(): RunnerStore {
       .set({ health: 'unreachable' }).where(and(eq(R.id, id), eq(R.health, 'healthy'))).returning())[0] ?? null),
     countUnhealthyRunners: () => elevated(async (tx) => (await tx.select({ n: sql<number>`count(*)::int` }).from(R)
       .where(and(eq(R.status, 'active'), sql`${R.health} <> 'healthy'`)))[0]?.n ?? 0),
+    sumReportingFailedEvents: () => elevated(async (tx) => (await tx.select({ n: sql<number>`coalesce(sum(${R.reportingFailedEvents}), 0)::int` }).from(R)
+      .where(eq(R.status, 'active')))[0]?.n ?? 0),
 
     insertRequest: (row) => elevated(async (tx) => (await tx.insert(Q).values(row).returning())[0]!),
     getRequest: (id) => elevated(async (tx) => (await tx.select().from(Q).where(eq(Q.id, id)))[0] ?? null),

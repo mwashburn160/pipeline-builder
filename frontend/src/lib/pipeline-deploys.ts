@@ -81,7 +81,7 @@ export const DEPLOY_ERROR_COPY = {
   CDK_NOT_BOOTSTRAPPED: {
     title: RUNNER_DEPLOY_ERRORS.CDK_NOT_BOOTSTRAPPED.title,
     body: 'Deploys run through the account\'s CDK bootstrap roles, and that region has none. The deploy job never bootstraps an account itself.',
-    nextSteps: [`Run ${BOOTSTRAP_COMMAND} (add --qualifier <q> if the account uses a non-default qualifier) with credentials for the runner's AWS account, or re-run setup-runner with --bootstrap, then retry.`],
+    nextSteps: [`Run ${BOOTSTRAP_COMMAND} (add --qualifier <q> if the account uses a non-default qualifier) with credentials for the runner's AWS account, or re-run setup-account with --bootstrap, then retry.`],
     link: null,
   },
   CDK_BOOTSTRAP_OUTDATED: {
@@ -194,7 +194,7 @@ export const DEPLOY_STATUS_LABEL: Readonly<Record<DeployRequestStatus, string>> 
 /** Why an eligible runner cannot deploy this pipeline. */
 export const DEPLOY_TARGET_REASON_COPY: Readonly<Record<DeployTargetReason, string>> = {
   deploy_not_enabled: `Deploys are not enabled on it — update it with ${DEPLOY_SETUP_COMMAND}`,
-  update_required: 'It needs an update — re-run pipeline-manager infra setup-runner',
+  update_required: 'It needs an update — re-run pipeline-manager infra setup-account',
   unhealthy: 'It is not answering the platform',
   prefix_mismatch: `Its pipeline prefix allowlist does not cover this pipeline's name (the name starts with its organization) — set the pipeline's organization to one the allowlist covers, or widen the allowlist: ${DEPLOY_SETUP_COMMAND} --pipeline-prefix <current prefixes>,<this pipeline's prefix>`,
   team_deploys_not_shared: 'Its owner has not let teams deploy through it',

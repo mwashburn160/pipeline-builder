@@ -218,6 +218,8 @@ describe('the runner handler', () => {
       codepipeline: () => fakeSender(() => { throw new Error('no CodePipeline call'); }),
       kms: () => fakeSender(() => { throw new Error('no KMS call'); }),
       secrets: () => fakeSender(() => { throw new Error('no secret read'); }),
+      sqs: () => { throw new Error('no SQS'); },
+      ssm: () => { throw new Error('no SSM'); },
       github: async () => { throw new Error('no GitHub read'); },
       codeconnections: d.codeconnections,
       codebuild: d.codebuild,
@@ -233,9 +235,9 @@ describe('the runner handler', () => {
 
   it('reports inspect_connection:1 only when the stack has the inspect project', async () => {
     const withIt = await setup().send('ping');
-    expect((withIt.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1', 'inspect_connection:1']);
+    expect((withIt.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1', 'inspect_connection:1', 'identity:1']);
     const without = await setup({ inspectConnection: undefined }).send('ping');
-    expect((without.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1']);
+    expect((without.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1', 'identity:1']);
   });
 
   it('reads the inspect project and bucket from the environment', () => {

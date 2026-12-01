@@ -19,10 +19,10 @@ import { describe, it, expect } from '@jest/globals';
 const GITHUB_TOKEN_LEAVES = ['github-token', 'github-token-??????', 'github-token/*'];
 
 const {
-  buildRunnerTemplate, CDK_BOOTSTRAP_ROLE_KINDS, DEFAULT_CDK_QUALIFIER, DEFAULT_WAF_RATE_LIMIT, pipelineActionResources, runnerStackParameters,
+  buildAccountTemplate, CDK_BOOTSTRAP_ROLE_KINDS, DEFAULT_CDK_QUALIFIER, DEFAULT_WAF_RATE_LIMIT, pipelineActionResources, accountStackParameters,
   RUNNER_DEPLOY_BUILD_ACTIONS, RUNNER_PIPELINE_ACTIONS, RUNNER_SOURCE_LIST_ACTIONS, RUNNER_SOURCE_READ_ACTIONS, runnerFunctionName, DEPLOY_RESULT_FILE,
   DEPLOY_TIMEOUT_MAX_MINUTES,
-} = await import('../src/utils/runner-template.js');
+} = await import('../src/utils/account-template.js');
 const {
   DEPLOY_BUILD_QUEUED_TIMEOUT_MINUTES, DEPLOY_BUILD_TIMEOUT_MINUTES, DEPLOY_JOB_EXPORTED_VARIABLES, DEPLOY_JOB_OVERRIDE_ENV,
   deployGrantEncryptionContext, deployLogGroupName, deployProjectName, RUNNER_TUNABLE_DEFAULTS, DEPLOY_GRANT_KMS_CONTEXT_KEYS, runnerStackName,
@@ -30,7 +30,7 @@ const {
 const YAML = await import('yaml');
 
 type Json = any;
-const rawBase = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'templates', 'runner-stack.json'), 'utf-8');
+const rawBase = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'templates', 'account-stack.json'), 'utf-8');
 const base = (): Json => JSON.parse(rawBase);
 
 const role = (tpl: Json) => tpl.Resources.RunnerRole.Properties;
@@ -43,10 +43,13 @@ const ACTIONS = [
   'codepipeline:ListTagsForResource',
 ];
 
-describe('runner-stack.json', () => {
-  it('RunnerId has no default: a stack is always bound to the runner it was registered as', () => {
-    expect(base().Parameters.RunnerId.Default).toBeUndefined();
-    expect(base().Parameters.RunnerId.MinLength).toBe(1);
+describe('account-stack.json', () => {
+  it('RunnerId: a stack with the runner is always bound to the connector it was registered as (a Rule), a reporting-only one has none', () => {
+    expect(base().Parameters.RunnerId.Default).toBe('');
+    expect(base().Rules.RunnerNeedsItsId).toEqual({
+      RuleCondition: { 'Fn::Equals': [{ Ref: 'EnableRunner' }, 'true'] },
+      Assertions: [{ Assert: { 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'RunnerId' }, ''] }] }, AssertDescription: expect.any(String) }],
+    });
   });
 
   it('has no hard-coded partition', () => {
@@ -61,7 +64,7 @@ describe('runner-stack.json', () => {
     expect(Object.keys(fn.Environment.Variables).sort()).toEqual([
       'ALLOWED_PIPELINE_PREFIXES', 'ALLOWED_REGIONS', 'DEPLOY_ENABLED', 'DEPLOY_GRANT_KEY_ARN', 'DEPLOY_PROJECT_NAME',
       'INSPECT_PROJECT_NAME', 'INSPECT_RESULTS_BUCKET', 'NODE_ENV', 'PLATFORM_BASE_URL',
-      'REGISTRY_CREDENTIAL_SECRET', 'REGISTRY_PULL_HOST', 'RUNNER_ID', 'RUNNER_VERSION',
+      'REGISTRY_CREDENTIAL_SECRET', 'REGISTRY_PULL_HOST', 'REPORTING_DLQ_URL', 'REPORTING_LAST_EVENT_PARAMETER', 'RUNNER_ID', 'RUNNER_VERSION',
     ]);
   });
 
@@ -72,7 +75,9 @@ describe('runner-stack.json', () => {
 
   it('has no poll machinery: no schedule, no secret for the runner, no mode', () => {
     const tpl = base();
-    const types = Object.values<Json>(tpl.Resources).map((r) => r.Type);
+    // The runner's own resources (reporting and key renewal are separate parts of the stack).
+    const runnerConditions = new Set(['RunnerOn', 'UseDeploy', 'UseFunctionUrl', 'UseApiGateway', 'UseWaf']);
+    const types = Object.values<Json>(tpl.Resources).filter((r) => runnerConditions.has(r.Condition)).map((r) => r.Type);
     expect(types).not.toContain('AWS::Events::Rule');
     // The runner holds no secret of its own: the deploy job's role reads the
     // registry pull credential. The runner may DESCRIBE the GitHub token secrets
@@ -80,7 +85,7 @@ describe('runner-stack.json', () => {
     const runnerSecretActions = [...JSON.stringify(tpl.Resources.RunnerRole).matchAll(/"(secretsmanager:[A-Za-z]+)"/g)].map((m) => m[1]);
     expect(runnerSecretActions).toEqual(['secretsmanager:DescribeSecret', 'secretsmanager:GetSecretValue']);
     expect(JSON.stringify(tpl.Resources.RunnerFunction)).not.toMatch(/KeySecretName|"Mode"/);
-    expect(rawBase).not.toMatch(/KeySecretName|ScheduleExpression|"Mode"/);
+    expect(JSON.stringify(tpl.Resources.RunnerFunction)).not.toMatch(/KeySecretName|ScheduleExpression|"Mode"/);
     expect(Object.keys(tpl.Parameters)).not.toContain('Mode');
   });
 
@@ -103,8 +108,8 @@ describe('runner-stack.json', () => {
       Condition: { IpAddress: { 'aws:SourceIp': { Ref: 'AllowedIps' } } },
     }]);
     expect(tpl.Conditions).toMatchObject({
-      UseFunctionUrl: { 'Fn::Equals': [{ Ref: 'EntryPoint' }, 'function-url'] },
-      UseApiGateway: { 'Fn::Equals': [{ Ref: 'EntryPoint' }, 'api-gateway'] },
+      UseFunctionUrl: { 'Fn::And': [{ Condition: 'RunnerOn' }, { 'Fn::Equals': [{ Ref: 'EntryPoint' }, 'function-url'] }] },
+      UseApiGateway: { 'Fn::And': [{ Condition: 'RunnerOn' }, { 'Fn::Equals': [{ Ref: 'EntryPoint' }, 'api-gateway'] }] },
       UseWaf: { 'Fn::And': [{ Condition: 'UseApiGateway' }, { 'Fn::Equals': [{ Ref: 'EnableWaf' }, 'true'] }] },
     });
     // Every Function URL resource is gated on the Function URL entry point.
@@ -113,9 +118,9 @@ describe('runner-stack.json', () => {
   });
 });
 
-describe('buildRunnerTemplate IAM', () => {
+describe('buildAccountTemplate IAM', () => {
   it('exactly tag:GetResources + the four actions the handler calls on each region x prefix, nothing else', () => {
-    const tpl = buildRunnerTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-', 'ops-'] });
+    const tpl = buildAccountTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-', 'ops-'] });
     expect(role(tpl).ManagedPolicyArns).toEqual([{ 'Fn::Sub': 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole' }]);
     expect(role(tpl).Policies).toHaveLength(1);
     expect(policyStatements(tpl).slice(0, 2)).toEqual([
@@ -135,7 +140,7 @@ describe('buildRunnerTemplate IAM', () => {
   });
 
   it('no wildcard beyond the prefix: every pipeline ARN ends in <prefix>*, no wildcard action', () => {
-    const tpl = buildRunnerTemplate({ regions: ['us-west-2'], prefixes: ['team_a-'] });
+    const tpl = buildAccountTemplate({ regions: ['us-west-2'], prefixes: ['team_a-'] });
     for (const r of policyStatements(tpl)[1].Resource) expect(r['Fn::Sub']).toMatch(/:team_a-\*$/);
     for (const s of policyStatements(tpl).slice(0, 2)) for (const a of s.Action) expect(a).not.toMatch(/(^\*$|:\*$)/);
   });
@@ -155,14 +160,15 @@ describe('buildRunnerTemplate IAM', () => {
   it('grants exactly the CodePipeline actions the handler sends (no GetPipelineState)', () => {
     const handlerSrc = ['runner-handler.ts', 'pipeline-tag.ts']
       .map((f) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'lambda', f), 'utf-8')).join('\n');
+    // GetResources is tagging; GetQueueAttributes / GetParameter the reporting health (SQS / SSM).
     const used = [...new Set([...handlerSrc.matchAll(/new (\w+)Command\(/g)].map((m) => m[1]!))]
-      .filter((n) => n !== 'GetResources').map((n) => `codepipeline:${n}`).sort();
+      .filter((n) => !['GetResources', 'GetQueueAttributes', 'GetParameter'].includes(n)).map((n) => `codepipeline:${n}`).sort();
     expect([...RUNNER_PIPELINE_ACTIONS].sort()).toEqual(used);
   });
 
   it('API Gateway: the deployment logical id is keyed to the IP allowlist (a resource policy change only applies once redeployed)', () => {
     const ids = (allowIps: string[]) => {
-      const tpl = buildRunnerTemplate({ regions: ['us-east-1'], prefixes: ['a-'], apiGateway: true, allowIps });
+      const tpl = buildAccountTemplate({ regions: ['us-east-1'], prefixes: ['a-'], apiGateway: true, allowIps });
       const dep = Object.keys(tpl.Resources).filter((k) => tpl.Resources[k].Type === 'AWS::ApiGateway::Deployment');
       expect(dep).toHaveLength(1);
       expect(tpl.Resources.RunnerApiStage.Properties.DeploymentId).toEqual({ Ref: dep[0] });
@@ -175,17 +181,17 @@ describe('buildRunnerTemplate IAM', () => {
 
   it('does not mutate the base template', () => {
     const b = base();
-    buildRunnerTemplate({ regions: ['us-east-1'], prefixes: ['x-'] }, b);
+    buildAccountTemplate({ regions: ['us-east-1'], prefixes: ['x-'] }, b);
     expect(b).toEqual(base());
     expect(RUNNER_PIPELINE_ACTIONS).toEqual(ACTIONS);
   });
 });
 
-describe('buildRunnerTemplate IAM: the source actions (list_sources / check_source)', () => {
+describe('buildAccountTemplate IAM: the source actions (list_sources / check_source)', () => {
   const statement = (tpl: Json, sid: string): Json => policyStatements(tpl).find((st) => st.Sid === sid);
 
   it('lists connections and hosts (AWS cannot scope a List) under both service prefixes, nothing else', () => {
-    const st = statement(buildRunnerTemplate({ regions: ['us-east-1'], prefixes: ['acme-'] }), 'ListSourceConnections');
+    const st = statement(buildAccountTemplate({ regions: ['us-east-1'], prefixes: ['acme-'] }), 'ListSourceConnections');
     expect(st).toEqual({ Sid: 'ListSourceConnections', Effect: 'Allow', Action: [...RUNNER_SOURCE_LIST_ACTIONS], Resource: '*' });
     expect(RUNNER_SOURCE_LIST_ACTIONS).toEqual([
       'codeconnections:ListConnections', 'codeconnections:ListHosts', 'codestar-connections:ListConnections', 'codestar-connections:ListHosts',
@@ -193,7 +199,7 @@ describe('buildRunnerTemplate IAM: the source actions (list_sources / check_sour
   });
 
   it('reads one connection or host only in the allowlisted regions of its own account', () => {
-    const st = statement(buildRunnerTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-'] }), 'ReadSourceConnections');
+    const st = statement(buildAccountTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-'] }), 'ReadSourceConnections');
     expect(actionsOf(st)).toEqual([...RUNNER_SOURCE_READ_ACTIONS]);
     expect(RUNNER_SOURCE_READ_ACTIONS).toEqual([
       'codeconnections:GetConnection', 'codeconnections:GetHost', 'codestar-connections:GetConnection', 'codestar-connections:GetHost',
@@ -204,13 +210,13 @@ describe('buildRunnerTemplate IAM: the source actions (list_sources / check_sour
   });
 
   it('describes only the GitHub token secrets, any org, in the allowlisted regions — never a value', () => {
-    const st = statement(buildRunnerTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-'] }), 'DescribeGitHubTokenSecrets');
+    const st = statement(buildAccountTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-'] }), 'DescribeGitHubTokenSecrets');
     expect(actionsOf(st)).toEqual(['secretsmanager:DescribeSecret']);
     expect(subs(st)).toEqual(['us-east-1', 'eu-west-2'].flatMap((r) => GITHUB_TOKEN_LEAVES.map((leaf) => `arn:\${AWS::Partition}:secretsmanager:${r}:\${AWS::AccountId}:secret:pipeline-builder/*/${leaf}`)));
   });
 
   it('reads the VALUE of only the GitHub token secrets, any org, in the allowlisted regions (inspect_repository)', () => {
-    const st = statement(buildRunnerTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-'] }), 'ReadGitHubTokenSecrets');
+    const st = statement(buildAccountTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-'] }), 'ReadGitHubTokenSecrets');
     expect(actionsOf(st)).toEqual(['secretsmanager:GetSecretValue']);
     expect(subs(st)).toEqual(['us-east-1', 'eu-west-2'].flatMap((r) => GITHUB_TOKEN_LEAVES.map((leaf) => `arn:\${AWS::Partition}:secretsmanager:${r}:\${AWS::AccountId}:secret:pipeline-builder/*/${leaf}`)));
   });
@@ -263,53 +269,55 @@ describe('API Gateway WAF rate limit', () => {
     expect(tpl.Resources.FunctionUrl.Properties).toEqual({ AuthType: 'NONE', TargetFunctionArn: { 'Fn::GetAtt': ['RunnerFunction', 'Arn'] } });
   });
 
-  it('buildRunnerTemplate keeps the WAF (and the association still points at the stage once the deployment is re-keyed)', () => {
-    const tpl = buildRunnerTemplate({ regions: ['us-east-1'], prefixes: ['a-'], apiGateway: true, allowIps: ['203.0.113.1/32'] });
+  it('buildAccountTemplate keeps the WAF (and the association still points at the stage once the deployment is re-keyed)', () => {
+    const tpl = buildAccountTemplate({ regions: ['us-east-1'], prefixes: ['a-'], apiGateway: true, allowIps: ['203.0.113.1/32'] });
     expect(tpl.Resources.RunnerWebAcl).toBeDefined();
     expect(tpl.Resources.RunnerWebAclAssociation.Properties.ResourceArn['Fn::Sub']).toContain('${RunnerApiStage}');
   });
 });
 
-describe('runnerStackParameters', () => {
+describe('accountStackParameters', () => {
   it('API Gateway: WAF on with the given rate limit, or off with waf: false', () => {
-    const common = { regions: ['us-east-1'], prefixes: ['a-'], apiGateway: true, allowIps: ['1.2.3.4/32'], runnerId: 'r', platformBaseUrl: 'https://p', version: 'v' };
-    const on = runnerStackParameters({ ...common, wafRateLimit: 500 });
+    const common = { regions: ['us-east-1'], prefixes: ['a-'], apiGateway: true, allowIps: ['1.2.3.4/32'], runnerId: 'r', orgId: 'org-1', platformBaseUrl: 'https://p', version: 'v' };
+    const on = accountStackParameters({ ...common, wafRateLimit: 500 });
     expect(on).toContain('EnableWaf=true');
     expect(on).toContain('WafRateLimit=500');
     // `aws cloudformation deploy` keeps an EXISTING stack's value for an omitted
     // parameter, so the default must be sent explicitly or a stack once deployed
     // with --waf-rate-limit 50 would silently keep 50 after a plain re-run.
-    const dflt = runnerStackParameters(common);
+    const dflt = accountStackParameters(common);
     expect(dflt).toContain('EnableWaf=true');
     expect(dflt).toContain(`WafRateLimit=${DEFAULT_WAF_RATE_LIMIT}`);
-    const off = runnerStackParameters({ ...common, waf: false, wafRateLimit: 500 });
+    const off = accountStackParameters({ ...common, waf: false, wafRateLimit: 500 });
     expect(off).toContain('EnableWaf=false');
     expect(off.some((x) => x.startsWith('WafRateLimit='))).toBe(false);
   });
 
   it('Function URL: no WAF parameter at all', () => {
-    const p = runnerStackParameters({ regions: ['us-east-1'], prefixes: ['a-'], runnerId: 'r', platformBaseUrl: 'https://p', version: 'v', wafRateLimit: 500 });
+    const p = accountStackParameters({ regions: ['us-east-1'], prefixes: ['a-'], runnerId: 'r', orgId: 'org-1', platformBaseUrl: 'https://p', version: 'v', wafRateLimit: 500 });
     expect(p.some((x) => /^(EnableWaf|WafRateLimit)=/.test(x))).toBe(false);
   });
 
   it('API Gateway entry point', () => {
-    expect(runnerStackParameters({
+    expect(accountStackParameters({
       regions: ['us-east-1', 'eu-west-2'],
       prefixes: ['acme-'],
       apiGateway: true,
       allowIps: ['203.0.113.0/24', '198.51.100.7/32'],
       runnerId: 'r-1',
+      orgId: 'org-1',
       platformBaseUrl: 'https://p.example',
       version: '1.2.3',
     })).toEqual([
       'RunnerId=r-1', 'PlatformBaseUrl=https://p.example', 'EntryPoint=api-gateway', 'AllowedRegions=us-east-1,eu-west-2',
       'AllowedPipelinePrefixes=acme-', 'PipelinePrefix=acme-', 'NameSuffix=-r-1', 'PipelineManagerVersion=1.2.3',
+      'EnableRunner=true', 'EnableReporting=false', 'OrgId=org-1', 'ReportingSecretName=', 'DoraEnabled=false', 'RenewSecretNames=', 'PermissionsBoundaryArn=',
       'AllowedIps=203.0.113.0/24,198.51.100.7/32', 'EnableWaf=true', 'WafRateLimit=1000', 'EnableDeploy=false',
     ]);
   });
 
   it('Function URL, all pipelines', () => {
-    const p = runnerStackParameters({ regions: ['us-east-1'], prefixes: ['*'], runnerId: 'r-2', platformBaseUrl: 'https://p', version: 'v' });
+    const p = accountStackParameters({ regions: ['us-east-1'], prefixes: ['*'], runnerId: 'r-2', orgId: 'org-1', platformBaseUrl: 'https://p', version: 'v' });
     expect(p).toContain('RunnerId=r-2');
     expect(p).toContain('EntryPoint=function-url');
     expect(p).toContain('AllowedPipelinePrefixes=*');
@@ -318,8 +326,8 @@ describe('runnerStackParameters', () => {
 
   it('every parameter it passes exists in the template', () => {
     const declared = Object.keys(base().Parameters);
-    const passed = runnerStackParameters({
-      regions: ['us-east-1'], prefixes: ['a-'], apiGateway: true, allowIps: ['1.2.3.4/32'], runnerId: 'r', platformBaseUrl: 'https://p', version: 'v', wafRateLimit: 200,
+    const passed = accountStackParameters({
+      regions: ['us-east-1'], prefixes: ['a-'], apiGateway: true, allowIps: ['1.2.3.4/32'], runnerId: 'r', orgId: 'org-1', platformBaseUrl: 'https://p', version: 'v', wafRateLimit: 200,
     }).map((kv) => kv.split('=')[0]);
     for (const k of passed) expect(declared).toContain(k);
   });
@@ -330,7 +338,7 @@ describe('runnerStackParameters', () => {
     expect(runnerFunctionName(id)).toBe(`pipeline-builder-runner-${id}`);
     // Lambda function and IAM role names are at most 64 characters.
     expect(runnerFunctionName(id).length).toBeLessThanOrEqual(64);
-    expect(runnerStackParameters({ regions: ['us-east-1'], prefixes: ['a-'], runnerId: id, platformBaseUrl: 'https://p', version: 'v' }))
+    expect(accountStackParameters({ regions: ['us-east-1'], prefixes: ['a-'], runnerId: id, orgId: 'org-1', platformBaseUrl: 'https://p', version: 'v' }))
       .toContain(`NameSuffix=-${id}`);
   });
 });
@@ -338,7 +346,7 @@ describe('runnerStackParameters', () => {
 // ─── Deploys through the runner (EnableDeploy / UseDeploy) ───────────────────
 
 const DEPLOY_RESOURCES = ['DeployGrantKey', 'DeployLogGroup', 'DeployProject', 'DeployRole'];
-const deployTpl = (regions = ['us-east-1', 'eu-west-2']) => buildRunnerTemplate({ regions, prefixes: ['acme-'] });
+const deployTpl = (regions = ['us-east-1', 'eu-west-2']) => buildAccountTemplate({ regions, prefixes: ['acme-'] });
 const deployRole = (tpl: Json) => tpl.Resources.DeployRole.Properties;
 const deployStatements = (tpl: Json): Json[] => deployRole(tpl).Policies[0].PolicyDocument.Statement;
 const actionsOf = (st: Json): string[] => [].concat(st.Action);
@@ -346,16 +354,18 @@ const subs = (st: Json): string[] => [].concat(st.Resource).map((r: Json) => (ty
 /** The RunnerRole's statements once the UseDeploy Fn::If is taken (true) or not. */
 const runnerStatementsWhen = (tpl: Json, useDeploy: boolean): Json[] => policyStatements(tpl).flatMap((st) => {
   if (!st['Fn::If']) return [st];
+  if (st['Fn::If'][0] === 'RunnerReporting') return []; // the reporting health read (account-connector-template.test.ts)
   expect(st['Fn::If'][0]).toBe('UseDeploy');
   const taken = useDeploy ? st['Fn::If'][1] : st['Fn::If'][2];
   return taken?.Ref === 'AWS::NoValue' ? [] : [taken];
 });
 
-describe('runner-stack.json: deploys (opt-in)', () => {
+describe('account-stack.json: deploys (opt-in)', () => {
   it('EnableDeploy is off by default and gates every deploy resource (condition UseDeploy)', () => {
     const tpl = base();
     expect(tpl.Parameters.EnableDeploy).toMatchObject({ Type: 'String', Default: 'false', AllowedValues: ['true', 'false'] });
-    expect(tpl.Conditions.UseDeploy).toEqual({ 'Fn::Equals': [{ Ref: 'EnableDeploy' }, 'true'] });
+    // Deploys belong to the runner: no runner, no deploy project.
+    expect(tpl.Conditions.UseDeploy).toEqual({ 'Fn::And': [{ Condition: 'RunnerOn' }, { 'Fn::Equals': [{ Ref: 'EnableDeploy' }, 'true'] }] });
     for (const k of DEPLOY_RESOURCES) expect(tpl.Resources[k].Condition).toBe('UseDeploy');
     const types = Object.fromEntries(DEPLOY_RESOURCES.map((k) => [k, tpl.Resources[k].Type]));
     expect(types).toEqual({
@@ -373,7 +383,7 @@ describe('runner-stack.json: deploys (opt-in)', () => {
       Type: 'Number', Default: DEPLOY_BUILD_TIMEOUT_MINUTES.default, MinValue: DEPLOY_BUILD_TIMEOUT_MINUTES.min, MaxValue: 120,
     });
     expect(p.DeployConcurrency).toMatchObject({ Type: 'Number', Default: 2, MinValue: 1 });
-    expect(p.DeployPermissionsBoundaryArn).toMatchObject({ Type: 'String', Default: '' });
+    expect(p.PermissionsBoundaryArn).toMatchObject({ Type: 'String', Default: '' });
   });
 
   it('caps the deploy build timeout at the platform\'s deploy deadline (a longer build is cancelled by the platform first)', () => {
@@ -433,10 +443,9 @@ describe('runner-stack.json: deploys (opt-in)', () => {
       },
     }]);
     expect(r.ManagedPolicyArns).toBeUndefined();
-    expect(r.PermissionsBoundary).toEqual({ 'Fn::If': ['HasDeployPermissionsBoundary', { Ref: 'DeployPermissionsBoundaryArn' }, { Ref: 'AWS::NoValue' }] });
-    expect(base().Conditions.HasDeployPermissionsBoundary).toEqual({
-      'Fn::And': [{ Condition: 'UseDeploy' }, { 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'DeployPermissionsBoundaryArn' }, ''] }] }],
-    });
+    // The connector's one boundary, on every role (account-connector-template.test.ts).
+    expect(r.PermissionsBoundary).toEqual({ 'Fn::If': ['HasPermissionsBoundary', { Ref: 'PermissionsBoundaryArn' }, { Ref: 'AWS::NoValue' }] });
+    expect(base().Conditions.HasPermissionsBoundary).toEqual({ 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'PermissionsBoundaryArn' }, ''] }] });
     // pb-runner-deploy-<uuid> fits IAM's 64 characters.
     expect(r.RoleName).toEqual({ 'Fn::Sub': 'pb-runner-deploy${NameSuffix}' });
     expect(`pb-runner-deploy-${'3f2b8c1e-9d4a-4e6f-8a7b-1c2d3e4f5a6b'}`.length).toBeLessThanOrEqual(64);
@@ -599,25 +608,25 @@ describe('runner-stack.json: deploys (opt-in)', () => {
   });
 });
 
-describe('runnerStackParameters: deploys', () => {
-  const common = { regions: ['us-east-1'], prefixes: ['a-'], runnerId: 'r', platformBaseUrl: 'https://p', version: 'v' };
+describe('accountStackParameters: deploys', () => {
+  const common = { regions: ['us-east-1'], prefixes: ['a-'], runnerId: 'r', orgId: 'org-1', platformBaseUrl: 'https://p', version: 'v' };
 
   it('EnableDeploy is always explicit, so a re-run without --enable-deploy turns deploys off', () => {
-    const p = runnerStackParameters(common);
+    const p = accountStackParameters(common);
     expect(p).toContain('EnableDeploy=false');
     expect(p.some((x) => /^(RegistryPullHost|RegistryCredentialSecretName|DeployTimeoutMinutes)=/.test(x))).toBe(false);
   });
 
   it('with deploy: every deploy parameter, explicit (an omitted one would keep the stack\'s old value)', () => {
-    const p = runnerStackParameters({
+    const p = accountStackParameters({
       ...common,
       deploy: { registryPullHost: 'registry.example.com', registryCredentialSecretName: 'pipeline-builder/org-1/registry-push' },
     });
     expect(p).toEqual(expect.arrayContaining([
       'EnableDeploy=true', 'RegistryPullHost=registry.example.com', 'RegistryCredentialSecretName=pipeline-builder/org-1/registry-push',
-      `CdkQualifier=${DEFAULT_CDK_QUALIFIER}`, `DeployTimeoutMinutes=${DEPLOY_BUILD_TIMEOUT_MINUTES.default}`, 'DeployConcurrency=2', 'DeployPermissionsBoundaryArn=',
+      `CdkQualifier=${DEFAULT_CDK_QUALIFIER}`, `DeployTimeoutMinutes=${DEPLOY_BUILD_TIMEOUT_MINUTES.default}`, 'DeployConcurrency=2', 'PermissionsBoundaryArn=',
     ]));
-    const custom = runnerStackParameters({
+    const custom = accountStackParameters({
       ...common,
       deploy: {
         registryPullHost: 'r:8443',
@@ -625,22 +634,22 @@ describe('runnerStackParameters: deploys', () => {
         cdkQualifier: 'abc123',
         timeoutMinutes: 90,
         concurrency: 3,
-        permissionsBoundaryArn: 'arn:aws:iam::123456789012:policy/boundary',
       },
+      permissionsBoundaryArn: 'arn:aws:iam::123456789012:policy/boundary',
     });
     expect(custom).toEqual(expect.arrayContaining([
-      'CdkQualifier=abc123', 'DeployTimeoutMinutes=90', 'DeployConcurrency=3', 'DeployPermissionsBoundaryArn=arn:aws:iam::123456789012:policy/boundary',
+      'CdkQualifier=abc123', 'DeployTimeoutMinutes=90', 'DeployConcurrency=3', 'PermissionsBoundaryArn=arn:aws:iam::123456789012:policy/boundary',
     ]));
     const declared = Object.keys(base().Parameters);
     for (const k of custom.map((kv) => kv.split('=')[0])) expect(declared).toContain(k);
   });
 });
 
-describe('buildRunnerTemplate: the inspect build', () => {
+describe('buildAccountTemplate: the inspect build', () => {
   it('fills in the inspect buildspec, which the raw template leaves as a placeholder that fails', async () => {
     const { inspectBuildspec, INSPECT_BUILDSPEC_PLACEHOLDER } = await import('../src/utils/inspect-buildspec.js');
     expect(base().Resources.InspectProject.Properties.Source.BuildSpec).toBe(INSPECT_BUILDSPEC_PLACEHOLDER);
-    const tpl = buildRunnerTemplate({ regions: ['us-east-1'], prefixes: ['acme-'] });
+    const tpl = buildAccountTemplate({ regions: ['us-east-1'], prefixes: ['acme-'] });
     expect(tpl.Resources.InspectProject.Properties.Source.BuildSpec).toBe(inspectBuildspec());
   });
 
@@ -650,9 +659,11 @@ describe('buildRunnerTemplate: the inspect build', () => {
     expect(env.INSPECT_RESULTS_BUCKET).toEqual({ Ref: 'InspectResultsBucket' });
   });
 
-  it('stays under the 51,200 bytes `cloudformation deploy` takes inline, for a wide install', () => {
+  it('a wide install outgrows the 51,200 bytes `cloudformation deploy` takes inline — why setup-account uploads it — but not S3\'s 1 MB', () => {
     const regions = ['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'eu-west-1', 'eu-west-2', 'eu-central-1', 'ap-southeast-2'];
-    const tpl = buildRunnerTemplate({ regions, prefixes: ['acme-', 'beta-', 'gamma-'], apiGateway: true, allowIps: ['10.0.0.0/8'] });
-    expect(Buffer.byteLength(JSON.stringify(tpl))).toBeLessThan(51_200);
+    const tpl = buildAccountTemplate({ regions, prefixes: ['acme-', 'beta-', 'gamma-'], apiGateway: true, allowIps: ['10.0.0.0/8'] });
+    const bytes = Buffer.byteLength(JSON.stringify(tpl));
+    expect(bytes).toBeGreaterThan(51_200);
+    expect(bytes).toBeLessThan(1_000_000);
   });
 });

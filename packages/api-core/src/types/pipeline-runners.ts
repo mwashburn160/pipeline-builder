@@ -4,7 +4,7 @@
 /**
  * The cross-account pipeline runner CONTRACT — the one vocabulary the pipeline
  * service (signer + dispatcher), the runner Lambda (verifier + responder), the
- * `pipeline-manager infra setup-runner` CLI and the dashboard all speak.
+ * `pipeline-manager infra setup-account` CLI and the dashboard all speak.
  *
  * Dependency-free on purpose (type-only imports at most): the browser imports it
  * through the `@pipeline-builder/api-core/pipeline-runners` subpath, and the
@@ -129,7 +129,7 @@ export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOut
 
 /**
  * What a runner bundle can do beyond start/stop/probe/ping/status. `deploy:1`:
- * the stack was set up with `--enable-deploy` (EnableDeploy=true) and the
+ * the stack was set up with `--deploy` (EnableDeploy=true) and the
  * bundle speaks deploy, deploy_status, deploy_cancel and undeploy. One
  * capability covers undeploy too: it runs the same CodeBuild project.
  * `sources:1`: the bundle speaks list_sources and check_source and its role may
@@ -142,14 +142,22 @@ export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOut
  * `inspect_connection:1`: the bundle speaks inspect_connection_start /
  * inspect_connection_status and its stack has the inspect CodeBuild project and
  * results bucket — a repository read through a CodeConnections connection.
+ * `identity:1`: every reply the bundle sends after verifying a request echoes
+ * `identity` — the connector id, the request id (`jti`), the AWS account id and
+ * the connector's name (informational) — so the platform can refuse a reply
+ * from the wrong connector and pin the connector to one AWS account.
+ * `events:1`: the stack has EventBridge reporting, and a pong carries its
+ * health (`reporting`: failed events in the dead-letter queue, last event time).
  */
-export const RUNNER_CAPABILITIES = ['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1'] as const;
+export const RUNNER_CAPABILITIES = ['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1', 'identity:1', 'events:1'] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 
 export const DEPLOY_CAPABILITY = 'deploy:1' as const satisfies RunnerCapability;
 export const SOURCES_CAPABILITY = 'sources:1' as const satisfies RunnerCapability;
 export const INSPECT_CAPABILITY = 'inspect:1' as const satisfies RunnerCapability;
 export const INSPECT_CONNECTION_CAPABILITY = 'inspect_connection:1' as const satisfies RunnerCapability;
+export const IDENTITY_CAPABILITY = 'identity:1' as const satisfies RunnerCapability;
+export const EVENTS_CAPABILITY = 'events:1' as const satisfies RunnerCapability;
 
 /**
  * The capability each gated action needs. The platform checks it BEFORE
@@ -222,25 +230,43 @@ export const AWS_REGION_PATTERN = /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/;
 // -----------------------------------------------------------------------------
 
 /**
- * A runner's label: ONE rule for `setup-runner --label`, the register / rename
- * API and the dashboard's rename. 1-32 lowercase letters, digits or '-',
- * starting with a letter or digit — what the CLI can type back to find the
- * runner (its by-label lookup), so a rename can never strand a runner from it.
- * Unique per org among non-revoked runners (409 RUNNER_LABEL_TAKEN; a partial
- * unique index in the database).
+ * A connector's NAME (the `label` column / field): free text the dashboard edits
+ * at any time — 1-64 characters after trimming, any language, no control or
+ * format characters (line breaks, NUL, bidi overrides). Unique per org among
+ * non-revoked connectors, ignoring case (409 RUNNER_LABEL_TAKEN; a partial
+ * unique index on lower(label)). The CLI finds a connector by its id or name.
  */
-export const RUNNER_LABEL_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
-/** {@link RUNNER_LABEL_PATTERN}'s length limit. */
-export const RUNNER_LABEL_MAX_LENGTH = 32;
-/** What a label breaking {@link RUNNER_LABEL_PATTERN} is told (after `label "<value>" `). */
-export const RUNNER_LABEL_MESSAGE = "must be 1-32 lowercase letters, digits or '-' (starting with a letter or digit)";
+export const RUNNER_LABEL_MAX_LENGTH = 64;
+/** What a name breaking the rule is told (after `name `). */
+export const RUNNER_LABEL_MESSAGE = 'must be 1-64 characters, with no line breaks or other control characters';
 
-/** Why `label` is not a valid runner label (`label "<label>" must be …`), or null when it is. */
-export function runnerLabelError(label: string): string | null {
-  return RUNNER_LABEL_PATTERN.test(label) ? null : `label "${label}" ${RUNNER_LABEL_MESSAGE}`;
+const CONTROL_CHARS = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+const CONTROL_CHARS_G = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+
+/** The stored form of a typed name: trimmed. */
+export function normalizeRunnerLabel(raw: string): string {
+  return raw.trim();
 }
 
-/** Every runner stack's name starts with this (setup-runner lists the account's stacks by it). */
+/** Why `label` is not a valid connector name (`name must be …`), or null when it is. Never echoes the value. */
+export function runnerLabelError(label: string): string | null {
+  const v = normalizeRunnerLabel(label);
+  return v.length >= 1 && [...v].length <= RUNNER_LABEL_MAX_LENGTH && !CONTROL_CHARS.test(v) ? null : `name ${RUNNER_LABEL_MESSAGE}`;
+}
+
+/**
+ * A name fit to LOG or show, from an untrusted source (a signed claim, a
+ * runner's reply): control/format characters removed, whitespace runs
+ * collapsed, capped at {@link RUNNER_LABEL_MAX_LENGTH}. Undefined when nothing
+ * is left. Informational only — never compared, never a metric label.
+ */
+export function displayRunnerName(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const v = [...raw.replace(CONTROL_CHARS_G, ' ').replace(/\s+/g, ' ').trim()].slice(0, RUNNER_LABEL_MAX_LENGTH).join('').trim();
+  return v || undefined;
+}
+
+/** Every account connector stack WITH a runner starts with this (setup-account lists the account's stacks by it). */
 export const RUNNER_STACK_PREFIX = 'pipeline-builder-runner-';
 
 /**
@@ -250,6 +276,14 @@ export const RUNNER_STACK_PREFIX = 'pipeline-builder-runner-';
  */
 export function runnerStackName(runnerId: string): string {
   return `${RUNNER_STACK_PREFIX}${runnerId}`;
+}
+
+/** A reporting-only account connector's stack (`setup-account --no-runner`): one per account and organization. */
+export const REPORTING_STACK_PREFIX = 'pipeline-builder-reporting-';
+
+/** The stack of a reporting-only account connector: `pipeline-builder-reporting-<orgId>`. */
+export function reportingStackName(orgId: string): string {
+  return `${REPORTING_STACK_PREFIX}${orgId}`;
 }
 
 /**
@@ -268,7 +302,7 @@ export function registryPullSecretName(orgId: string): string {
   return `pipeline-builder/${orgId}/registry-push`;
 }
 
-/** The command that stores an org's registry pull credential in a region (what `setup-runner --enable-deploy` checks first). */
+/** The command that stores an org's registry pull credential in a region (what `setup-account --deploy` checks first). */
 export function registryPullCredentialCommand(region: string): string {
   return `pipeline-manager infra store-token --scope registry:push --region ${region}`;
 }
@@ -290,7 +324,7 @@ export function cdkBootstrapCommand(region: string, qualifier?: string): string 
  * How to turn deploys on for one of the caller's own runners without the CLI
  * (`enableDeploy` on a runner without `deploy:1`): the CloudFormation console
  * page that updates its stack, the parameters it sets, and what
- * `setup-runner --enable-deploy` would check first — the registry pull
+ * `setup-account --deploy` would check first — the registry pull
  * credential in the stack region and a current CDK bootstrap in every region
  * the runner deploys to. Null for another org's runner (its owner's admins
  * update it) and when the stack's region can't be told.
@@ -306,7 +340,7 @@ export interface EnableDeployLinkDto {
   bootstrapRegions: string[];
 }
 
-/** The registry pull host (`host` or `host:port`) for a platform base URL, as setup-runner derives it; null for no / a malformed URL. */
+/** The registry pull host (`host` or `host:port`) for a platform base URL, as setup-account derives it; null for no / a malformed URL. */
 export function registryPullHostOf(platformBaseUrl: string | null | undefined): string | null {
   try {
     const u = new URL((platformBaseUrl ?? '').trim());
@@ -333,7 +367,7 @@ export function enableDeployLink(a: {
   };
 }
 
-/** The stack parameters `setup-runner --enable-deploy` sets to turn deploys on (the rest keep their defaults). */
+/** The stack parameters `setup-account --deploy` sets to turn deploys on (the rest keep their defaults). */
 export function enableDeployStackParameters(a: { orgId: string; registryPullHost: string }): Record<string, string> {
   return {
     EnableDeploy: 'true',
@@ -372,6 +406,75 @@ export interface RunnerPongDetails {
   runnerVersion?: unknown;
   capabilities?: unknown;
   pipelinePrefixes?: unknown;
+  /** `events:1` only: {@link parseRunnerReporting}. */
+  reporting?: unknown;
+}
+
+/** A 12-digit AWS account id. Stored and shown in plain form (pinning, not secrecy). */
+export const AWS_ACCOUNT_ID_PATTERN = /^\d{12}$/;
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * What an `identity:1` runner echoes in every reply to a request it verified:
+ * its connector id (the request's `aud`), the request id (`jti`), its AWS
+ * account id and its name. The platform refuses a reply whose `runnerId` or
+ * `requestId` is not the request's, and pins the connector to `accountId`.
+ * `name` is informational (shown in logs), never checked.
+ */
+export interface RunnerReplyIdentity {
+  runnerId: string;
+  requestId: string;
+  accountId?: string;
+  /** The connector's home region (its stack's, the Lambda's AWS_REGION): pinned together with the account. */
+  homeRegion?: string;
+  /** The region the action acted in — echoed for an action whose signed claim names one ({@link claimRegion}). */
+  region?: string;
+  name?: string;
+}
+
+/** The region a signed request names (source listing/check, stored-token / connection inspect, deploy / undeploy), else undefined. */
+export function claimRegion(c: { sources?: { region: string }; inspect?: { region: string }; inspectConnection?: { region: string }; deploy?: { region: string } }): string | undefined {
+  return c.sources?.region ?? c.inspect?.region ?? c.inspectConnection?.region ?? c.deploy?.region;
+}
+
+/** A reply's `identity`: undefined when absent, null when malformed. */
+export function parseRunnerReplyIdentity(raw: unknown): RunnerReplyIdentity | null | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.runnerId !== 'string' || !UUID_PATTERN.test(r.runnerId)) return null;
+  if (typeof r.requestId !== 'string' || !UUID_PATTERN.test(r.requestId)) return null;
+  if (r.accountId !== undefined && (typeof r.accountId !== 'string' || !AWS_ACCOUNT_ID_PATTERN.test(r.accountId))) return null;
+  for (const k of ['homeRegion', 'region'] as const) {
+    if (r[k] !== undefined && (typeof r[k] !== 'string' || !AWS_REGION_PATTERN.test(r[k] as string))) return null;
+  }
+  const name = displayRunnerName(r.name);
+  return {
+    runnerId: r.runnerId,
+    requestId: r.requestId,
+    ...(typeof r.accountId === 'string' ? { accountId: r.accountId } : {}),
+    ...(typeof r.homeRegion === 'string' ? { homeRegion: r.homeRegion } : {}),
+    ...(typeof r.region === 'string' ? { region: r.region } : {}),
+    ...(name ? { name } : {}),
+  };
+}
+
+/** The reporting health an `events:1` pong carries. */
+export interface RunnerReportingHealth {
+  /** Events waiting in the dead-letter queue (failed 3 times). */
+  failedEvents: number;
+  /** When the events Lambda last delivered an event to the platform (ISO), null when never. */
+  lastEventAt: string | null;
+}
+
+/** A pong's `reporting`, or undefined when absent or malformed. */
+export function parseRunnerReporting(raw: unknown): RunnerReportingHealth | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (!Number.isSafeInteger(r.failedEvents) || (r.failedEvents as number) < 0) return undefined;
+  if (r.lastEventAt !== null && (typeof r.lastEventAt !== 'string' || Number.isNaN(Date.parse(r.lastEventAt)) || !/^\d{4}-\d{2}-\d{2}T/.test(r.lastEventAt))) return undefined;
+  return { failedEvents: r.failedEvents as number, lastEventAt: r.lastEventAt as string | null };
 }
 
 // -----------------------------------------------------------------------------
@@ -412,6 +515,12 @@ export const RUNNER_ERRORS = {
   RUNNER_LIMIT: { httpStatus: 409, retryable: false, category: 'platform' },
   /** Another non-revoked runner of the org already has this label (labels are how the CLI finds a runner). */
   RUNNER_LABEL_TAKEN: { httpStatus: 409, retryable: false, category: 'platform' },
+  /**
+   * The connector answered from a different AWS account than the one it was
+   * pinned to: nothing is delivered to it until an admin confirms the new
+   * account (POST …/runners/:id/confirm-account).
+   */
+  RUNNER_ACCOUNT_CHANGED: { httpStatus: 409, retryable: false, category: 'platform' },
   RUN_REQUEST_RATE_LIMITED: { httpStatus: 429, retryable: false, category: 'platform' },
   TOO_MANY_PENDING: { httpStatus: 429, retryable: false, category: 'platform' },
   RUNNER_UPDATE_REQUIRED: { httpStatus: 409, retryable: false, category: 'platform' },
@@ -435,7 +544,7 @@ export const RUNNER_ERRORS = {
   /** Revoke: the typed confirmation is not the last {@link RUNNER_KEY_REVOKE_CONFIRM_CHARS} characters of the active kid. */
   RUNNER_KEY_CONFIRMATION_MISMATCH: { httpStatus: 400, retryable: false, category: 'platform' },
   // -- Deploys through a runner (the pipeline service's answers) --
-  /** The runner does not list the `deploy:1` capability (an old bundle, or a stack without --enable-deploy): update it with {@link DEPLOY_SETUP_COMMAND}. */
+  /** The runner does not list the `deploy:1` capability (an old bundle, or a stack without --deploy): update it with {@link DEPLOY_SETUP_COMMAND}. */
   RUNNER_DEPLOY_UNSUPPORTED: { httpStatus: 409, retryable: false, category: 'platform' },
   /** Several runners can deploy this pipeline and none was named (`details.runners`: the deployable ones). */
   DEPLOY_RUNNER_REQUIRED: { httpStatus: 409, retryable: false, category: 'platform' },
@@ -482,7 +591,7 @@ export const RUNNER_ERRORS = {
    */
   RUNNER_ERROR: { httpStatus: 500, retryable: false, category: 'runner' },
   // -- A runner's answers to the deploy actions --
-  /** The stack was not set up with --enable-deploy (the platform clears the runner's stored capabilities). */
+  /** The stack was not set up with --deploy (the platform clears the runner's stored capabilities). */
   DEPLOY_NOT_ENABLED: { httpStatus: 403, retryable: false, category: 'runner' },
   /** A pipeline tagged with this pipeline id already exists in the account (the platform links it instead). */
   PIPELINE_ALREADY_DEPLOYED: { httpStatus: 409, retryable: false, category: 'runner' },
@@ -514,6 +623,8 @@ export const RUNNER_ERRORS = {
   INSPECT_BUSY: { httpStatus: 409, retryable: false, category: 'runner' },
   // -- Recorded by the platform --
   /** Not delivered within the request's lifetime. */
+  /** A reply whose echoed connector id or request id is not the request's (or an identity:1 reply without one). */
+  RUNNER_IDENTITY_MISMATCH: { httpStatus: null, retryable: false, category: 'recorded' },
   RUN_REQUEST_EXPIRED: { httpStatus: null, retryable: false, category: 'recorded' },
   /** A discovery probe that found nothing (probe rows only). */
   NO_MATCH: { httpStatus: null, retryable: false, category: 'recorded' },
@@ -637,6 +748,8 @@ export interface RunClaims {
   inspect?: RunInspectClaim;
   /** inspect_connection_start and inspect_connection_status only. */
   inspectConnection?: RunInspectConnectionClaim;
+  /** The connector's current name — informational (logs), never checked by the runner. */
+  name?: string;
   requestedBy: string;
 }
 
@@ -1389,14 +1502,14 @@ export function deployLogHint(runnerId: string, buildId: string | null): DeployL
 }
 
 /** The command that turns deploys on for a runner. */
-export const DEPLOY_SETUP_COMMAND = 'pipeline-manager infra setup-runner --enable-deploy';
+export const DEPLOY_SETUP_COMMAND = 'pipeline-manager infra setup-account --deploy';
 
 /**
  * The command that updates a runner without deploys to the current bundle and
  * role (`sources:1` and its read-only grants). A runner WITH deploys is updated
  * with {@link DEPLOY_SETUP_COMMAND}, so the update keeps them on.
  */
-export const SOURCES_SETUP_COMMAND = 'pipeline-manager infra setup-runner';
+export const SOURCES_SETUP_COMMAND = 'pipeline-manager infra setup-account';
 
 // ---- The session facade (the job's only platform surface) ----
 
@@ -1575,6 +1688,15 @@ export interface PipelineRunnerDto {
   pipelinePrefixes: string[];
   /** For the owning org's admins, on an active runner without `deploy:1`: turn deploys on in the AWS console. */
   enableDeploy: EnableDeployLinkDto | null;
+  /** The AWS account the connector is pinned to (plain form); null until its first identity reply. */
+  awsAccountId: string | null;
+  /** Its home region, pinned together with the account. */
+  awsHomeRegion: string | null;
+  /** A DIFFERENT account (or home region) a later reply came from: nothing is delivered until an admin confirms it (confirm-account). */
+  accountMismatchId: string | null;
+  homeRegionMismatch: string | null;
+  /** EventBridge reporting health from its last events:1 pong; null when reporting is off (or unknown). */
+  reporting: { failedEvents: number; lastEventAt: string | null } | null;
 }
 
 /** A parent org's runner shared with this team (signed with the parent's effective key). */
@@ -1735,6 +1857,9 @@ export interface RegisterRunnersDto {
 export interface DeployTargetRunnerDto {
   id: string;
   label: string;
+  /** The AWS account and home region the connector is pinned to (its secondary line); null until known. */
+  awsAccountId: string | null;
+  awsHomeRegion: string | null;
   /** The caller's org owns it (false for an ancestor's shared runner). */
   isOwn: boolean;
   /** Set for every runner that is not the caller's own. */

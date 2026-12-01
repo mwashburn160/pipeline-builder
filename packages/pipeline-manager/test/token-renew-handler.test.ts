@@ -39,7 +39,7 @@ const STORED = {
 };
 
 const ENV = {
-  PLATFORM_SECRET_NAME: 'pipeline-builder/acme/reporting-ingest',
+  PLATFORM_SECRET_NAMES: 'pipeline-builder/acme/reporting-ingest',
   KEY_TTL_DAYS: '30',
   AWS_REGION: 'us-east-1',
 };
@@ -234,8 +234,8 @@ describe('token-renew-handler (key rotator)', () => {
   });
 
   it('throws when a required env var is missing', async () => {
-    delete process.env.PLATFORM_SECRET_NAME;
-    await expect(handler()).rejects.toThrow(/PLATFORM_SECRET_NAME/);
+    delete process.env.PLATFORM_SECRET_NAMES;
+    await expect(handler()).rejects.toThrow(/PLATFORM_SECRET_NAMES/);
   });
 
   it('asks for each rotated key to live KEY_TTL_DAYS days', async () => {
@@ -290,5 +290,20 @@ describe('token-renew-handler (key rotator)', () => {
     await handler();
     expect(warnings.join('\n')).toContain('key-ancient');
     spy.mockRestore();
+  });
+
+  it('rotates EVERY credential the account connector names; one failing never stops the others, and the run reports it', async () => {
+    process.env.PLATFORM_SECRET_NAMES = 'pipeline-builder/acme/platform, pipeline-builder/acme/reporting-ingest,pipeline-builder/acme/registry-push';
+    mockSend.mockImplementation((cmd) => {
+      if (cmd.__type === 'Get') {
+        if (cmd.input.SecretId === 'pipeline-builder/acme/reporting-ingest') return Promise.reject(Object.assign(new Error('gone'), { name: 'ResourceNotFoundException' }));
+        return Promise.resolve({ SecretString: JSON.stringify(STORED) });
+      }
+      return Promise.resolve({});
+    });
+    mockFetch.mockImplementation((url: string) => Promise.resolve(url.endsWith('/rotate') ? okRotate() : okRevoke));
+    await expect(handler()).rejects.toThrow(/1 of 3 .*pipeline-builder\/acme\/reporting-ingest/);
+    const puts = mockSend.mock.calls.filter(([c]) => c.__type === 'Put').map(([c]) => c.input.SecretId);
+    expect(puts).toEqual(['pipeline-builder/acme/platform', 'pipeline-builder/acme/registry-push']);
   });
 });

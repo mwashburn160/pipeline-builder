@@ -8,7 +8,7 @@
  *
  * Every command here is meant to be copied in order into a fresh shell and work:
  *
- *  1. Prerequisites — `PLATFORM_BASE_URL` first (`setup-events` reads it
+ *  1. Prerequisites — `PLATFORM_BASE_URL` first (`setup-account` reads it
  *     directly and `auth login` defaults to it), then the browser sign-in.
  *     `store-token`'s key writes are step-up gated: in a terminal it asks you to
  *     approve in the browser (passkey, SSO, Google/GitHub or password — so an
@@ -23,9 +23,9 @@
  *     registration key its `deploy --store-tokens` warns about.
  *  3. The `reporting:ingest` credential. The reporting service accepts machine
  *     event writes ONLY from a token whose scope is exactly `reporting:ingest`,
- *     so the ingestion Lambda must read this secret — hence `--scoped-ingest`
+ *     so the ingestion Lambda must read this secret (the account connector's reporting does)
  *     on step 4. Without it every forwarded event is a 403.
- *  4. `setup-events` (± `--with-dora`).
+ *  4. `setup-account` (± `--dora`).
  */
 
 /**
@@ -60,7 +60,8 @@ export interface SetupCommands {
   prerequisites: string;
   /** Every `store-token` line, in order (platform, registry, registration, ingest). */
   tokens: string;
-  setupEvents: string;
+  /** The account connector: the runner, EventBridge reporting and the key renewal that rotates every key above. */
+  setupAccount: string;
 }
 
 /** Build the guide's commands. `region` must already be a valid region code. */
@@ -72,12 +73,12 @@ export function setupCommands({ origin, region, withDora }: SetupCommandInput): 
       'pipeline-manager auth login',
     ].join('\n'),
     tokens: [
-      `pipeline-manager infra store-token --expires-days 30 --schedule --region ${r}`,
-      `pipeline-manager infra store-token --scope registry:push --expires-days 30 --schedule --region ${r}`,
-      `pipeline-manager infra store-token --scope pipeline_registry:write --expires-days 30 --schedule --region ${r}`,
-      `pipeline-manager infra store-token --scope reporting:ingest --expires-days 30 --schedule --region ${r}`,
+      `pipeline-manager infra store-token --expires-days 30 --region ${r}`,
+      `pipeline-manager infra store-token --scope registry:push --expires-days 30 --region ${r}`,
+      `pipeline-manager infra store-token --scope pipeline_registry:write --expires-days 30 --region ${r}`,
+      `pipeline-manager infra store-token --scope reporting:ingest --expires-days 30 --region ${r}`,
     ].join('\n'),
-    setupEvents: `pipeline-manager infra setup-events --scoped-ingest --region ${r}${withDora ? ' --with-dora' : ''}`,
+    setupAccount: `pipeline-manager infra setup-account --region ${r}${withDora ? ' --dora' : ''}`,
   };
 }
 

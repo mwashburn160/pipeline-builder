@@ -58,7 +58,7 @@ export const LEAD_TIME_GAP_COPY: Readonly<Record<LeadTimeGap, LeadTimeGapCopy>> 
   },
   no_commit_data: {
     label: 'No commit data reported',
-    fix: 'Turn on commit resolution: pipeline-manager infra setup-events --scoped-ingest --with-dora.',
+    fix: 'Turn on commit resolution: pipeline-manager infra setup-account --dora.',
   },
 });
 

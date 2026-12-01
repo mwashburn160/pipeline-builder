@@ -93,7 +93,7 @@ describe('delivery: a pong reports capabilities; deploy answers are validated', 
     expect(deps.store.requests.get(requestId)).toMatchObject({ status: 'failed', errorCode: 'DEPLOY_IN_PROGRESS' });
   });
 
-  it('a runner Test ping (setup-runner re-run, same endpoint) refreshes the stored capabilities and prefixes', async () => {
+  it('a runner Test ping (setup-account re-run, same endpoint) refreshes the stored capabilities and prefixes', async () => {
     const { testRunner } = await import('../../src/runners/admin.js');
     const r = runnerRow();
     const deps = withRunners(r);
@@ -126,7 +126,7 @@ describe('runner selection (deploy-targets and POST deploys)', () => {
     const targets = await deployTargets(deps, facts(), 'user-1');
     expect(targets.autoRunnerId).toBe(good.id);
     expect(Object.fromEntries(targets.runners.map((r) => [r.label, r.reason]))).toEqual({ prod: null, old: 'deploy_not_enabled', narrow: 'prefix_mismatch', down: 'unhealthy' });
-    expect(targets.setupCommand).toBe('pipeline-manager infra setup-runner --enable-deploy');
+    expect(targets.setupCommand).toBe('pipeline-manager infra setup-account --deploy');
     const queued = await startDeploy(deps, facts(), {}, 'user-1');
     expect(queued).toMatchObject({ status: 'queued', runnerLabel: 'prod', region: 'us-east-1', reused: false });
     expect(deps.enqueued.map((e) => e.requestId)).toEqual([queued.requestId]);
@@ -198,11 +198,11 @@ describe('runner selection (deploy-targets and POST deploys)', () => {
     await expect(startDeploy(deps, facts(), { runnerId: b.id }, 'u')).resolves.toMatchObject({ runnerLabel: 'b' });
   });
 
-  it('none: NO_RUNNER; only old bundles: RUNNER_DEPLOY_UNSUPPORTED (naming setup-runner --enable-deploy); else RUNNER_NOT_DEPLOYABLE with the reason', async () => {
+  it('none: NO_RUNNER; only old bundles: RUNNER_DEPLOY_UNSUPPORTED (naming setup-account --deploy); else RUNNER_NOT_DEPLOYABLE with the reason', async () => {
     expect((await refusal(startDeploy(withRunners(), facts(), {}, 'u'))).code).toBe('NO_RUNNER');
     const old = await refusal(startDeploy(withRunners(runnerRow()), facts(), {}, 'u'));
     expect(old.code).toBe('RUNNER_DEPLOY_UNSUPPORTED');
-    expect(old.message).toContain('--enable-deploy');
+    expect(old.message).toContain('--deploy');
     const narrow = await refusal(startDeploy(withRunners(deployable({ pipelinePrefixes: ['x-'] })), facts(), {}, 'u'));
     expect([narrow.code, narrow.details?.reason]).toEqual(['RUNNER_NOT_DEPLOYABLE', 'prefix_mismatch']);
     const named = await refusal(startDeploy(withRunners(deployable()), facts(), { runnerId: '00000000-0000-4000-8000-999999999999' }, 'u'));
@@ -456,7 +456,7 @@ describe('the sweep\'s deploy_status poll', () => {
     expect(await pollDeploys(deps, deps.clock.t)).toMatchObject({ polled: 1, finished: 0 });
     expect(claimsOf(String(deps.fetchMock.mock.calls.at(-1)![1].body))).toMatchObject({ action: 'deploy_status', deployRequestId: requestId, buildId: BUILD(r.id), requestedBy: 'system:deploy-status' });
     expect(deps.store.deploys.get(requestId)).toMatchObject({ stage: 'synthesizing' });
-    // Capability gone (setup re-run without --enable-deploy): never asked.
+    // Capability gone (setup re-run without --deploy): never asked.
     deps.store.runners.set(r.id, { ...r, capabilities: [] });
     deps.clock.t += 31_000;
     deps.fetchMock.mockClear();

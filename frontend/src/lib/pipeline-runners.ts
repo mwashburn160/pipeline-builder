@@ -12,7 +12,7 @@
  */
 
 import {
-  DEPLOY_SETUP_COMMAND, RUNNER_DELIVERY_FAILURE_CLASSES, RUNNER_LABEL_MESSAGE, RUNNER_LABEL_PATTERN, TERMINAL_RUN_REQUEST_STATUSES as TERMINAL_RUN_REQUEST_STATUS_LIST,
+  DEPLOY_SETUP_COMMAND, RUNNER_DELIVERY_FAILURE_CLASSES, RUNNER_LABEL_MESSAGE, runnerLabelError, TERMINAL_RUN_REQUEST_STATUSES as TERMINAL_RUN_REQUEST_STATUS_LIST,
   type RunnerDeliveryFailureClass, type RunnerErrorCode, type RunnerHealth, type RunnerStatus, type RunnersUnavailableReason, type RunRequestStatus,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import type { BadgeColor } from '@/components/ui/Badge';
@@ -76,7 +76,7 @@ export function usableRunnerCount(
 }
 
 /** What an "Update required" runner tells its admin to do. */
-export const RUNNER_UPDATE_COPY = 'Re-run pipeline-manager infra setup-runner to update';
+export const RUNNER_UPDATE_COPY = 'Re-run pipeline-manager infra setup-account to update';
 
 /** Where an error's banner points the reader. */
 export type RunnerErrorLink = 'install' | 'test' | 'runners' | null;
@@ -161,7 +161,7 @@ const COPY = {
   },
   RUNNER_PERMISSION_DENIED: {
     title: 'The runner\'s AWS role was not allowed to act on this pipeline.',
-    body: 'Redeploy the runner stack (pipeline-manager infra setup-runner), or restore its role if it was edited.',
+    body: 'Redeploy the runner stack (pipeline-manager infra setup-account), or restore its role if it was edited.',
     link: 'runners',
   },
   RUN_REQUEST_EXPIRED: {
@@ -171,7 +171,7 @@ const COPY = {
   },
   RUNNER_PENDING: {
     title: 'The pipeline runner\'s setup is not finished.',
-    body: 'Finish pipeline-manager infra setup-runner (it registers the runner and waits for its first answer), then try again.',
+    body: 'Finish pipeline-manager infra setup-account (it registers the runner and waits for its first answer), then try again.',
     link: 'runners',
   },
   RUNNER_REVOKED: {
@@ -185,8 +185,18 @@ const COPY = {
     link: 'runners',
   },
   RUNNER_LABEL_TAKEN: {
-    title: 'Another pipeline runner already has that label.',
-    body: 'Labels name one runner each (setup-runner --label finds a runner by it): pick another label, or revoke the runner that has it.',
+    title: 'Another account connector already has that name.',
+    body: 'Names are unique in your organization, ignoring case (setup-account --account finds a connector by its id or name): pick another name, or revoke the connector that has it.',
+    link: 'runners',
+  },
+  RUNNER_ACCOUNT_CHANGED: {
+    title: 'This account connector now answers from a different AWS account or home region.',
+    body: 'Nothing is delivered to it until an organization admin confirms the change under Pipeline runners (Confirm account) — or revokes it if the move was not yours.',
+    link: 'runners',
+  },
+  RUNNER_IDENTITY_MISMATCH: {
+    title: 'The reply did not come from the account connector the request was sent to.',
+    body: 'Its echoed connector id, request id or region did not match, so the reply was refused. Re-run pipeline-manager infra setup-account in that account; if it persists, check the connector\'s endpoint under Pipeline runners.',
     link: 'runners',
   },
   RUN_REQUEST_RATE_LIMITED: {
@@ -201,7 +211,7 @@ const COPY = {
   },
   RUNNER_UPDATE_REQUIRED: {
     title: 'The pipeline runner needs an update.',
-    body: 'Re-run pipeline-manager infra setup-runner to update it, then try again.',
+    body: 'Re-run pipeline-manager infra setup-account to update it, then try again.',
     link: 'runners',
   },
   TOO_MANY_PENDING: {
@@ -226,7 +236,7 @@ const COPY = {
     // A runner answer the platform could not use (an unknown code, a malformed
     // success). Do NOT say nothing happened: a malformed success may have run.
     title: 'The pipeline runner gave an answer the platform could not use.',
-    body: 'Check the Runs tab before trying again. The runner may be out of date — re-run pipeline-manager infra setup-runner to update it — or failing; its Lambda\'s logs in your AWS account say why.',
+    body: 'Check the Runs tab before trying again. The runner may be out of date — re-run pipeline-manager infra setup-account to update it — or failing; its Lambda\'s logs in your AWS account say why.',
     link: 'test',
   },
   NO_MATCH: {
@@ -313,7 +323,7 @@ const COPY = {
   },
   DEPLOY_REGION_NOT_ALLOWED: {
     title: 'The runner cannot deploy into that region.',
-    body: 'A runner deploys only into the regions its stack allows. Choose one of its regions, or widen its region allowlist by re-running pipeline-manager infra setup-runner.',
+    body: 'A runner deploys only into the regions its stack allows. Choose one of its regions, or widen its region allowlist by re-running pipeline-manager infra setup-account.',
     link: 'runners',
   },
   TOOLCHAIN_TOO_OLD_FOR_DEPLOY: {
@@ -344,7 +354,7 @@ const COPY = {
   // -- A runner's answers to a deploy --
   DEPLOY_NOT_ENABLED: {
     title: 'Deploys are not enabled on this pipeline runner.',
-    body: `Its stack was set up without --enable-deploy. Re-run ${DEPLOY_SETUP_COMMAND} in its AWS account to turn deploys on, then try again.`,
+    body: `Its stack was set up without --deploy. Re-run ${DEPLOY_SETUP_COMMAND} in its AWS account to turn deploys on, then try again.`,
     link: 'runners',
   },
   PIPELINE_ALREADY_DEPLOYED: {
@@ -365,7 +375,7 @@ const COPY = {
   // -- The runner's source checks (the pre-deploy check of the pipeline's source) --
   SOURCE_REGION_NOT_ALLOWED: {
     title: 'This pipeline runner does not allow that region.',
-    body: 'Choose one of the runner\'s allowed regions, or re-run pipeline-manager infra setup-runner with that region added.',
+    body: 'Choose one of the runner\'s allowed regions, or re-run pipeline-manager infra setup-account with that region added.',
     link: 'runners',
   },
   SOURCE_CONNECTION_NOT_FOUND: {
@@ -480,11 +490,11 @@ const DELIVERY_FAILURE_COPY: Readonly<Record<RunnerDeliveryFailureClass, { title
   },
   dns_nxdomain: {
     title: 'The runner\'s URL no longer exists.',
-    body: 'Its Function URL or API Gateway was deleted. Re-run pipeline-manager infra setup-runner to redeploy it.',
+    body: 'Its Function URL or API Gateway was deleted. Re-run pipeline-manager infra setup-account to redeploy it.',
   },
   aws_403_url_gone: {
     title: 'AWS refused the request before it reached the runner.',
-    body: 'The Function URL was deleted or its auth type changed, or an API Gateway allowlist blocks the platform. Re-run pipeline-manager infra setup-runner.',
+    body: 'The Function URL was deleted or its auth type changed, or an API Gateway allowlist blocks the platform. Re-run pipeline-manager infra setup-account.',
   },
   http_5xx: {
     title: 'The runner failed while answering.',
@@ -525,23 +535,34 @@ function shellQuote(v: string): string {
   return `'${v.replace(/'/g, `'\\''`)}'`;
 }
 
-/** The install command for a runner in `region`; `allowIps` = the API Gateway variant. */
+/**
+ * A connector's SECONDARY line, wherever it appears under its name: its AWS
+ * account and home region (`111111111111 · us-east-1`), null until known. The
+ * connector id is never here — only in its details on the runners page.
+ */
+export function connectorSecondary(r: { awsAccountId: string | null; awsHomeRegion: string | null }): string | null {
+  if (!r.awsAccountId) return null;
+  return r.awsHomeRegion ? `${r.awsAccountId} · ${r.awsHomeRegion}` : r.awsAccountId;
+}
+
+/** The install command for an account connector in `region`; `allowIps` = the API Gateway variant; `label` its name. */
 export function setupRunnerCommand(opts: { region: string; label?: string; allowIps?: string[] }): string {
-  const parts = ['pipeline-manager infra setup-runner', `--region ${opts.region || '<region>'}`];
+  const parts = ['pipeline-manager infra setup-account', `--region ${opts.region || '<region>'}`];
   if (opts.allowIps && opts.allowIps.length > 0) parts.push('--api-gateway', `--allow-ip ${opts.allowIps.map(asCidr).join(' ')}`);
-  if (opts.label?.trim()) parts.push(`--label ${shellQuote(opts.label.trim())}`);
+  if (opts.label?.trim()) parts.push(`--name ${shellQuote(opts.label.trim())}`);
   return parts.join(' ');
 }
 
 /**
- * Why `label` can't be a runner's label, as it is typed (null: it can). The
- * one rule the CLI's --label and the API enforce (api-core
- * RUNNER_LABEL_PATTERN), and unique among the org's other non-revoked runners
+ * Why `label` can't be a connector's NAME, as it is typed (null: it can):
+ * free text, 1-64 characters, no control characters (api-core
+ * runnerLabelError — the rule the CLI's --name and the API enforce), and
+ * unique ignoring case among the org's other non-revoked connectors
  * (`taken`): the API answers 409 RUNNER_LABEL_TAKEN otherwise.
  */
 export function runnerLabelProblem(label: string, taken: readonly string[] = []): string | null {
   const value = label.trim();
-  if (!RUNNER_LABEL_PATTERN.test(value)) return `Label ${RUNNER_LABEL_MESSAGE}.`;
-  if (taken.includes(value)) return `Another runner is already labelled "${value}".`;
+  if (runnerLabelError(value)) return `Name ${RUNNER_LABEL_MESSAGE}.`;
+  if (taken.some((t) => t.toLowerCase() === value.toLowerCase())) return `Another connector is already named "${value}".`;
   return null;
 }

@@ -207,7 +207,7 @@ describe('the deploy summary above Create and deploy', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Upload' }));
     expect(screen.queryByTestId('deploy-summary')).not.toBeInTheDocument();
     await uploadDraft();
-    expect(await screen.findByTestId('deploy-summary')).toHaveTextContent('Deploys to us-east-1 through runner prod.');
+    expect(await screen.findByTestId('deploy-summary')).toHaveTextContent('Deploys to us-east-1 through prod.');
   });
 
   it('is not shown while no runner can deploy (Create only)', async () => {

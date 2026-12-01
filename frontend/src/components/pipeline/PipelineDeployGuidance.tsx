@@ -24,7 +24,7 @@ const DeployPipelinePanel = dynamic(() => import('./DeployPipelinePanel').then((
  * template) is only a CONFIG: nothing runs until it is deployed, and nothing
  * reports until it is registered. The facts the copy below relies on:
  *
- *  - A pipeline runner with deploys enabled (`setup-runner --enable-deploy`)
+ *  - A pipeline runner with deploys enabled (`setup-account --deploy`)
  *    deploys it into the runner's AWS account and registers it
  *    (DeployPipelinePanel) — the dashboard's way.
  *  - `pipeline-manager pipeline deploy --id <id>` deploys it and registers it
@@ -34,7 +34,7 @@ const DeployPipelinePanel = dynamic(() => import('./DeployPipelinePanel').then((
  *    a never-deployed pipeline the runner finds nothing to start.
  *  - A pipeline deployed any other way (CDK directly, CI, a runner-driven
  *    deploy) registers itself on its first pipeline event, once the events
- *    forwarder is set up (`pipeline-manager setup-events`).
+ *    forwarder is set up (`pipeline-manager setup-account`).
  */
 
 /** The CLI command that deploys (and registers) a pipeline. */

@@ -32,7 +32,7 @@ export const TARGETS = {
   ],
   autoRunnerId: null,
   lastUsedRunnerId: null,
-  setupCommand: 'pipeline-manager infra setup-runner --enable-deploy',
+  setupCommand: 'pipeline-manager infra setup-account --deploy',
 };
 
 export type DeployState = Record<string, unknown> & { requestId: string; status: string; stage: string };

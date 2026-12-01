@@ -35,8 +35,8 @@ export {
 export const pipelineRunner = pgTable('pipeline_runners', {
   id: uuid('id').primaryKey().defaultRandom(),
   orgId: varchar('org_id', { length: 255 }).notNull(),
-  /** api-core `RUNNER_LABEL_PATTERN` (the CLI's --label); unique per org among non-revoked runners. */
-  label: varchar('label', { length: 32 }).notNull(),
+  /** The connector's free-text name (api-core runnerLabelError); unique per org among non-revoked connectors, ignoring case. */
+  label: varchar('label', { length: 64 }).notNull(),
   /** Null while `pending` (registered, stack not deployed yet). */
   functionUrl: text('function_url'),
   shareWithTeams: boolean('share_with_teams').notNull().default(true),
@@ -61,9 +61,20 @@ export const pipelineRunner = pgTable('pipeline_runners', {
   pipelinePrefixes: text('pipeline_prefixes').array().notNull().default(sql`'{}'::text[]`),
   /** Teams this runner is shared with may also DEPLOY through it (needs `share_with_teams`). */
   shareDeploysWithTeams: boolean('share_deploys_with_teams').notNull().default(false),
+  /** The AWS account the connector is pinned to (its first identity:1 reply). */
+  awsAccountId: varchar('aws_account_id', { length: 12 }),
+  /** Its home region, pinned together with the account. */
+  awsHomeRegion: varchar('aws_home_region', { length: 32 }),
+  /** A different account a later reply came from: deliveries stop until an admin confirms it. */
+  accountMismatchId: varchar('account_mismatch_id', { length: 12 }),
+  /** The different home region a later reply came from (with accountMismatchId). */
+  homeRegionMismatch: varchar('home_region_mismatch', { length: 32 }),
+  /** EventBridge reporting health from the last events:1 pong. */
+  reportingFailedEvents: integer('reporting_failed_events'),
+  reportingLastEventAt: timestamp('reporting_last_event_at', { withTimezone: true }),
 }, (table) => ({
   orgIdx: index('pipeline_runners_org_idx').on(table.orgId, table.status),
-  orgLabelUq: uniqueIndex('pipeline_runners_org_label_uq').on(table.orgId, table.label).where(sql`status <> 'revoked'`),
+  orgLabelUq: uniqueIndex('pipeline_runners_org_label_uq').on(table.orgId, sql`lower(${table.label})`).where(sql`status <> 'revoked'`),
 }));
 
 /**

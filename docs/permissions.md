@@ -1048,14 +1048,14 @@ write it makes is gated on the scope itself: `/reports/events`,
 `/reports/ingest-health`, the incident webhook and the security-report upload.
 None of them needs `pipelines:write`.
 
-**Key rotation keeps the Role.** The rotation Lambda (`store-token --schedule`)
+**Key rotation keeps the Role.** The rotation Lambda (`store-token`)
 mints a sibling key on the same account through `/auth/key/rotate`. Roles belong
 to the account, not the key, so every rotated key has the same authority.
 
 **What needs `store-token`.** Run it once for the registration key:
 
 ```bash
-PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope pipeline_registry:write --schedule
+PLATFORM_PASSWORD=*** pipeline-manager infra store-token --scope pipeline_registry:write
 ```
 
 Until that key exists, a self-mutating synth keeps building but does not refresh

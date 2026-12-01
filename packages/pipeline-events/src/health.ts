@@ -260,6 +260,44 @@ export function recordForwarded(events: ReadonlyArray<{ orgId: string | null; co
   }
 }
 
+// -- The account connector's last-event stamp ----------------------------------
+
+interface SsmModule {
+  SSMClient: new (cfg: Record<string, unknown>) => { send: (cmd: unknown) => Promise<unknown> };
+  PutParameterCommand: new (input: { Name: string; Value: string; Type: string; Overwrite: boolean }) => unknown;
+}
+let ssmMod: SsmModule | undefined;
+let ssm: { send: (cmd: unknown) => Promise<unknown> } | undefined;
+let lastStampAt = 0;
+/** At most one stamp a minute: the runner's health ping reads it every few minutes. */
+const STAMP_EVERY_MS = 60_000;
+
+/**
+ * Stamp `LAST_EVENT_PARAMETER` (the account connector stack's SSM parameter)
+ * with `now` after events reached the platform — what the runner's events:1
+ * health ping reports as "last event". Throttled to once a minute and
+ * best-effort: never fails the batch. No parameter configured: nothing.
+ */
+export async function stampLastEvent(now: number = Date.now()): Promise<void> {
+  const name = process.env.LAST_EVENT_PARAMETER?.trim();
+  if (!name || now - lastStampAt < STAMP_EVERY_MS) return;
+  lastStampAt = now;
+  try {
+    if (!ssmMod) ssmMod = await loadSdk<SsmModule>('@aws-sdk/client-ssm');
+    ssm ??= new ssmMod.SSMClient({});
+    await ssm.send(new ssmMod.PutParameterCommand({ Name: name, Value: new Date(now).toISOString(), Type: 'String', Overwrite: true }));
+  } catch (err) {
+    log.warn('Last-event stamp failed (ignored)', { error: String(err) });
+  }
+}
+
+/** @internal Test-only: forget the last-event throttle and client. */
+export function _resetLastEventForTests(): void {
+  lastStampAt = 0;
+  ssm = undefined;
+  ssmMod = undefined;
+}
+
 /** @internal Test-only: forget health counters and throttles. */
 export function _resetHealthForTests(): void {
   forwardedByOrg.clear();

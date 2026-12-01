@@ -36,10 +36,11 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { useFetch } from '@/hooks/useFetch';
 import { useSessionAssurance } from '@/hooks/useSessionAssurance';
 import api from '@/lib/api';
+import type { DeployTargetRunnerDto } from '@pipeline-builder/api-core/pipeline-runners';
 import { soleEntry } from '@/lib/arrays';
 import { formatError } from '@/lib/constants';
 import { DEPLOY_TARGET_REASON_COPY, deployTargetLabel } from '@/lib/pipeline-deploys';
-import { RUNNERS_UNAVAILABLE_COPY } from '@/lib/pipeline-runners';
+import { connectorSecondary, RUNNERS_UNAVAILABLE_COPY } from '@/lib/pipeline-runners';
 import { SECURITY_HREF } from '@/lib/security-links';
 
 /** What decides a draft's CodePipeline name: its project, and an explicit pipeline name when it has one. */
@@ -54,8 +55,10 @@ export interface DeployWithChoice {
   region: string;
   /** "<label> (<region>)[, shared by …]" — what the step-up dialog names. */
   label: string;
-  /** The runner's own label (the deploy summary above the create buttons). */
+  /** The connector's name (the deploy summary above the create buttons). */
   runnerLabel: string;
+  /** Its "<account id> · <home region>" (the summary's secondary line), null until known. */
+  runnerSecondary: string | null;
 }
 
 /** How long a draft's name must hold still before its targets are read. */
@@ -74,6 +77,13 @@ export function useReportDraftName(onChange: ((d: PipelineDraftName | null) => v
     const [project, pipelineName] = key.split('\u0000');
     onChangeRef.current?.({ project: project!, ...(pipelineName ? { pipelineName } : {}) });
   }, [key]);
+}
+
+/** A connector as Deploy with lists it: its name, its AWS account, and whose it is when shared. */
+export function targetLabel(r: Pick<DeployTargetRunnerDto, 'label' | 'awsAccountId' | 'awsHomeRegion' | 'isOwn' | 'ownerOrgName'>): string {
+  // A <select> option is one line: the name, then the secondary "<account> · <home region>".
+  const secondary = connectorSecondary(r);
+  return `${r.label}${secondary ? ` — ${secondary}` : ''}${!r.isOwn && r.ownerOrgName ? ` (shared by ${r.ownerOrgName})` : ''}`;
 }
 
 export function DeployWithField({ draft, onChange, onBlockedReason, disabled = false }: {
@@ -109,7 +119,7 @@ export function DeployWithField({ draft, onChange, onBlockedReason, disabled = f
   const choiceKey = mfaReady && current && t?.available && selected && region ? `${selected.id}\u0000${region}` : '';
   // Reported when the choice (as `choiceKey` spells it) changes.
   const reportChoice = useEffectEvent(() => {
-    onChange(choiceKey && selected && region ? { runnerId: selected.id, region, label: deployTargetLabel(selected, region), runnerLabel: selected.label } : null);
+    onChange(choiceKey && selected && region ? { runnerId: selected.id, region, label: deployTargetLabel(selected, region), runnerLabel: selected.label, runnerSecondary: connectorSecondary(selected) } : null);
   });
   useEffect(() => { reportChoice(); }, [choiceKey]);
 
@@ -160,7 +170,7 @@ export function DeployWithField({ draft, onChange, onBlockedReason, disabled = f
               <option value="">Choose a runner…</option>
               {t.runners.map((r) => (
                 <option key={r.id} value={r.id} disabled={!r.deployable}>
-                  {r.label}{!r.isOwn && r.ownerOrgName ? ` (shared by ${r.ownerOrgName})` : ''}
+                  {targetLabel(r)}
                   {!r.deployable && r.reason ? ` — ${DEPLOY_TARGET_REASON_COPY[r.reason]}` : ''}
                 </option>
               ))}

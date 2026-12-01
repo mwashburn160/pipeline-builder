@@ -524,8 +524,11 @@ CREATE TABLE IF NOT EXISTS pipeline_registry (    id UUID PRIMARY KEY DEFAULT ge
 -- ============================================================================
 -- PIPELINE RUNNERS (cross-account execution: a Lambda in a CUSTOMER account)
 -- ============================================================================
--- The platform holds no AWS access, no account number and no credential for a
--- runner — only how to reach it. Delivery is PUSH: the pipeline service POSTs a
+-- An ACCOUNT CONNECTOR (`infra setup-account`): its row id is the connector id
+-- (the signed request's `aud`, never changes) and `label` its free-text name.
+-- The platform holds no AWS access and no credential for it — only how to reach
+-- it, and the AWS account it was pinned to (`aws_account_id`, recorded from its
+-- first identity:1 reply). Delivery is PUSH: the pipeline service POSTs a
 -- signed run request to `function_url` (a Lambda Function URL or API Gateway
 -- endpoint), a secret of the owning org, and the answer is the HTTP response.
 -- Register-then-deploy: a runner is created `pending` (no URL yet), its stack is
@@ -537,9 +540,10 @@ CREATE TABLE IF NOT EXISTS pipeline_registry (    id UUID PRIMARY KEY DEFAULT ge
 CREATE TABLE IF NOT EXISTS pipeline_runners (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     org_id VARCHAR(255) NOT NULL,
-    -- 1-32 lowercase letters, digits or '-' (api-core RUNNER_LABEL_PATTERN, the
-    -- CLI's --label); unique per org among non-revoked runners (index below).
-    label VARCHAR(32) NOT NULL,
+    -- The connector's name: free text, 1-64 characters, no control characters
+    -- (api-core runnerLabelError); unique per org among non-revoked connectors,
+    -- ignoring case (index below). Editable from the dashboard at any time.
+    label VARCHAR(64) NOT NULL,
     function_url TEXT,
     share_with_teams BOOLEAN NOT NULL DEFAULT true,
     version VARCHAR(32),
@@ -560,7 +564,17 @@ CREATE TABLE IF NOT EXISTS pipeline_runners (
     capabilities TEXT[] NOT NULL DEFAULT '{}',
     pipeline_prefixes TEXT[] NOT NULL DEFAULT '{}',
     -- Teams this runner is shared with may also DEPLOY through it (off by default).
-    share_deploys_with_teams BOOLEAN NOT NULL DEFAULT false
+    share_deploys_with_teams BOOLEAN NOT NULL DEFAULT false,
+    -- Pinning: the AWS account and home region the connector first answered
+    -- from, and (while set) the DIFFERENT account / home region a later reply
+    -- came from — nothing is delivered until an admin confirms it (confirm-account).
+    aws_account_id VARCHAR(12),
+    aws_home_region VARCHAR(32),
+    account_mismatch_id VARCHAR(12),
+    home_region_mismatch VARCHAR(32),
+    -- EventBridge reporting health from its last events:1 pong.
+    reporting_failed_events INT,
+    reporting_last_event_at TIMESTAMPTZ
 );
 
 -- One signed run request (start / stop / discovery probe / deploy / undeploy)
@@ -1128,10 +1142,10 @@ CREATE INDEX IF NOT EXISTS registry_org_region_idx
 -- Pipeline runner / run request indexes
 CREATE INDEX IF NOT EXISTS pipeline_runners_org_idx
     ON pipeline_runners(org_id, status);
--- One label per org among its non-revoked runners: the CLI finds a runner by
--- its label, and the deploy picker lists runners by it (409 RUNNER_LABEL_TAKEN).
+-- One name per org among its non-revoked connectors, ignoring case: the CLI
+-- finds a connector by its id or name (409 RUNNER_LABEL_TAKEN).
 CREATE UNIQUE INDEX IF NOT EXISTS pipeline_runners_org_label_uq
-    ON pipeline_runners(org_id, label) WHERE status <> 'revoked';
+    ON pipeline_runners(org_id, lower(label)) WHERE status <> 'revoked';
 CREATE INDEX IF NOT EXISTS pipeline_run_requests_runner_status_idx
     ON pipeline_run_requests(runner_id, status);
 CREATE INDEX IF NOT EXISTS pipeline_run_requests_status_expiry_idx

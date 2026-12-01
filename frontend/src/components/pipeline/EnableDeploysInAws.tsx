@@ -63,9 +63,9 @@ export function useRecheckWhileEnabling(waiting: boolean, refetch: () => unknown
 
 /**
  * "Enable deploys in AWS" for one of the org's own runners whose stack was set
- * up without `--enable-deploy`: the CloudFormation console's Update stack page
+ * up without `--deploy`: the CloudFormation console's Update stack page
  * for its stack (in the operator's own AWS account — the platform holds no AWS
- * access), and the short checklist `setup-runner --enable-deploy` would run
+ * access), and the short checklist `setup-account --deploy` would run
  * first: the registry pull credential in the stack region and a current CDK
  * bootstrap in each region it deploys to. The parameters are listed too, for
  * a console that does not prefill them. `onOpened` starts the caller's

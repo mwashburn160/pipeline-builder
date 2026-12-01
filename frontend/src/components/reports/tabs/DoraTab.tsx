@@ -91,7 +91,7 @@ export function DoraTab({ filters, enabled, canMark, markReadOnly = false, onSta
       <EmptyState
         icon={Gauge}
         title="No deploy data yet"
-        description={<>No deploy data yet — set a stage <code>environment</code> and enable <code>setup-events --with-dora</code> to start tracking delivery performance.</>}
+        description={<>No deploy data yet — set a stage <code>environment</code> and enable <code>setup-account --dora</code> to start tracking delivery performance.</>}
         illustration="pipelines"
       />
     );

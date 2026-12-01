@@ -555,7 +555,7 @@ export function pipelinesApi(core: ApiCore) {
 
     // ============================================
     // Deploying a never-deployed pipeline through a pipeline runner: the
-    // runner's CodeBuild deploy job (stack set up with `--enable-deploy`)
+    // runner's CodeBuild deploy job (stack set up with `--deploy`)
     // deploys it into the runner's AWS account and registers it.
     // ============================================
 
@@ -633,7 +633,7 @@ export function pipelinesApi(core: ApiCore) {
     // ============================================
     // Pipeline runners (org admins: `org_settings:write`; every WRITE is also
     // step-up gated and MFA-grade — a single-factor session gets 401
-    // `MFA_REQUIRED`). Registering is the CLI's job (`infra setup-runner`).
+    // `MFA_REQUIRED`). Registering is the CLI's job (`infra setup-account`).
     // ============================================
 
     /** Own runners, and the ones a parent shares with this team. */
@@ -651,6 +651,13 @@ export function pipelinesApi(core: ApiCore) {
     /** Signed ping; resumes delivery when the runner answers. Rate-limited. */
     testPipelineRunner: async (runnerId: string, stepUpToken?: string) => {
       return core.request<ApiResponse<PipelineRunnerTestResult>>(`/api/pipelines/runners/${encodeURIComponent(runnerId)}/test`, {
+        method: 'POST',
+        headers: core.stepUpHeader(stepUpToken),
+      });
+    },
+    /** Accept the AWS account a connector now answers from (it was flagged): delivery resumes. */
+    confirmPipelineRunnerAccount: async (runnerId: string, stepUpToken?: string) => {
+      return core.request<ApiResponse<{ runner: PipelineRunner }>>(`/api/pipelines/runners/${encodeURIComponent(runnerId)}/confirm-account`, {
         method: 'POST',
         headers: core.stepUpHeader(stepUpToken),
       });

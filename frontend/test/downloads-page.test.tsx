@@ -7,7 +7,7 @@
  *  - Node floor: it said `>= 24.9`, the CLI requires the floor in its engines.node;
  *  - the install command ignored the runtime `cliNpmPackage` (a deployment that
  *    republishes the CLI under its own name got the public name here);
- *  - the store-token / setup-events commands the guide promised were not on it;
+ *  - the store-token / setup-account commands the guide promised were not on it;
  *  - the quick start never mentioned `auth login` (a browser sign-in), only a
  *    pasted token.
  */
@@ -55,6 +55,6 @@ describe('Downloads page', () => {
     const { container } = render(<DownloadsPage />);
     fireEvent.click(screen.getByRole('checkbox', { name: /set up pipeline event metrics/i }));
     expect(container.textContent).toContain('store-token --scope reporting:ingest');
-    expect(container.textContent).toContain('setup-events --scoped-ingest');
+    expect(container.textContent).toContain('setup-account');
   });
 });

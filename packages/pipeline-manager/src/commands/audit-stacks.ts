@@ -34,7 +34,8 @@ interface StackInfo {
 }
 
 export interface AuditFinding {
-  type: 'orphaned-stack' | 'missing-stack';
+  /** `legacy-stack`: a stack of the setup the account connector replaced (setup-events / store-token --schedule). */
+  type: 'orphaned-stack' | 'missing-stack' | 'legacy-stack';
   stackName?: string;
   pipelineId?: string;
   pipelineName?: string;
@@ -44,6 +45,9 @@ export interface AuditFinding {
   /** The command that reconciles this finding. */
   fix: string;
 }
+
+/** Stacks of the setup the account connector replaced: the old events stack and the per-credential renewal stacks. */
+const LEGACY_STACK = /^pipeline-builder-(events|token-renew(-.+)?)$/;
 
 const ACTIVE_STATUSES = [
   'CREATE_COMPLETE', 'UPDATE_COMPLETE', 'UPDATE_ROLLBACK_COMPLETE',
@@ -204,11 +208,13 @@ export function auditStacks(program: Command): void {
         // report live stacks as `missing-stack`. So if this is ever hit, warn LOUDLY rather
         // than silently under-reporting (the previous code capped at 20 pages silently).
         let truncated = false;
+        const legacyStacks: string[] = [];
         do {
           const resp = await cfn.send(new DescribeStacksCommand({ NextToken: nextToken }));
           for (const stack of resp.Stacks ?? []) {
             if (!stack.StackName) continue;
             if (stack.StackStatus !== 'DELETE_COMPLETE') existingStackNames.add(stack.StackName);
+            if (stack.StackStatus !== 'DELETE_COMPLETE' && LEGACY_STACK.test(stack.StackName)) legacyStacks.push(stack.StackName);
             if (!activeStatuses.has(stack.StackStatus ?? '')) continue; // skip in-progress/rolled-back/deleted
             const tags = stack.Tags ?? [];
             const pbTag = tags.find((t) => t.Key === 'pipeline-builder')?.Value;
@@ -237,7 +243,12 @@ export function auditStacks(program: Command): void {
         // Diff.
         const registryStackNames = new Set(entries.map((e) => e.stackName).filter((n): n is string => !!n));
 
-        const findings: AuditFinding[] = [];
+        const findings: AuditFinding[] = legacyStacks.map((name) => ({
+          type: 'legacy-stack' as const,
+          stackName: name,
+          detail: `Stack ${name} belongs to the setup the account connector replaced (EventBridge reporting and key renewal now live in the connector's stack)`,
+          fix: `aws cloudformation delete-stack --stack-name ${name} --region ${region}   # replaced by: pipeline-manager infra setup-account --region ${region}`,
+        }));
         for (const stack of stacks) {
           if (!registryStackNames.has(stack.stackName)) {
             findings.push({

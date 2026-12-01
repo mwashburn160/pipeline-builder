@@ -110,7 +110,7 @@ Nothing here is configured — this page is a lookup surface. The maintenance ru
 - **Egress (external, allow-any)** — [Service Mesh: External egress](service-mesh.md#external-egress)
 - **Email / SES (sending, bounces, sandbox)** — [Notifications: Platform outbound email](notifications.md#platform-outbound-email), [SES on the AWS targets](notifications.md#ses-on-the-aws-targets), [AWS Deployment: Email (SES)](aws-deployment.md#email-ses), [Env vars: Email](environment-variables.md#email)
 - **`EMAIL_ENABLED` is off (invitations, verification, submissions silently do nothing)** — [Notifications: Symptoms](notifications.md#symptoms)
-- **Event reporting / `setup-events` (EventBridge → SQS → Lambda)** — [Onboarding: Set up event reporting](onboarding.md#step-6--set-up-event-reporting-aws-targets), [AWS: EventBridge Reporting](aws-deployment.md#3-deploy-eventbridge-reporting-infrastructure)
+- **Event reporting / `setup-account` (EventBridge → SQS → Lambda)** — [Onboarding: Set up event reporting](onboarding.md#step-6--set-up-event-reporting-aws-targets), [AWS: EventBridge Reporting](aws-deployment.md#3-set-up-the-account-connector-reporting)
 - **Encryption (per-team secret, KMS)** — [Metadata Keys: Encryption](metadata-keys.md#encryption), [Env vars: Multi-team secret encryption](environment-variables.md#multi-team-secret-encryption)
 - **Environment variables (full reference)** — [Environment Variables](environment-variables.md)
 - **Error handling / typed errors / error catalog** — [Error Handling Convention](error-handling.md), [Template error catalog](templates.md#error-catalog)
@@ -298,7 +298,7 @@ Nothing here is configured — this page is a lookup surface. The maintenance ru
 | [notifications](notifications.md) | Email, Slack, webhooks and the in-app inbox — operator switches, org settings, symptom table |
 | [observability-logs](observability-logs.md) | Per-org application logs: search syntax, raw view, download, masking |
 | [oncall-paging](oncall-paging.md) | PagerDuty paging for support criticals and alert-delivery meta-alerts |
-| [onboarding](onboarding.md) | New-org walkthrough: initial login → org → members → access key → store-token → setup-events → first pipeline |
+| [onboarding](onboarding.md) | New-org walkthrough: initial login → org → members → access key → store-token → setup-account → first pipeline |
 | [organization-benefits](organization-benefits.md) | Value story, orgs/teams/billing, impact by role |
 | [permissions](permissions.md) | RBAC model, permission catalog, enforcement, sessions |
 | [permission-contract](permission-contract.md) | The hand-maintained route-to-permission table and its review rule |

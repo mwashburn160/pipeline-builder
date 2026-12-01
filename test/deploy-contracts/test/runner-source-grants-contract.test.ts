@@ -4,7 +4,7 @@
 /**
  * Pipeline runners — the source picker's grants, least privilege.
  *
- * The runner stack (packages/pipeline-manager/src/templates/runner-stack.json)
+ * The runner stack (packages/pipeline-manager/src/templates/account-stack.json)
  * is what a customer deploys into their own AWS account. Its Lambda role is
  * the whole blast radius of a runner, so this pins EVERY action it holds:
  *   - the source actions (list_sources / check_source) only READ: List/Get on
@@ -22,7 +22,7 @@
  *     secret's (GetSecretValue on `pipeline-builder/<org>/github-token` (AWS's 6-character suffix) and `…/github-token/<owner>`) —
  *     never another secret, never BatchGetSecretValue;
  *   - the per-resource reads are scoped to the stack's own account and region
- *     (setup-runner widens them to exactly the allowlisted regions);
+ *     (setup-account widens them to exactly the allowlisted regions);
  *   - nothing else crept onto the role.
  */
 
@@ -33,7 +33,7 @@ import { REPO_ROOT } from '../src/index.js';
 
 type Doc = Record<string, any>;
 
-const template: Doc = JSON.parse(readFileSync(join(REPO_ROOT, 'packages/pipeline-manager/src/templates/runner-stack.json'), 'utf-8'));
+const template: Doc = JSON.parse(readFileSync(join(REPO_ROOT, 'packages/pipeline-manager/src/templates/account-stack.json'), 'utf-8'));
 const statements: Doc[] = template.Resources.RunnerRole.Properties.Policies[0].PolicyDocument.Statement
   .flatMap((st: Doc) => (st['Fn::If'] ? [st['Fn::If'][1]] : [st]));
 const actionsOf = (st: Doc): string[] => [].concat(st.Action);
@@ -50,6 +50,8 @@ describe('runner role: the source picker grants', () => {
       'codestar-connections:PassConnection',
       's3:DeleteObject', 's3:GetObject',
       'secretsmanager:DescribeSecret', 'secretsmanager:GetSecretValue',
+      // The reporting health a ping reports (events:1): its own dead-letter queue depth and last-event parameter.
+      'sqs:GetQueueAttributes', 'ssm:GetParameter',
       'tag:GetResources',
     ]);
   });

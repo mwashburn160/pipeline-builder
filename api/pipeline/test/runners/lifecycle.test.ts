@@ -296,7 +296,7 @@ describe('runner health', () => {
     expect(deps.store.runners.get(runner.id)!.health).toBe('unreachable');
     expect(deps.notified.map((n) => (n as { recipientOrgId: string }).recipientOrgId)).toEqual([ORG, TEAM]);
     expect(deps.notified[0]).toMatchObject({ subject: expect.stringContaining('unreachable'), content: expect.stringContaining('failed 2 health pings'), priority: 'high' });
-    expect(deps.gauges.at(-1)).toEqual(['pipeline_runners_unhealthy', 1]);
+    expect(deps.gaugeValues.get('pipeline_runners_unhealthy')).toBe(1);
   });
 
   it('a success between failed pings resets the count; RUNNER_UNHEALTHY_AFTER_PINGS is configurable', async () => {
@@ -341,7 +341,7 @@ describe('runner health', () => {
     expect(deps.store.runners.get(runner.id)).toMatchObject({ health: 'healthy', consecutiveFailures: 0 });
     expect(deps.enqueued.map((e) => e.requestId)).toContain(req.id);
     expect(deps.notified).toEqual([expect.objectContaining({ recipientOrgId: ORG, subject: expect.stringContaining('reachable again'), priority: 'normal' })]);
-    expect(deps.gauges.at(-1)).toEqual(['pipeline_runners_unhealthy', 0]);
+    expect(deps.gaugeValues.get('pipeline_runners_unhealthy')).toBe(0);
   });
 
   it('the sweep expires undelivered requests past their 10 minutes and publishes the unhealthy gauge', async () => {

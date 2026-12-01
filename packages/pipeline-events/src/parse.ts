@@ -317,7 +317,7 @@ export async function parseRecord(record: SQSRecord): Promise<ParsedEvent | null
 
   // Resolve the commit range (oldest-unshipped timestamp + count) for any
   // event carrying a commit. Best-effort/in-account; omitted on any failure.
-  // GATED on `DORA_ENABLED` (set by `setup-events --with-dora`): DORA lead time is an
+  // GATED on `DORA_ENABLED` (set by `setup-account --dora`): DORA lead time is an
   // advanced_reporting add-on, so orgs without it skip the SCM/secret cost entirely —
   // standard reporting (commitSha + all other fields) still forwards regardless.
   let commitTimestamp: string | undefined;

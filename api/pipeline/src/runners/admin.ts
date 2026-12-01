@@ -36,7 +36,7 @@ export interface RunnerDto {
   status: string;
   lastDeliveryAt: string | null;
   createdAt: string | null;
-  /** Below MIN_RUNNER_VERSION: re-run setup-runner (refused after the grace period). */
+  /** Below MIN_RUNNER_VERSION: re-run setup-account (refused after the grace period). */
   updateRequired: boolean;
   /** This runner's own JWKS (absolute: PLATFORM_BASE_URL + its per-runner path). */
   jwksUrl: string;
@@ -50,6 +50,15 @@ export interface RunnerDto {
   pipelinePrefixes: string[];
   /** Own active runner without `deploy:1`: the AWS console page that turns deploys on ({@link runnerEnableDeploy}). */
   enableDeploy: EnableDeployLinkDto | null;
+  /** The AWS account the connector is pinned to (plain form), null until its first identity reply. */
+  awsAccountId: string | null;
+  /** Its home region, pinned with the account. */
+  awsHomeRegion: string | null;
+  /** A DIFFERENT account (or home region) a later reply came from: nothing is delivered until an admin confirms it. */
+  accountMismatchId: string | null;
+  homeRegionMismatch: string | null;
+  /** EventBridge reporting health from its last events:1 pong; null when reporting is off (or unknown). */
+  reporting: { failedEvents: number; lastEventAt: string | null } | null;
 }
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
@@ -93,6 +102,11 @@ export function runnerDto(row: RunnerRow, viewerOrgId: string, pipelineCount = 0
     shareDeploysWithTeams: row.shareDeploysWithTeams,
     pipelinePrefixes: row.pipelinePrefixes ?? [],
     enableDeploy: runnerEnableDeploy(row, viewerOrgId),
+    awsAccountId: row.awsAccountId ?? null,
+    awsHomeRegion: row.awsHomeRegion ?? null,
+    accountMismatchId: row.accountMismatchId ?? null,
+    homeRegionMismatch: row.homeRegionMismatch ?? null,
+    reporting: row.reportingFailedEvents == null ? null : { failedEvents: row.reportingFailedEvents, lastEventAt: iso(row.reportingLastEventAt) },
   };
 }
 
@@ -112,12 +126,13 @@ export async function listRunners(deps: RunnerDeps, orgId: string, parentOrgId?:
 }
 
 const labelTaken = (label: string) => new RunnerRouteError('RUNNER_LABEL_TAKEN',
-  `Another pipeline runner of your organization is already labelled "${label}": labels name one runner (setup-runner --label finds it by its label). Pick another label, or revoke that runner first.`,
+  `Another account connector of your organization is already named "${label}" (names are unique, ignoring case — setup-account --account finds a connector by its id or name). Pick another name, or revoke that connector first.`,
   { runnerLabel: label });
 
-/** Refuse 409 RUNNER_LABEL_TAKEN when another non-revoked runner of the org has `label`. */
+/** Refuse 409 RUNNER_LABEL_TAKEN when another non-revoked connector of the org has `label` (ignoring case). */
 async function requireFreeLabel(deps: RunnerDeps, orgId: string, label: string, exceptId?: string): Promise<void> {
-  const clash = (await deps.store.listRunners([orgId])).some((r) => r.id !== exceptId && r.status !== 'revoked' && r.label === label);
+  const wanted = label.toLowerCase();
+  const clash = (await deps.store.listRunners([orgId])).some((r) => r.id !== exceptId && r.status !== 'revoked' && r.label.toLowerCase() === wanted);
   if (clash) throw labelTaken(label);
 }
 
@@ -175,6 +190,12 @@ export async function registerRunner(deps: RunnerDeps, orgId: string, userId: st
     capabilities: [],
     pipelinePrefixes: [],
     shareDeploysWithTeams: false,
+    awsAccountId: null,
+    awsHomeRegion: null,
+    accountMismatchId: null,
+    homeRegionMismatch: null,
+    reportingFailedEvents: null,
+    reportingLastEventAt: null,
   };
   if (!url) return labelSafe(input.label, () => deps.store.insertRunner(draft));
   const pong = await requirePong(deps, draft, userId);
@@ -209,7 +230,7 @@ async function ownLiveRunner(deps: RunnerDeps, orgId: string, id: string): Promi
 
 export interface UpdateInput { label?: string; shareWithTeams?: boolean; shareDeploysWithTeams?: boolean; functionUrl?: string }
 
-export async function updateRunner(deps: RunnerDeps, orgId: string, userId: string, id: string, input: UpdateInput): Promise<{ runner: RunnerRow; changed: string[] }> {
+export async function updateRunner(deps: RunnerDeps, orgId: string, userId: string, id: string, input: UpdateInput): Promise<{ runner: RunnerRow; changed: string[]; previousLabel: string }> {
   const runner = await ownLiveRunner(deps, orgId, id);
   const patch: Partial<RunnerRow> = {};
   const changed: string[] = [];
@@ -249,12 +270,41 @@ export async function updateRunner(deps: RunnerDeps, orgId: string, userId: stri
       if (runner.status === 'pending') changed.push('status');
     }
   }
-  if (changed.length === 0) return { runner, changed };
+  if (changed.length === 0) return { runner, changed, previousLabel: runner.label };
   // Un-sharing needs no link cleanup: a team's pipeline linked to this runner
   // no longer finds it eligible, so its next run goes through discovery.
   const updated = (await labelSafe(patch.label ?? runner.label, () => deps.store.updateRunner(runner.id, patch))) ?? runner;
   if (flaggedVersion) await notifyUpdateRequired(deps, updated, flaggedVersion);
-  return { runner: updated, changed };
+  return { runner: updated, changed, previousLabel: runner.label };
+}
+
+/**
+ * Accept the AWS account a flagged connector now answers from: it becomes the
+ * pinned account, the flag clears and delivery resumes. Refused when the
+ * connector has no pending account change.
+ */
+export async function confirmRunnerAccount(deps: RunnerDeps, orgId: string, id: string): Promise<{
+  runner: RunnerRow; previousAccountId: string | null; accountId: string; previousHomeRegion: string | null; homeRegion: string | null;
+}> {
+  const runner = await ownRunner(deps, orgId, id);
+  if (runner.status === 'revoked') throw new RunnerRouteError('RUNNER_REVOKED', 'This account connector was revoked.', { runnerLabel: runner.label });
+  const accountId = runner.accountMismatchId;
+  if (!accountId) throw new RunnerRouteError('VALIDATION_ERROR', 'This account connector has no AWS account change to confirm.');
+  const updated = (await deps.store.updateRunner(runner.id, {
+    awsAccountId: accountId,
+    awsHomeRegion: runner.homeRegionMismatch ?? runner.awsHomeRegion,
+    accountMismatchId: null,
+    homeRegionMismatch: null,
+    health: 'healthy',
+    consecutiveFailures: 0,
+  })) ?? runner;
+  return {
+    runner: updated,
+    previousAccountId: runner.awsAccountId ?? null,
+    accountId,
+    previousHomeRegion: runner.awsHomeRegion ?? null,
+    homeRegion: updated.awsHomeRegion ?? null,
+  };
 }
 
 export async function testRunner(deps: RunnerDeps, orgId: string, userId: string, id: string): Promise<{ ok: boolean; outcome?: string; errorCode?: string }> {

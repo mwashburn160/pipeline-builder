@@ -27,7 +27,8 @@
  * Revoke-then-create would invert every one of those: a failure after the revoke
  * leaves the deployment with no working credential at all.
  *
- * Env: PLATFORM_SECRET_NAME, KEY_TTL_DAYS (each rotated key's lifetime; default 30),
+ * Env: PLATFORM_SECRET_NAMES (comma-separated: every credential secret the
+ *      account connector renews, each rotated on its own), KEY_TTL_DAYS (each rotated key's lifetime; default 30),
  *      PLATFORM_TLS_VERIFY ("false" to disable TLS verification — refused in
  *      production).
  */
@@ -41,7 +42,8 @@ const HTTP_TIMEOUT_MS = 10_000;
 
 /** The rotator's settings, from the environment the rotation stack sets. */
 export interface RenewConfig {
-  secretName: string;
+  /** Every credential secret to rotate (each on its own: one failing never stops the others). */
+  secretNames: string[];
   /** Each rotated key's LIFETIME in days, not the rotation cadence (the schedule is). */
   keyTtlDays: number;
   region: string;
@@ -52,16 +54,16 @@ const KEY_TTL_DAYS_RANGE = { min: 1, max: 365, default: 30 } as const;
 
 /**
  * Read and validate the environment once per invocation, before any call:
- * `PLATFORM_SECRET_NAME` (required), `KEY_TTL_DAYS` (whole days, 1–365,
+ * `PLATFORM_SECRET_NAMES` (required, comma-separated), `KEY_TTL_DAYS` (whole days, 1–365,
  * default 30), `AWS_REGION` (set by the Lambda runtime).
  */
 export function renewConfigFromEnv(): RenewConfig {
-  const secretName = process.env.PLATFORM_SECRET_NAME;
-  if (!secretName) throw new Error('PLATFORM_SECRET_NAME environment variable is required');
+  const secretNames = (process.env.PLATFORM_SECRET_NAMES ?? '').split(',').map((v) => v.trim()).filter(Boolean);
+  if (secretNames.length === 0) throw new Error('PLATFORM_SECRET_NAMES environment variable is required');
   // api-core's strict reader (the fleet's one integer parser): a Lambda has no
   // start-up check to defer to, so a malformed or out-of-range value throws here.
   const keyTtlDays = envIntStrict('KEY_TTL_DAYS', KEY_TTL_DAYS_RANGE.default, { min: KEY_TTL_DAYS_RANGE.min, max: KEY_TTL_DAYS_RANGE.max });
-  return { secretName, keyTtlDays, region: process.env.AWS_REGION || 'us-east-1' };
+  return { secretNames, keyTtlDays, region: process.env.AWS_REGION || 'us-east-1' };
 }
 
 function log(level: 'INFO' | 'WARN' | 'ERROR', msg: string, data?: Record<string, unknown>): void {
@@ -138,11 +140,25 @@ function applyTlsPolicy(): void {
 
 export const handler = async (_event?: unknown, context?: { awsRequestId?: string }): Promise<void> => {
   const requestId = context?.awsRequestId;
-  const { secretName, keyTtlDays: days, region } = renewConfigFromEnv();
+  const { secretNames, keyTtlDays: days, region } = renewConfigFromEnv();
 
   applyTlsPolicy();
 
   const sm = new SecretsManagerClient({ region });
+  const failed: string[] = [];
+  for (const secretName of secretNames) {
+    try {
+      await rotateOne(sm, secretName, days, requestId);
+    } catch (err) {
+      failed.push(`${secretName} (${err instanceof Error ? err.message : String(err)})`);
+      log('ERROR', 'Rotation failed — this secret keeps its current key', { secretName, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  if (failed.length > 0) throw new Error(`Rotation failed for ${failed.length} of ${secretNames.length} credential(s): ${failed.join('; ')}`);
+};
+
+/** Rotate one credential secret: rotate, store, then revoke the predecessor. */
+async function rotateOne(sm: SecretsManagerClient, secretName: string, days: number, requestId: string | undefined): Promise<void> {
   const stored = await readCredentialSecret<StoredCredential>(secretName, sm);
 
   const oldKey = stored.password;

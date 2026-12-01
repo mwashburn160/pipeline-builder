@@ -48,7 +48,7 @@ interface OrgSetupStepProps {
 /**
  * The org setup guide: install the pipeline-manager CLI and — on AWS targets —
  * set up the per-org event-metrics infra (sign in → store the platform and
- * reporting-ingest keys → setup-events, ± DORA). The commands come from
+ * reporting-ingest keys → setup-account, ± DORA). The commands come from
  * `lib/setup-guide.ts`, so every surface that shows this guide (first-run
  * onboarding, the dashboard popup, the Downloads page, the New Organization
  * flow) shows the same, working, commands.
@@ -160,7 +160,7 @@ export function OrgSetupStep({
                 Four least-privilege keys: the platform key (pipeline synth and deploy), the registry key (builds pull
                 their images with it), the registration key (deployed pipelines register with it) and the{' '}
                 <code>reporting:ingest</code> key — the only credential the reporting service accepts events from.{' '}
-                <code>--schedule</code> deploys a daily job that replaces each key before it expires.
+                The account connector below rotates each key daily, before it expires.
               </p>
               <HelpCodeBlock content={cmds.tokens} language="bash" />
 
@@ -168,8 +168,8 @@ export function OrgSetupStep({
                 <Checkbox checked={withDora} onChange={(e) => setWithDora(e.target.checked)} />
                 Include DORA metrics (measured commit→deploy lead time)
               </label>
-              <div className="text-xs font-semibold">Deploy event ingestion</div>
-              <HelpCodeBlock content={cmds.setupEvents} language="bash" />
+              <div className="text-xs font-semibold">Set up the account connector</div>
+              <HelpCodeBlock content={cmds.setupAccount} language="bash" />
               <InfoAlert message={
                 doraIncluded
                   ? 'DORA metrics are included in your plan.'
@@ -192,7 +192,7 @@ export function OrgSetupStep({
             your first pipeline. It is a small Lambda that starts and stops your pipelines with its own role — the
             platform gets no access to your account.
           </p>
-          <p className="text-xs text-fg-muted" data-testid="setup-runner-one-per-account">{ONE_RUNNER_PER_ACCOUNT_COPY}</p>
+          <p className="text-xs text-fg-muted" data-testid="setup-account-one-per-account">{ONE_RUNNER_PER_ACCOUNT_COPY}</p>
           <HelpCodeBlock content={setupRunnerCommand({ region: regionValid ? region : DEFAULT_SETUP_REGION })} language="bash" />
           <LinkButton href={PIPELINE_RUNNERS_HREF} variant="secondary" size="sm">
             <Server className="w-4 h-4 mr-1.5" /> Pipeline runners

@@ -70,8 +70,10 @@ import { KMSClient } from '@aws-sdk/client-kms';
 import { GetResourcesCommand, ResourceGroupsTaggingAPIClient } from '@aws-sdk/client-resource-groups-tagging-api';
 import { S3Client } from '@aws-sdk/client-s3';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { GetQueueAttributesCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import {
-  DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, INSPECT_CAPABILITY, INSPECT_CONNECTION_ACTION_CAPABILITY, INSPECT_CONNECTION_CAPABILITY, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath, SOURCE_ACTION_CAPABILITY, SOURCES_CAPABILITY,
+  claimRegion, DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, displayRunnerName, EVENTS_CAPABILITY, IDENTITY_CAPABILITY, INSPECT_CAPABILITY, INSPECT_CONNECTION_ACTION_CAPABILITY, INSPECT_CONNECTION_CAPABILITY, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath, SOURCE_ACTION_CAPABILITY, SOURCES_CAPABILITY,
   type DeployBuildState, type DeployJobResultCode, type DeployStage, type RunnerCapability, type RunnerOutcome, type RunnerReplyErrorCode,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import type { InspectionStatus, RepositoryReadResult } from '@pipeline-builder/api-core/pipeline-source';
@@ -144,6 +146,14 @@ export interface RunnerConfig {
   deploy: DeployConfig;
   /** The stack's inspect build and results bucket (inspect_connection_*); absent = the stack has none. */
   inspectConnection?: InspectConnectionConfig;
+  /** The stack's EventBridge reporting (events:1): its dead-letter queue and last-event parameter; absent = no reporting. */
+  reporting?: ReportingConfig;
+}
+
+export interface ReportingConfig {
+  deadLetterQueueUrl: string;
+  /** The SSM parameter the events Lambda stamps with the time it last delivered an event. */
+  lastEventParameter: string;
 }
 
 export type { Sender };
@@ -166,6 +176,10 @@ export interface RunnerDeps {
    * and GetSecretValue of the chosen GitHub token secret (inspect_repository).
    */
   secrets: (region: string) => Sender;
+  /** The stack region's SQS (the reporting dead-letter queue's depth). */
+  sqs: () => Sender;
+  /** The stack region's SSM (the reporting last-event parameter). */
+  ssm: () => Sender;
   /** One authenticated GET to api.github.com (inspect_repository; runner-inspect.ts). */
   github: GitHubGet;
   log: (level: 'INFO' | 'WARN' | 'ERROR', msg: string, data?: Record<string, unknown>) => void;
@@ -195,7 +209,15 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     version: env.RUNNER_VERSION?.trim() || '0.0.0',
     deploy: deployConfigFromEnv(env),
     ...inspectConnectionFromEnv(env),
+    ...reportingFromEnv(env),
   };
+}
+
+/** The reporting dead-letter queue and last-event parameter, when the stack has reporting. */
+function reportingFromEnv(env: Record<string, string | undefined>): { reporting?: ReportingConfig } {
+  const deadLetterQueueUrl = env.REPORTING_DLQ_URL?.trim();
+  const lastEventParameter = env.REPORTING_LAST_EVENT_PARAMETER?.trim();
+  return deadLetterQueueUrl && lastEventParameter ? { reporting: { deadLetterQueueUrl, lastEventParameter } } : {};
 }
 
 /** The inspect build's project, bucket and region, when the stack has them. */
@@ -219,6 +241,8 @@ export function defaultDeps(): RunnerDeps {
   let codebuild: CodeBuildClient | undefined;
   let kms: KMSClient | undefined;
   let s3: S3Client | undefined;
+  let sqs: SQSClient | undefined;
+  let ssm: SSMClient | undefined;
   const cc = new Map<string, CodeConnectionsClient>();
   const sm = new Map<string, SecretsManagerClient>();
   return {
@@ -243,6 +267,8 @@ export function defaultDeps(): RunnerDeps {
       if (!sm.has(region)) sm.set(region, new SecretsManagerClient({ region }));
       return sm.get(region)!;
     },
+    sqs: () => (sqs ??= new SQSClient({})),
+    ssm: () => (ssm ??= new SSMClient({})),
     github: githubGet,
     log: defaultLog,
   };
@@ -521,13 +547,42 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
     return typeof status === 'string' ? fail(status) : ok('inspection_status', { ...status });
   }
 
+  /**
+   * The reporting health a pong carries (events:1): failed events waiting in the
+   * dead-letter queue and when the events Lambda last delivered one. A read
+   * failure drops the health from this pong, never the pong itself.
+   */
+  async function reportingHealth(): Promise<{ failedEvents: number; lastEventAt: string | null } | undefined> {
+    const r = config.reporting;
+    if (!r) return undefined;
+    try {
+      const q = await deps.sqs().send(new GetQueueAttributesCommand({ QueueUrl: r.deadLetterQueueUrl, AttributeNames: ['ApproximateNumberOfMessages'] })) as { Attributes?: Record<string, string> };
+      const failedEvents = Number.parseInt(q.Attributes?.ApproximateNumberOfMessages ?? '0', 10);
+      let lastEventAt: string | null = null;
+      try {
+        const p = await deps.ssm().send(new GetParameterCommand({ Name: r.lastEventParameter })) as { Parameter?: { Value?: string } };
+        const v = p.Parameter?.Value;
+        lastEventAt = v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null;
+      } catch (err) {
+        if (errName(err) !== 'ParameterNotFound') throw err; // never written yet: no event delivered so far
+      }
+      return { failedEvents: Number.isSafeInteger(failedEvents) && failedEvents >= 0 ? failedEvents : 0, lastEventAt };
+    } catch (err) {
+      deps.log('WARN', 'Could not read the reporting health', { error: errName(err) || 'Error' });
+      return undefined;
+    }
+  }
+
   async function act(claims: RunClaims, account: AccountContext | undefined): Promise<RunnerResult> {
     if (claims.action === 'ping') {
       const capabilities: RunnerCapability[] = [
         ...(config.deploy.enabled ? [DEPLOY_CAPABILITY] : []), SOURCES_CAPABILITY, INSPECT_CAPABILITY,
         ...(config.inspectConnection ? [INSPECT_CONNECTION_CAPABILITY] : []),
+        IDENTITY_CAPABILITY,
+        ...(config.reporting ? [EVENTS_CAPABILITY] : []),
       ];
-      return ok('pong', { regions: [...config.allowedRegions], capabilities, pipelinePrefixes: [...config.allowedPrefixes] });
+      const reporting = await reportingHealth();
+      return ok('pong', { regions: [...config.allowedRegions], capabilities, pipelinePrefixes: [...config.allowedPrefixes], ...(reporting ? { reporting } : {}) });
     }
     if (Object.hasOwn(INSPECT_CONNECTION_ACTION_CAPABILITY, claims.action)) return inspectConnectionAction(claims, account);
     if (Object.hasOwn(DEPLOY_ACTION_CAPABILITY, claims.action)) return deployAction(claims);
@@ -549,29 +604,55 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
   }
 
   async function handleRequest(jws: string, opts: { account?: AccountContext } = {}): Promise<RunnerResult> {
+    return (await handle(jws, opts)).result;
+  }
+
+  /**
+   * One request: its result, and — when the request was verified — the identity
+   * the HTTP reply echoes (identity:1): this connector's id, the request id, the
+   * AWS account and the signed name (informational, cleaned).
+   */
+  async function handle(jws: string, opts: { account?: AccountContext } = {}): Promise<{ result: RunnerResult; identity?: Record<string, string> }> {
     let claims: RunClaims;
     try {
       claims = await verifyRunRequest(jws, { jwks, runnerId: config.runnerId, now: deps.now });
     } catch (err) {
       if (err instanceof SignatureError) {
         deps.log('WARN', 'Rejected a request that is not validly signed for this runner', { reason: err.message });
-        return fail('SIGNATURE_INVALID');
+        return { result: fail('SIGNATURE_INVALID') };
       }
       if (err instanceof JwksUnavailableError) {
         deps.log('ERROR', 'Could not fetch the platform signing keys', { reason: err.message });
-        return internal();
+        return { result: internal() };
       }
       deps.log('ERROR', 'Unexpected verification failure', { error: errName(err) || 'Error' });
-      return internal();
+      return { result: internal() };
     }
 
+    const connectorName = displayRunnerName(claims.name);
+    const region = claimRegion(claims);
+    const homeRegion = process.env.AWS_REGION?.trim();
+    const identity: Record<string, string> = {
+      runnerId: config.runnerId!,
+      requestId: claims.jti,
+      ...(opts.account ? { accountId: opts.account.accountId } : {}),
+      ...(homeRegion ? { homeRegion } : {}),
+      ...(region ? { region } : {}),
+      ...(connectorName ? { name: connectorName } : {}),
+    };
     const prior = replay.claim(claims.jti);
     if (prior) {
       deps.log('INFO', 'Repeated request', { requestId: claims.jti, replayed: !!prior.result });
-      return prior.result ?? fail('DUPLICATE');
+      return { result: prior.result ?? fail('DUPLICATE'), identity };
     }
 
-    const logCtx = { requestId: claims.jti, requestedBy: claims.requestedBy, action: claims.action, ...(claims.pipelineId ? { pipelineId: claims.pipelineId } : {}) };
+    const logCtx = {
+      requestId: claims.jti,
+      requestedBy: claims.requestedBy,
+      action: claims.action,
+      ...(claims.pipelineId ? { pipelineId: claims.pipelineId } : {}),
+      ...(connectorName ? { connectorName } : {}),
+    };
     let result: RunnerResult;
     try {
       result = await act(claims, opts.account);
@@ -595,14 +676,14 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
       // `<project>:<uuid>` — no account id. The grant and its ciphertext are never logged.
       ...(b.buildId ? { buildId: b.buildId } : {}),
     });
-    return result;
+    return { result, identity };
   }
 
   async function handleHttp(event: HttpEvent, account: AccountContext | undefined): Promise<HttpResponse> {
-    const respond = (r: RunnerResult): HttpResponse => ({
+    const respond = (r: RunnerResult, identity?: Record<string, string>): HttpResponse => ({
       statusCode: r.status,
       headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
-      body: JSON.stringify(r.body),
+      body: JSON.stringify(identity ? { ...r.body, identity } : r.body),
     });
     const method = event.requestContext?.http?.method ?? event.httpMethod;
     const contentType = Object.entries(event.headers ?? {}).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '';
@@ -611,7 +692,8 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
     if (method !== 'POST' || !/^application\/jwt\s*(;|$)/i.test(contentType) || !body || Buffer.byteLength(body) > MAX_BODY_BYTES) {
       return respond(fail('SIGNATURE_INVALID'));
     }
-    return respond(await handleRequest(body, { account }));
+    const handled = await handle(body, { account });
+    return respond(handled.result, handled.identity);
   }
 
   return {

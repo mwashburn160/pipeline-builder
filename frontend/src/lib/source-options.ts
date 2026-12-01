@@ -136,15 +136,17 @@ export interface SourceSummary {
 }
 
 /**
- * The line above Create and deploy: where it deploys, through which runner, and
- * how the source reads the repository — leaving out what is not known.
+ * The lines above Create and deploy. MAIN: where it deploys, through which
+ * connector (by name), and how the source reads the repository — leaving out
+ * what is not known. SECONDARY: the connector's "<account id> · <home region>".
  */
-export function deploySummary({ runnerLabel, region, source }: { runnerLabel: string; region: string; source: SourceSummary | null }): string {
-  const where = source?.accountId ? `account ${source.accountId} · ${region}` : region;
+export function deploySummary({ runnerLabel, region, secondary, source }: {
+  runnerLabel: string; region: string; secondary: string | null; source: SourceSummary | null;
+}): { main: string; secondary: string | null } {
   let reading = '';
   const via = source?.via;
   if (via?.kind === 'connection') reading = `, reading ${PROVIDER_LABEL[via.providerType]} through connection ${via.name}`;
   else if (via?.kind === 'github-token') reading = ', reading GitHub with the stored GitHub token';
   else if (via?.kind === 'pasted') reading = ', reading the repository through the pasted connection';
-  return `Deploys to ${where} through runner ${runnerLabel}${reading}.`;
+  return { main: `Deploys to ${region} through ${runnerLabel}${reading}.`, secondary };
 }

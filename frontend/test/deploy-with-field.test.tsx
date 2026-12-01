@@ -28,10 +28,11 @@ jest.mock('@/lib/api', () => ({
   default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (api as Record<string, AnyFn>)[k]?.(...a) }),
 }));
 
-import { DeployWithField } from '../src/components/pipeline/DeployWithField';
+import { DeployWithField, targetLabel } from '../src/components/pipeline/DeployWithField';
+import { connectorSecondary } from '../src/lib/pipeline-runners';
 
 const runner = (over: Record<string, unknown> = {}) => ({
-  id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, ...over,
+  id: 'r1', label: 'prod', awsAccountId: null, awsHomeRegion: null, isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, ...over,
 });
 const targets = (runners: unknown[]) => ({
   success: true,
@@ -91,4 +92,14 @@ describe('DeployWithField', () => {
     render(<DeployWithField draft={{ project: 'web' }} onChange={jest.fn<AnyFn>()} onBlockedReason={reasons} />);
     await waitFor(() => expect(reasons).toHaveBeenLastCalledWith(null));
   });
+
+describe('the connector\'s AWS account', () => {
+  it('shows each connector\'s AWS account beside its name', () => {
+    expect(targetLabel({ label: 'Prod', awsAccountId: '111111111111', awsHomeRegion: 'us-east-1', isOwn: true, ownerOrgName: null })).toBe('Prod — 111111111111 · us-east-1');
+    expect(targetLabel({ label: 'Prod', awsAccountId: null, awsHomeRegion: null, isOwn: false, ownerOrgName: 'Parent' })).toBe('Prod (shared by Parent)');
+    expect(connectorSecondary({ awsAccountId: '111111111111', awsHomeRegion: 'us-east-1' })).toBe('111111111111 · us-east-1');
+    expect(connectorSecondary({ awsAccountId: '111111111111', awsHomeRegion: null })).toBe('111111111111');
+    expect(connectorSecondary({ awsAccountId: null, awsHomeRegion: null })).toBeNull();
+  });
+});
 });

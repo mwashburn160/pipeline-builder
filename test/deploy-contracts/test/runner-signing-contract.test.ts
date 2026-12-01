@@ -445,7 +445,7 @@ echo "pm $*" >> "${dir}/argv.log"
 echo "progress: deploying to ${ENDPOINT} with $PLATFORM_TOKEN" >&2
 case " $* " in
   *" --dry-run "*) echo '{"success":true,"dryRun":true,"stackName":"pipeline-builder-runner-smoke"}' ;;
-  *" --delete "*) echo '{"success":true,"action":"deleted","runnerId":"run-1"}' ;;
+  *" remove-account "*) echo '{"success":true,"action":"removed","runnerId":"run-1"}' ;;
   *) ${opts.installFails ? 'echo "boom ' + ENDPOINT + '" >&2; exit 3' : `echo '{"success":true,"action":"created","runnerId":"run-1","status":"active","endpoint":"${ENDPOINT}"}'`} ;;
 esac
 `, { mode: 0o755 });
@@ -483,7 +483,7 @@ printf '%s' "$code"
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   }
 
-  const ARGS = ['--platform-url', 'https://platform.example', '--profile', 'target', '--region', 'us-east-1', '--pipeline-id', PIPE, '--label', 'smoke'];
+  const ARGS = ['--platform-url', 'https://platform.example', '--profile', 'target', '--region', 'us-east-1', '--pipeline-id', PIPE, '--name', 'smoke'];
 
   it('exists, is executable, and is strict bash with no tracing', () => {
     expect(existsSync(SMOKE)).toBe(true);
@@ -514,12 +514,12 @@ printf '%s' "$code"
     expect(r.out).not.toContain('abcdefsecret');
     const argv = readFileSync(join(h.dir, 'argv.log'), 'utf-8');
     expect(argv).not.toContain(TOKEN);
-    expect(argv).toMatch(/pm infra setup-runner .*--dry-run/);
-    expect(argv).toMatch(/pm infra setup-runner .*--delete/);
-    // The dry run comes first, the delete last.
+    expect(argv).toMatch(/pm infra setup-account .*--dry-run/);
+    expect(argv).toMatch(/pm infra remove-account /);
+    // The dry run comes first, the removal last.
     const pm = argv.split('\n').filter((l) => l.startsWith('pm '));
     expect(pm[0]).toContain('--dry-run');
-    expect(pm.at(-1)).toContain('--delete');
+    expect(pm.at(-1)).toContain('remove-account');
     // ...and the token did reach curl, through stdin.
     expect(readFileSync(join(h.dir, 'curl-config.log'), 'utf-8')).toContain(`Authorization: Bearer ${TOKEN}`);
   });
@@ -555,7 +555,7 @@ printf '%s' "$code"
     const h = harness();
     const r = smoke(h, ARGS);
     expect(r.status).toBe(0);
-    expect(readFileSync(join(h.dir, 'argv.log'), 'utf-8')).not.toContain('--delete');
+    expect(readFileSync(join(h.dir, 'argv.log'), 'utf-8')).not.toContain('remove-account');
     expect(readFileSync(join(h.dir, 'calls.log'), 'utf-8')).not.toContain('/stop');
   });
 
@@ -567,7 +567,7 @@ printf '%s' "$code"
     expect(r.out).not.toContain('abcdefsecret');
     expect(r.out).not.toContain(TOKEN);
     expect(existsSync(join(h.dir, 'calls.log'))).toBe(false);
-    expect(readFileSync(join(h.dir, 'argv.log'), 'utf-8')).not.toContain('--delete');
+    expect(readFileSync(join(h.dir, 'argv.log'), 'utf-8')).not.toContain('remove-account');
   });
 
   it('fails a run request that ends failed', () => {

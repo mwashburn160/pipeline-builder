@@ -1,11 +1,11 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "Pipeline Builder cross-account PIPELINE RUNNER — a Lambda that starts/stops this account's pipelines with its own role, on platform-signed requests POSTed to its Function URL (or an IP-allowlisted, WAF rate-limited API Gateway). The platform holds no AWS access to this account and the runner holds no platform credential. Deployed by pipeline-manager infra setup-runner, which also fills PipelineActions with one ARN per allowlisted region x prefix and keys the API deployment to the IP allowlist (utils/runner-template.ts). With EnableDeploy=true (setup-runner --enable-deploy) it also holds a deploy CodeBuild project the runner starts on a signed deploy request: it runs the pipeline's own managed cdk-synth image (pinned by digest) with a role that can only assume this account's CDK bootstrap roles, and the job's single-use platform grant travels KMS-encrypted, bound to its request (only the runner role encrypts, only the deploy role decrypts). Lambda code is uploaded separately.",
+  "Description": "Pipeline Builder ACCOUNT CONNECTOR — one stack per (AWS account, organization), deployed by pipeline-manager infra setup-account. RUNNER (EnableRunner): a Lambda that starts/stops this account's pipelines on platform-signed requests to its Function URL (or an IP-allowlisted, WAF rate-limited API Gateway), with an optional deploy CodeBuild project (EnableDeploy) and the inspect CodeBuild project + results bucket. REPORTING (EnableReporting): an EventBridge rule — filtered to the allowlisted pipeline-name prefixes — feeding an encrypted SQS queue (+ dead-letter queue) and the events Lambda that forwards CodePipeline state changes to the platform, stamping the SSM last-event parameter the runner's health ping reports. KEY RENEWAL (RenewSecretNames): a scheduled Lambda rotating this org's platform credentials in Secrets Manager. Every role takes the optional PermissionsBoundaryArn. setup-account renders the prefix-scoped grants and event pattern (utils/account-template.ts), uploads the template to the CDK bootstrap bucket and the Lambda code separately.",
   "Parameters": {
     "RunnerId": {
       "Type": "String",
-      "Description": "The runner's platform id (the aud every signed request must carry). Required: setup-runner registers the runner first and deploys with its id; there is no unbound runner.",
-      "MinLength": 1
+      "Description": "The connector id (the platform's runner id: every signed request's aud). '' with EnableRunner=false.",
+      "Default": ""
     },
     "PlatformBaseUrl": {
       "Type": "String",
@@ -43,7 +43,7 @@
     },
     "AllowedRegions": {
       "Type": "String",
-      "Description": "Comma-separated regions the runner may act in (customer-set; the platform cannot change it)."
+      "Description": "Regions the runner may act in and reporting covers (comma-separated); the first is this stack's home region."
     },
     "AllowedPipelinePrefixes": {
       "Type": "String",
@@ -104,27 +104,95 @@
       "MaxValue": 20,
       "Description": "EnableDeploy only: deploy builds that may run at once (CodeBuild ConcurrentBuildLimit; the platform's MAX_ACTIVE_DEPLOYS_PER_RUNNER is the first limit)."
     },
-    "DeployPermissionsBoundaryArn": {
+    "EnableRunner": {
+      "Type": "String",
+      "Default": "true",
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Description": "The runner Lambda and its endpoint (setup-account --no-runner: false)."
+    },
+    "EnableReporting": {
+      "Type": "String",
+      "Default": "true",
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Description": "EventBridge reporting of CodePipeline state changes (setup-account --no-reporting: false)."
+    },
+    "OrgId": {
+      "Type": "String",
+      "AllowedPattern": "^[A-Za-z0-9_-]{1,64}$",
+      "Description": "The organization's id: scopes every Secrets Manager grant to pipeline-builder/<OrgId>/*."
+    },
+    "ReportingSecretName": {
       "Type": "String",
       "Default": "",
-      "Description": "EnableDeploy only: an IAM permissions boundary for the deploy role ('' = none)."
+      "Description": "EnableReporting: the reporting:ingest credential secret (pipeline-builder/<orgId>/reporting-ingest)."
+    },
+    "DoraEnabled": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "false",
+        "true"
+      ],
+      "Description": "EnableReporting: resolve commit timestamps in-account for DORA lead time (advanced_reporting add-on)."
+    },
+    "RenewSecretNames": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Credential secrets the key renewal rotates (comma-separated, each pipeline-builder/<OrgId>/…); '' = no renewal."
+    },
+    "KeyLifetimeDays": {
+      "Type": "Number",
+      "Default": 30,
+      "MinValue": 1,
+      "MaxValue": 365,
+      "Description": "Lifetime in days of each rotated key."
+    },
+    "RenewSchedule": {
+      "Type": "String",
+      "Default": "cron(0 0 * * ? *)",
+      "Description": "EventBridge schedule of the key renewal (default daily 00:00 UTC)."
+    },
+    "PermissionsBoundaryArn": {
+      "Type": "String",
+      "Default": "",
+      "Description": "An IAM permissions boundary every role in the stack takes ('' = none)."
     }
   },
   "Conditions": {
     "UseFunctionUrl": {
-      "Fn::Equals": [
+      "Fn::And": [
         {
-          "Ref": "EntryPoint"
+          "Condition": "RunnerOn"
         },
-        "function-url"
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "EntryPoint"
+            },
+            "function-url"
+          ]
+        }
       ]
     },
     "UseApiGateway": {
-      "Fn::Equals": [
+      "Fn::And": [
         {
-          "Ref": "EntryPoint"
+          "Condition": "RunnerOn"
         },
-        "api-gateway"
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "EntryPoint"
+            },
+            "api-gateway"
+          ]
+        }
       ]
     },
     "UseWaf": {
@@ -143,28 +211,81 @@
       ]
     },
     "UseDeploy": {
+      "Fn::And": [
+        {
+          "Condition": "RunnerOn"
+        },
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "EnableDeploy"
+            },
+            "true"
+          ]
+        }
+      ]
+    },
+    "RunnerOn": {
       "Fn::Equals": [
         {
-          "Ref": "EnableDeploy"
+          "Ref": "EnableRunner"
         },
         "true"
       ]
     },
-    "HasDeployPermissionsBoundary": {
+    "ReportingOn": {
+      "Fn::Equals": [
+        {
+          "Ref": "EnableReporting"
+        },
+        "true"
+      ]
+    },
+    "RunnerReporting": {
       "Fn::And": [
         {
-          "Condition": "UseDeploy"
+          "Condition": "RunnerOn"
         },
         {
-          "Fn::Not": [
+          "Condition": "ReportingOn"
+        }
+      ]
+    },
+    "RenewOn": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
             {
-              "Fn::Equals": [
-                {
-                  "Ref": "DeployPermissionsBoundaryArn"
-                },
-                ""
-              ]
-            }
+              "Ref": "RenewSecretNames"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "DoraOn": {
+      "Fn::And": [
+        {
+          "Condition": "ReportingOn"
+        },
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "DoraEnabled"
+            },
+            "true"
+          ]
+        }
+      ]
+    },
+    "HasPermissionsBoundary": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "PermissionsBoundaryArn"
+            },
+            ""
           ]
         }
       ]
@@ -368,12 +489,51 @@
                       "Ref": "AWS::NoValue"
                     }
                   ]
+                },
+                {
+                  "Fn::If": [
+                    "RunnerReporting",
+                    {
+                      "Sid": "ReportingHealth",
+                      "Effect": "Allow",
+                      "Action": [
+                        "sqs:GetQueueAttributes",
+                        "ssm:GetParameter"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::GetAtt": [
+                            "EventDeadLetterQueue",
+                            "Arn"
+                          ]
+                        },
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/pipeline-builder/events${NameSuffix}/last-event"
+                        }
+                      ]
+                    },
+                    {
+                      "Ref": "AWS::NoValue"
+                    }
+                  ]
                 }
               ]
             }
           }
-        ]
-      }
+        ],
+        "PermissionsBoundary": {
+          "Fn::If": [
+            "HasPermissionsBoundary",
+            {
+              "Ref": "PermissionsBoundaryArn"
+            },
+            {
+              "Ref": "AWS::NoValue"
+            }
+          ]
+        }
+      },
+      "Condition": "RunnerOn"
     },
     "RunnerFunction": {
       "Type": "AWS::Lambda::Function",
@@ -448,10 +608,33 @@
             },
             "INSPECT_RESULTS_BUCKET": {
               "Ref": "InspectResultsBucket"
+            },
+            "REPORTING_DLQ_URL": {
+              "Fn::If": [
+                "RunnerReporting",
+                {
+                  "Ref": "EventDeadLetterQueue"
+                },
+                {
+                  "Ref": "AWS::NoValue"
+                }
+              ]
+            },
+            "REPORTING_LAST_EVENT_PARAMETER": {
+              "Fn::If": [
+                "RunnerReporting",
+                {
+                  "Ref": "LastEventParameter"
+                },
+                {
+                  "Ref": "AWS::NoValue"
+                }
+              ]
             }
           }
         }
-      }
+      },
+      "Condition": "RunnerOn"
     },
     "RunnerLogGroup": {
       "Type": "AWS::Logs::LogGroup",
@@ -460,7 +643,8 @@
           "Fn::Sub": "/aws/lambda/pipeline-builder-runner${NameSuffix}"
         },
         "RetentionInDays": 90
-      }
+      },
+      "Condition": "RunnerOn"
     },
     "DeployLogGroup": {
       "Type": "AWS::Logs::LogGroup",
@@ -506,9 +690,9 @@
         },
         "PermissionsBoundary": {
           "Fn::If": [
-            "HasDeployPermissionsBoundary",
+            "HasPermissionsBoundary",
             {
-              "Ref": "DeployPermissionsBoundaryArn"
+              "Ref": "PermissionsBoundaryArn"
             },
             {
               "Ref": "AWS::NoValue"
@@ -822,7 +1006,8 @@
             }
           ]
         }
-      }
+      },
+      "Condition": "RunnerOn"
     },
     "InspectResultsBucketPolicy": {
       "Type": "AWS::S3::BucketPolicy",
@@ -898,7 +1083,8 @@
             }
           ]
         }
-      }
+      },
+      "Condition": "RunnerOn"
     },
     "InspectLogGroup": {
       "Type": "AWS::Logs::LogGroup",
@@ -907,7 +1093,8 @@
           "Fn::Sub": "/aws/codebuild/pipeline-builder-inspect-${RunnerId}"
         },
         "RetentionInDays": 14
-      }
+      },
+      "Condition": "RunnerOn"
     },
     "InspectBuildRole": {
       "Type": "AWS::IAM::Role",
@@ -992,8 +1179,20 @@
               ]
             }
           }
-        ]
-      }
+        ],
+        "PermissionsBoundary": {
+          "Fn::If": [
+            "HasPermissionsBoundary",
+            {
+              "Ref": "PermissionsBoundaryArn"
+            },
+            {
+              "Ref": "AWS::NoValue"
+            }
+          ]
+        }
+      },
+      "Condition": "RunnerOn"
     },
     "InspectProject": {
       "Type": "AWS::CodeBuild::Project",
@@ -1042,7 +1241,8 @@
             }
           }
         }
-      }
+      },
+      "Condition": "RunnerOn"
     },
     "FunctionUrl": {
       "Type": "AWS::Lambda::Url",
@@ -1243,18 +1443,536 @@
           ]
         }
       }
+    },
+    "EventQueue": {
+      "Type": "AWS::SQS::Queue",
+      "Condition": "ReportingOn",
+      "Properties": {
+        "QueueName": {
+          "Fn::Sub": "pipeline-builder-events${NameSuffix}"
+        },
+        "VisibilityTimeout": 300,
+        "MessageRetentionPeriod": 1209600,
+        "SqsManagedSseEnabled": true,
+        "RedrivePolicy": {
+          "deadLetterTargetArn": {
+            "Fn::GetAtt": [
+              "EventDeadLetterQueue",
+              "Arn"
+            ]
+          },
+          "maxReceiveCount": 3
+        }
+      }
+    },
+    "EventDeadLetterQueue": {
+      "Type": "AWS::SQS::Queue",
+      "Condition": "ReportingOn",
+      "Properties": {
+        "QueueName": {
+          "Fn::Sub": "pipeline-builder-events${NameSuffix}-dlq"
+        },
+        "MessageRetentionPeriod": 1209600,
+        "SqsManagedSseEnabled": true
+      }
+    },
+    "EventQueuePolicy": {
+      "Type": "AWS::SQS::QueuePolicy",
+      "Condition": "ReportingOn",
+      "Properties": {
+        "Queues": [
+          {
+            "Ref": "EventQueue"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "FromTheRule",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "events.amazonaws.com"
+              },
+              "Action": "sqs:SendMessage",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "EventQueue",
+                  "Arn"
+                ]
+              },
+              "Condition": {
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::GetAtt": [
+                      "EventRule",
+                      "Arn"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "Sid": "TlsOnly",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "sqs:*",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "EventQueue",
+                  "Arn"
+                ]
+              },
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "EventRule": {
+      "Type": "AWS::Events::Rule",
+      "Condition": "ReportingOn",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "pipeline-builder-events${NameSuffix}"
+        },
+        "Description": "CodePipeline state changes of the allowlisted pipelines (this region's, and the regional forwarders')",
+        "State": "ENABLED",
+        "EventPattern": {
+          "source": [
+            "aws.codepipeline"
+          ],
+          "detail-type": [
+            "CodePipeline Pipeline Execution State Change",
+            "CodePipeline Stage Execution State Change",
+            "CodePipeline Action Execution State Change"
+          ]
+        },
+        "Targets": [
+          {
+            "Id": "pipeline-events-queue",
+            "Arn": {
+              "Fn::GetAtt": [
+                "EventQueue",
+                "Arn"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "LastEventParameter": {
+      "Type": "AWS::SSM::Parameter",
+      "Condition": "ReportingOn",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "/pipeline-builder/events${NameSuffix}/last-event"
+        },
+        "Type": "String",
+        "Value": "never",
+        "Description": "When the events Lambda last delivered an event to the platform (ISO time); the runner health ping reports it."
+      }
+    },
+    "EventsRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {
+          "Fn::Sub": "pipeline-builder-events${NameSuffix}"
+        },
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+          }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "events",
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "sqs:ReceiveMessage",
+                    "sqs:DeleteMessage",
+                    "sqs:GetQueueAttributes"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "EventQueue",
+                      "Arn"
+                    ]
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "sqs:StartMessageMoveTask",
+                    "sqs:ListMessageMoveTasks",
+                    "sqs:GetQueueAttributes"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::GetAtt": [
+                        "EventQueue",
+                        "Arn"
+                      ]
+                    },
+                    {
+                      "Fn::GetAtt": [
+                        "EventDeadLetterQueue",
+                        "Arn"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "cloudwatch:GetMetricStatistics",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/${OrgId}/reporting-ingest-*"
+                    },
+                    {
+                      "Fn::If": [
+                        "DoraOn",
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/${OrgId}/github-token-*"
+                        },
+                        {
+                          "Ref": "AWS::NoValue"
+                        }
+                      ]
+                    },
+                    {
+                      "Fn::If": [
+                        "DoraOn",
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/${OrgId}/github-token/*"
+                        },
+                        {
+                          "Ref": "AWS::NoValue"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "codepipeline:ListTagsForResource",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "codebuild:BatchGetBuilds",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "logs:FilterLogEvents",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/*:*"
+                  }
+                },
+                {
+                  "Fn::If": [
+                    "DoraOn",
+                    {
+                      "Effect": "Allow",
+                      "Action": "codecommit:GetCommit",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:codecommit:${AWS::Region}:${AWS::AccountId}:*"
+                      }
+                    },
+                    {
+                      "Ref": "AWS::NoValue"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "StampLastEvent",
+                  "Effect": "Allow",
+                  "Action": "ssm:PutParameter",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/pipeline-builder/events${NameSuffix}/last-event"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "PermissionsBoundary": {
+          "Fn::If": [
+            "HasPermissionsBoundary",
+            {
+              "Ref": "PermissionsBoundaryArn"
+            },
+            {
+              "Ref": "AWS::NoValue"
+            }
+          ]
+        }
+      },
+      "Condition": "ReportingOn"
+    },
+    "EventsFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "pipeline-builder-events${NameSuffix}"
+        },
+        "Runtime": "nodejs26.x",
+        "Handler": "index.handler",
+        "Code": {
+          "ZipFile": "exports.handler=async()=>{throw new Error('Placeholder — pipeline-manager infra setup-account uploads the events handler')}"
+        },
+        "Role": {
+          "Fn::GetAtt": [
+            "EventsRole",
+            "Arn"
+          ]
+        },
+        "Timeout": 60,
+        "MemorySize": 256,
+        "Environment": {
+          "Variables": {
+            "PLATFORM_BASE_URL": {
+              "Ref": "PlatformBaseUrl"
+            },
+            "PLATFORM_SECRET_NAME": {
+              "Ref": "ReportingSecretName"
+            },
+            "DORA_ENABLED": {
+              "Ref": "DoraEnabled"
+            },
+            "EVENT_DLQ_ARN": {
+              "Fn::GetAtt": [
+                "EventDeadLetterQueue",
+                "Arn"
+              ]
+            },
+            "LAST_EVENT_PARAMETER": {
+              "Ref": "LastEventParameter"
+            }
+          }
+        },
+        "ReservedConcurrentExecutions": 5
+      },
+      "Condition": "ReportingOn"
+    },
+    "EventSourceMapping": {
+      "Type": "AWS::Lambda::EventSourceMapping",
+      "Properties": {
+        "EventSourceArn": {
+          "Fn::GetAtt": [
+            "EventQueue",
+            "Arn"
+          ]
+        },
+        "FunctionName": {
+          "Ref": "EventsFunction"
+        },
+        "BatchSize": 10,
+        "MaximumBatchingWindowInSeconds": 5,
+        "Enabled": true,
+        "FunctionResponseTypes": [
+          "ReportBatchItemFailures"
+        ]
+      },
+      "Condition": "ReportingOn"
+    },
+    "EventsLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Condition": "ReportingOn",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/pipeline-builder-events${NameSuffix}"
+        },
+        "RetentionInDays": 30
+      }
+    },
+    "RenewRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {
+          "Fn::Sub": "pipeline-builder-renew${NameSuffix}"
+        },
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+          }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "renew",
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "secretsmanager:GetSecretValue",
+                    "secretsmanager:PutSecretValue",
+                    "secretsmanager:DescribeSecret"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/${OrgId}/*"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "PermissionsBoundary": {
+          "Fn::If": [
+            "HasPermissionsBoundary",
+            {
+              "Ref": "PermissionsBoundaryArn"
+            },
+            {
+              "Ref": "AWS::NoValue"
+            }
+          ]
+        }
+      },
+      "Condition": "RenewOn"
+    },
+    "RenewFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "pipeline-builder-renew${NameSuffix}"
+        },
+        "Runtime": "nodejs26.x",
+        "Handler": "index.handler",
+        "Code": {
+          "ZipFile": "exports.handler=async()=>{throw new Error('Placeholder — pipeline-manager infra setup-account uploads the key renewal')}"
+        },
+        "Role": {
+          "Fn::GetAtt": [
+            "RenewRole",
+            "Arn"
+          ]
+        },
+        "Timeout": 60,
+        "MemorySize": 256,
+        "Environment": {
+          "Variables": {
+            "PLATFORM_SECRET_NAMES": {
+              "Ref": "RenewSecretNames"
+            },
+            "KEY_TTL_DAYS": {
+              "Ref": "KeyLifetimeDays"
+            },
+            "PIPELINE_MANAGER_VERSION": {
+              "Ref": "PipelineManagerVersion"
+            },
+            "NODE_ENV": "production"
+          }
+        }
+      },
+      "Condition": "RenewOn"
+    },
+    "RenewScheduleRule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "pipeline-builder-renew${NameSuffix}"
+        },
+        "Description": "Scheduled service-account key rotation",
+        "State": "ENABLED",
+        "ScheduleExpression": {
+          "Ref": "RenewSchedule"
+        },
+        "Targets": [
+          {
+            "Id": "renew-lambda",
+            "Arn": {
+              "Fn::GetAtt": [
+                "RenewFunction",
+                "Arn"
+              ]
+            }
+          }
+        ]
+      },
+      "Condition": "RenewOn"
+    },
+    "RenewInvokePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "RenewFunction"
+        },
+        "Action": "lambda:InvokeFunction",
+        "Principal": "events.amazonaws.com",
+        "SourceArn": {
+          "Fn::GetAtt": [
+            "RenewScheduleRule",
+            "Arn"
+          ]
+        }
+      },
+      "Condition": "RenewOn"
+    },
+    "RenewLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Condition": "RenewOn",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/pipeline-builder-renew${NameSuffix}"
+        },
+        "RetentionInDays": 30
+      }
     }
   },
   "Outputs": {
     "FunctionName": {
       "Value": {
         "Ref": "RunnerFunction"
-      }
+      },
+      "Condition": "RunnerOn"
     },
     "RunnerId": {
       "Value": {
         "Ref": "RunnerId"
-      }
+      },
+      "Condition": "RunnerOn"
     },
     "EndpointUrl": {
       "Description": "Where the platform delivers run requests. Treat as a secret: never log it.",
@@ -1271,7 +1989,61 @@
             "Fn::Sub": "https://${RunnerApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/runner/"
           }
         ]
+      },
+      "Condition": "RunnerOn"
+    },
+    "EventsFunctionName": {
+      "Condition": "ReportingOn",
+      "Value": {
+        "Ref": "EventsFunction"
       }
+    },
+    "EventQueueUrl": {
+      "Condition": "ReportingOn",
+      "Value": {
+        "Ref": "EventQueue"
+      }
+    },
+    "EventDeadLetterQueueUrl": {
+      "Condition": "ReportingOn",
+      "Value": {
+        "Ref": "EventDeadLetterQueue"
+      }
+    },
+    "RenewFunctionName": {
+      "Condition": "RenewOn",
+      "Value": {
+        "Ref": "RenewFunction"
+      }
+    }
+  },
+  "Rules": {
+    "RunnerNeedsItsId": {
+      "RuleCondition": {
+        "Fn::Equals": [
+          {
+            "Ref": "EnableRunner"
+          },
+          "true"
+        ]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "RunnerId"
+                  },
+                  ""
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "A stack with the runner (EnableRunner=true) is always bound to the connector it was registered as: RunnerId is required."
+        }
+      ]
     }
   }
 }

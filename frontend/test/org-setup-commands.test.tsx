@@ -6,7 +6,7 @@
  * copied in order. Each block here pins one way they did not:
  *
  *  - The ingestion Lambda's credential: the guide stored only the default
- *    `platform-automation` key and ran `setup-events` without `--scoped-ingest`.
+ *    `platform-automation` key for ingest (the account connector's reporting reads the scoped one).
  *    That key carries no scope, and the reporting service accepts machine event
  *    writes only from a token whose scope is exactly `reporting:ingest`
  *    (api/reporting/src/middleware/require-ingest-scope.ts) — so every event
@@ -51,33 +51,33 @@ describe('setup guide — event ingestion credential', () => {
   it('stores the reporting:ingest scoped key the ingestion Lambda needs', () => {
     const { container } = renderExpanded();
     const all = codeBlocks(container).join('\n');
-    expect(all).toMatch(/infra store-token --scope reporting:ingest[^\n]*--schedule/);
+    expect(all).toMatch(/infra store-token --scope reporting:ingest --expires-days 30 --region/);
+    expect(all).not.toContain('--schedule');
   });
 
   it('stores the registry:push key every AWS build pulls its images with', () => {
     // Synth wires `.../registry-push` into every build image's credentials
     // (pipeline-manager agent/post-steps.ts), so without it builds cannot start.
     const { container } = renderExpanded();
-    expect(codeBlocks(container).join('\n')).toMatch(/infra store-token --scope registry:push[^\n]*--schedule/);
+    expect(codeBlocks(container).join('\n')).toMatch(/infra store-token --scope registry:push --expires-days 30 --region/);
   });
 
   it('stores the pipeline-registration key (the platform key cannot register pipelines)', () => {
     const { container } = renderExpanded();
-    expect(codeBlocks(container).join('\n')).toMatch(/infra store-token --scope pipeline_registry:write[^\n]*--schedule/);
+    expect(codeBlocks(container).join('\n')).toMatch(/infra store-token --scope pipeline_registry:write --expires-days 30 --region/);
   });
 
-  it('points setup-events at that scoped secret (--scoped-ingest)', () => {
+  it('sets up the account connector, whose reporting reads that scoped secret and whose renewal rotates every key', () => {
     const { container } = renderExpanded();
-    const setup = codeBlocks(container).find((b) => b.includes('setup-events'))!;
-    expect(setup).toContain('--scoped-ingest');
+    const setup = codeBlocks(container).find((b) => b.includes('setup-account'))!;
+    expect(setup).toBe('pipeline-manager infra setup-account --region us-east-1');
   });
 
-  it('keeps --scoped-ingest when DORA is toggled on', () => {
+  it('adds --dora when DORA is toggled on', () => {
     const { container } = renderExpanded();
     fireEvent.click(screen.getByRole('checkbox', { name: /include dora/i }));
-    const setup = codeBlocks(container).find((b) => b.includes('setup-events'))!;
-    expect(setup).toContain('--scoped-ingest');
-    expect(setup).toContain('--with-dora');
+    const setup = codeBlocks(container).find((b) => b.includes('setup-account'))!;
+    expect(setup).toBe('pipeline-manager infra setup-account --region us-east-1 --dora');
   });
 });
 

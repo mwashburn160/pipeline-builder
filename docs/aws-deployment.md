@@ -73,7 +73,7 @@ Panels backed by fleet-wide queries are shown only to system admins, and a dashb
 - [Post-Deploy Steps](#post-deploy-steps) -- Platform init, credentials, EventBridge reporting
 - [Drift Detection (`audit stacks`)](#drift-detection-audit-stacks) -- Reconcile registry vs live CloudFormation
 - [Cross-account pipeline runner](#cross-account-pipeline-runner) -- the only way pipelines run: one runner per AWS account per org, with no platform access to them
-  - [Deploying a pipeline through a runner](#deploying-a-pipeline-through-a-runner) -- `--enable-deploy`: the dashboard deploys a new pipeline into the runner's account
+  - [Deploying a pipeline through a runner](#deploying-a-pipeline-through-a-runner) -- `--deploy`: the dashboard deploys a new pipeline into the runner's account
 - [Report API Endpoints](#report-api-endpoints) -- Execution and plugin analytics
 - [Access Points](#access-points) -- Service URLs after deployment
 - [File Structure](#file-structure) -- Deployment file layout
@@ -134,7 +134,7 @@ pipeline-manager infra provision --target eks --diagnose ./stack-events.txt
 >
 > **Bootstrap a fresh machine (`--repo`).** Without a checkout, `--repo` git-clones the platform repo first and runs from it. The clone is **sparse + partial** — `git clone --filter=blob:none --no-checkout` + cone `sparse-checkout` (git ≥ 2.27; older git falls back to a full clone) — so it materializes **only the deploy folders the selected target + options need**, not the whole repo (`packages/`, `api/`, `frontend/`, … are never downloaded). The common base is just `deploy/bin`; each target adds its own folder (`deploy/local/docker`, `deploy/local/minikube` — self-contained — `deploy/aws/ec2`, `deploy/aws/eks`), and each post-install load adds its folder. Re-syncs are **additive** (`sparse-checkout add`), so one `--workdir` can accumulate multiple targets. Override with `--repo <url>`, `--ref <branch|tag>`, `--workdir <dir>`. (`--ref` is a branch/tag; arbitrary SHAs may not fetch under the shallow clone.)
 >
-> **Post-install steps.** After deploy + health, `infra provision` registers the admin (non-interactive with `--admin-email`/`--admin-password`, which set `PLATFORM_IDENTIFIER`/`PLATFORM_PASSWORD`) and runs **opt-in** loads — each also pulls its folder into the sparse clone: `--with-plugins` (build + load plugins; adds `deploy/plugins`), `--with-compliance` (`deploy/compliance`), `--with-samples` (`deploy/samples`), or `--with-all`. Also `--build-bootstrap` (`build-plugin-images.sh --only pipeline-bootstrap`), `--with-smoke-test` (read-only API check), `--with-events` (EC2/EKS event ingestion — a five-step bundle: four **`infra store-token --schedule`** runs writing the platform, `registry:push`, `pipeline_registry:write` and `reporting:ingest` service-account keys to Secrets Manager at the `pipeline-builder/{orgId}/…` pattern, then **`infra setup-events --scoped-ingest`** deploying the EventBridge → SQS → Lambda that reads the ingest key; all pull AWS creds from the standard env / `~/.aws` chain, and need `PLATFORM_PASSWORD` for the step-up each key write requires), and repeatable `--post-step "<cmd>"`. The default is **register-only** (minimal clone); the loads are deterministic + idempotent, so re-running with more options just layers them on. On the AWS targets these loads run **deploy-side by default** (so `infra provision` doesn't prompt for them locally) — EC2 on first boot, EKS in `setup.sh`'s final phase over a `kubectl port-forward`. Pass `--init manual` to drive them yourself.
+> **Post-install steps.** After deploy + health, `infra provision` registers the admin (non-interactive with `--admin-email`/`--admin-password`, which set `PLATFORM_IDENTIFIER`/`PLATFORM_PASSWORD`) and runs **opt-in** loads — each also pulls its folder into the sparse clone: `--with-plugins` (build + load plugins; adds `deploy/plugins`), `--with-compliance` (`deploy/compliance`), `--with-samples` (`deploy/samples`), or `--with-all`. Also `--build-bootstrap` (`build-plugin-images.sh --only pipeline-bootstrap`), `--with-smoke-test` (read-only API check), `--with-events` (EC2/EKS event ingestion — a five-step bundle: four **`infra store-token`** runs writing the platform, `registry:push`, `pipeline_registry:write` and `reporting:ingest` service-account keys to Secrets Manager at the `pipeline-builder/{orgId}/…` pattern, then **`infra setup-account`** deploying the EventBridge → SQS → Lambda that reads the ingest key; all pull AWS creds from the standard env / `~/.aws` chain, and need `PLATFORM_PASSWORD` for the step-up each key write requires), and repeatable `--post-step "<cmd>"`. The default is **register-only** (minimal clone); the loads are deterministic + idempotent, so re-running with more options just layers them on. On the AWS targets these loads run **deploy-side by default** (so `infra provision` doesn't prompt for them locally) — EC2 on first boot, EKS in `setup.sh`'s final phase over a `kubectl port-forward`. Pass `--init manual` to drive them yourself.
 >
 > ```bash
 > # Fresh box → sparse-clone just deploy/bin + deploy/local/docker, deploy, register, load samples:
@@ -1074,18 +1074,18 @@ export PLATFORM_PASSWORD='…'
 
 # 1. The org's platform automation credential (synth/deploy, plugin lookup,
 #    run-time vulnerability check — the Pipeline Automation Role, not org admin)
-pipeline-manager infra store-token --expires-days 30 --schedule --region us-east-1
+pipeline-manager infra store-token --expires-days 30 --region us-east-1
 
 # 2. The CI registry credential CodeBuild presents as Basic auth (REQUIRED:
 #    synth wires this secret into every build image's pull credentials)
-pipeline-manager infra store-token --scope registry:push --schedule --region us-east-1
+pipeline-manager infra store-token --scope registry:push --region us-east-1
 
 # 3. The pipeline-registration credential (the synth registers its step manifest;
 #    without it the synth skips registering and warns)
-pipeline-manager infra store-token --scope pipeline_registry:write --schedule --region us-east-1
+pipeline-manager infra store-token --scope pipeline_registry:write --region us-east-1
 
 # 4. The event-ingestion credential
-pipeline-manager infra store-token --scope reporting:ingest --schedule --region us-east-1
+pipeline-manager infra store-token --scope reporting:ingest --region us-east-1
 ```
 
 Each run writes its own secret and its own rotation stack:
@@ -1107,50 +1107,46 @@ See [Permissions → Automation service accounts](permissions.md#automation-serv
 > issues the key on the **Service accounts** page and hands it over with
 > `--from-key -` (no step-up needed).
 
-By default `infra store-token` **only writes the secret** — you must re-run it before the
-key expires (`audit tokens` warns you in advance). To avoid that, add `--schedule`
-to also deploy a small **daily key-rotation stack** named
-`pipeline-builder-token-renew-<leaf>-<hash>` — `<leaf>` is the secret name's last
-path segment (`platform`, `registry-push`, `pipeline-registry-write`,
-`reporting-ingest`; non-alphanumerics become `-`, trimmed so the names fit
-AWS's 64-character limit), `<hash>` the first
-8 hex characters of the SHA-256 of the **full** secret name — e.g.
-`pipeline-builder-token-renew-platform-1a2b3c4d`. The stack's IAM role, Lambda
-function and EventBridge rule carry the same name, so every credential — including
-the same leaf for another org rotated from the same AWS account — gets its own stack:
-
-```bash
-# Custom rotation time (5-field cron, UTC; minimum every 15 minutes).
-# Default: TOKEN_RENEW_SCHEDULE, else '0 0 * * *' (daily at midnight).
-pipeline-manager infra store-token --schedule --cron '0 3 * * *' --region us-east-1
-```
-
-The rotation stack is a scheduled Lambda that mints a **sibling** key on the same
+`infra store-token` **only writes the secret**. Its rotation is the **account
+connector's key renewal** (`infra setup-account`, below): a scheduled Lambda in the
+connector's stack that rotates, daily, every credential of the organization stored in
+the connector's home region — `platform`, `registry-push`, `pipeline-registry-write`
+and `reporting-ingest`, whichever exist. It mints a **sibling** key on the same
 account, writes it to the secret, and only then retires its predecessor — in that
-order, so a failure at any step leaves a working credential behind. Each key it
-mints lives `--expires-days` days (the stack's `KeyLifetimeDays` parameter, the
-Lambda's `KEY_TTL_DAYS`). It installs nothing at runtime. See
-[Authentication → Self-rotation](authentication.md#self-rotation--how-an-unattended-machine-replaces-its-own-key).
-(The `--with-events` provision bundle opts into `--schedule` automatically, since
-the event-ingestion Lambda depends on its key.)
+order, so a failure at any step leaves a working credential behind; each credential
+is rotated on its own, so one failing never stops the others. After storing a NEW
+credential, re-run `setup-account` so the renewal picks it up. Without a connector,
+re-run `store-token` before the key expires (`audit tokens` warns you in advance).
+See [Authentication → Self-rotation](authentication.md#self-rotation--how-an-unattended-machine-replaces-its-own-key).
 
-### 3. Deploy EventBridge Reporting Infrastructure
+### 3. Set up the account connector (reporting)
 
-Set up pipeline execution reporting to track success rates, stage performance, and build analytics:
+EventBridge reporting is part of the **account connector** — one stack per AWS account
+and organization that also holds the [runner](#cross-account-pipeline-runner) and the key
+renewal. For reporting alone (no runner yet):
 
 ```bash
 export PLATFORM_BASE_URL=https://pipeline.example.com
 
-pipeline-manager infra setup-events --scoped-ingest --region us-east-1
+pipeline-manager infra store-token --scope reporting:ingest --region us-east-1
+pipeline-manager infra setup-account --region us-east-1 --no-runner   # add --dora for DORA lead time
 ```
 
-`--scoped-ingest` points the Lambda at the `reporting:ingest` key (`store-token --scope reporting:ingest --schedule`); without it the Lambda uses the unscoped platform key and every batch is refused with 403.
+`setup-account` refuses reporting until the `reporting:ingest` key exists — the reporting
+service accepts events only from that scope. Its stack (`pipeline-builder-reporting-<orgId>`
+reporting-only, or the runner's `pipeline-builder-runner-<connectorId>`) contains:
 
-This creates a CloudFormation stack (`pipeline-builder-events`) containing:
-
-- **EventBridge rule** matching all CodePipeline and CodeBuild state changes
-- **SQS queue** with dead-letter queue for failed events
-- **Lambda handler** that authenticates via Secrets Manager and POSTs events to the reporting API
+- an **EventBridge rule** matching CodePipeline pipeline, stage and action state changes of
+  the **allowlisted pipeline-name prefixes only** (`--allowed-prefixes`, EventBridge prefix
+  matching on `detail.pipeline`), so pipelines the platform does not own never leave the account;
+- an encrypted **SQS queue** and **dead-letter queue** (TLS-only; only the rule may send);
+- the **events Lambda** (bundled in the `pipeline-manager` release — nothing is downloaded at
+  setup) that reads the `reporting-ingest` secret and POSTs events to the reporting API, with
+  capped concurrency and partial batch failures, stamping an SSM parameter with the time it
+  last delivered an event (the runner's health ping reports it, and the runners page shows
+  "Reporting: last event N min ago · M failed");
+- in every other `--regions` region, a small **forwarder** stack
+  (`pipeline-builder-forwarder<suffix>`) sending that region's events to the home region's bus.
 
 #### What is (and isn't) forwarded to the platform
 
@@ -1177,7 +1173,7 @@ telemetry** — enough to compute success rates, stage/action timing, and DORA m
 | `executionId` · `stageName` · `actionName` | Execution GUID + stage/action names |
 | `errorMessage` | Human-readable failure summary (capped), on failures |
 | `startedAt` · `completedAt` · `durationMs` | Timing |
-| `commitSha` · `commitRef` · `commitTimestamp` · `commitCount` | Source revision + commit time/count for measured lead time (DORA), when `--with-dora` is enabled |
+| `commitSha` · `commitRef` · `commitTimestamp` · `commitCount` | Source revision + commit time/count for measured lead time (DORA), when `--dora` is enabled |
 | `environment` | The deploy stage's env, from the pipeline's `pb.deploys` tag |
 | `detail` | Raw CodePipeline event detail **with `account` removed** (log URL / error code for drill-down) |
 
@@ -1186,17 +1182,16 @@ Reference: [`@pipeline-builder/pipeline-events`](https://github.com/mwashburn160
 ### 4. Verify Reporting
 
 ```bash
-# Check the EventBridge stack
-aws cloudformation describe-stacks --stack-name pipeline-builder-events \
+# Check the connector's stack (reporting-only shown; with a runner: pipeline-builder-runner-<connectorId>)
+aws cloudformation describe-stacks --stack-name pipeline-builder-reporting-<orgId> \
   --query 'Stacks[0].StackStatus' --output text
 
-# Check the EventBridge rule
-aws events describe-rule --name pipeline-builder-codepipeline-events
-
-# Check the Lambda
-aws lambda get-function --function-name pipeline-builder-event-ingestion \
-  --query 'Configuration.LastModified'
+# Check the rule and the events Lambda (their names end with the connector's suffix)
+aws events describe-rule --name pipeline-builder-events-<orgId>
+aws lambda get-function --function-name pipeline-builder-events-<orgId> --query 'Configuration.LastModified'
 ```
+
+The **Pipeline runners** page shows each connector's reporting health once it has a runner.
 
 ### How Reporting Works
 
@@ -1285,23 +1280,25 @@ Drift is **not auto-fixed** — the command reports, and prints with each findin
 
 ## Cross-account pipeline runner
 
-Runners are the **only** way the platform starts and stops pipelines. The platform never has pipelines in its own AWS account and holds no CodePipeline permission on any deploy target: every Run, Stop and plugin-upgrade redeploy becomes a queued **run request** that the platform signs and pushes to the **runner** installed in the pipeline's account, a small Lambda that acts with its own IAM role. Until an org installs a runner, Run answers `NO_RUNNER` and the pipeline page links to **Settings → Organization → Pipelines → Pipeline runners** with the install command; onboarding puts *Install a runner* before *Run your first pipeline*.
+The runner is the main part of the **account connector** (`infra setup-account`): one CloudFormation stack per AWS account and organization holding the runner, [EventBridge reporting](#3-set-up-the-account-connector-reporting) and the key renewal; `infra remove-account` revokes it and deletes its stacks. Runners are the **only** way the platform starts and stops pipelines. The platform never has pipelines in its own AWS account and holds no CodePipeline permission on any deploy target: every Run, Stop and plugin-upgrade redeploy becomes a queued **run request** that the platform signs and pushes to the **runner** installed in the pipeline's account, a small Lambda that acts with its own IAM role. Until an org installs a runner, Run answers `NO_RUNNER` and the pipeline page links to **Settings → Organization → Pipelines → Pipeline runners** with the install command; onboarding puts *Install a runner* before *Run your first pipeline*.
 
 ```bash
 # In the pipelines' account, with that account's credentials:
-pipeline-manager infra setup-runner --region us-east-1 --regions us-east-1,eu-west-2 --dry-run   # the plan + exact IAM, no calls
-pipeline-manager infra setup-runner --region us-east-1 --regions us-east-1,eu-west-2 --with-events
+pipeline-manager infra setup-account --region us-east-1 --regions us-east-1,eu-west-2 --dry-run   # the plan + exact IAM, no calls
+pipeline-manager infra setup-account --region us-east-1 --regions us-east-1,eu-west-2
 ```
 
 Runners are on for every org: there is no feature flag and nothing for the operator to provision. Each top-level org signs with its **own** Ed25519 key, created on the platform with its first runner; teams inherit their parent's key unless they switch to their own. Each runner verifies requests against its own key set at `<platform>/api/pipelines/runner/runners/<runnerId>/jwks.json`. Org admins rotate the key from the **Signing key** card or `pipeline-manager runner signing-key` (the new key is published at once, signs 10 minutes later, and the old one is retired an hour after that). In an emergency an operator revokes one org's key from the system org, or turns on **Pause all pipeline runs**, which stops every run on the deployment. The key lifecycle, with a diagram, is in [secret rotation: signing flow at a glance](runbooks/secret-rotation.md#signing-flow-at-a-glance).
 
 #### One runner per AWS account per organization
 
-- **The rule.** Each org has at most one runner in a given AWS account. One runner covers every region in its `--regions`, so an org never needs a second: update the existing one (same `--label` and `--region`). There are no runner groups and no failover.
-- **How it is enforced.** `setup-runner` runs with your AWS credentials, lists the runner stacks in the account and reads each one's `RUNNER_ID`. A runner of your own org there makes it refuse and point you at updating it. The platform never learns the account id.
-- **Different orgs may share an account.** Each installs its own runner (stacks are named `pipeline-builder-runner-<runnerId>`, so they never collide; the label is the `pb.runner-label` stack tag), and `setup-runner` warns that the account is shared. Runners are never shared across unrelated orgs, and each runner trusts only its owning org's keys.
-- **A shared account is a shared trust boundary.** Anyone with AWS access there can reach both orgs' pipelines directly, and each runner's IAM role can act on any pipeline matching its prefixes. Give each org distinct pipeline-name prefixes (`--pipeline-prefix`, the runner's `ALLOWED_PIPELINE_PREFIXES`). The `pb.pipeline-id` tag check still applies to every request, and discovery only probes the requesting org's runners, so one org never sees another's `AMBIGUOUS_RUNNER`.
-- **Teams.** A team uses its parent's runner when the parent shares it (`shareWithTeams`, on by default), signed with the parent's key. If the team installs its own runner in the same account, `setup-runner` warns and asks first (`--yes` in scripts), and from then on the team's own runner wins: discovery takes the nearest level with a match (own, then parent, …), and two matches at the same level give `AMBIGUOUS_RUNNER`. Eligibility is checked again just before each delivery: a queued run whose parent runner was un-shared, or whose team moved under another parent, fails with `RUNNER_NOT_ELIGIBLE` instead of being sent, and the pipeline's link to that runner is cleared so the next run finds a runner again.
+- **The rule.** Each org has at most one connector (runner) in a given AWS account. One covers every region in its `--regions`, so an org never needs a second: re-run `setup-account` with the same `--region` to update it (it is found whatever its name; `--account <id or name>` names it explicitly). There are no runner groups and no failover.
+- **Identity.** The connector id is the runner's platform id: every signed request's `aud`, the suffix of every resource name; it never changes. Its **name** is free text (1-64 characters, unique per org ignoring case): `--name` sets it, admins rename it on the Pipeline runners page (audited old → new), and requests carry it as an informational claim. Every reply echoes the connector id, the request id, the AWS account, the home region and (for an action naming a region) that region; the platform refuses a reply whose id or request id or region does not match, and **pins** the connector to the AWS account and home region of its first reply. A reply from another account or home region marks it unhealthy and nothing is delivered until an admin confirms the change (**Confirm account** on the Pipeline runners page, `POST /api/pipelines/runners/:id/confirm-account`, audited).
+- **The template** exceeds CloudFormation's 51,200-byte inline limit, so `setup-account` uploads it to the home region's CDK bootstrap bucket (`--bootstrap` creates one). A **stack policy**, set before every update, refuses replacing the runner endpoint, the deploy grant key or the reporting queues, and deleting a part that stays enabled. `--permissions-boundary <arn>` applies one IAM permissions boundary to **every** role in the connector's stacks.
+- **How it is enforced.** `setup-account` runs with your AWS credentials, lists the runner stacks in the account and reads each one's `RUNNER_ID`. A runner of your own org there makes it refuse and point you at updating it. The platform never learns the account id.
+- **Different orgs may share an account.** Each installs its own runner (stacks are named `pipeline-builder-runner-<runnerId>`, so they never collide; the label is the `pb.runner-label` stack tag), and `setup-account` warns that the account is shared. Runners are never shared across unrelated orgs, and each runner trusts only its owning org's keys.
+- **A shared account is a shared trust boundary.** Anyone with AWS access there can reach both orgs' pipelines directly, and each runner's IAM role can act on any pipeline matching its prefixes. Give each org distinct pipeline-name prefixes (`--allowed-prefixes`, the runner's `ALLOWED_PIPELINE_PREFIXES`). The `pb.pipeline-id` tag check still applies to every request, and discovery only probes the requesting org's runners, so one org never sees another's `AMBIGUOUS_RUNNER`.
+- **Teams.** A team uses its parent's runner when the parent shares it (`shareWithTeams`, on by default), signed with the parent's key. If the team installs its own runner in the same account, `setup-account` warns and asks first (`--yes` in scripts), and from then on the team's own runner wins: discovery takes the nearest level with a match (own, then parent, …), and two matches at the same level give `AMBIGUOUS_RUNNER`. Eligibility is checked again just before each delivery: a queued run whose parent runner was un-shared, or whose team moved under another parent, fails with `RUNNER_NOT_ELIGIBLE` instead of being sent, and the pipeline's link to that runner is cleared so the next run finds a runner again.
 - **Health.** With no failover, a broken runner stops every pipeline in its account, so the platform sends a signed ping to every active runner each minute (`RUNNER_HEALTH_PING_INTERVAL_SECONDS`). Two failed pings in a row (`RUNNER_UNHEALTHY_AFTER_PINGS`), or one `SIGNATURE_INVALID` / `RUNNER_REFUSED` reply, mark it unhealthy: the owning org's admins (and admins of teams it is shared with) get a notice, the panel and each affected pipeline page show a banner, and `RunnerUnreachable` fires. Queued runs resume when it answers again.
 
 #### Linking pipelines to runners
@@ -1345,12 +1342,12 @@ A failed delivery (timeout, refused connection, 5xx, 429) is retried with backof
 | Your AWS account number | **Never sent or stored.** A Function URL (`<id>.lambda-url.<region>.on.aws`) or API Gateway URL carries none, and the runner never returns an ARN or account id. |
 | What the platform stores | The runner's endpoint URL (treated as a secret: shown only to your org's admins, never logged), its label, version, regions and health. |
 | What the runner holds | **No platform credential.** Nothing to store, rotate or leak. It trusts a request only because the platform's **signature** verifies. |
-| What a request can make the runner do | Start, stop, read an execution's status, or look up a pipeline **inside the allowlist you set** at install. With deploys enabled (`--enable-deploy`), also start, poll and stop a deploy build, and delete a purged pipeline's own stack (see [Deploying a pipeline through a runner](#deploying-a-pipeline-through-a-runner)). The platform cannot widen it. |
+| What a request can make the runner do | Start, stop, read an execution's status, or look up a pipeline **inside the allowlist you set** at install. With deploys enabled (`--deploy`), also start, poll and stop a deploy build, and delete a purged pipeline's own stack (see [Deploying a pipeline through a runner](#deploying-a-pipeline-through-a-runner)). The platform cannot widen it. |
 | What the runner sends back | An outcome (`started`, `stopped`, `status`, `match`, `no_match`, `pong`), an execution id and status, or an error code, always with its `runnerVersion`. Nothing else it reads from your account. |
 
 Every request is checked, in this order (steps 1 and 2 before any AWS call):
 
-1. It is a compact JWS (`alg: EdDSA`, `typ: pb-run+jwt`) whose signature verifies against **this runner's own key set** at `<platform>/api/pipelines/runner/runners/<RUNNER_ID>/jwks.json`, which publishes only the keys the runner's owning org signs with: its own, or the parent's it inherits (fetched from that URL only, redirects refused; cached 10 minutes; an unknown key id, or a refresh that failed while keys are cached, refetches at most once a minute; a 404, for an unknown or revoked runner, means no keys and every request is refused). The issuer is `pipeline-builder`, the audience is **this runner's id** (the stack's `RunnerId` parameter is required: `setup-runner` registers the runner first and deploys with its id, and a function without one refuses everything), and it was issued within its 10-minute lifetime (2 minutes of clock skew allowed). Otherwise: `401 SIGNATURE_INVALID`.
+1. It is a compact JWS (`alg: EdDSA`, `typ: pb-run+jwt`) whose signature verifies against **this runner's own key set** at `<platform>/api/pipelines/runner/runners/<RUNNER_ID>/jwks.json`, which publishes only the keys the runner's owning org signs with: its own, or the parent's it inherits (fetched from that URL only, redirects refused; cached 10 minutes; an unknown key id, or a refresh that failed while keys are cached, refetches at most once a minute; a 404, for an unknown or revoked runner, means no keys and every request is refused). The issuer is `pipeline-builder`, the audience is **this runner's id** (the stack's `RunnerId` parameter is required: `setup-account` registers the runner first and deploys with its id, and a function without one refuses everything), and it was issued within its 10-minute lifetime (2 minutes of clock skew allowed). Otherwise: `401 SIGNATURE_INVALID`.
 2. Its request id was not seen in the last 15 minutes. A repeat gets the earlier result back, or `409 DUPLICATE` while the first is still running. This cache lives in one warm Lambda container (there can be two, and containers are recycled), so it is best effort. What actually keeps an at-least-once delivery from acting twice is CodePipeline: the request id is the start's `clientRequestToken` (the same request starts one execution), and a stop of an execution already stopping or stopped answers `stopped`.
 3. The pipeline is found by its **identity tag** (next section), and it is inside the allowlist. Otherwise: `403 RUNNER_REFUSED`.
 
@@ -1388,13 +1385,13 @@ The tagging index can trail a fresh deploy by a few minutes; the hint covers tha
 
 ### The stack
 
-`pipeline-builder-runner-<runnerId>`, with its label (`--label`, default `default`) kept as the stack tag `pb.runner-label`. A label is 1-32 lowercase letters, digits or `-` (starting with a letter or digit) — the same rule for `--label`, the API and the dashboard's Rename — and unique among an organization's non-revoked runners (`409 RUNNER_LABEL_TAKEN`), so `setup-runner --label` always finds exactly one runner by it. An account holds at most one runner per org; other orgs' runners may sit beside it:
+`pipeline-builder-runner-<runnerId>`, with its label (`--label`, default `default`) kept as the stack tag `pb.runner-label`. A label is 1-32 lowercase letters, digits or `-` (starting with a letter or digit) — the same rule for `--label`, the API and the dashboard's Rename — and unique among an organization's non-revoked runners (`409 RUNNER_LABEL_TAKEN`), so `setup-account --label` always finds exactly one runner by it. An account holds at most one runner per org; other orgs' runners may sit beside it:
 
 | Part | |
 | --- | --- |
-| Lambda | Node.js 26, 30 s timeout, **reserved concurrency 2**, which caps the cost of anyone hammering the endpoint. It runs the bundle shipped with your `pipeline-manager` version and reports that version in every response; the platform flags runners older than its `MIN_RUNNER_VERSION`, and you update one by re-running `setup-runner` with a newer CLI. `setup-runner` prints the bundle's **SHA-256** (in `--json` too), so you can check it against the release notes |
-| Execution role | `tag:GetResources`; `codepipeline:StartPipelineExecution`, `StopPipelineExecution`, `GetPipelineExecution`, `ListTagsForResource` (exactly the calls the handler makes) on `arn:<partition>:codepipeline:<region>:<account>:<prefix>*`, one ARN per allowlisted region and prefix. For the Source connection picker (`sources:1`): `codeconnections:` / `codestar-connections:` `ListConnections` and `ListHosts` (AWS allows no resource scoping for a List), `GetConnection` and `GetHost` on the account's connections and hosts in the allowlisted regions, and `secretsmanager:DescribeSecret` on the GitHub token secrets only — `pipeline-builder/*/github-token` (bare, and with AWS's 6-character suffix `-??????`) and `pipeline-builder/*/github-token/*`. For Generate from Git on a private repository (`inspect:1`): `secretsmanager:GetSecretValue` on those same secrets only — the runner reads the token, sends it only to `api.github.com` and never returns or logs it. For Generate from Git through a CodeConnections connection (`inspect_connection:1`): `codebuild:StartBuild` / `BatchGetBuilds` on the stack's own inspect project only, `codeconnections:PassConnection` / `codestar-connections:PassConnection` on the account's connections in the stack's region — only to `codebuild.amazonaws.com` — and `s3:GetObject` / `DeleteObject` on the inspect results bucket's objects. The inspect project's own role may use (`UseConnection`, `GetConnectionToken`, `GetConnection`) the account's connections in that region, write the results bucket and its log group, nothing else; the bucket is SSE-S3 encrypted, blocks public access, refuses non-TLS requests, lets only that role write and only the runner read or delete, and expires objects after a day. With deploys on, the deploy project's CodeBuild calls. CloudWatch Logs. Nothing else. A runner set up before a capability existed gets it (and its grants) by re-running `setup-runner`. |
-| Allowlist | `--regions` (default: the stack region) and `--pipeline-prefix` (default: your org's identity plus `-`, derived from its registered pipelines' default names: `<root-slug>-` for a top-level org, which admits every one of its teams' pipelines too; `<root-slug>-<team-slug>-` for a team's own runner, which admits only that team's. Slugs hold no hyphens, so a default prefix never matches another org's or team's pipelines). `--pipeline-prefix '*'` covers every pipeline in those regions and needs `--yes`. |
+| Lambda | Node.js 26, 30 s timeout, **reserved concurrency 2**, which caps the cost of anyone hammering the endpoint. It runs the bundle shipped with your `pipeline-manager` version and reports that version in every response; the platform flags runners older than its `MIN_RUNNER_VERSION`, and you update one by re-running `setup-account` with a newer CLI. `setup-account` prints the bundle's **SHA-256** (in `--json` too), so you can check it against the release notes |
+| Execution role | `tag:GetResources`; `codepipeline:StartPipelineExecution`, `StopPipelineExecution`, `GetPipelineExecution`, `ListTagsForResource` (exactly the calls the handler makes) on `arn:<partition>:codepipeline:<region>:<account>:<prefix>*`, one ARN per allowlisted region and prefix. For the Source connection picker (`sources:1`): `codeconnections:` / `codestar-connections:` `ListConnections` and `ListHosts` (AWS allows no resource scoping for a List), `GetConnection` and `GetHost` on the account's connections and hosts in the allowlisted regions, and `secretsmanager:DescribeSecret` on the GitHub token secrets only — `pipeline-builder/*/github-token` (bare, and with AWS's 6-character suffix `-??????`) and `pipeline-builder/*/github-token/*`. For Generate from Git on a private repository (`inspect:1`): `secretsmanager:GetSecretValue` on those same secrets only — the runner reads the token, sends it only to `api.github.com` and never returns or logs it. For Generate from Git through a CodeConnections connection (`inspect_connection:1`): `codebuild:StartBuild` / `BatchGetBuilds` on the stack's own inspect project only, `codeconnections:PassConnection` / `codestar-connections:PassConnection` on the account's connections in the stack's region — only to `codebuild.amazonaws.com` — and `s3:GetObject` / `DeleteObject` on the inspect results bucket's objects. The inspect project's own role may use (`UseConnection`, `GetConnectionToken`, `GetConnection`) the account's connections in that region, write the results bucket and its log group, nothing else; the bucket is SSE-S3 encrypted, blocks public access, refuses non-TLS requests, lets only that role write and only the runner read or delete, and expires objects after a day. With deploys on, the deploy project's CodeBuild calls. CloudWatch Logs. Nothing else. A runner set up before a capability existed gets it (and its grants) by re-running `setup-account`. |
+| Allowlist | `--regions` (default: the stack region) and `--allowed-prefixes` (default: your org's identity plus `-`, derived from its registered pipelines' default names: `<root-slug>-` for a top-level org, which admits every one of its teams' pipelines too; `<root-slug>-<team-slug>-` for a team's own runner, which admits only that team's. Slugs hold no hyphens, so a default prefix never matches another org's or team's pipelines). `--allowed-prefixes '*'` covers every pipeline in those regions and needs `--yes`. |
 | Logs | Each request is logged in the runner's own CloudWatch log group (90-day retention) with the request id and the requesting platform user id, never an ARN, account id or signature. Actions show in CloudTrail as the runner's role. |
 
 ### Endpoint protection: Function URL or API Gateway
@@ -1404,19 +1401,19 @@ By default the runner is reached through a **Lambda Function URL with `AuthType 
 To also restrict *who can reach it*, front it with API Gateway instead:
 
 ```bash
-pipeline-manager infra setup-runner --region us-east-1 --api-gateway --allow-ip 203.0.113.10/32 --allow-ip 203.0.113.11/32
+pipeline-manager infra setup-account --region us-east-1 --api-gateway --allow-ip 203.0.113.10/32 --allow-ip 203.0.113.11/32
 ```
 
-This deploys a regional REST API whose resource policy admits only the given CIDRs (your platform's egress IPs; when the operator has configured them, the **Pipeline runners** settings panel lists them), throttled to 5 requests per second, and **no** Function URL. The signature checks still apply. A resource-policy change takes effect only when the API is redeployed, so `setup-runner` names the API deployment after the allowlist: re-running it with different `--allow-ip` values deploys the new policy.
+This deploys a regional REST API whose resource policy admits only the given CIDRs (your platform's egress IPs; when the operator has configured them, the **Pipeline runners** settings panel lists them), throttled to 5 requests per second, and **no** Function URL. The signature checks still apply. A resource-policy change takes effect only when the API is redeployed, so `setup-account` names the API deployment after the allowlist: re-running it with different `--allow-ip` values deploys the new policy.
 
-The API stage also gets an **AWS WAF rate limit**: a regional WAFv2 web ACL with one rate-based rule that blocks any source IP sending more than `--waf-rate-limit` requests (default **1000**) in a 5-minute window, associated with the `runner` stage. It sits in front of the resource policy and the stage throttle, so a flood is dropped by WAF before it reaches API Gateway's own limits or the Lambda. The default leaves room for a busy org (the platform sends a few requests per run and a status read every 15 seconds per watched execution) while staying under the stage throttle of 1500 per 5 minutes; WAFv2 accepts 10 to 2,000,000,000. The rate limit is the stack parameter `WafRateLimit`, so re-running `setup-runner` with a new value changes it in place.
+The API stage also gets an **AWS WAF rate limit**: a regional WAFv2 web ACL with one rate-based rule that blocks any source IP sending more than `--waf-rate-limit` requests (default **1000**) in a 5-minute window, associated with the `runner` stage. It sits in front of the resource policy and the stage throttle, so a flood is dropped by WAF before it reaches API Gateway's own limits or the Lambda. The default leaves room for a busy org (the platform sends a few requests per run and a status read every 15 seconds per watched execution) while staying under the stage throttle of 1500 per 5 minutes; WAFv2 accepts 10 to 2,000,000,000. The rate limit is the stack parameter `WafRateLimit`, so re-running `setup-account` with a new value changes it in place.
 
 ```bash
-pipeline-manager infra setup-runner --region us-east-1 --api-gateway --allow-ip 203.0.113.10/32 --waf-rate-limit 500
-pipeline-manager infra setup-runner --region us-east-1 --api-gateway --allow-ip 203.0.113.10/32 --no-waf   # no web ACL
+pipeline-manager infra setup-account --region us-east-1 --api-gateway --allow-ip 203.0.113.10/32 --waf-rate-limit 500
+pipeline-manager infra setup-account --region us-east-1 --api-gateway --allow-ip 203.0.113.10/32 --no-waf   # no web ACL
 ```
 
-A web ACL is billed by AWS (per web ACL, per rule and per million requests); `--no-waf` leaves it out, and the resource policy, the stage throttle and the signature checks still apply. `--waf-rate-limit` and `--no-waf` apply only with `--api-gateway`: the Function URL entry point has no WAF (AWS WAF cannot be attached to a Lambda Function URL), and it is unchanged. The dry run shows the rate limit under `waf`. With the WAF on, the credentials that run `setup-runner` must also be allowed to manage AWS WAF web ACLs and their association with the API stage. The runner's own execution role is unchanged.
+A web ACL is billed by AWS (per web ACL, per rule and per million requests); `--no-waf` leaves it out, and the resource policy, the stage throttle and the signature checks still apply. `--waf-rate-limit` and `--no-waf` apply only with `--api-gateway`: the Function URL entry point has no WAF (AWS WAF cannot be attached to a Lambda Function URL), and it is unchanged. The dry run shows the rate limit under `waf`. With the WAF on, the credentials that run `setup-account` must also be allowed to manage AWS WAF web ACLs and their association with the API stage. The runner's own execution role is unchanged.
 
 ### How install works
 
@@ -1424,10 +1421,10 @@ A web ACL is billed by AWS (per web ACL, per rule and per million requests); `--
 2. Register a **pending** runner: `POST /api/pipelines/runners { label, regions }`, gated by step-up (`--step-up auto|password|totp|browser`, as `store-token`) and an MFA-grade session. The platform returns the runner's id.
 3. Deploy the stack **once**, with that id as `RUNNER_ID`, and upload the bundled handler. From its first invocation the runner accepts only requests addressed to itself.
 4. Read the endpoint from the stack outputs. It is never printed.
-5. Send it: `PATCH /api/pipelines/runners/:id { functionUrl }` (step-up). `setup-runner` prints the runner's own JWKS URL. The platform checks the host and sends a signed ping; a `pong` makes the runner **active**. If the ping fails (`422 RUNNER_PING_FAILED`), the stack stays deployed and the runner stays pending. Check the runner's CloudWatch logs and re-run `setup-runner`, which resumes with the same runner. The platform deletes runners still pending after 24 hours.
-6. Check event reporting: without the `pipeline-builder-events` stack in the region, runs the runner starts show as started but report no progress, so `setup-runner` warns. `--with-events` runs `infra setup-events --scoped-ingest` afterwards (it needs the `reporting:ingest` key from `infra store-token --scope reporting:ingest --schedule`).
+5. Send it: `PATCH /api/pipelines/runners/:id { functionUrl }` (step-up). `setup-account` prints the runner's own JWKS URL. The platform checks the host and sends a signed ping; a `pong` makes the runner **active**. If the ping fails (`422 RUNNER_PING_FAILED`), the stack stays deployed and the runner stays pending. Check the runner's CloudWatch logs and re-run `setup-account`, which resumes with the same runner. The platform deletes runners still pending after 24 hours.
+6. Check event reporting: without the `pipeline-builder-events` stack in the region, runs the runner starts show as started but report no progress, so `setup-account` warns. `--with-events` runs `infra setup-account` afterwards (it needs the `reporting:ingest` key from `infra store-token --scope reporting:ingest`).
 
-Re-running `setup-runner` on an installed stack updates it in place: same runner, the new allowlist and code. A still-pending runner, or one whose endpoint changed (for example after switching to `--api-gateway`), gets the endpoint sent again; an active one gets a signed test ping.
+Re-running `setup-account` on an installed stack updates it in place: same runner, the new allowlist and code. A still-pending runner, or one whose endpoint changed (for example after switching to `--api-gateway`), gets the endpoint sent again; an active one gets a signed test ping.
 
 ### Without the platform: `pipeline run` / `pipeline stop`
 
@@ -1443,7 +1440,7 @@ The CLI asks the platform only where the pipeline is, then performs the same ide
 ### Teardown
 
 ```bash
-pipeline-manager infra setup-runner --region us-east-1 --label default --delete
+pipeline-manager infra setup-account --region us-east-1 --label default --delete
 ```
 
 This **revokes the runner on the platform first** (step-up): delivery stops, its pipeline links are cleared and pending requests expire. **Then** it deletes the stack. If the revoke fails for any reason other than "already gone", the stack is left in place, so a runner the platform still believes in never silently disappears. The runner revoked is the one the stack in this account and region names. With no stack there, only a still-**pending** runner of that label is revoked; an active one is refused (it is installed in another account or region, so re-run there or revoke it from the settings panel). Deleting the stack by hand (or disabling the Function URL) also cuts the platform off at once; the runner then shows as Unreachable and can be revoked from **Settings → Organization → Pipelines → Pipeline runners**.
@@ -1540,30 +1537,30 @@ The page follows the deploy through its stages (queued, starting, authenticating
 | An old runner bundle is sent a deploy | The platform sends deploy actions only to a runner whose last pong listed `deploy:1` (`RUNNER_DEPLOY_UNSUPPORTED` otherwise), so an old bundle never answers `SIGNATURE_INVALID`. |
 | A team deploys through its parent's runner | Only when the parent turned on **Teams may deploy through it** (`shareDeploysWithTeams`, off by default) on a runner it shares. |
 
-#### What `--enable-deploy` adds to the stack
+#### What `--deploy` adds to the stack
 
 All of it under the `EnableDeploy` parameter (default `false`, condition `UseDeploy`):
 
 | Part | |
 | --- | --- |
 | `DeployProject` | `AWS::CodeBuild::Project` `pipeline-builder-runner-deploy-<runnerId>`: no source or artifacts, an inline buildspec the runner cannot override, never privileged, `QueuedTimeoutInMinutes` 30, `TimeoutInMinutes` = `--deploy-timeout` (60, 10–120: at most the platform's deploy deadline `RUNNER_DEPLOY_DEADLINE_MINUTES`, default 120, which cancels a longer deploy), `ConcurrentBuildLimit` = `--deploy-concurrency` (2). |
-| `DeployRole` | `pb-runner-deploy-<runnerId>`. Trusted by CodeBuild for this account and project only (`aws:SourceAccount`, `aws:SourceArn`); `sts:AssumeRole` on the CDK bootstrap roles of each allowlisted region; `ssm:GetParameter` on `/cdk-bootstrap/<qualifier>/version`; `secretsmanager:DescribeSecret` on `pipeline-builder/*`; `GetSecretValue` on the registry credential only; its log group; `kms:Decrypt` on the grant key. Optional permissions boundary (`--deploy-permissions-boundary`). |
+| `DeployRole` | `pb-runner-deploy-<runnerId>`. Trusted by CodeBuild for this account and project only (`aws:SourceAccount`, `aws:SourceArn`); `sts:AssumeRole` on the CDK bootstrap roles of each allowlisted region; `ssm:GetParameter` on `/cdk-bootstrap/<qualifier>/version`; `secretsmanager:DescribeSecret` on `pipeline-builder/*`; `GetSecretValue` on the registry credential only; its log group; `kms:Decrypt` on the grant key. Optional permissions boundary (`--permissions-boundary`). |
 | `DeployLogGroup` | `/aws/codebuild/pipeline-builder-runner-deploy-<runnerId>`, 90-day retention. |
 | `DeployGrantKey` | `AWS::KMS::Key`, key rotation on: only the runner role may `kms:Encrypt` and only the deploy role may `kms:Decrypt`, each only with the encryption context `{runnerId, purpose: deploy-grant, requestId}` (`requestId` required, no other key allowed). |
 | RunnerRole additions | `codebuild:StartBuild`, `BatchGetBuilds`, `StopBuild`, `ListBuildsForProject` on the DeployProject ARN only. |
 
-Parameters: `RegistryPullHost` (`--registry-pull-host`), `RegistryCredentialSecretName` (`pipeline-builder/<orgId>/registry-push`), `CdkQualifier` (`--cdk-qualifier`, default `hnb659fds`), `DeployTimeoutMinutes` (`--deploy-timeout`), `DeployConcurrency` (`--deploy-concurrency`), `DeployPermissionsBoundaryArn` (`--deploy-permissions-boundary`).
+Parameters: `RegistryPullHost` (`--registry-pull-host`), `RegistryCredentialSecretName` (`pipeline-builder/<orgId>/registry-push`), `CdkQualifier` (`--cdk-qualifier`, default `hnb659fds`), `DeployTimeoutMinutes` (`--deploy-timeout`), `DeployConcurrency` (`--deploy-concurrency`), `DeployPermissionsBoundaryArn` (`--permissions-boundary`).
 
 The runner's deploy build runs unprivileged (no Docker daemon). Pipelines built by Pipeline Builder never contain Docker image assets: every step image is pulled from the platform registry pinned by digest, and nothing is built at synth. The deploy job checks the synthesized assembly anyway; if a stack ever carried a Docker image asset it stops with `DEPLOY_NEEDS_PRIVILEGED` before deploying. Deploy such a pipeline with `pipeline-manager pipeline deploy` from a machine with Docker. There is no privileged-mode setting on the runner.
 
 #### Turning deploys on
 
-1. Store the registry pull credential the deploy project reads (required; `setup-runner --enable-deploy` refuses without it): `pipeline-manager infra store-token --scope registry:push --region <stack-region>`.
-2. Bootstrap CDK (version 21 or later) in every allowlisted region, with an execution policy scoped to what your pipelines deploy: `pipeline-manager infra bootstrap --region <region>` (add `--qualifier <q>` if not the default, and `--cloudformation-execution-policies <policy-arns>`), or pass `--bootstrap` to `setup-runner` to bootstrap the missing regions for you. `setup-runner --enable-deploy` checks each region and warns; `--require-bootstrap` refuses instead. The deploy job never bootstraps; a missing or outdated bootstrap fails `CDK_NOT_BOOTSTRAPPED` / `CDK_BOOTSTRAP_OUTDATED` naming the command.
-3. Update the runner (same `--label`): `pipeline-manager infra setup-runner --region <region> --enable-deploy [--require-bootstrap|--bootstrap] [--cdk-qualifier q] [--deploy-timeout 60] [--deploy-concurrency 2] [--deploy-permissions-boundary arn] [--registry-pull-host host[:port]]`. Its next pong reports `deploy:1`, and **Settings → Organization → Pipelines → Pipeline runners** badges it **Deploys enabled**. Re-running `setup-runner` without `--enable-deploy` turns deploys off.
+1. Store the registry pull credential the deploy project reads (required; `setup-account --deploy` refuses without it): `pipeline-manager infra store-token --scope registry:push --region <stack-region>`.
+2. Bootstrap CDK (version 21 or later) in every allowlisted region, with an execution policy scoped to what your pipelines deploy: `pipeline-manager infra bootstrap --region <region>` (add `--qualifier <q>` if not the default, and `--cloudformation-execution-policies <policy-arns>`), or pass `--bootstrap` to `setup-account` to bootstrap the missing regions for you. `setup-account --deploy` checks each region and warns; `--require-bootstrap` refuses instead. The deploy job never bootstraps; a missing or outdated bootstrap fails `CDK_NOT_BOOTSTRAPPED` / `CDK_BOOTSTRAP_OUTDATED` naming the command.
+3. Update the runner (same `--label`): `pipeline-manager infra setup-account --region <region> --deploy [--require-bootstrap|--bootstrap] [--cdk-qualifier q] [--deploy-timeout 60] [--deploy-concurrency 2] [--permissions-boundary arn] [--registry-pull-host host[:port]]`. Its next pong reports `deploy:1`, and **Settings → Organization → Pipelines → Pipeline runners** badges it **Deploys enabled**. Re-running `setup-account` without `--deploy` turns deploys off.
 4. Optional: let teams it is shared with deploy through it (**Teams may deploy through it**, step-up).
 
-**Without the CLI.** A runner of your organization that does not report `deploy:1` shows **Enable deploys in AWS** (on its card under **Settings → Organization → Pipelines → Pipeline runners**, in a pipeline's Deploy panel, and in the create form's **Deploy with**). It opens the CloudFormation console's **Update stack** page for `pipeline-builder-runner-<runnerId>` in the stack's region (read from the runner's endpoint) with `EnableDeploy=true`, `RegistryPullHost` (the platform URL's host) and `RegistryCredentialSecretName` passed as console parameters, and lists the same checks `setup-runner --enable-deploy` runs first: the registry pull credential in the stack region (step 1) and a CDK bootstrap of version 21+ in every allowlisted region (step 2), with their commands, and the parameter values to confirm. The update runs in your own AWS account with your console credentials (the platform holds no AWS access); the page re-reads the runner every 30 seconds for up to 30 minutes (then it stops and offers **Check now**, which reads again and waits another 30 minutes), and the runner reports `deploy:1` on its next health ping (every minute). A runner a parent org shares with a team is turned on by the parent's admins.
+**Without the CLI.** A runner of your organization that does not report `deploy:1` shows **Enable deploys in AWS** (on its card under **Settings → Organization → Pipelines → Pipeline runners**, in a pipeline's Deploy panel, and in the create form's **Deploy with**). It opens the CloudFormation console's **Update stack** page for `pipeline-builder-runner-<runnerId>` in the stack's region (read from the runner's endpoint) with `EnableDeploy=true`, `RegistryPullHost` (the platform URL's host) and `RegistryCredentialSecretName` passed as console parameters, and lists the same checks `setup-account --deploy` runs first: the registry pull credential in the stack region (step 1) and a CDK bootstrap of version 21+ in every allowlisted region (step 2), with their commands, and the parameter values to confirm. The update runs in your own AWS account with your console credentials (the platform holds no AWS access); the page re-reads the runner every 30 seconds for up to 30 minutes (then it stops and offers **Check now**, which reads again and waits another 30 minutes), and the runner reports `deploy:1` on its next health ping (every minute). A runner a parent org shares with a team is turned on by the parent's admins.
 
 **Create and deploy.** The create form (dashboard **Generate**, **Create pipeline** on the Pipelines page, onboarding) resolves **Deploy with** for the draft before anything is created (`GET /pipelines/deploy-targets?project=…`, judged against the CodePipeline name the draft will get): one deploy-capable runner is shown read-only; several give a dropdown that defaults to the runner you last deployed through; none says **No runner can deploy yet** with each runner's reason, **Enable deploys in AWS** and the setup command (the same explanation as a pipeline's Deploy panel). Deploying needs a two-factor session (the deploys route requires assurance 2 and a step-up): on a single-factor session **Deploy with** says **Deploying needs MFA** with a link to set it up, and **Create and deploy** (in the **Create only ▾** menu) is disabled with that reason. **Create and deploy** creates the pipeline, asks once to confirm it's you (the deploy's step-up), starts the deploy, follows it in place, and the pipeline is registered when it finishes. A pipeline already registered, or with a deploy already running, is not deployed again (the running deploy is followed). A runner chosen there that can no longer deploy it by then is said ("<runner> can no longer deploy it — choose another") and the normal choice is shown. A failed deploy keeps the saved pipeline, with **Retry** and **Change runner**. **Create only** saves it without deploying. Once deployed, the panel says how the pipeline runs (on every push to its branch for a source with trigger `AUTO`, only when started for `NONE`) and links to its **Runs** tab.
 
@@ -1583,12 +1580,12 @@ The deploy alerts (`RunnerDeployGrantReuse`, `RunnerDeployPlatformFailures`, `Ru
 
 ```bash
 export PLATFORM_TOKEN=...          # an org admin's token; never pass it as a flag
-export PLATFORM_PASSWORD=...       # for setup-runner's step-up (or --step-up totp|browser)
+export PLATFORM_PASSWORD=...       # for setup-account's step-up (or --step-up totp|browser)
 deploy/bin/runner-smoke.sh --platform-url https://platform.example --profile target-account \
   --region us-east-1 --pipeline-id <pipelineId> --stop --teardown
 ```
 
-The pipeline must already be deployed in the target account. `--stop` also stops the execution the Re-run started and waits for `stopped`; `--teardown` finally runs `setup-runner --delete` (it does not run after a failure; the script prints the command instead). `--label` (default `smoke`), `--regions`, `--pipeline-prefix` and `--step-up` are passed to `setup-runner`; `RUNNER_SMOKE_PM` points it at a local build (`node packages/pipeline-manager/dist/index.js`). The token is read from `PLATFORM_TOKEN` (or `PLATFORM_TOKEN_FILE`) and reaches `curl` on stdin, never on a command line; the runner's endpoint is never printed, and every relayed line has the token and any Function URL or API Gateway host masked.
+The pipeline must already be deployed in the target account. `--stop` also stops the execution the Re-run started and waits for `stopped`; `--teardown` finally runs `remove-account` (it does not run after a failure; the script prints the command instead). `--label` (default `smoke`), `--regions`, `--allowed-prefixes` and `--step-up` are passed to `setup-account`; `RUNNER_SMOKE_PM` points it at a local build (`node packages/pipeline-manager/dist/index.js`). The token is read from `PLATFORM_TOKEN` (or `PLATFORM_TOKEN_FILE`) and reaches `curl` on stdin, never on a command line; the runner's endpoint is never printed, and every relayed line has the token and any Function URL or API Gateway host masked.
 ---
 
 ## Report API Endpoints
@@ -1823,4 +1820,4 @@ The ACM cert DNS-validates during stack creation (a few minutes). If it never is
 1. Verify `pipeline-manager infra store-token` was run
 2. Check Lambda logs: `aws logs tail /aws/lambda/pipeline-builder-event-ingestion --follow`
 3. Check SQS DLQ for failed events
-4. Verify pipeline was deployed after `infra setup-events`. A pipeline with no `pipeline_registry` row registers itself on its first event; if it doesn't, the reporting log says `Skipped events for unregistered pipeline ids` (the pipeline is deleted, belongs to another org, or the pipeline service was unreachable)
+4. Verify pipeline was deployed after `infra setup-account`. A pipeline with no `pipeline_registry` row registers itself on its first event; if it doesn't, the reporting log says `Skipped events for unregistered pipeline ids` (the pipeline is deleted, belongs to another org, or the pipeline service was unreachable)

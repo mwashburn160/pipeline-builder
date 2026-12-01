@@ -112,19 +112,19 @@ describe('SOURCE_OPTIONS_UNAVAILABLE_COPY', () => {
 });
 
 describe('deploySummary', () => {
-  it('names the account, region, runner and the connection the source reads through', () => {
-    expect(deploySummary({ runnerLabel: 'prod-runner', region: 'us-east-1', source: { accountId: ACCOUNT, via: { kind: 'connection', name: 'acme-github', providerType: 'GitHub' } } }))
-      .toBe('Deploys to account 123456789012 · us-east-1 through runner prod-runner, reading GitHub through connection acme-github.');
+  it('main line: the connector name, the region and the connection; secondary: "<account> · <home region>"', () => {
+    expect(deploySummary({ runnerLabel: 'Prod — US East', region: 'us-east-1', secondary: '123456789012 · us-east-1', source: { accountId: ACCOUNT, via: { kind: 'connection', name: 'acme-github', providerType: 'GitHub' } } }))
+      .toEqual({ main: 'Deploys to us-east-1 through Prod — US East, reading GitHub through connection acme-github.', secondary: '123456789012 · us-east-1' });
   });
 
   it('says when the source reads with the stored GitHub token, or through a pasted connection', () => {
-    expect(deploySummary({ runnerLabel: 'r', region: 'us-east-1', source: { accountId: ACCOUNT, via: { kind: 'github-token' } } }))
-      .toBe('Deploys to account 123456789012 · us-east-1 through runner r, reading GitHub with the stored GitHub token.');
-    expect(deploySummary({ runnerLabel: 'r', region: 'us-east-1', source: { accountId: null, via: { kind: 'pasted' } } }))
-      .toBe('Deploys to us-east-1 through runner r, reading the repository through the pasted connection.');
+    expect(deploySummary({ runnerLabel: 'r', region: 'us-east-1', secondary: null, source: { accountId: ACCOUNT, via: { kind: 'github-token' } } }).main)
+      .toBe('Deploys to us-east-1 through r, reading GitHub with the stored GitHub token.');
+    expect(deploySummary({ runnerLabel: 'r', region: 'us-east-1', secondary: null, source: { accountId: null, via: { kind: 'pasted' } } }).main)
+      .toBe('Deploys to us-east-1 through r, reading the repository through the pasted connection.');
   });
 
   it('leaves out what it does not know', () => {
-    expect(deploySummary({ runnerLabel: 'r', region: 'us-east-1', source: null })).toBe('Deploys to us-east-1 through runner r.');
+    expect(deploySummary({ runnerLabel: 'r', region: 'us-east-1', secondary: null, source: null })).toEqual({ main: 'Deploys to us-east-1 through r.', secondary: null });
   });
 });

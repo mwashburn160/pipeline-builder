@@ -68,7 +68,7 @@ test('the create review picks the account\'s connection, names the deploy, and c
     .toEqual({ gitUrl: 'https://github.com/acme/web', runnerId: RUNNER_PROD, region: 'us-east-1' });
 
   await expect(dialog.getByTestId('deploy-summary'))
-    .toHaveText(`Deploys to account ${ACCOUNT} · us-east-1 through runner prod, reading GitHub through connection acme-github.`);
+    .toHaveText('Deploys to us-east-1 through prod, reading GitHub through connection acme-github.');
 
   await dialog.getByRole('button', { name: 'Create only' }).click();
   await expect.poll(() => api.calls('POST /api/pipelines').length).toBe(1);

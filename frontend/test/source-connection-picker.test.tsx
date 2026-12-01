@@ -169,10 +169,10 @@ describe('SourceConnectionPicker', () => {
   });
 
   it.each(SOURCE_OPTIONS_UNAVAILABLE_REASONS)('unavailable (%s): the reason and the paste field', async (reason) => {
-    api.getSourceOptions.mockResolvedValue({ success: true, data: { available: false, reason, ...(reason === 'runner_update_required' ? { updateCommand: 'pipeline-manager infra setup-runner' } : {}) } });
+    api.getSourceOptions.mockResolvedValue({ success: true, data: { available: false, reason, ...(reason === 'runner_update_required' ? { updateCommand: 'pipeline-manager infra setup-account' } : {}) } });
     render(<Harness />);
     expect(await screen.findByTestId('source-options-unavailable')).toHaveTextContent(SOURCE_OPTIONS_UNAVAILABLE_COPY[reason].slice(0, 30));
-    if (reason === 'runner_update_required') expect(screen.getByText('pipeline-manager infra setup-runner')).toBeInTheDocument();
+    if (reason === 'runner_update_required') expect(screen.getByText('pipeline-manager infra setup-account')).toBeInTheDocument();
     expect(screen.getByLabelText(/Source connection/)).toHaveAttribute('type', 'text');
   });
 

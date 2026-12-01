@@ -18,7 +18,7 @@ The four DevOps Research and Assessment delivery-performance indicators, compute
 - **Deploy-basis only.** Every metric derives from real **deploy-stage** executions. A pipeline that only builds and tests produces **no** DORA data.
 - **The panel starts empty and fills forward.** Deploy attribution comes from tags pipeline-core writes at synth time, so a pipeline contributes only after it is synthesized with an `environment` on its deploy stage and runs.
 - **Lead time is measured, not proxied** — commit → deploy. It reports `unknown` rather than substituting a run-duration guess.
-- **Lead time is off by default.** Commit resolution makes SCM calls in your AWS account, so it needs `setup-events --with-dora`.
+- **Lead time is off by default.** Commit resolution makes SCM calls in your AWS account, so it needs `setup-account --dora`.
 - **Change failure rate is two-class**: deploy-time failures plus post-deploy failures, deduped so a deploy flagged by both an incident and a manual outcome counts once.
 - **Post-deploy failures are anchored to their deploy**: they count in the window (and trend bucket) the deploy completed in, whenever they were flagged.
 - **Time to restore is a median, measured from the failure.** It is production-only, and **incidents take precedence** over manual outcomes when a deploy has both. (The API field keeps its historical name, `meanTimeToRestore`.)
@@ -37,7 +37,7 @@ DORA is an **advanced analytics** feature, gated behind the `advanced_reporting`
 ## How it works
 
 1. **Declare** — a user sets an `environment` on each deploy stage. pipeline-core derives the `pb.deploys` tag (see [Declaring deployments](#declaring-deployments)).
-2. **Ingest** — events are recorded only for a pipeline with a deploy registration (a `pipeline_registry` row). `pipeline-manager pipeline deploy` registers it; a pipeline deployed any other way (CDK directly, CI) **registers itself on its first pipeline event** — see [Registration](#registration). The events Lambda parses `pb.deploys`, sets `environment` on the deploy-stage events, resolves the source **commit range in-account** (oldest unshipped commit time plus count) — **only when enabled with `setup-events --with-dora`** — and forwards normalized events to the reporting service.
+2. **Ingest** — events are recorded only for a pipeline with a deploy registration (a `pipeline_registry` row). `pipeline-manager pipeline deploy` registers it; a pipeline deployed any other way (CDK directly, CI) **registers itself on its first pipeline event** — see [Registration](#registration). The events Lambda parses `pb.deploys`, sets `environment` on the deploy-stage events, resolves the source **commit range in-account** (oldest unshipped commit time plus count) — **only when enabled with `setup-account --dora`** — and forwards normalized events to the reporting service.
 3. **Compute** — DORA is derived over the **deploy-stage** executions in the window: deployment frequency, two-class change-failure rate, measured lead time, production median time to restore, and coverage.
 4. **Classify** — each metric gets a `level` band (elite / high / medium / low; `insufficient` below the [minimum sample](#minimum-sample); `null` when there is no sample) and its sample size `n`.
 5. **Surface** — results render as per-environment **Reports**-page cards, with `production` as the headline, or are consumed via the [endpoints](#endpoints).
@@ -55,7 +55,7 @@ Deploy attribution lives in synth-time tags, so an already-deployed pipeline con
 ### 3. Turn on lead time, if you want it
 
 ```bash
-pipeline-manager infra setup-events --scoped-ingest --with-dora
+pipeline-manager infra setup-account --dora
 ```
 
 Commit-timestamp resolution makes SCM calls and reads the org's `pipeline-builder/<orgId>/github-token` secret **in your AWS account** (store it with `pipeline-manager infra store-github-token --region <region>`), so it is **off by default** and gated on the Lambda's `DORA_ENABLED` env var. It is only worthwhile for orgs holding the `advanced_reporting` add-on; re-run to toggle after a later purchase.
@@ -142,7 +142,7 @@ When the forwarder cannot resolve a deploy's commit range it records **why**, on
 | `no_token` | No SCM token for the source | Store the org's `pipeline-builder/<orgId>/github-token` secret in the AWS account the events forwarder runs in: `pipeline-manager infra store-github-token --region <region>` |
 | `rate_limited` | The provider rate-limited the commit-range walk | Recovers on its own; a token with a higher rate limit stops it recurring |
 | `unsupported_source` | The source type has no commit-range API | Lead time cannot be measured for it; use a GitHub source |
-| `no_commit_data` | No commit data was reported at all | Turn on commit resolution: `pipeline-manager infra setup-events --scoped-ingest --with-dora` |
+| `no_commit_data` | No commit data was reported at all | Turn on commit resolution: `pipeline-manager infra setup-account --dora` |
 
 Only reasons that occurred are present; `{}` means every in-window deploy was measured (or none carried a reason). A reason a newer forwarder sends that this version does not know is counted as `no_commit_data`.
 

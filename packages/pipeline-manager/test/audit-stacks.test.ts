@@ -178,6 +178,21 @@ describe('audit stacks', () => {
     expect(report.findings).toHaveLength(2);
   });
 
+  it('reports a stack of the pre-connector setup (events / token renewal) with its teardown command', async () => {
+    registry = [row(1)];
+    stackPages = [[stack('stack-1'), stack('pipeline-builder-events', {}), stack('pipeline-builder-token-renew-platform-1a2b3c4d', {}), stack('unrelated', {})]];
+    const { code, report } = await audit(['--region', 'us-east-1']);
+    expect(code).toBe(1);
+    expect(report.findings).toEqual([
+      expect.objectContaining({
+        type: 'legacy-stack',
+        stackName: 'pipeline-builder-events',
+        fix: 'aws cloudformation delete-stack --stack-name pipeline-builder-events --region us-east-1   # replaced by: pipeline-manager infra setup-account --region us-east-1',
+      }),
+      expect.objectContaining({ type: 'legacy-stack', stackName: 'pipeline-builder-token-renew-platform-1a2b3c4d' }),
+    ]);
+  });
+
   it('a stack that exists in a non-terminal state is not missing-stack', async () => {
     registry = [row(1), row(2)];
     stackPages = [[

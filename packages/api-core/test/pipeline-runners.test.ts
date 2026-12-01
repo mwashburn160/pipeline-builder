@@ -66,8 +66,8 @@ describe('pipeline-runners catalog', () => {
   });
 
   it('partitions the codes by category', () => {
-    // + the recorded ones: RUN_REQUEST_EXPIRED, NO_MATCH, RUNNER_NOT_ELIGIBLE.
-    expect(RUNNER_API_ERROR_CODES.length + RUNNER_REPLY_ERROR_CODES.length + 3).toBe(RUNNER_ERROR_CODES.length);
+    // + the recorded ones: RUN_REQUEST_EXPIRED, NO_MATCH, RUNNER_NOT_ELIGIBLE, RUNNER_IDENTITY_MISMATCH.
+    expect(RUNNER_API_ERROR_CODES.length + RUNNER_REPLY_ERROR_CODES.length + 4).toBe(RUNNER_ERROR_CODES.length);
     expect(RUNNER_ERRORS.RUNNER_NOT_ELIGIBLE).toEqual({ httpStatus: null, retryable: false, category: 'recorded' });
     expect(isRunnerErrorCode('NO_RUNNER')).toBe(true);
     expect(isRunnerErrorCode('toString')).toBe(false);
@@ -274,12 +274,23 @@ describe('deploy-job protocol metadata (a toolchain release records it from its 
 });
 
 describe('runner labels and the enable-deploys console link', () => {
-  it('one label rule: 1-32 lowercase letters, digits or \'-\', starting with a letter or digit', () => {
-    for (const ok of ['default', 'prod-1', 'a', 'a'.repeat(32), '1st']) expect(catalog.runnerLabelError(ok)).toBeNull();
-    for (const bad of ['', 'Test', 'has space', 'a'.repeat(33), '-lead', 'prod_1']) {
-      expect(catalog.runnerLabelError(bad)).toBe(`label "${bad}" ${catalog.RUNNER_LABEL_MESSAGE}`);
+  it('a runner name is free text: 1-64 characters after trimming, no control characters, any language', () => {
+    for (const ok of ['default', 'Prod — US East', 'a', 'a'.repeat(64), '  padded  ', 'Équipe données', '本番']) {
+      expect(catalog.runnerLabelError(ok)).toBeNull();
     }
-    expect(catalog.RUNNER_LABEL_MAX_LENGTH).toBe(32);
+    for (const bad of ['', '   ', 'a'.repeat(65), 'line\nbreak', 'tab\there', 'nul\u0000', 'bidi\u202e']) {
+      expect(catalog.runnerLabelError(bad)).toBe(`name ${catalog.RUNNER_LABEL_MESSAGE}`);
+    }
+    expect(catalog.normalizeRunnerLabel('  Prod  ')).toBe('Prod');
+    expect(catalog.RUNNER_LABEL_MAX_LENGTH).toBe(64);
+    expect('RUNNER_LABEL_PATTERN' in catalog).toBe(false);
+  });
+
+  it('a name only for display (logs) is stripped of control characters and capped', () => {
+    expect(catalog.displayRunnerName('Prod\u0000\n — East')).toBe('Prod — East');
+    expect(catalog.displayRunnerName('x'.repeat(200))).toHaveLength(64);
+    expect(catalog.displayRunnerName(42)).toBeUndefined();
+    expect(catalog.displayRunnerName('\u0000')).toBeUndefined();
   });
 
   it('the stack region comes from the runner endpoint (Function URL or API Gateway); anything else is unknown', () => {

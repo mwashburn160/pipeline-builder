@@ -44,6 +44,8 @@ export interface RunRequestClaimsInput {
   inspect?: RunInspectClaim;
   /** inspect_connection_start / _status: the clone to start, or the build asked about. */
   inspectConnection?: RunInspectConnectionClaim;
+  /** The connector's current name — informational (the runner logs it), never checked. */
+  name?: string;
   requestedBy: string;
   /** The request's own expiry: the token never outlives it. */
   expiresAt?: Date;
@@ -85,6 +87,7 @@ export function createRunRequestSigner(current: KeyObject, previous: KeyObject |
         ...(input.sources ? { sources: input.sources } : {}),
         ...(input.inspect ? { inspect: input.inspect } : {}),
         ...(input.inspectConnection ? { inspectConnection: input.inspectConnection } : {}),
+        ...(input.name ? { name: input.name } : {}),
         requestedBy: input.requestedBy,
       };
       return signEdDsaJws({ typ: RUN_REQUEST_TYP, kid: currentJwk.kid }, claims, current);

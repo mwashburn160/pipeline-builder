@@ -1,6 +1,6 @@
 // GENERATED FROM docs/runbooks/secret-rotation.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 6c2ec78f3c5829285f08a47ddccd2fc80f744921c39d667f5dd2ecfcfcd55d39
+// SOURCE-SHA256: 7b5686170abf9dde3edc0f5b7ba1efa81fad3f78980e48f4d042e91ec8b69573
 // SPDX-License-Identifier: Apache-2.0
 import { KeyRound } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1280,7 +1280,7 @@ export const runbookSecretRotationTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "The first key is created active when the first runner is registered under an effective key org that has none (or from the card, or --generate-key, before that). For a root org that is its own first runner. A team switching to its own key gets its key at the switch (below), so it never has none. When a registration (POST /pipelines/runners) comes from a team that inherits, the API creates the inherited-from org's key, audited as pipeline.runner.key.generate on that org by the system actor, with details.auto: true and details.onBehalfOfOrgId the team; the team's user is not recorded as its creator. setup-runner is stricter: it refuses an inheriting team whose parent has no key before it registers anything, and tells it to ask the parent's admins or switch to its own key. An org with no effective key gets 409 RUNNER_KEY_MISSING; nothing falls back to a shared key."
+          "content": "The first key is created active when the first runner is registered under an effective key org that has none (or from the card, or --generate-key, before that). For a root org that is its own first runner. A team switching to its own key gets its key at the switch (below), so it never has none. When a registration (POST /pipelines/runners) comes from a team that inherits, the API creates the inherited-from org's key, audited as pipeline.runner.key.generate on that org by the system actor, with details.auto: true and details.onBehalfOfOrgId the team; the team's user is not recorded as its creator. setup-account is stricter: it refuses an inheriting team whose parent has no key before it registers anything, and tells it to ask the parent's admins or switch to its own key. An org with no effective key gets 409 RUNNER_KEY_MISSING; nothing falls back to a shared key."
         },
         {
           "type": "text",
@@ -1555,12 +1555,12 @@ export const runbookSecretRotationTopic: HelpTopic = {
         {
           "type": "list",
           "items": [
-            "If the account is suspect, turn deploys off for that runner (re-run pipeline-manager infra setup-runner without"
+            "If the account is suspect, turn deploys off for that runner (re-run pipeline-manager infra setup-account without"
           ]
         },
         {
           "type": "text",
-          "content": "--enable-deploy) or revoke it from Settings → Organization → Pipelines → Pipeline runners, and review the stacks its deploys created (pb.pipeline-id tags)."
+          "content": "--deploy) or revoke it from Settings → Organization → Pipelines → Pipeline runners, and review the stacks its deploys created (pb.pipeline-id tags)."
         },
         {
           "type": "list",

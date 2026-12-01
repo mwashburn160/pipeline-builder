@@ -1,0 +1,133 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Pipeline Builder account connector REGIONAL FORWARDER — deployed by pipeline-manager infra setup-account in each allowed region other than the connector's home region: an EventBridge rule (the same allowlisted pipeline-name prefixes, rendered by setup-account) forwarding CodePipeline state changes to the home region's default event bus, through a role that may only put events on that bus.",
+  "Parameters": {
+    "HomeRegion": {
+      "Type": "String",
+      "AllowedPattern": "^[a-z]{2}(-[a-z]+)+-\\d{1,2}$",
+      "Description": "The connector's home region (its reporting queue's)."
+    },
+    "NameSuffix": {
+      "Type": "String",
+      "Description": "The connector's name suffix."
+    },
+    "PermissionsBoundaryArn": {
+      "Type": "String",
+      "Default": "",
+      "Description": "An IAM permissions boundary for the role ('' = none)."
+    }
+  },
+  "Conditions": {
+    "HasPermissionsBoundary": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "PermissionsBoundaryArn"
+            },
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  "Resources": {
+    "ForwarderRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "events.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "PermissionsBoundary": {
+          "Fn::If": [
+            "HasPermissionsBoundary",
+            {
+              "Ref": "PermissionsBoundaryArn"
+            },
+            {
+              "Ref": "AWS::NoValue"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "forward",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "PutOnHomeBus",
+                  "Effect": "Allow",
+                  "Action": "events:PutEvents",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:events:${HomeRegion}:${AWS::AccountId}:event-bus/default"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "ForwardRule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "pipeline-builder-forward${NameSuffix}"
+        },
+        "Description": "Forward the allowlisted pipelines' CodePipeline state changes to the connector's home region",
+        "State": "ENABLED",
+        "EventPattern": {
+          "source": [
+            "aws.codepipeline"
+          ],
+          "detail-type": [
+            "CodePipeline Pipeline Execution State Change",
+            "CodePipeline Stage Execution State Change",
+            "CodePipeline Action Execution State Change"
+          ]
+        },
+        "Targets": [
+          {
+            "Id": "home-bus",
+            "Arn": {
+              "Fn::Sub": "arn:${AWS::Partition}:events:${HomeRegion}:${AWS::AccountId}:event-bus/default"
+            },
+            "RoleArn": {
+              "Fn::GetAtt": [
+                "ForwarderRole",
+                "Arn"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "ForwardRuleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ForwardRule",
+          "Arn"
+        ]
+      }
+    }
+  }
+}

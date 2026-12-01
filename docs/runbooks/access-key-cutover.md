@@ -18,7 +18,7 @@ Issuing the personal keys people need, and provisioning the four machine credent
 - **A key is shown once.** Only its SHA-256 is stored, so a lost key is reissued, never recovered.
 - **Every step is repeatable.** Re-running it rotates rather than duplicates.
 - **`registry-push` is not optional on AWS** — synth wires it into every build image unconditionally.
-- **Run `infra setup-events --scoped-ingest` after storing the ingest key**, or the Lambda reads the platform secret and every ingest is refused `403` (no `reporting:ingest` scope).
+- **Run `infra setup-account` after storing the ingest key**, or the Lambda reads the platform secret and every ingest is refused `403` (no `reporting:ingest` scope).
 - **Keys are per organization.** The stored secrets live at `pipeline-builder/{orgId}/…`, so each org you onboard needs its own.
 - **`audit tokens` is the check that matters** — it lists every stored credential, its expiry, and whether it is a key at all.
 
@@ -45,7 +45,7 @@ For *why* an opaque key is the only shape in which revocation actually works, se
    2. the `registry-push` credential CodeBuild presents as Basic auth — **required**, because synth wires it into every build image unconditionally;
    3. the `pipeline_registry:write` credential `pipeline deploy --store-tokens` registers the pipeline with — event ingestion attributes events through that registry;
    4. the `reporting:ingest` credential the events Lambda reads.
-3. **Redeploy the ingestion Lambda with `--scoped-ingest`** so it reads the `reporting-ingest` secret.
+3. **Redeploy the ingestion Lambda with ``** so it reads the `reporting-ingest` secret.
 4. **Verify with `pipeline-manager audit tokens`** — every stored credential, its expiry, and whether it is a key at all.
 5. **Repeat per organization.** These secrets are org-scoped; onboarding another org means provisioning its keys too.
 
@@ -147,20 +147,20 @@ export PLATFORM_PASSWORD='…'          # the operator's own password
 export AWS_REGION=<region>
 
 # 1. The org's automation credential (synth/deploy, plugin lookup)
-pipeline-manager infra store-token --schedule
+pipeline-manager infra store-token
 
 # 2. The CI registry credential CodeBuild presents as Basic auth. REQUIRED:
 #    synth wires `.../registry-push` into every build image unconditionally.
-pipeline-manager infra store-token --scope registry:push --schedule
+pipeline-manager infra store-token --scope registry:push
 
 # 3. The pipeline-registration credential (pipeline deploy --store-tokens)
-pipeline-manager infra store-token --scope pipeline_registry:write --schedule
+pipeline-manager infra store-token --scope pipeline_registry:write
 
 # 4. The event-ingestion credential the Lambda reads
-pipeline-manager infra store-token --scope reporting:ingest --schedule
+pipeline-manager infra store-token --scope reporting:ingest
 
 # 5. Redeploy the ingestion Lambda so it reads the reporting-ingest secret
-pipeline-manager infra setup-events --scoped-ingest
+pipeline-manager infra setup-account
 ```
 
 Then **synth and deploy every pipeline** (`pipeline-manager pipeline synth --id
@@ -171,9 +171,9 @@ secret, CodeBuild cannot pull its build images. A missing
 registration and says so — but that pipeline's events then cannot be attributed
 to its org.
 
-### What `--schedule` installs
+### What the account connector's key renewal does
 
-The daily Lambda is a **key rotator**, not a token re-minter. It calls two
+The connector's daily renewal Lambda (`infra setup-account`) is a **key rotator**, not a token re-minter. It rotates every credential of the org stored in the connector's home region, each on its own. It calls two
 pre-auth platform endpoints where the key itself is the authorization, in this
 order:
 

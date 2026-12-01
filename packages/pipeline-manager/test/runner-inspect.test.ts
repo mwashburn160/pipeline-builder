@@ -66,6 +66,8 @@ function setup(opts: { sm?: Record<string, string>; gh?: ReturnType<typeof githu
     s3: () => fakeSender(() => { throw new Error('no S3 call'); }, aws),
     codeconnections: (region) => fakeSender(() => { throw new Error('no CodeConnections call'); }, aws, region),
     secrets: (region) => fakeSender(secrets(opts.sm ?? {}) as never, aws, region),
+    sqs: () => { throw new Error('no SQS'); },
+    ssm: () => { throw new Error('no SSM'); },
     github: gh.get,
     log: (_l, msg, data) => { opts.logs?.push(`${msg} ${JSON.stringify(data ?? {})}`); },
   });
@@ -86,7 +88,7 @@ const ORG_SECRET = 'pipeline-builder/org-1/github-token';
 describe('ping', () => {
   it('reports inspect:1 beside sources:1', async () => {
     const r = await setup().ping();
-    expect((r.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1']);
+    expect((r.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1', 'identity:1']);
   });
 });
 

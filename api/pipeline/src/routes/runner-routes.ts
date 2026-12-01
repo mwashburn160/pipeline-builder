@@ -11,7 +11,8 @@
  * - GET    /pipelines/runners                         own + inherited runners, signingKey status.
  * - POST   /pipelines/runners                         register (creates the org key on the first runner).
  * - PATCH  /pipelines/runners/:id                     rename / share / share deploys with teams / new URL.
- *   Labels follow RUNNER_LABEL_PATTERN and are unique per org among non-revoked runners (409 RUNNER_LABEL_TAKEN).
+ *   Names (`label`) are free text (api-core runnerLabelError) and unique per org, ignoring case, among non-revoked runners (409 RUNNER_LABEL_TAKEN).
+ * - POST   /pipelines/runners/:id/confirm-account     accept the AWS account a flagged connector now answers from.
  * - POST   /pipelines/runners/:id/test                signed ping, 5/min/org.
  * - DELETE /pipelines/runners/:id                     revoke.
  * - POST   /pipelines/runners/signing-key             generate the first key.
@@ -66,7 +67,8 @@ import {
   RUNNER_KEY_ROTATION_STATES,
   RUNNER_KEY_WRITES_PER_HOUR,
   RUNNER_LABEL_MESSAGE,
-  RUNNER_LABEL_PATTERN,
+  normalizeRunnerLabel,
+  runnerLabelError,
   runnerErrorStatus,
   type RunnerDeliveriesDto,
   type RunnersUnavailableReason,
@@ -74,7 +76,7 @@ import {
 import { createAuthenticatedWithOrgRoute, rateLimitByOrg, withRoute } from '@pipeline-builder/api-server';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
-import { listRunners, registerRunner, revokeRunner, runnerDto, runnerJwksUrl, testRunner, updateRunner } from '../runners/admin.js';
+import { confirmRunnerAccount, listRunners, registerRunner, revokeRunner, runnerDto, runnerJwksUrl, testRunner, updateRunner } from '../runners/admin.js';
 
 /** The absolute per-runner JWKS URL (admin.ts owns it). */
 export { runnerJwksUrl };
@@ -98,8 +100,10 @@ import { readRunRequest } from '../runners/run-request-status.js';
 import { runnerSettings } from '../runners/vocabulary.js';
 
 const REGION = z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'regions must be AWS region names');
-/** The CLI's rule (api-core RUNNER_LABEL_PATTERN): what `setup-runner --label` can type back. */
-const LABEL = z.string().trim().min(1, 'label is required').regex(RUNNER_LABEL_PATTERN, `label ${RUNNER_LABEL_MESSAGE}`);
+/** A connector's free-text name (api-core runnerLabelError), stored trimmed. */
+const LABEL = z.string().max(1024, `name ${RUNNER_LABEL_MESSAGE}`)
+  .refine((v) => runnerLabelError(v) === null, `name ${RUNNER_LABEL_MESSAGE}`)
+  .transform(normalizeRunnerLabel);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORG_ID = /^[0-9a-f]{24}$/i;
 
@@ -338,7 +342,7 @@ export function createRunnerRoutes(): Router {
     const deps = runnerDeps();
     try {
       if (body.value.functionUrl !== undefined) await requireUsableKey(deps, orgId);
-      const { runner, changed } = await updateRunner(deps, orgId, userId, id, body.value);
+      const { runner, changed, previousLabel } = await updateRunner(deps, orgId, userId, id, body.value);
       ctx.log('COMPLETED', 'Updated pipeline runner', { runnerId: runner.id, changed });
       if (changed.length > 0) {
         recordAudit({
@@ -348,9 +352,36 @@ export function createRunnerRoutes(): Router {
           targetType: 'pipeline_runner',
           targetId: runner.id,
           // Which fields changed — never the new URL.
-          details: { changed, label: runner.label, shareWithTeams: runner.shareWithTeams, shareDeploysWithTeams: runner.shareDeploysWithTeams },
+          details: {
+            changed,
+            label: runner.label,
+            ...(changed.includes('label') ? { previousLabel } : {}),
+            shareWithTeams: runner.shareWithTeams,
+            shareDeploysWithTeams: runner.shareDeploysWithTeams,
+          },
         });
       }
+      return sendSuccess(res, 200, { runner: runnerDto(runner, orgId) });
+    } catch (err) {
+      if (sendRunnerError(res, err)) return;
+      throw err;
+    }
+  }));
+
+  router.post('/runners/:id/confirm-account', ...write, audited('pipeline.runner.confirm-account'), withRoute(async ({ req, res, ctx, orgId, userId }) => {
+    const id = getParam(req.params, 'id') ?? '';
+    const deps = runnerDeps();
+    try {
+      const { runner, previousAccountId, accountId, previousHomeRegion, homeRegion } = await confirmRunnerAccount(deps, orgId, id);
+      ctx.log('COMPLETED', 'Confirmed account connector AWS account', { runnerId: runner.id });
+      recordAudit({
+        action: 'pipeline.runner.confirm-account',
+        actorId: actorId({ userId }),
+        orgId,
+        targetType: 'pipeline_runner',
+        targetId: runner.id,
+        details: { previousAccountId, accountId, previousHomeRegion, homeRegion },
+      });
       return sendSuccess(res, 200, { runner: runnerDto(runner, orgId) });
     } catch (err) {
       if (sendRunnerError(res, err)) return;

@@ -3,7 +3,8 @@
 
 // Test stub for the AWS SDK clients that the handler dynamic-imports but that are
 // NOT devDependencies of this package (they exist only in the Lambda runtime):
-//   @aws-sdk/client-sqs, @aws-sdk/client-codecommit, @aws-sdk/client-cloudwatch
+//   @aws-sdk/client-sqs, @aws-sdk/client-codecommit, @aws-sdk/client-cloudwatch,
+//   @aws-sdk/client-ssm
 // jest's moduleNameMapper points both specifiers here (see package.json). The
 // `send` implementations are read from globalThis so the test file can install
 // jest.fn() mocks and assert on the commands the handler issues. Each command
@@ -25,3 +26,8 @@ export class CodeCommitClient {
   send(command) { return globalThis.__ccSend(command); }
 }
 export function GetCommitCommand(input) { return { __type: 'GetCommit', ...input }; }
+
+export class SSMClient {
+  send(command) { return globalThis.__ssmSend(command); }
+}
+export function PutParameterCommand(input) { return { __type: 'PutParameter', ...input }; }

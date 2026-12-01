@@ -25,7 +25,7 @@
 import { createLogger, errorMessage, SYSTEM_ACTOR_ID } from '@pipeline-builder/api-core';
 import {
   IN_PROGRESS_RUN_REQUEST_STATUSES, RUNNER_API_ERROR_CODES, RUNNER_DEPLOY_METRICS, runnerSupportsAction,
-  type RunDeployClaim, type RunnerCapability, type RunnerReplyErrorCode, type RunRequestStatus, type TerminalRunRequestStatus,
+  type RunDeployClaim, type RunnerCapability, type RunnerReplyErrorCode, type RunnerReportingHealth, type RunRequestStatus, type TerminalRunRequestStatus,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import { deliverPush, verdictCode, type ReplyVerdict } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
@@ -188,7 +188,8 @@ export async function applyVerdict(deps: RunnerDeps, request: RunRequestRow, run
 
 /** A reachable runner: reset failures, stamp delivery, learn its version; recover if unhealthy. */
 export async function recordRunnerSuccess(
-  deps: RunnerDeps, runner: RunnerRow, info: { runnerVersion?: string; regions?: string[]; capabilities?: RunnerCapability[]; pipelinePrefixes?: string[] },
+  deps: RunnerDeps, runner: RunnerRow,
+  info: { runnerVersion?: string; regions?: string[]; capabilities?: RunnerCapability[]; pipelinePrefixes?: string[]; reporting?: RunnerReportingHealth },
 ): Promise<void> {
   const now = new Date(deps.now());
   const wasUnhealthy = runner.health !== 'healthy';
@@ -199,9 +200,14 @@ export async function recordRunnerSuccess(
     health: 'healthy',
     ...(info.runnerVersion ? { version: info.runnerVersion } : {}),
     ...(info.regions ? { regions: info.regions } : {}),
-    // A pong says what the bundle can do NOW (a re-run setup-runner adds or drops deploy:1).
+    // A pong says what the bundle can do NOW (a re-run setup-account adds or drops deploy:1).
     ...(info.capabilities ? { capabilities: info.capabilities } : {}),
     ...(info.pipelinePrefixes ? { pipelinePrefixes: info.pipelinePrefixes } : {}),
+    // A pong (it carries capabilities) reports reporting health, or none: reporting is off.
+    ...(info.capabilities ? {
+      reportingFailedEvents: info.reporting?.failedEvents ?? null,
+      reportingLastEventAt: info.reporting?.lastEventAt ? new Date(info.reporting.lastEventAt) : null,
+    } : {}),
     ...version.patch,
   });
   // Once: the flag's timestamp is set only on the transition.
@@ -235,7 +241,7 @@ export async function notifyUpdateRequired(deps: RunnerDeps, runner: Pick<Runner
   await deps.notify({
     recipientOrgId: runner.orgId,
     subject: `Pipeline runner "${runner.label}" needs an update`,
-    content: `The pipeline runner "${runner.label}" reports version ${version}, below the minimum this platform supports (${runnerSettings().minRunnerVersion}). Re-run \`pipeline-manager infra setup-runner\` to update it; after ${runnerSettings().upgradeGraceDays} days runs through it will be refused.`,
+    content: `The pipeline runner "${runner.label}" reports version ${version}, below the minimum this platform supports (${runnerSettings().minRunnerVersion}). Re-run \`pipeline-manager infra setup-account\` to update it; after ${runnerSettings().upgradeGraceDays} days runs through it will be refused.`,
     priority: 'normal',
   }).catch(() => false);
 }
@@ -356,7 +362,7 @@ export async function processDelivery(deps: RunnerDeps, requestId: string): Prom
   }
 
   // A deploy / undeploy goes only to a runner whose last pong listed its
-  // capability: an older bundle (or a stack without --enable-deploy) would
+  // capability: an older bundle (or a stack without --deploy) would
   // answer the unknown action 401 SIGNATURE_INVALID — a page for nothing.
   if (!runnerSupportsAction(runner.capabilities ?? [], request.action)) {
     await finishRequest(deps, request, 'failed', { errorCode: 'RUNNER_DEPLOY_UNSUPPORTED' });
@@ -491,6 +497,7 @@ export async function runSweep(deps: RunnerDeps): Promise<SweepCounts> {
   }
 
   deps.metrics.gauge(UNHEALTHY_GAUGE, {}, await deps.store.countUnhealthyRunners());
+  deps.metrics.gauge(REPORTING_FAILED_GAUGE, {}, await deps.store.sumReportingFailedEvents());
   if (counts.expired + counts.recovered + counts.markedUnhealthy > 0) logger.info('Runner sweep', { ...counts });
   return counts;
 }
@@ -570,6 +577,12 @@ async function healthPing(deps: RunnerDeps, runner: RunnerRow, unhealthyAfterPin
  * last value forever, and `max()` in RunnerUnreachable would keep firing.
  */
 export const UNHEALTHY_GAUGE = 'pipeline_runners_unhealthy';
+/**
+ * `pipeline_runner_reporting_failed_events`: CodePipeline events waiting in the
+ * reporting dead-letter queues of all active connectors (each one's last
+ * events:1 pong), summed — no per-connector label.
+ */
+export const REPORTING_FAILED_GAUGE = 'pipeline_runner_reporting_failed_events';
 
 /** This replica's sweep ran without the lock: stop exporting the count it published as leader. */
 export function dropUnhealthyGauge(deps: RunnerDeps): void {

@@ -176,7 +176,7 @@ export interface QueuedRun {
 /** A below-minimum runner past its upgrade grace is refused. */
 function assertUpToDate(deps: RunnerDeps, runner: RunnerRow): void {
   if (updateGraceExpired(runner, deps.now())) {
-    throw new RunnerRouteError('RUNNER_UPDATE_REQUIRED', `Pipeline runner "${runner.label}" runs an unsupported version (${runner.version}); update it with pipeline-manager infra setup-runner.`, { runnerLabel: runner.label });
+    throw new RunnerRouteError('RUNNER_UPDATE_REQUIRED', `Pipeline runner "${runner.label}" runs an unsupported version (${runner.version}); update it with pipeline-manager infra setup-account.`, { runnerLabel: runner.label });
   }
 }
 

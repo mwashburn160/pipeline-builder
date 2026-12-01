@@ -91,8 +91,6 @@ export const ENV_VARS = {
   PLATFORM_PASSWORD: 'PLATFORM_PASSWORD',
   /** Plugin upload timeout in ms (positive integer). */
   UPLOAD_TIMEOUT_MS: 'UPLOAD_TIMEOUT_MS',
-  /** `store-token --schedule` rotation cron when `--cron` is not given. */
-  TOKEN_RENEW_SCHEDULE: 'TOKEN_RENEW_SCHEDULE',
   /** `provision` advisor provider / model when `--ai-provider` / `--ai-model` are not given. */
   AI_PROVIDER: 'AI_PROVIDER',
   AI_MODEL: 'AI_MODEL',
@@ -270,9 +268,3 @@ export function pipelineStackName(project: string, organization: string): string
 }
 
 
-/**
- * CloudFormation stack name for the event-ingestion infra. Shared so `setup-events`
- * (which deploys it) and `redrive-events` (which resolves the DLQ/queue from it)
- * can never drift apart.
- */
-export const EVENTS_STACK_NAME = 'pipeline-builder-events';

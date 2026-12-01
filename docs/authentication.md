@@ -2697,7 +2697,7 @@ what the rotation Lambda needs to retire the key it replaces.
 
 Because creating an account and issuing a key are step-up gated, `store-token`
 needs the operator's password — `PLATFORM_PASSWORD` (preferred) or `--password`.
-`--schedule` installs the daily rotation stack described above.
+The account connector's key renewal (`infra setup-account`) is the daily rotation described above: it rotates every credential of the org stored in its home region.
 
 #### One step-up for the whole provisioning — `provision-key`
 

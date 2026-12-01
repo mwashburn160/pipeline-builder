@@ -312,7 +312,7 @@ export default function CreatePipelineModal({
     ? 'Fix the problems the Check found first'
     : deployChoice ? null : (deployBlocked ?? 'Choose a pipeline runner under "Deploy with"');
   const summary = atReview && deployChoice
-    ? deploySummary({ runnerLabel: deployChoice.runnerLabel, region: deployChoice.region, source: activeTab === 'ai' ? sourceSummary : null })
+    ? deploySummary({ runnerLabel: deployChoice.runnerLabel, region: deployChoice.region, secondary: deployChoice.runnerSecondary, source: activeTab === 'ai' ? sourceSummary : null })
     : null;
 
   const accessSlot = (
@@ -351,7 +351,12 @@ export default function CreatePipelineModal({
 
   const footer = (requestClose: () => void) => (
     <div className="space-y-2">
-    {summary && <p className="text-xs text-fg-muted text-right max-sm:text-left break-words" data-testid="deploy-summary">{summary}</p>}
+    {summary && (
+      <div className="text-xs text-right max-sm:text-left break-words" data-testid="deploy-summary">
+        <p className="text-fg-muted">{summary.main}</p>
+        {summary.secondary && <p className="text-fg-subtle font-mono" data-testid="deploy-summary-secondary">{summary.secondary}</p>}
+      </div>
+    )}
     <div className="flex items-center justify-between gap-2">
       <MenuButton
         label="More"

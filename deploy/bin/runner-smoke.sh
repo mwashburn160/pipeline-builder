@@ -14,19 +14,19 @@
 #   --profile <name>         AWS profile for the TARGET account (where the pipeline lives)
 #   --region <region>        region for the runner stack
 #   --pipeline-id <id>       a platform pipeline deployed in that account
-#   --label <label>          runner label (default: smoke); the stack is pipeline-builder-runner-<runnerId>
-#   --regions <csv>          passed to setup-runner (default: the stack region)
-#   --pipeline-prefix <csv>  passed to setup-runner (default: derived from the org's pipelines)
-#   --step-up <method>       passed to setup-runner (default: auto; set PLATFORM_PASSWORD for password)
+#   --name <name>            connector name (default: smoke); the stack is pipeline-builder-runner-<connectorId>
+#   --regions <csv>          passed to setup-account (default: the stack region)
+#   --allowed-prefixes <csv> passed to setup-account (default: derived from the org's pipelines)
+#   --step-up <method>       passed to setup-account (default: auto; set PLATFORM_PASSWORD for password)
 #   --stop                   stop the execution the Re-run started, and wait for `stopped`
-#   --teardown               finally run `setup-runner --delete` (revoke, then delete the stack)
+#   --teardown               finally run `remove-account` (revoke, then delete the stacks)
 #   --timeout <seconds>      how long to wait for each run request (default: 300)
 #
 # Steps (each prints PASS or FAIL; the FIRST failure exits non-zero and nothing
 # after it runs — a failed install is never followed by a Re-run or a delete):
-#   1. dry run        `setup-runner --dry-run --json` (no AWS or platform call)
-#   2. install        `setup-runner --json` (register, deploy, send the endpoint)
-#   3. runner active  GET /api/pipelines/runners shows this label active
+#   1. dry run        `setup-account --dry-run --json` (no AWS or platform call)
+#   2. install        `setup-account --json` (register, deploy, send the endpoint)
+#   3. runner active  GET /api/pipelines/runners shows this connector active
 #   4. signing key    the same list's `signingKey` names the org's active key id
 #                     (its own, or the ancestor's it inherits); registering the
 #                     org's first runner creates it, so none is a failure
@@ -37,7 +37,7 @@
 #   6. re-run queued  POST /api/pipelines/<id>/executions answers 202 with a requestId
 #   7. execution started  the run request reaches `started` with an execution id
 #   8. stop (--stop)  POST .../executions/<executionId>/stop, then `stopped`
-#   9. teardown (--teardown)  `setup-runner --delete`
+#   9. teardown (--teardown)  `remove-account`
 #
 # Runners are on for every org (no feature flag) and every Run/Stop answers a
 # queued run request, so a 409 NO_RUNNER / RUNNER_KEY_* answer is a failure
@@ -46,7 +46,7 @@
 # SECRETS. The platform token comes from PLATFORM_TOKEN (or PLATFORM_TOKEN_FILE)
 # and never from a flag: argv is visible to every user on the host through ps.
 # It reaches curl through a config on STDIN (`-K -`), never an -H argument. The
-# runner's endpoint URL (in the runners list, and in setup-runner's own output)
+# runner's endpoint URL (in the runners list, and in setup-account's own output)
 # is read into a 0600 temp file only, never printed; every line this script
 # relays is passed through `_redact`, which masks the token and any Lambda
 # Function URL / API Gateway host. Never debug this script with shell tracing
@@ -68,9 +68,9 @@ while [ "$#" -gt 0 ]; do
     --profile)         PROFILE="${2:?--profile needs a value}"; shift 2 ;;
     --region)          REGION="${2:?--region needs a value}"; shift 2 ;;
     --pipeline-id)     PIPELINE_ID="${2:?--pipeline-id needs a value}"; shift 2 ;;
-    --label)           LABEL="${2:?--label needs a value}"; shift 2 ;;
+    --name)            LABEL="${2:?--name needs a value}"; shift 2 ;;
     --regions)         REGIONS="${2:?--regions needs a value}"; shift 2 ;;
-    --pipeline-prefix) PREFIX="${2:?--pipeline-prefix needs a value}"; shift 2 ;;
+    --allowed-prefixes) PREFIX="${2:?--allowed-prefixes needs a value}"; shift 2 ;;
     --step-up)         STEP_UP="${2:?--step-up needs a value}"; shift 2 ;;
     --timeout)         TIMEOUT="${2:?--timeout needs a value}"; shift 2 ;;
     --stop)            DO_STOP=true; shift ;;
@@ -91,7 +91,7 @@ esac
 [[ "$PROFILE" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die "--profile is not a profile name"
 [[ "$REGION" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$ ]] || die "--region is not an AWS region"
 [[ "$PIPELINE_ID" =~ ^[A-Za-z0-9-]{1,64}$ ]] || die "--pipeline-id is not a pipeline id"
-[[ "$LABEL" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || die "--label must be 1-32 lowercase letters, digits or '-'"
+[[ -n "$LABEL" && ${#LABEL} -le 64 && ! "$LABEL" =~ [[:cntrl:]] ]] || die "--name must be 1-64 characters, with no control characters"
 [[ "$TIMEOUT" =~ ^[0-9]{1,5}$ ]] || die "--timeout is a number of seconds"
 [[ "$STEP_UP" =~ ^(auto|password|totp|browser)$ ]] || die "--step-up is auto, password, totp or browser"
 
@@ -136,7 +136,7 @@ fail() {
   [ "$#" -lt 2 ] || printf '%s\n' "$2" | _redact | sed 's/^/        /' >&2
   if [ "$TEARDOWN" = true ] && [ "$STEP" -ge 2 ]; then
     echo "        --teardown did NOT run (stopped at the first failure). Remove the runner with:" >&2
-    echo "        pipeline-manager infra setup-runner --region $REGION --label $LABEL --profile $PROFILE --delete" >&2
+    echo "        pipeline-manager infra remove-account --region $REGION --profile $PROFILE" >&2
   fi
   exit 1
 }
@@ -168,12 +168,12 @@ _jwks() {
   printf '%s' "${code:-000}"
 }
 
-# _setup_runner <args...> — setup-runner with this run's target; JSON in $WORK/pm.json.
+# _setup_runner <args...> — setup-account with this run's target; JSON in $WORK/pm.json.
 _setup_runner() {
   local extra=()
   [ -z "$REGIONS" ] || extra+=(--regions "$REGIONS")
-  [ -z "$PREFIX" ] || extra+=(--pipeline-prefix "$PREFIX")
-  "${PM[@]}" infra setup-runner --region "$REGION" --label "$LABEL" --profile "$PROFILE" \
+  [ -z "$PREFIX" ] || extra+=(--allowed-prefixes "$PREFIX")
+  "${PM[@]}" infra setup-account --region "$REGION" --name "$LABEL" --profile "$PROFILE" \
     ${extra[@]+"${extra[@]}"} "$@" --json > "$WORK/pm.json" 2> >(_redact >&2)
 }
 
@@ -201,19 +201,19 @@ _wait_request() {
 }
 
 echo ""
-echo "=== Runner smoke test: label $LABEL, region $REGION, pipeline $PIPELINE_ID ==="
+echo "=== Runner smoke test: connector $LABEL, region $REGION, pipeline $PIPELINE_ID ==="
 
 # ---- 1. dry run --------------------------------------------------------------
-_setup_runner --dry-run || fail "dry run — setup-runner --dry-run exited non-zero"
+_setup_runner --dry-run || fail "dry run — setup-account --dry-run exited non-zero"
 [ "$(jq -r '.success == true and .dryRun == true' "$WORK/pm.json" 2>/dev/null)" = true ] \
-  || fail "dry run — no dry-run plan in setup-runner's output"
+  || fail "dry run — no dry-run plan in setup-account's output"
 pass "dry run — plan for $(jq -r '.stackName // "?"' "$WORK/pm.json")"
 
 # ---- 2. install --------------------------------------------------------------
-_setup_runner --step-up "$STEP_UP" || fail "install — setup-runner exited non-zero (see its messages above)"
-[ "$(jq -r '.success == true' "$WORK/pm.json" 2>/dev/null)" = true ] || fail "install — setup-runner reported no success"
+_setup_runner --step-up "$STEP_UP" || fail "install — setup-account exited non-zero (see its messages above)"
+[ "$(jq -r '.success == true' "$WORK/pm.json" 2>/dev/null)" = true ] || fail "install — setup-account reported no success"
 RUNNER_ID="$(jq -r '.runnerId // empty' "$WORK/pm.json")"
-[[ "$RUNNER_ID" =~ ^[A-Za-z0-9-]{1,64}$ ]] || fail "install — setup-runner returned no runner id"
+[[ "$RUNNER_ID" =~ ^[A-Za-z0-9-]{1,64}$ ]] || fail "install — setup-account returned no connector id"
 pass "install — runner $RUNNER_ID $(jq -r '.action // "installed"' "$WORK/pm.json")"
 
 # ---- 3. runner active --------------------------------------------------------
@@ -286,8 +286,9 @@ fi
 
 # ---- 9. teardown (optional) --------------------------------------------------
 if [ "$TEARDOWN" = true ]; then
-  _setup_runner --delete --step-up "$STEP_UP" || fail "teardown — setup-runner --delete exited non-zero"
-  [ "$(jq -r '.action // empty' "$WORK/pm.json")" = deleted ] || fail "teardown — setup-runner --delete reported no deletion"
+  "${PM[@]}" infra remove-account --region "$REGION" --profile "$PROFILE" --step-up "$STEP_UP" --json > "$WORK/pm.json" 2> >(_redact >&2) \
+    || fail "teardown — remove-account exited non-zero"
+  [ "$(jq -r '.action // empty' "$WORK/pm.json")" = removed ] || fail "teardown — remove-account reported no removal"
   pass "teardown — runner revoked, stack deleted"
 fi
 

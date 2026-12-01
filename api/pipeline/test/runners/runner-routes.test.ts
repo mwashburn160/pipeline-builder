@@ -386,18 +386,58 @@ describe('runner admin', () => {
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'pipeline.runner.register', outcome: 'failure', details: { label: 'x', reason: 'RUNNER_PING_FAILED' } }));
   });
 
-  it('labels follow the CLI rule (1-32 lowercase letters, digits or \'-\') on register and rename, with the shared message', async () => {
+  it('names are free text (1-64 characters, no control characters) on register and rename, with the shared message', async () => {
     const { RUNNER_LABEL_MESSAGE } = await import('@pipeline-builder/api-core/pipeline-runners');
-    for (const label of ['Test', 'has space', 'a'.repeat(33), '-lead', 'prod_1', 'prod.1']) {
+    for (const label of ['', '   ', 'a'.repeat(65), 'line\nbreak', 'nul\u0000']) {
       const r = await call('post', '/runners', { body: { label } });
-      expect([label, r.statusCode, r.body.code]).toEqual([label, 400, 'VALIDATION_ERROR']);
+      expect([JSON.stringify(label), r.statusCode, r.body.code]).toEqual([JSON.stringify(label), 400, 'VALIDATION_ERROR']);
       expect(r.body.message).toContain(RUNNER_LABEL_MESSAGE);
     }
-    expect((await call('post', '/runners', { body: { label: 'a'.repeat(32) } })).statusCode).toBe(201);
+    const created = await call('post', '/runners', { body: { label: '  Prod — US East  ' } });
+    expect(created.statusCode).toBe(201);
+    expect(created.body.data.runner.label).toBe('Prod — US East');
+    expect((await call('post', '/runners', { body: { label: 'a'.repeat(64) } })).statusCode).toBe(201);
     const r0 = runnerRow({ label: 'prod-1' }); deps.store.runners.set(r0.id, r0);
-    const rename = await call('patch', '/runners/:id', { params: { id: r0.id }, body: { label: 'Test' } });
+    const rename = await call('patch', '/runners/:id', { params: { id: r0.id }, body: { label: 'bad\nname' } });
     expect([rename.statusCode, rename.body.code]).toEqual([400, 'VALIDATION_ERROR']);
     expect(deps.store.runners.get(r0.id)!.label).toBe('prod-1');
+  });
+
+  it('a rename is audited with the old and the new name', async () => {
+    const r0 = runnerRow({ label: 'prod-1' }); deps.store.runners.set(r0.id, r0);
+    const renamed = await call('patch', '/runners/:id', { params: { id: r0.id }, body: { label: 'Production (EU)' } });
+    expect(renamed.statusCode).toBe(200);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'pipeline.runner.update', details: expect.objectContaining({ changed: ['label'], label: 'Production (EU)', previousLabel: 'prod-1' }),
+    }));
+  });
+
+  it('the DTO shows the pinned AWS account, a pending account change and the reporting health', async () => {
+    const r0 = runnerRow({ awsAccountId: '111111111111', accountMismatchId: '222222222222', reportingFailedEvents: 2, reportingLastEventAt: new Date('2026-11-19T11:00:00Z') });
+    deps.store.runners.set(r0.id, r0);
+    const list = await call('get', '/runners');
+    expect(list.body.data.own.find((r: { id: string }) => r.id === r0.id)).toMatchObject({
+      awsAccountId: '111111111111', accountMismatchId: '222222222222', reporting: { failedEvents: 2, lastEventAt: '2026-11-19T11:00:00.000Z' },
+    });
+  });
+
+  it('POST /runners/:id/confirm-account accepts the new AWS account (audited), and refuses when nothing changed', async () => {
+    const r0 = runnerRow({ awsAccountId: '111111111111', accountMismatchId: '222222222222', health: 'unreachable' });
+    deps.store.runners.set(r0.id, r0);
+    const ok = await call('post', '/runners/:id/confirm-account', { params: { id: r0.id } });
+    expect(ok.statusCode).toBe(200);
+    expect(deps.store.runners.get(r0.id)).toMatchObject({ awsAccountId: '222222222222', accountMismatchId: null, health: 'healthy', consecutiveFailures: 0 });
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'pipeline.runner.confirm-account', targetId: r0.id, details: { previousAccountId: '111111111111', accountId: '222222222222', previousHomeRegion: null, homeRegion: null },
+    }));
+    const again = await call('post', '/runners/:id/confirm-account', { params: { id: r0.id } });
+    expect([again.statusCode, again.body.code]).toEqual([400, 'VALIDATION_ERROR']);
+  });
+
+  it('names are unique ignoring case', async () => {
+    const taken = runnerRow({ label: 'Prod' }); deps.store.runners.set(taken.id, taken);
+    const dup = await call('post', '/runners', { body: { label: 'PROD' } });
+    expect([dup.statusCode, dup.body.code]).toEqual([409, 'RUNNER_LABEL_TAKEN']);
   });
 
   it('labels are unique per org among non-revoked runners: register and rename answer 409 RUNNER_LABEL_TAKEN', async () => {

@@ -155,9 +155,9 @@ describe('RepoReadPrompt', () => {
   });
 
   it('without a runner that can read it, offers no stored-token choice — and says how to get it when the runner needs an update', () => {
-    const { rerender } = render(<RepoReadPrompt {...base} mode="token" storedToken={{ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner' }} />);
+    const { rerender } = render(<RepoReadPrompt {...base} mode="token" storedToken={{ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account' }} />);
     expect(screen.queryByRole('radio', { name: /stored GitHub token/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/update the pipeline runner/)).toHaveTextContent('pipeline-manager infra setup-runner');
+    expect(screen.getByText(/update the pipeline runner/)).toHaveTextContent('pipeline-manager infra setup-account');
     rerender(<RepoReadPrompt {...base} mode="token" storedToken={null} />);
     expect(screen.queryByRole('radio', { name: /stored GitHub token/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/update the pipeline runner/)).not.toBeInTheDocument();
@@ -233,8 +233,8 @@ describe('RepoReadPrompt: reading through a CodeConnections connection', () => {
   });
 
   it('says why a read through the connection failed, with the update command when the runner needs one', () => {
-    render(<RepoReadPrompt {...base} connectionProblem={{ message: 'The pipeline runner needs an update.', updateCommand: 'pipeline-manager infra setup-runner' }} />);
-    expect(screen.getByTestId('connection-read-problem')).toHaveTextContent('The pipeline runner needs an update. pipeline-manager infra setup-runner');
+    render(<RepoReadPrompt {...base} connectionProblem={{ message: 'The pipeline runner needs an update.', updateCommand: 'pipeline-manager infra setup-account' }} />);
+    expect(screen.getByTestId('connection-read-problem')).toHaveTextContent('The pipeline runner needs an update. pipeline-manager infra setup-account');
   });
 
   it('asks a self-hosted server it couldn\'t read directly, keeping the URL-only draft as the other choice', () => {

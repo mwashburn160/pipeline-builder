@@ -25,9 +25,20 @@ import { describe, it, expect } from '@jest/globals';
 type Json = any;
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'templates');
-const TEMPLATES = ['events-stack.json', 'token-renew-stack.json'] as const;
 const raw = (f: string) => readFileSync(join(dir, f), 'utf-8');
 const load = (f: string): Json => JSON.parse(raw(f));
+/**
+ * The account connector's reporting and key-renewal parts (account-stack.json:
+ * the events and renew roles and functions) — each held to the same rules.
+ * (The runner's own grants: account-template.test.ts; the forwarder:
+ * account-connector-template.test.ts.)
+ */
+const account = load('account-stack.json');
+const part = (keys: string[]): Json => ({ Resources: Object.fromEntries(keys.map((k) => [k, account.Resources[k]])) });
+const PARTS: Record<string, Json> = {
+  'reporting (EventsRole, EventsFunction)': part(['EventsRole', 'EventsFunction', 'EventQueue', 'EventDeadLetterQueue', 'EventRule', 'EventSourceMapping']),
+  'key renewal (RenewRole, RenewFunction)': part(['RenewRole', 'RenewFunction', 'RenewScheduleRule', 'RenewInvokePermission']),
+};
 
 /** Every string in the document, recursively. */
 function strings(node: Json, out: string[] = []): string[] {
@@ -74,11 +85,12 @@ const actionsOf = (s: Json): string[] => (Array.isArray(s.Action) ? s.Action : [
 const NO_RESOURCE_LEVEL = new Set(['cloudwatch:GetMetricStatistics']);
 const isUnscopableOnly = (s: Json): boolean => actionsOf(s).every((a) => NO_RESOURCE_LEVEL.has(a));
 
-describe.each(TEMPLATES)('%s', (file) => {
-  const tpl = load(file);
+describe.each(Object.keys(PARTS))('%s', (name) => {
+  const tpl = PARTS[name]!;
 
   it('contains no hard-coded partition', () => {
-    expect(raw(file)).not.toMatch(/arn:aws:/);
+    expect(JSON.stringify(tpl)).not.toMatch(/arn:aws:/);
+    expect(raw('forwarder-stack.json')).not.toMatch(/arn:aws:/);
     for (const s of strings(tpl).filter((x) => x.startsWith('arn:'))) {
       expect(s.startsWith('arn:${AWS::Partition}:')).toBe(true);
     }
@@ -113,8 +125,8 @@ describe.each(TEMPLATES)('%s', (file) => {
   });
 });
 
-describe('events-stack.json ingestion grants', () => {
-  const tpl = load('events-stack.json');
+describe('reporting: ingestion grants', () => {
+  const tpl = PARTS['reporting (EventsRole, EventsFunction)'];
   const grant = (action: string) => statements(tpl).find((s) => actionsOf(s).includes(action));
 
   it('grants the DLQ age metric read alone, on `*` (CloudWatch has no resource-level reads)', () => {
@@ -131,11 +143,18 @@ describe('events-stack.json ingestion grants', () => {
     expect(resources(grant('logs:FilterLogEvents')!)).toEqual(['arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/*:*']);
   });
 
-  it('(DORA) reads the org default github-token AND the per-owner github-token/<owner> secrets — both ARN shapes', () => {
+  it('reads only ITS organization\'s reporting-ingest secret and (DORA) github-token secrets — both ARN shapes', () => {
     const r = resources(grant('secretsmanager:GetSecretValue')!);
     // Secrets Manager appends `-<6 random chars>` to the name in the ARN.
-    expect(r).toContain('arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token-*');
-    expect(r).toContain('arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token/*');
+    expect(r).toEqual([
+      'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/${OrgId}/reporting-ingest-*',
+      'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/${OrgId}/github-token-*',
+      'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/${OrgId}/github-token/*',
+    ]);
+  });
+
+  it('stamps only its own last-event parameter', () => {
+    expect(resources(grant('ssm:PutParameter')!)).toEqual(['arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/pipeline-builder/events${NameSuffix}/last-event']);
   });
 
   it('reads pipeline tags and (DORA) commits only in this region/account', () => {
@@ -144,14 +163,14 @@ describe('events-stack.json ingestion grants', () => {
   });
 });
 
-describe('events-stack.json Lambda environment', () => {
-  const vars = load('events-stack.json').Resources.EventHandler.Properties.Environment.Variables;
+describe('reporting: the events Lambda environment', () => {
+  const vars = account.Resources.EventsFunction.Properties.Environment.Variables;
 
-  it('sets exactly the variables pipeline-events reads from its stack (see pipeline-events/src/config.ts)', () => {
-    expect(Object.keys(vars).sort()).toEqual(['DORA_ENABLED', 'EVENT_DLQ_ARN', 'PLATFORM_BASE_URL', 'PLATFORM_SECRET_NAME']);
+  it('sets exactly the variables pipeline-events reads from its stack (see pipeline-events/src/config.ts and health.ts)', () => {
+    expect(Object.keys(vars).sort()).toEqual(['DORA_ENABLED', 'EVENT_DLQ_ARN', 'LAST_EVENT_PARAMETER', 'PLATFORM_BASE_URL', 'PLATFORM_SECRET_NAME']);
   });
 
   it('names the stack\'s own dead-letter queue as the redrive source', () => {
-    expect(vars.EVENT_DLQ_ARN).toEqual({ 'Fn::GetAtt': ['DeadLetterQueue', 'Arn'] });
+    expect(vars.EVENT_DLQ_ARN).toEqual({ 'Fn::GetAtt': ['EventDeadLetterQueue', 'Arn'] });
   });
 });

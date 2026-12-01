@@ -271,6 +271,8 @@ export async function verifyRunRequest(
     ...(sources ? { sources } : {}),
     ...(inspect ? { inspect } : {}),
     ...(inspectConnection ? { inspectConnection } : {}),
+    // Informational only (logged, echoed after cleaning): never checked, never a reason to refuse.
+    ...(typeof c.name === 'string' ? { name: c.name } : {}),
     requestedBy: c.requestedBy,
   };
 }

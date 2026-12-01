@@ -108,7 +108,7 @@ export function provision(program: Command): void {
     .option('--with-all', 'Post-install: plugins + compliance + samples', false)
     .option('--build-bootstrap', 'Build + publish the pipeline-bootstrap image (build-plugin-images.sh --only pipeline-bootstrap; uses deploy/toolchain + deploy/plugins/_base) before register', false)
     .option('--with-smoke-test', 'Post-install: read-only API reachability check', false)
-    .option('--with-events', 'Post-install (AWS): event ingestion bundle — store-token (JWT → Secrets Manager) then setup-events (EventBridge/Lambda)', false)
+    .option('--with-events', 'Post-install (AWS): event ingestion bundle — store-token (keys → Secrets Manager) then setup-account --no-runner (EventBridge reporting + key renewal)', false)
     .option('--post-step <cmd>', 'Run an extra command after the loads (repeatable, in order)', collectStep, [])
     .option('--admin-email <addr>', 'Admin email for non-interactive register (sets PLATFORM_IDENTIFIER)')
     .option('--admin-password <pw>', 'Admin password for non-interactive register (sets PLATFORM_PASSWORD)')
