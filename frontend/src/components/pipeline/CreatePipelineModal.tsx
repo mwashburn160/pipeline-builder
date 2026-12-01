@@ -1,9 +1,11 @@
 import { useState, useRef, useEffect, useEffectEvent } from 'react';
-import { Plus, ChevronLeft, ChevronRight, LayoutTemplate, Rocket } from 'lucide-react';
+import { Plus, ChevronDown, ChevronLeft, ChevronRight, FileJson, LayoutTemplate, MoreHorizontal, Rocket } from 'lucide-react';
 import { useFeatureGate } from '@/hooks/useFeatureGate';
 import { FeatureLock } from '@/components/ui/FeatureLock';
 import type { BuilderProps, Visibility } from '@/types';
 import { Button } from '@/components/ui/Button';
+import { buttonClasses } from '@/components/ui/buttonClasses';
+import { MenuButton, MenuItem } from '@/components/ui/MenuButton';
 import { VisibilitySelect, visibilityHint } from '@/components/ui/VisibilitySelect';
 import { TabBar, type TabBarItem } from '@/components/ui/TabBar';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
@@ -77,6 +79,11 @@ interface CreatePipelineModalProps {
  * deploys through that runner (DeployPipelinePanel's autoStart: one step-up,
  * progress in place, registered on success; a failure keeps the saved
  * pipeline with Retry / Change runner). "Create only" just creates it.
+ *
+ * The footer is `⋯ More · Cancel · [Create only ▾]`: Create only is the split
+ * button's main action — nothing deploys unless it is picked on purpose — and
+ * its ▾ menu holds Create and deploy, disabled with the reason while no runner
+ * is chosen. ⋯ More holds Preview JSON and Save as template.
  */
 export default function CreatePipelineModal({
   isOpen, onClose, onSubmit,
@@ -128,6 +135,8 @@ export default function CreatePipelineModal({
   // "Deploy with": each tab's draft name, the runner it resolved to, and what the last submit asked for.
   const [drafts, setDrafts] = useState<Partial<Record<CreatePipelineTab, PipelineDraftName | null>>>({});
   const [deployChoice, setDeployChoice] = useState<DeployWithChoice | null>(null);
+  // Why "Deploy with" has no choice yet (Create and deploy's reason in the split button's menu).
+  const [deployBlocked, setDeployBlocked] = useState<string | null>(null);
   const [deployIntent, setDeployIntent] = useState<DeployWithChoice | null>(null);
   // Which button started the in-flight submit (its spinner), while `submitM` is pending.
   const [submitIntent, setSubmitIntent] = useState<'create' | 'deploy' | null>(null);
@@ -298,6 +307,10 @@ export default function CreatePipelineModal({
   const draft = drafts[activeTab] ?? null;
   // The review's last step, where the draft is whole: the create buttons, the summary and Save as template.
   const atReview = !aiGated && (!isWizardTab || isLastStep);
+  // Why Create and deploy can't be picked (null: it can).
+  const deployReason = checkBlocks
+    ? 'Fix the problems the Check found first'
+    : deployChoice ? null : (deployBlocked ?? 'Choose a pipeline runner under "Deploy with"');
   const summary = atReview && deployChoice
     ? deploySummary({ runnerLabel: deployChoice.runnerLabel, region: deployChoice.region, source: activeTab === 'ai' ? sourceSummary : null })
     : null;
@@ -339,24 +352,26 @@ export default function CreatePipelineModal({
   const footer = (requestClose: () => void) => (
     <div className="space-y-2">
     {summary && <p className="text-xs text-fg-muted text-right max-sm:text-left break-words" data-testid="deploy-summary">{summary}</p>}
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="secondary"
-          onClick={handlePreview}
-          disabled={createLoading || aiGated}
-        >
-          Preview JSON
-        </Button>
-        {atReview && templates?.canWrite && (
-          <Button variant="secondary" onClick={() => { void saveAsTemplate(); }} disabled={createLoading}>
-            <LayoutTemplate className="w-4 h-4 mr-2" />
-            Save as template
-          </Button>
+    <div className="flex items-center justify-between gap-2">
+      <MenuButton
+        label="More"
+        trigger={<><MoreHorizontal className="w-4 h-4 sm:mr-2" aria-hidden="true" /><span className="max-sm:hidden">More</span></>}
+        triggerClassName={buttonClasses('secondary', 'md', false, '')}
+        align="left"
+        placement="above"
+        disabled={createLoading}
+      >
+        {(close) => (
+          <>
+            <MenuItem icon={FileJson} disabled={aiGated} onSelect={() => { close(); void handlePreview(); }}>Preview JSON</MenuItem>
+            {atReview && templates?.canWrite && (
+              <MenuItem icon={LayoutTemplate} onSelect={() => { close(); void saveAsTemplate(); }}>Save as template</MenuItem>
+            )}
+          </>
         )}
-      </div>
+      </MenuButton>
 
-      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-2 sm:gap-3">
         <Button
           variant="secondary"
           onClick={requestClose}
@@ -378,24 +393,35 @@ export default function CreatePipelineModal({
             <ChevronRight className="w-4 h-4 ml-1" />
           </Button>
         ) : (
-          <>
+          <div className="flex items-stretch">
             <Button
-              variant="secondary"
+              className="rounded-r-none"
               onClick={() => { void handleSubmit('create'); }}
               disabled={isSubmitDisabled}
             >
-              {submitIntent === 'create' || (createLoading && submitIntent !== 'deploy') ? <LoadingSpinner size="sm" className="mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
-              Create only
+              {submitIntent || createLoading ? <LoadingSpinner size="sm" className="mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
+              {submitIntent === 'deploy' ? 'Creating and deploying…' : 'Create only'}
             </Button>
-            <Button
-              onClick={() => { void handleSubmit('deploy'); }}
-              disabled={isSubmitDisabled || !deployChoice}
-              title={checkBlocks ? 'Fix the problems the Check found first' : deployChoice ? `Create it, then deploy it to ${deployChoice.label}` : 'Choose a pipeline runner under "Deploy with" first'}
+            <MenuButton
+              label="More create options"
+              trigger={<ChevronDown className="w-4 h-4" aria-hidden="true" />}
+              triggerClassName={buttonClasses('primary', 'md', false, 'h-full rounded-l-none border-l border-white/30 !px-2.5')}
+              placement="above"
+              widthClassName="w-72"
+              disabled={isSubmitDisabled}
             >
-              {submitIntent === 'deploy' ? <LoadingSpinner size="sm" className="mr-2" /> : <Rocket className="w-4 h-4 mr-2" />}
-              Create and deploy
-            </Button>
-          </>
+              {(close) => (
+                <MenuItem
+                  icon={Rocket}
+                  disabled={!!deployReason}
+                  description={deployReason ?? (deployChoice ? `Create it, then deploy it to ${deployChoice.label}` : undefined)}
+                  onSelect={() => { close(); void handleSubmit('deploy'); }}
+                >
+                  Create and deploy
+                </MenuItem>
+              )}
+            </MenuButton>
+          </div>
         )}
       </div>
     </div>
@@ -507,7 +533,7 @@ export default function CreatePipelineModal({
           unseen sharing rung. */}
       {!isWizardTab && !aiGated && accessSlot}
 
-      {showDeployWith && <DeployWithField key={activeTab} draft={draft} onChange={setDeployChoice} disabled={createLoading} />}
+      {showDeployWith && <DeployWithField key={activeTab} draft={draft} onChange={setDeployChoice} onBlockedReason={setDeployBlocked} disabled={createLoading} />}
 
       {previewError && (
         <div className="mt-4 rounded-xl bg-warning-bg border border-warning-border p-3">

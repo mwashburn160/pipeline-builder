@@ -18,6 +18,10 @@
  * and a step-up): below it the field says so, links to setting MFA up, reads no
  * targets and reports no choice — Create and deploy stays disabled, Create only
  * still works.
+ *
+ * `onBlockedReason` reports, in a few words, why there is no choice yet (the
+ * create split button shows it under its disabled Create and deploy), or null
+ * once there is one.
  */
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
@@ -72,9 +76,10 @@ export function useReportDraftName(onChange: ((d: PipelineDraftName | null) => v
   }, [key]);
 }
 
-export function DeployWithField({ draft, onChange, disabled = false }: {
+export function DeployWithField({ draft, onChange, onBlockedReason, disabled = false }: {
   draft: PipelineDraftName | null;
   onChange: (choice: DeployWithChoice | null) => void;
+  onBlockedReason?: (reason: string | null) => void;
   disabled?: boolean;
 }) {
   // The token's own `aal` claim (what the deploys route checks); null until mounted.
@@ -108,7 +113,9 @@ export function DeployWithField({ draft, onChange, disabled = false }: {
   useEffect(() => { reportChoice(); }, [choiceKey]);
 
   let body;
+  let blocked: string | null = null;
   if (aal === 1) {
+    blocked = 'Deploying needs MFA';
     body = (
       <Callout variant="warning" title="Deploying needs MFA.">
         <p>
@@ -118,21 +125,27 @@ export function DeployWithField({ draft, onChange, disabled = false }: {
       </Callout>
     );
   } else if (!draft) {
+    blocked = 'The configuration needs a project first';
     body = <p className="text-xs text-fg-subtle">Once the configuration has a project, this shows which pipeline runner deploys it.</p>;
   } else if (targets.error && !t) {
+    blocked = "Couldn't check which pipeline runners can deploy it";
     body = <RetryError message={formatError(targets.error, 'Could not check which pipeline runners can deploy it')} onRetry={targets.refetch} />;
   } else if (!current || !t) {
+    blocked = 'Checking which pipeline runners can deploy it…';
     body = <p className="text-xs text-fg-muted flex items-center gap-2"><LoadingSpinner size="sm" label={null} /> Checking which pipeline runners can deploy it…</p>;
   } else if (!t.available) {
     const c = RUNNERS_UNAVAILABLE_COPY[t.unavailableReason ?? 'paused'];
+    blocked = c.title.replace(/\.$/, '');
     body = <Callout variant="warning" title={c.title}>{c.body}</Callout>;
   } else if (deployable.length === 0) {
+    blocked = 'No runner can deploy it yet';
     body = (
       <NoDeployableRunner targets={t} onRecheck={targets.refetch} title="No runner can deploy yet.">
         <p className="mt-2">Create only saves it; deploy it from its page once a runner can.</p>
       </NoDeployableRunner>
     );
   } else {
+    if (!choiceKey) blocked = 'Choose a pipeline runner under "Deploy with"';
     body = (
       <div className="flex flex-wrap gap-3">
         {deployable.length === 1 ? (
@@ -163,6 +176,10 @@ export function DeployWithField({ draft, onChange, disabled = false }: {
       </div>
     );
   }
+
+  // Reported when the reason changes.
+  const reportBlocked = useEffectEvent(() => onBlockedReason?.(blocked));
+  useEffect(() => { reportBlocked(); }, [blocked]);
 
   return (
     <section aria-labelledby="deploy-with-heading" className="mt-4 pt-4 border-t border-default space-y-2" data-testid="deploy-with">

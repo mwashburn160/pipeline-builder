@@ -75,6 +75,19 @@ async function uploadDraft() {
   fireEvent.change(screen.getByLabelText('Pipeline Props (JSON)'), { target: { value: JSON.stringify(PROPS) } });
 }
 const deployWith = () => screen.getByTestId('deploy-with');
+/** The ▾ half of the create split button. */
+const createMenuToggle = () => screen.getByRole('button', { name: 'More create options' });
+/** The split button's menu, opened if it is not, and its Create and deploy item. */
+function deployItem() {
+  if (createMenuToggle().getAttribute('aria-expanded') !== 'true') fireEvent.click(createMenuToggle());
+  return screen.getByRole('menuitem', { name: 'Create and deploy' });
+}
+const deployEnabled = () => deployItem().getAttribute('aria-disabled') !== 'true';
+/** The footer's ⋯ More menu, opened. */
+function openMore() {
+  fireEvent.click(screen.getByRole('button', { name: 'More' }));
+  return screen.getByRole('menu', { name: 'More' });
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -88,7 +101,7 @@ describe('"Deploy with" on the review', () => {
     render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Upload' }));
     expect(deployWith()).toHaveTextContent(/Once the configuration has a project/);
-    expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeDisabled();
+    expect(deployItem()).toHaveAttribute('aria-disabled', 'true');
     await uploadDraft();
     await waitFor(() => expect(api.getNewPipelineDeployTargets).toHaveBeenCalledWith({ project: 'web' }, expect.anything()));
   });
@@ -99,7 +112,7 @@ describe('"Deploy with" on the review', () => {
     await uploadDraft();
     expect(await screen.findByTestId('deploy-with-runner')).toHaveTextContent('prod (us-east-1)');
     expect(within(deployWith()).queryByRole('combobox')).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeEnabled());
+    await waitFor(() => expect(deployEnabled()).toBe(true));
   });
 
   it('several: a dropdown defaulting to the person\'s last-used runner', async () => {
@@ -107,7 +120,7 @@ describe('"Deploy with" on the review', () => {
     render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     await uploadDraft();
     expect(await within(deployWith()).findByRole('combobox', { name: 'Pipeline runner' })).toHaveValue('r2');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeEnabled());
+    await waitFor(() => expect(deployEnabled()).toBe(true));
   });
 
   it('several and no last-used runner: nothing is picked for the person until they choose', async () => {
@@ -116,9 +129,9 @@ describe('"Deploy with" on the review', () => {
     await uploadDraft();
     const select = await within(deployWith()).findByRole('combobox', { name: 'Pipeline runner' });
     expect(select).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeDisabled();
+    expect(deployItem()).toHaveAttribute('aria-disabled', 'true');
     fireEvent.change(select, { target: { value: 'r1' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeEnabled());
+    await waitFor(() => expect(deployEnabled()).toBe(true));
   });
 
   it('none: "No runner can deploy yet" with Enable deploys in AWS, and only Create only', async () => {
@@ -131,7 +144,7 @@ describe('"Deploy with" on the review', () => {
     await uploadDraft();
     expect(await within(deployWith()).findByText('No runner can deploy yet.')).toBeInTheDocument();
     expect(within(deployWith()).getByRole('link', { name: /Enable deploys in AWS for prod/ })).toHaveAttribute('href', enableDeploy.consoleUrl);
-    expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeDisabled();
+    expect(deployItem()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('button', { name: 'Create only' })).toBeEnabled();
   });
 });
@@ -143,8 +156,8 @@ describe('Create and deploy / Create only', () => {
     const { rerender } = render(<Harness onSubmit={onSubmit} />);
     await uploadDraft();
     fireEvent.change(await within(deployWith()).findByRole('combobox', { name: 'Region' }), { target: { value: 'eu-west-1' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Create and deploy' }));
+    await waitFor(() => expect(deployEnabled()).toBe(true));
+    fireEvent.click(deployItem());
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ project: 'web', organization: 'acme' });
     rerender(<Harness onSubmit={onSubmit} created="p-new" />);
@@ -177,9 +190,10 @@ describe('Create and deploy / Create only', () => {
     await screen.findByTestId('deploy-with-runner');
     fireEvent.click(screen.getByRole('button', { name: 'Create only' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /Create only/ })).toBeDisabled());
-    expect(screen.getByRole('button', { name: /Create and deploy/ })).toBeDisabled();
+    expect(createMenuToggle()).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /Create only/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Create and deploy/ }));
+    fireEvent.click(createMenuToggle());
+    expect(screen.queryByRole('menuitem', { name: 'Create and deploy' })).not.toBeInTheDocument();
     release();
     await waitFor(() => expect(screen.getByRole('button', { name: /Create only/ })).toBeEnabled());
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -210,11 +224,11 @@ describe('Save as template from the review', () => {
     api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()]));
     const { unmount } = render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     await uploadDraft();
-    expect(screen.queryByRole('button', { name: /Save as template/ })).not.toBeInTheDocument();
+    expect(within(openMore()).queryByRole('menuitem', { name: /Save as template/ })).not.toBeInTheDocument();
     unmount();
     render(<Harness onSubmit={jest.fn<AnyFn>()} templates={{ canWrite: true, canPublish: false }} />);
     await uploadDraft();
-    expect(screen.getByRole('button', { name: /Save as template/ })).toBeInTheDocument();
+    expect(within(openMore()).getByRole('menuitem', { name: /Save as template/ })).toBeInTheDocument();
   });
 
   it('opens the template form with the source repository as an input, and saves the parameterized draft', async () => {
@@ -222,7 +236,7 @@ describe('Save as template from the review', () => {
     api.createPipelineTemplate.mockResolvedValue({ success: true, data: { template: { id: 't1' } } });
     render(<Harness onSubmit={jest.fn<AnyFn>()} templates={{ canWrite: true, canPublish: false }} />);
     await uploadDraft();
-    fireEvent.click(screen.getByRole('button', { name: /Save as template/ }));
+    fireEvent.click(within(openMore()).getByRole('menuitem', { name: /Save as template/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Create template' });
     expect(within(dialog).getByDisplayValue('web-template')).toBeInTheDocument();
     expect(within(dialog).getByDisplayValue('repo')).toBeInTheDocument();
@@ -233,5 +247,63 @@ describe('Save as template from the review', () => {
     expect(body.name).toBe('web-template');
     expect(body.props.synth.source).toEqual({ type: 'github', options: { repo: '{{ vars.repo }}' } });
     expect(body.inputs).toEqual([expect.objectContaining({ name: 'repo', required: true, default: 'acme/web' })]);
+  });
+});
+
+describe('the create split button and the More menu', () => {
+  it('is one split button: Create only, with Create and deploy behind a menu button', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    await screen.findByTestId('deploy-with-runner');
+    expect(screen.getByRole('button', { name: 'Create only' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Create and deploy' })).not.toBeInTheDocument();
+    const toggle = createMenuToggle();
+    expect(toggle).toHaveAttribute('aria-haspopup', 'menu');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Create and deploy' })).not.toHaveAttribute('aria-disabled', 'true'));
+  });
+
+  it('opens from the keyboard, moves focus into the menu, and Escape returns it to the toggle', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    const toggle = createMenuToggle();
+    toggle.focus();
+    fireEvent.keyDown(toggle, { key: 'ArrowDown' });
+    const item = await screen.findByRole('menuitem', { name: 'Create and deploy' });
+    await waitFor(() => expect(item).toHaveFocus());
+    fireEvent.keyDown(item, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(toggle).toHaveFocus();
+  });
+
+  it('a deploy that cannot happen shows Create and deploy disabled, with the reason', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner({ deployable: false, reason: 'unhealthy' })]));
+    render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    await screen.findByText('No runner can deploy yet.');
+    const item = deployItem();
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveAccessibleDescription('No runner can deploy it yet');
+    fireEvent.click(item);
+    expect(screen.getByRole('button', { name: 'Create only' })).toBeEnabled();
+  });
+
+  it('More holds Preview JSON and, with templates:write, Save as template', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()]));
+    const { unmount } = render(<Harness onSubmit={jest.fn<AnyFn>()} />);
+    await uploadDraft();
+    expect(screen.queryByRole('button', { name: 'Preview JSON' })).not.toBeInTheDocument();
+    let menu = openMore();
+    expect(within(menu).getByRole('menuitem', { name: 'Preview JSON' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'Save as template' })).not.toBeInTheDocument();
+    unmount();
+    render(<Harness onSubmit={jest.fn<AnyFn>()} templates={{ canWrite: true, canPublish: false }} />);
+    await uploadDraft();
+    menu = openMore();
+    expect(within(menu).getByRole('menuitem', { name: 'Save as template' })).toBeInTheDocument();
   });
 });

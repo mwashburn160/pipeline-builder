@@ -260,7 +260,8 @@ describe('pipeline builder — the assembled create request', () => {
     change(at(inputs.getAllByPlaceholderText('stageName:stageAlias:pluginName:pluginAlias:outputDir'), 1), 'a:b:c:d:e');
 
     // The JSON preview is what Create will send.
-    click(screen.getByRole('button', { name: 'Preview JSON' }));
+    click(screen.getByRole('button', { name: 'More' }));
+    click(screen.getByRole('menuitem', { name: 'Preview JSON' }));
     expect(await screen.findByText('JSON Preview')).toBeInTheDocument();
 
     click(screen.getByRole('button', { name: 'Create only' }));

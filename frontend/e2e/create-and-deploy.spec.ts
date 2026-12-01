@@ -82,7 +82,9 @@ test('generate from Git, create and deploy, and the pipeline ends deployed and r
   const deployWith = dialog.getByTestId('deploy-with');
   await expect(deployWith.getByTestId('deploy-with-runner')).toHaveText('prod (us-east-1)');
   expect(api.call('GET /api/pipelines/deploy-targets').query.get('project')).toBe('web');
-  await dialog.getByRole('button', { name: 'Create and deploy' }).click();
+  // Create and deploy sits in the create split button's ▾ menu; Create only is its main action.
+  await dialog.getByRole('button', { name: 'More create options' }).click();
+  await dialog.getByRole('menuitem', { name: 'Create and deploy' }).click();
 
   await expect.poll(() => api.calls('POST /api/pipelines').length).toBe(1);
   expect(api.call('POST /api/pipelines').json).toMatchObject({

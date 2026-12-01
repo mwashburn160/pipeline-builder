@@ -4,14 +4,14 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { BookOpen, HelpCircle, Keyboard, LogOut, Settings, User } from 'lucide-react';
 import { fn } from 'storybook/test';
-import { TopBarMenu, TopBarMenuButton, TopBarMenuDivider, TopBarMenuLink } from '@/components/ui/TopBarMenu';
+import { MenuButton, MenuItem, MenuDivider, MenuLink } from '@/components/ui/MenuButton';
 import { DARK, MOBILE } from '../catalog';
 
 const onSignOut = fn();
 
 const meta = {
-  title: 'Primitives/TopBarMenu',
-  component: TopBarMenu,
+  title: 'Primitives/MenuButton',
+  component: MenuButton,
   // Right-aligned like the top bar, so the panel opens down and to the left.
   decorators: [(Story) => <div className="flex min-h-80 justify-end"><Story /></div>],
   args: {
@@ -21,14 +21,14 @@ const meta = {
     triggerClassName: 'rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--pb-ring)]',
     children: (close) => (
       <>
-        <TopBarMenuLink href="/dashboard/profile" icon={User} onSelect={close}>Profile</TopBarMenuLink>
-        <TopBarMenuLink href="/dashboard/settings" icon={Settings} onSelect={close}>Settings</TopBarMenuLink>
-        <TopBarMenuDivider />
-        <TopBarMenuButton icon={LogOut} danger onSelect={() => { onSignOut(); close(); }}>Sign out</TopBarMenuButton>
+        <MenuLink href="/dashboard/profile" icon={User} onSelect={close}>Profile</MenuLink>
+        <MenuLink href="/dashboard/settings" icon={Settings} onSelect={close}>Settings</MenuLink>
+        <MenuDivider />
+        <MenuItem icon={LogOut} danger onSelect={() => { onSignOut(); close(); }}>Sign out</MenuItem>
       </>
     ),
   },
-} satisfies Meta<typeof TopBarMenu>;
+} satisfies Meta<typeof MenuButton>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -55,8 +55,8 @@ export const HelpMenu: Story = {
     triggerClassName: 'rounded-lg p-1.5 hover:bg-surface-muted',
     children: (close) => (
       <>
-        <TopBarMenuLink href="/help" icon={BookOpen} onSelect={close}>Documentation</TopBarMenuLink>
-        <TopBarMenuButton icon={Keyboard} onSelect={close}>Keyboard shortcuts</TopBarMenuButton>
+        <MenuLink href="/help" icon={BookOpen} onSelect={close}>Documentation</MenuLink>
+        <MenuItem icon={Keyboard} onSelect={close}>Keyboard shortcuts</MenuItem>
       </>
     ),
   },

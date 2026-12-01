@@ -71,4 +71,24 @@ describe('DeployWithField', () => {
     expect(screen.getByText(DEPLOY_SETUP_COMMAND)).toBeInTheDocument();
     expect(screen.getByText(/Create only saves it/)).toBeInTheDocument();
   });
+
+  it('reports why there is no choice yet (MFA, no runner), and null once there is one', async () => {
+    aal = 1;
+    const reasons = jest.fn<AnyFn>();
+    const { unmount } = render(<DeployWithField draft={{ project: 'web' }} onChange={jest.fn<AnyFn>()} onBlockedReason={reasons} />);
+    await waitFor(() => expect(reasons).toHaveBeenLastCalledWith('Deploying needs MFA'));
+    unmount();
+
+    aal = 2;
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([]));
+    reasons.mockClear();
+    const second = render(<DeployWithField draft={{ project: 'web' }} onChange={jest.fn<AnyFn>()} onBlockedReason={reasons} />);
+    await waitFor(() => expect(reasons).toHaveBeenLastCalledWith('No runner can deploy it yet'));
+    second.unmount();
+
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()]));
+    reasons.mockClear();
+    render(<DeployWithField draft={{ project: 'web' }} onChange={jest.fn<AnyFn>()} onBlockedReason={reasons} />);
+    await waitFor(() => expect(reasons).toHaveBeenLastCalledWith(null));
+  });
 });

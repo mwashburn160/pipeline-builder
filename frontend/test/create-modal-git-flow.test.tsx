@@ -178,12 +178,13 @@ describe('the automatic Check', () => {
     expect(screen.queryByRole('button', { name: /Preview Compliance/ })).not.toBeInTheDocument();
   });
 
-  it('blocks both create buttons while the check says the create would be refused', async () => {
+  it('blocks the create split button (both halves) while the check says the create would be refused', async () => {
     apiFn('validatePipeline').mockResolvedValue({ success: true, data: { ...VALID, valid: false, problems: [{ stage: 'compliance', message: 'Public repos are blocked' }] } });
     const { onSubmit } = await generate();
     expect(await screen.findByText('Public repos are blocked')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create only' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Create and deploy' })).toBeDisabled();
+    // The split button's ▾ half (whose menu holds Create and deploy) is blocked with it.
+    expect(screen.getByRole('button', { name: 'More create options' })).toBeDisabled();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 

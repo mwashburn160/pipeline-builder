@@ -5,7 +5,7 @@
  * Create pipeline → Git URL at phone width (390 px): nothing runs past the
  * right edge — before generating, after a generation that failed, and in the
  * review. The dialog used to scroll sideways, cutting off "Generate from URL",
- * the failed run's Regenerate, "Create and deploy" and the paragraphs. Checked
+ * the failed run's Regenerate, the footer and the paragraphs. Checked
  * on what the browser lays out, so it holds on any OS.
  */
 
@@ -107,7 +107,19 @@ async function oneLine(button: Locator): Promise<void> {
   expect(lines).toBe(1);
 }
 
-const FOOTER = ['Preview JSON', 'Cancel', 'Create only', 'Create and deploy'];
+// ⋯ More · Cancel · [Create only ▾] — Preview JSON and Create and deploy live in the two menus.
+const FOOTER = ['More', 'Cancel', 'Create only', 'More create options'];
+
+/** The footer's controls share one row at this width (it used to wrap onto two). */
+async function footerOneRow(dialog: Locator) {
+  const tops = new Set<number>();
+  for (const name of FOOTER) {
+    const box = await dialog.getByRole('button', { name, exact: true }).boundingBox();
+    expect(box).not.toBeNull();
+    tops.add(Math.round(box!.y + box!.height / 2));
+  }
+  expect(tops.size).toBe(1);
+}
 
 test('Git URL tab at 390 px, idle: the form and the footer fit', async ({ page }) => {
   const { api, dialog } = await openGitUrlTab(page);
@@ -116,6 +128,7 @@ test('Git URL tab at 390 px, idle: the form and the footer fit', async ({ page }
   // It moves under the AI-calls hint rather than squeezing to two lines beside it.
   await oneLine(dialog.getByRole('button', { name: /Generate from URL/ }));
   for (const name of FOOTER) await fitsWidth(dialog.getByRole('button', { name, exact: true }));
+  await footerOneRow(dialog);
   expect(api.pageErrors).toEqual([]);
 });
 
@@ -135,6 +148,7 @@ test('Git URL tab at 390 px, a generation that failed: one error with Regenerate
   await fitsWidth(error.getByRole('button', { name: 'Regenerate' }));
   await fitsWidth(dialog.getByRole('button', { name: /Generate from URL/ }));
   for (const name of FOOTER) await fitsWidth(dialog.getByRole('button', { name, exact: true }));
+  await footerOneRow(dialog);
   expect(api.pageErrors).toEqual([]);
 });
 
@@ -150,5 +164,6 @@ test('Git URL tab at 390 px, the review: the generated draft and the footer fit'
   await fitsWidth(dialog.getByTestId('review-source'));
   await fitsWidth(dialog.getByRole('button', { name: /Generate from URL/ }));
   for (const name of FOOTER) await fitsWidth(dialog.getByRole('button', { name, exact: true }));
+  await footerOneRow(dialog);
   expect(api.pageErrors).toEqual([]);
 });

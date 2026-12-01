@@ -8,7 +8,7 @@
 import { LogOut, Moon, Sun } from 'lucide-react';
 import { ACCOUNT_MENU_SECTION } from '@/lib/nav';
 import type { User } from '@/types';
-import { TopBarMenu, TopBarMenuButton, TopBarMenuDivider, TopBarMenuLink } from './TopBarMenu';
+import { MenuButton, MenuItem, MenuDivider, MenuLink } from './MenuButton';
 
 interface AvatarMenuProps {
   user: User;
@@ -23,7 +23,7 @@ export function AvatarMenu({ user, isDark, onToggleDark, onLogout }: AvatarMenuP
   // render a menu, not a blank top bar.
   const initials = (user.username || user.email || '?').slice(0, 2);
   return (
-    <TopBarMenu
+    <MenuButton
       label="Account menu"
       // The initials are what the button SHOWS, so its name contains them as a
       // word of their own (WCAG 2.5.3) — axe does not find them inside "(…)".
@@ -45,19 +45,19 @@ export function AvatarMenu({ user, isDark, onToggleDark, onLogout }: AvatarMenuP
             {user.email && <p className="truncate text-xs text-fg-subtle">{user.email}</p>}
           </div>
           {ACCOUNT_MENU_SECTION.items.map((item) => (
-            <TopBarMenuLink key={item.href} href={item.href} icon={item.icon} onSelect={close}>
+            <MenuLink key={item.href} href={item.href} icon={item.icon} onSelect={close}>
               {item.title}
-            </TopBarMenuLink>
+            </MenuLink>
           ))}
-          <TopBarMenuDivider />
-          <TopBarMenuButton icon={isDark ? Sun : Moon} onSelect={() => { close(); onToggleDark(); }}>
+          <MenuDivider />
+          <MenuItem icon={isDark ? Sun : Moon} onSelect={() => { close(); onToggleDark(); }}>
             {isDark ? 'Light mode' : 'Dark mode'}
-          </TopBarMenuButton>
-          <TopBarMenuButton icon={LogOut} danger onSelect={() => { close(); onLogout(); }}>
+          </MenuItem>
+          <MenuItem icon={LogOut} danger onSelect={() => { close(); onLogout(); }}>
             Sign out
-          </TopBarMenuButton>
+          </MenuItem>
         </>
       )}
-    </TopBarMenu>
+    </MenuButton>
   );
 }
