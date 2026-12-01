@@ -43,7 +43,7 @@ spec:
       labels:
         app: compliance
         app.kubernetes.io/component: backend
-        version: "6.3.11"
+        version: "6.3.12"
         track: stable
       annotations:
         prometheus.io/scrape: "true"
@@ -87,7 +87,7 @@ spec:
               echo "Dependencies ready"
       containers:
         - name: compliance
-          image: ghcr.io/mwashburn160/compliance:6.3.11@sha256:6a14d2ceedaa605cc44e03f5f4572b5934a8daa389039888f758a85da08c63ec
+          image: ghcr.io/mwashburn160/compliance:6.3.12@sha256:ee2426053073a79817408b8437e970317d8a3dfc69923648157deae600c6d523
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
