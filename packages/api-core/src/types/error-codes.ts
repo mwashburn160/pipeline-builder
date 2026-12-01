@@ -285,6 +285,13 @@ export enum ErrorCode {
   /** The Git provider answered 401/403/404 for a repository: it is private
    *  (no token, or one that cannot read it) or does not exist. */
   REPOSITORY_NOT_ACCESSIBLE = 'REPOSITORY_NOT_ACCESSIBLE',
+  /** The Git provider answered the repository's metadata read with a redirect:
+   *  it was renamed or moved, and the person must use its current URL. */
+  REPOSITORY_MOVED = 'REPOSITORY_MOVED',
+  /** The Git provider's limit on repository reads is used up (GitHub's 403 with
+   *  no requests remaining, or a 429) — not the platform's own limiter.
+   *  `details.resetAt` (ISO) when the provider said when it resets; a token raises it. */
+  REPOSITORY_RATE_LIMITED = 'REPOSITORY_RATE_LIMITED',
   /** Generate from Git was asked to read a repository with the org's stored
    *  GitHub token, and no pipeline runner can (none usable, one that needs an
    *  update, or one that can't be reached) or no token is stored — `details.reason`. */
@@ -448,6 +455,8 @@ export const ErrorCodeStatus: Record<ErrorCode, number> = {
   [ErrorCode.PIPELINE_ALREADY_EXISTS]: 409,
   [ErrorCode.PIPELINE_SOURCE_INVALID]: 400,
   [ErrorCode.REPOSITORY_NOT_ACCESSIBLE]: 400,
+  [ErrorCode.REPOSITORY_MOVED]: 400,
+  [ErrorCode.REPOSITORY_RATE_LIMITED]: 429,
   [ErrorCode.REPOSITORY_STORED_TOKEN_UNAVAILABLE]: 409,
   [ErrorCode.REPOSITORY_CONNECTION_READ_FAILED]: 409,
   [ErrorCode.PLUGIN_REMEDIATION_DISABLED]: 503,

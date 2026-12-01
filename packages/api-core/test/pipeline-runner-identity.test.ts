@@ -4,7 +4,6 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   EVENTS_CAPABILITY,
-  IDENTITY_CAPABILITY,
   parseRunnerCapabilities,
   parseRunnerReplyIdentity,
   parseRunnerReporting,
@@ -16,10 +15,9 @@ const ID = '11111111-2222-4333-8444-555555555555';
 const JTI = '99999999-2222-4333-8444-555555555555';
 
 describe('account connector identity in replies', () => {
-  it('knows the identity:1 and events:1 capabilities', () => {
-    expect(IDENTITY_CAPABILITY).toBe('identity:1');
+  it('knows the events:1 capability (a per-stack setting; the identity echo is the baseline)', () => {
+    expect(parseRunnerCapabilities(['identity:1', 'sources:1', 'events:1'])).toEqual(['events:1']);
     expect(EVENTS_CAPABILITY).toBe('events:1');
-    expect(parseRunnerCapabilities(['identity:1', 'events:1', 'bogus'])).toEqual(['identity:1', 'events:1']);
   });
 
   it('parses the echoed connector id, request id, AWS account id and (informational) name', () => {

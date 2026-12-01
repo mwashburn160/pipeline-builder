@@ -69,8 +69,8 @@ export const CDK_BOOTSTRAP_ROLE_KINDS: readonly string[] = ['deploy', 'file-publ
 /** CDK's default bootstrap qualifier (account-stack.json's CdkQualifier default). */
 export const DEFAULT_CDK_QUALIFIER = 'hnb659fds';
 
-/** The deploy project's default ConcurrentBuildLimit (account-stack.json's DeployConcurrency). */
-export const DEFAULT_DEPLOY_CONCURRENCY = 2;
+/** The deploy project's ConcurrentBuildLimit bounds and default (account-stack.json's DeployConcurrency, pinned by a test). */
+export const DEPLOY_CONCURRENCY = { min: 1, max: 20, default: 2 } as const;
 
 /**
  * The longest deploy build timeout a runner accepts (account-stack.json's
@@ -193,6 +193,23 @@ export function runnerNameSuffix(runnerId: string): string {
 /** The CFN-managed function name for a runner (keep in sync with account-stack.json). */
 export function runnerFunctionName(runnerId: string): string {
   return `pipeline-builder-runner${runnerNameSuffix(runnerId)}`;
+}
+
+/**
+ * The events role's per-region statements. Forwarders deliver other regions'
+ * CodePipeline events to the home rule, and the handler reads each event's
+ * pipeline tags, build facts, build logs and commit metadata in the EVENT's
+ * region — so each grant covers every allowlisted region, and the tag lookup
+ * only the allowlisted pipelines.
+ */
+export function eventsRoleResources(regions: string[], prefixes: string[]): Record<string, Array<{ 'Fn::Sub': string }>> {
+  const arn = (service: string, region: string, rest: string) => ({ 'Fn::Sub': `arn:\${AWS::Partition}:${service}:${region}:\${AWS::AccountId}:${rest}` });
+  return {
+    EventPipelineTags: pipelineActionResources(regions, prefixes),
+    EventBuildFacts: regions.map((r) => arn('codebuild', r, 'project/*')),
+    EventBuildLogs: regions.map((r) => arn('logs', r, 'log-group:/aws/codebuild/*:*')),
+    EventCommitMeta: regions.map((r) => arn('codecommit', r, '*')),
+  };
 }
 
 /** One `Fn::Sub` ARN per (region, prefix). A `*` prefix grants the region's every pipeline. */
@@ -318,6 +335,13 @@ export function buildAccountTemplate(opts: AccountTemplateOptions, base: Record<
   const inspect = tpl.Resources.InspectProject;
   if (!inspect) throw new Error('account-stack.json has no InspectProject');
   inspect.Properties.Source.BuildSpec = inspectBuildspec();
+  const eventStatements = (tpl.Resources.EventsRole.Properties.Policies[0].PolicyDocument.Statement as Array<Record<string, any>>)
+    .map((s) => (s['Fn::If'] ? s['Fn::If'][1] : s) as Record<string, any>);
+  for (const [sid, resources] of Object.entries(eventsRoleResources(opts.regions, opts.prefixes))) {
+    const st = eventStatements.find((s) => s.Sid === sid);
+    if (!st) throw new Error(`account-stack.json's EventsRole has no ${sid} statement`);
+    st.Resource = resources;
+  }
   if (opts.apiGateway) keyApiDeployment(tpl, opts.allowIps ?? []);
   tpl.Resources.EventRule.Properties.EventPattern = reportingEventPattern(opts.prefixes);
   return tpl;
@@ -375,7 +399,7 @@ export function accountStackParameters(p: AccountStackParamsInput): string[] {
     params.RegistryCredentialSecretName = p.deploy.registryCredentialSecretName;
     params.CdkQualifier = p.deploy.cdkQualifier ?? DEFAULT_CDK_QUALIFIER;
     params.DeployTimeoutMinutes = String(p.deploy.timeoutMinutes ?? DEPLOY_BUILD_TIMEOUT_MINUTES.default);
-    params.DeployConcurrency = String(p.deploy.concurrency ?? DEFAULT_DEPLOY_CONCURRENCY);
+    params.DeployConcurrency = String(p.deploy.concurrency ?? DEPLOY_CONCURRENCY.default);
   }
   return Object.entries(params).map(([k, v]) => `${k}=${v}`);
 }

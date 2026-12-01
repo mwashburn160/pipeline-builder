@@ -24,8 +24,8 @@ import { createPublicKey, verify as cryptoVerify, type KeyObject } from 'node:cr
 import {
   AWS_REGION_PATTERN, DEPLOY_GRANT_PATTERN, DEPLOY_IMAGE_DIGEST_PATTERN, DEPLOY_JOB_IMAGE_REPOSITORY, DEPLOY_JOB_MODES,
   RUN_REQUEST_ALG, RUN_REQUEST_CLOCK_SKEW_SECONDS, RUN_REQUEST_ISS, RUN_REQUEST_MAX_LIFETIME_SECONDS, RUN_REQUEST_TYP, RUNNER_ACTIONS,
-  INSPECT_BUILD_ID_PATTERN, INSPECT_CONNECTION_ACTION_CAPABILITY, INSPECT_MAX_READS, INSPECT_REPO_PATTERN, inspectConnectionRepositoryProblem,
-  SOURCE_ACTION_CAPABILITY, SOURCE_HOST_PATTERN, SOURCE_ORG_ID_PATTERN, SOURCE_OWNER_PATTERN,
+  INSPECT_BUILD_ID_PATTERN, INSPECT_CONNECTION_ACTIONS, INSPECT_MAX_READS, INSPECT_REPO_PATTERN, inspectConnectionRepositoryProblem,
+  SOURCE_ACTIONS, SOURCE_HOST_PATTERN, SOURCE_ORG_ID_PATTERN, SOURCE_OWNER_PATTERN,
   type DeployJobMode, type RepositoryRead, type RunClaims, type RunDeployClaim, type RunInspectClaim, type RunInspectConnectionClaim, type RunnerAction,
   type RunSourcesClaim,
 } from '@pipeline-builder/api-core/pipeline-runners';
@@ -222,9 +222,9 @@ export async function verifyRunRequest(
   if (!opts.runnerId) throw new SignatureError('runner has no RUNNER_ID');
   if (c.aud !== opts.runnerId) throw new SignatureError('wrong aud');
 
-  const isSourceAction = Object.hasOwn(SOURCE_ACTION_CAPABILITY, action);
+  const isSourceAction = (SOURCE_ACTIONS as readonly string[]).includes(action);
   const isInspect = action === 'inspect_repository';
-  const isInspectConnection = Object.hasOwn(INSPECT_CONNECTION_ACTION_CAPABILITY, action);
+  const isInspectConnection = (INSPECT_CONNECTION_ACTIONS as readonly string[]).includes(action);
   // A ping, the source actions and the inspections are about the runner's account, not one pipeline.
   if (action !== 'ping' && !isSourceAction && !isInspect && !isInspectConnection && !isNonEmptyString(c.pipelineId)) throw new SignatureError('missing pipelineId');
   if ((action === 'stop' || action === 'status') && !isNonEmptyString(c.executionId)) throw new SignatureError('missing executionId');
@@ -250,7 +250,7 @@ export async function verifyRunRequest(
   if (!isInspect && c.inspect !== undefined) throw new SignatureError('unexpected inspect claim');
   const inspect = isInspect ? parseInspectClaim(c.inspect) : undefined;
   if (!isInspectConnection && c.inspectConnection !== undefined) throw new SignatureError('unexpected inspectConnection claim');
-  const inspectConnection = isInspectConnection ? parseInspectConnectionClaim(c.inspectConnection, action === 'inspect_connection_start') : undefined;
+  const inspectConnection = isInspectConnection ? parseInspectConnectionClaim(c.inspectConnection, INSPECT_CONNECTION_CLAIM_KIND[action as keyof typeof INSPECT_CONNECTION_CLAIM_KIND]) : undefined;
   if (takesBuild) {
     if (!isNonEmptyString(c.deployRequestId) || c.deployRequestId.length > 128) throw new SignatureError('missing deployRequestId');
     if (typeof c.buildId !== 'string' || !BUILD_ID_PATTERN.test(c.buildId)) throw new SignatureError('malformed buildId');
@@ -383,15 +383,22 @@ function parseInspectClaim(raw: unknown): RunInspectClaim {
  * subdirectory ride into the build's source version and environment; a
  * status names one of the runner's own inspect builds. Nothing else is accepted.
  */
-function parseInspectConnectionClaim(raw: unknown, isStart: boolean): RunInspectConnectionClaim {
+/** The `inspectConnection.kind` each connection-inspection action must carry. */
+const INSPECT_CONNECTION_CLAIM_KIND = {
+  inspect_connection_start: 'start',
+  inspect_connection_status: 'status',
+  inspect_connection_stop: 'stop',
+} as const satisfies Record<Extract<RunnerAction, `inspect_connection_${string}`>, RunInspectConnectionClaim['kind']>;
+
+function parseInspectConnectionClaim(raw: unknown, kind: RunInspectConnectionClaim['kind']): RunInspectConnectionClaim {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new SignatureError('missing inspectConnection claim');
   const b = raw as Record<string, unknown>;
-  if (b.kind !== (isStart ? 'start' : 'status')) throw new SignatureError('inspectConnection kind is not the action');
+  if (b.kind !== kind) throw new SignatureError('inspectConnection kind is not the action');
   if (typeof b.region !== 'string' || !AWS_REGION_PATTERN.test(b.region)) throw new SignatureError('malformed inspectConnection region');
-  if (!isStart) {
+  if (kind !== 'start') {
     if (Object.keys(b).some((k) => !['kind', 'region', 'buildId'].includes(k))) throw new SignatureError('unexpected inspectConnection field');
     if (typeof b.buildId !== 'string' || !INSPECT_BUILD_ID_PATTERN.test(b.buildId)) throw new SignatureError('malformed inspectConnection buildId');
-    return { kind: 'status', region: b.region, buildId: b.buildId };
+    return { kind, region: b.region, buildId: b.buildId };
   }
   if (Object.keys(b).some((k) => !['kind', 'region', 'connectionArn', 'repository', 'branch', 'subdirectory'].includes(k))) {
     throw new SignatureError('unexpected inspectConnection field');

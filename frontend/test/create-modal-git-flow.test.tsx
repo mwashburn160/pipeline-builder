@@ -309,7 +309,7 @@ describe('a private repository', () => {
 
   it('the Git host\'s request limit asks how to read it too — with the server\'s reason, not "private"', async () => {
     const limited = 'GitHub\'s limit on repository reads is used up for now. It resets at 2026-12-01 13:00 UTC. Add an access token (it raises the limit), or try again later.';
-    await generate([{ type: 'analyzing' }, { type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: limited, details: { storedToken: { available: true } } } as never]);
+    await generate([{ type: 'error', code: 'REPOSITORY_RATE_LIMITED', message: limited, details: { storedToken: { available: true }, resetAt: '2026-12-01T13:00:00.000Z' } } as never]);
     expect(await screen.findByText('The Git host\'s limit on anonymous reads is used up. How should it be read?')).toBeInTheDocument();
     expect(screen.queryByText(/This repository is private/)).not.toBeInTheDocument();
     expect(screen.getAllByText(limited).length).toBeGreaterThan(0);
@@ -320,9 +320,16 @@ describe('a private repository', () => {
     expect(lastOpts()).toEqual(expect.objectContaining({ repoRead: 'stored_token' }));
   });
 
-  it('a platform rate limit (before any analysis) is just an error — no read prompt', async () => {
-    await generate([{ type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: 'Too many requests' }]);
+  it('a platform rate limit is just an error — no read prompt, even once the analysis has started', async () => {
+    await generate([{ type: 'analyzing' }, { type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: 'Too many requests' } as never]);
     expect(await screen.findByText('Too many requests')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /Paste a token/ })).not.toBeInTheDocument();
+  });
+
+  it('a moved repository says to use its current URL — no read prompt', async () => {
+    const moved = 'This repository was renamed or moved — use its current URL and Generate again.';
+    await generate([{ type: 'analyzing' }, { type: 'error', code: 'REPOSITORY_MOVED', message: moved } as never]);
+    expect(await screen.findByText(moved)).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: /Paste a token/ })).not.toBeInTheDocument();
   });
 

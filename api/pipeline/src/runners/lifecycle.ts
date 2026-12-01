@@ -34,7 +34,6 @@ import type { RunRequestRow, RunnerRow } from './store.js';
 import {
   backoffMs, isSystemRequester, NO_MATCH, PENDING_RUNNER_TTL_MS, PENDING_STATUSES, TERMINAL_STATUSES, NOT_YET_VISIBLE_RETRY_MS,
   NOT_YET_VISIBLE_WINDOW_MS, RUN_REQUEST_EXPIRED, RUNNER_NOT_ELIGIBLE, runnerSettings, SYSTEM_PLUGIN_UPGRADE, SYSTEM_RUNNER_PING, UNREACHABLE_AFTER_FAILURES,
-  versionBelow,
 } from './vocabulary.js';
 
 const logger = createLogger('runner-dispatch');
@@ -193,7 +192,6 @@ export async function recordRunnerSuccess(
 ): Promise<void> {
   const now = new Date(deps.now());
   const wasUnhealthy = runner.health !== 'healthy';
-  const version = versionPatch(runner, info.runnerVersion, now);
   await deps.store.updateRunner(runner.id, {
     consecutiveFailures: 0,
     lastDeliveryAt: now,
@@ -208,10 +206,7 @@ export async function recordRunnerSuccess(
       reportingFailedEvents: info.reporting?.failedEvents ?? null,
       reportingLastEventAt: info.reporting?.lastEventAt ? new Date(info.reporting.lastEventAt) : null,
     } : {}),
-    ...version.patch,
   });
-  // Once: the flag's timestamp is set only on the transition.
-  if (version.flagged) await notifyUpdateRequired(deps, runner, info.runnerVersion!);
   if (wasUnhealthy) {
     healthAudit(deps, runner, 'healthy');
     const resumed = await resumeRunner(deps, runner.id);
@@ -221,36 +216,6 @@ export async function recordRunnerSuccess(
       priority: 'normal',
     });
   }
-}
-
-/**
- * The MIN_RUNNER_VERSION bookkeeping for a reported version: start the grace
- * clock (and say so, once) when it first falls below the minimum; clear it
- * once the runner reports a version at or above it.
- */
-export function versionPatch(runner: Pick<RunnerRow, 'updateRequiredSince'>, reported: string | undefined, now: Date): { patch: Partial<RunnerRow>; flagged: boolean } {
-  if (!reported) return { patch: {}, flagged: false };
-  const below = versionBelow(reported, runnerSettings().minRunnerVersion);
-  if (below && !runner.updateRequiredSince) return { patch: { updateRequiredSince: now }, flagged: true };
-  if (!below && runner.updateRequiredSince) return { patch: { updateRequiredSince: null }, flagged: false };
-  return { patch: {}, flagged: false };
-}
-
-/** Tell the org's inbox a runner fell below MIN_RUNNER_VERSION (sent on the transition only). */
-export async function notifyUpdateRequired(deps: RunnerDeps, runner: Pick<RunnerRow, 'orgId' | 'label'>, version: string): Promise<void> {
-  await deps.notify({
-    recipientOrgId: runner.orgId,
-    subject: `Pipeline runner "${runner.label}" needs an update`,
-    content: `The pipeline runner "${runner.label}" reports version ${version}, below the minimum this platform supports (${runnerSettings().minRunnerVersion}). Re-run \`pipeline-manager infra setup-account\` to update it; after ${runnerSettings().upgradeGraceDays} days runs through it will be refused.`,
-    priority: 'normal',
-  }).catch(() => false);
-}
-
-/** Whether a below-minimum runner's grace period is over (new requests to it are refused). */
-export function updateGraceExpired(runner: RunnerRow, now: number): boolean {
-  if (!runner.updateRequiredSince) return false;
-  if (!versionBelow(runner.version, runnerSettings().minRunnerVersion)) return false;
-  return now - runner.updateRequiredSince.getTime() > runnerSettings().upgradeGraceDays * 24 * 60 * 60_000;
 }
 
 /**
@@ -361,9 +326,8 @@ export async function processDelivery(deps: RunnerDeps, requestId: string): Prom
     return { done: true };
   }
 
-  // A deploy / undeploy goes only to a runner whose last pong listed its
-  // capability: an older bundle (or a stack without --deploy) would
-  // answer the unknown action 401 SIGNATURE_INVALID — a page for nothing.
+  // A deploy / undeploy goes only to a runner whose last pong listed deploy:1:
+  // a stack set up without --deploy has no deploy project to run it.
   if (!runnerSupportsAction(runner.capabilities ?? [], request.action)) {
     await finishRequest(deps, request, 'failed', { errorCode: 'RUNNER_DEPLOY_UNSUPPORTED' });
     return { done: true };

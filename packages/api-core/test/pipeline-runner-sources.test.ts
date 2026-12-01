@@ -4,15 +4,13 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   EXPECTED_OUTCOMES,
-  parseRunnerCapabilities,
   RUN_REQUEST_ACTIONS,
   RUNNER_ACTIONS,
   RUNNER_ERRORS,
   runnerSupportsAction,
-  SOURCE_ACTION_CAPABILITY,
+  SOURCE_ACTIONS,
   SOURCE_CHECK_REFUSALS,
   SOURCE_OPTIONS_UNAVAILABLE_REASONS,
-  SOURCES_CAPABILITY,
 } from '../src/types/pipeline-runners.js';
 import { MAX_SOURCE_CONNECTIONS, parseRunnerSourcesReply } from '../src/types/pipeline-source.js';
 
@@ -34,15 +32,11 @@ describe('the source actions', () => {
     expect(EXPECTED_OUTCOMES.check_source).toEqual(['source_ok']);
   });
 
-  it('are gated by sources:1, independent of deploy:1', () => {
-    expect(SOURCES_CAPABILITY).toBe('sources:1');
-    expect(SOURCE_ACTION_CAPABILITY).toEqual({ list_sources: 'sources:1', check_source: 'sources:1' });
-    expect(runnerSupportsAction([], 'list_sources')).toBe(false);
-    expect(runnerSupportsAction(['deploy:1'], 'check_source')).toBe(false);
-    expect(runnerSupportsAction(['sources:1'], 'list_sources')).toBe(true);
-    expect(runnerSupportsAction(['sources:1'], 'deploy')).toBe(false);
+  it('are baseline actions every runner speaks; deploy stays gated by deploy:1', () => {
+    expect([...SOURCE_ACTIONS]).toEqual(['list_sources', 'check_source']);
+    for (const a of SOURCE_ACTIONS) expect(runnerSupportsAction([], a)).toBe(true);
+    expect(runnerSupportsAction([], 'deploy')).toBe(false);
     expect(runnerSupportsAction([], 'ping')).toBe(true);
-    expect(parseRunnerCapabilities(['sources:1', 'bogus', 'deploy:1', 'sources:1'])).toEqual(['deploy:1', 'sources:1']);
   });
 
   it('refuse with runner codes the platform treats as final', () => {
@@ -53,7 +47,7 @@ describe('the source actions', () => {
       'SOURCE_REGION_NOT_ALLOWED', 'SOURCE_CONNECTION_NOT_FOUND', 'SOURCE_CONNECTION_NOT_AVAILABLE',
       'SOURCE_CONNECTION_WRONG_ACCOUNT', 'SOURCE_CONNECTION_WRONG_REGION', 'SOURCE_CONNECTION_WRONG_PROVIDER', 'GITHUB_TOKEN_MISSING',
     ]);
-    expect(SOURCE_OPTIONS_UNAVAILABLE_REASONS).toEqual(['no_runner', 'runner_choice_required', 'runner_update_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited']);
+    expect(SOURCE_OPTIONS_UNAVAILABLE_REASONS).toEqual(['no_runner', 'runner_choice_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited']);
   });
 });
 

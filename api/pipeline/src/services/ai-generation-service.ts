@@ -15,6 +15,7 @@ import {
 } from '@pipeline-builder/ai-core';
 import type { AITokenUsage, OutputFailureContext, ResolvedModelSelection, SystemModelMessage } from '@pipeline-builder/ai-core';
 import { createLogger, managedRefPinsVersion, MANAGED_TOOLCHAIN, organizationNameSegment } from '@pipeline-builder/api-core';
+import { config } from '../config.js';
 import { PipelineGenerationSchema } from './generation-schema.js';
 import type { PluginSummary } from './plugin-catalog.js';
 
@@ -328,13 +329,6 @@ export function applyCallerOrganization(props: Record<string, unknown>, organiza
 
 /** Characters per token assumed when fitting a prompt — conservative for English prose mixed with quoted JSON. */
 const CHARS_PER_TOKEN = 3.5;
-/**
- * Tokens a small window keeps free for the answer, at most a quarter of it. A
- * generated pipeline runs ~1–3k tokens, a multi-stage one toward the top of
- * that, so 4096 leaves headroom: a 16k window keeps ~12.3k for the prompt, an
- * 8k window (capped at a quarter) still keeps 2048.
- */
-const ANSWER_RESERVE_TOKENS = 4096;
 /** The share of the room left after the static prompt the request prompt keeps when the plugin list also needs it. */
 const PROMPT_SHARE = 0.4;
 
@@ -366,7 +360,10 @@ function fitToContextWindow(request: GenerationRequest, ctx: OutputFailureContex
   const window = ctx.contextWindow;
   if (!window) return { prompt: request.prompt, plugins: request.plugins, warnings: [] };
 
-  const budget = Math.floor((window - Math.min(ANSWER_RESERVE_TOKENS, Math.floor(window / 4))) * CHARS_PER_TOKEN);
+  // The answer's room (config.generate.answerReserveTokens, default 4096 — a
+  // generated pipeline runs ~1–3k tokens), at most a quarter of the window: a 16k
+  // window keeps ~12.3k for the prompt, an 8k one still keeps 2048.
+  const budget = Math.floor((window - Math.min(config.generate.answerReserveTokens, Math.floor(window / 4))) * CHARS_PER_TOKEN);
   const room = budget - STATIC_SYSTEM_PROMPT.length - buildRequestContext([], request.previousConfig).length;
   const entries = request.plugins.map((p) => renderPlugin(p).length + 1);
   const pluginChars = entries.reduce((sum, n) => sum + n, 0);

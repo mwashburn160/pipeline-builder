@@ -77,6 +77,13 @@ describe('ErrorCodeStatus', () => {
     expect(ErrorCodeStatus[ErrorCode.RATE_LIMIT_EXCEEDED]).toBe(429);
   });
 
+  it("gives a moved repository and a Git host's used-up limit their own codes", () => {
+    expect(ErrorCode.REPOSITORY_MOVED).toBe('REPOSITORY_MOVED');
+    expect(ErrorCode.REPOSITORY_RATE_LIMITED).toBe('REPOSITORY_RATE_LIMITED');
+    expect(ErrorCodeStatus[ErrorCode.REPOSITORY_MOVED]).toBe(400);
+    expect(ErrorCodeStatus[ErrorCode.REPOSITORY_RATE_LIMITED]).toBe(429);
+  });
+
   it('should map conflict codes to 409', () => {
     expect(ErrorCodeStatus[ErrorCode.CONFLICT]).toBe(409);
     expect(ErrorCodeStatus[ErrorCode.DUPLICATE_ENTRY]).toBe(409);

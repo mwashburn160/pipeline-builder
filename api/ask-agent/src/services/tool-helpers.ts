@@ -64,27 +64,53 @@ export const AI_OUTPUT_UNUSABLE = 'The AI model\'s answer was not a usable draft
   + 'Choose a larger or more capable model and try again.';
 
 /**
- * A from-repository tool's peer answered 400 `REPOSITORY_NOT_ACCESSIBLE`: the
- * repository is private (and no token could read it) or doesn't exist. Says how
- * to give it access — the Ask panel's own token field, or the create dialog,
- * which can also read with the org's stored GitHub token.
+ * What a from-repository tool says when its peer refused the REPOSITORY (a 400),
+ * keyed by the peer's ErrorCode. Our wording — only the code is read.
+ *  - REPOSITORY_NOT_ACCESSIBLE: private (no token could read it) or missing;
+ *    says how to give it access — the Ask panel's own token field, or the create
+ *    dialog, which can also read it with the org's stored GitHub token.
+ *  - REPOSITORY_MOVED: the repository was renamed or moved; its current URL is needed.
+ *  - VALIDATION_ERROR: the URL itself was refused (credentials in it, not a
+ *    repository URL) or the repository couldn't be analyzed.
  */
-export const REPOSITORY_NOT_READABLE = 'The repository is private or doesn\'t exist, so it couldn\'t be read. '
-  + 'If it\'s private, add an access token under Private repository token in the Ask panel\'s model settings and ask again, '
-  + 'or use Create pipeline → Git URL, which can also read it with your organization\'s stored GitHub token.';
-
-/** A from-repository tool's peer refused the URL itself (400 `VALIDATION_ERROR`). */
-export const REPOSITORY_URL_REFUSED = 'The repository URL wasn\'t accepted. Give the repository\'s https://, ssh:// or git@ URL, without credentials.';
+export const REPOSITORY_REFUSAL_MESSAGES = {
+  REPOSITORY_NOT_ACCESSIBLE: 'The repository is private or doesn\'t exist, so it couldn\'t be read. '
+    + 'If it\'s private, add an access token under Private repository token in the Ask panel\'s model settings and ask again, '
+    + 'or use Create pipeline → Git URL, which can also read it with your organization\'s stored GitHub token.',
+  REPOSITORY_MOVED: 'The repository was renamed or moved. Ask again with its current URL.',
+  VALIDATION_ERROR: 'The repository URL wasn\'t accepted, or the repository couldn\'t be analyzed. '
+    + 'Give the repository\'s https://, ssh:// or git@ URL, without credentials.',
+} as const satisfies Record<string, string>;
 
 /**
- * What a from-repository tool tells the user when its peer refused the
- * REPOSITORY (a private or missing one, or a URL it won't take), or null for
- * any other failure. Our wording; only the peer's code is read.
+ * A from-repository tool's peer answered 429 `REPOSITORY_RATE_LIMITED`: the Git
+ * host's limit on anonymous reads is used up (GitHub allows 60 an hour). A token
+ * lifts it, so say where to add one.
  */
-export function repositoryRefusal(err: unknown): string | null {
-  if (!(err instanceof DownstreamError) || err.status !== 400) return null;
-  if (err.code === 'REPOSITORY_NOT_ACCESSIBLE') return REPOSITORY_NOT_READABLE;
-  if (err.code === 'VALIDATION_ERROR') return REPOSITORY_URL_REFUSED;
+export const REPOSITORY_READ_RATE_LIMITED = 'The Git host\'s limit on anonymous reads is used up for now. '
+  + 'Try again later — or add an access token under Private repository token in the Ask panel\'s model settings, which raises the limit.';
+
+/**
+ * What a generating tool tells the user when its peer refused it, or null when
+ * the failure isn't one a user can act on (the caller rethrows). One mapping for
+ * every delegated call — a generation and the from-repository analysis — so the
+ * same refusal reads the same wherever it surfaced. Only the peer's CODE is read,
+ * never its body (see internal-http).
+ *  - 429: the quota / rate-limit wording ({@link quotaRefusalMessage}); for a
+ *    `repository` call a REPOSITORY_RATE_LIMITED is the Git host's limit
+ *    ({@link REPOSITORY_READ_RATE_LIMITED}).
+ *  - 502 AI_OUTPUT_INVALID: the model's answer was unusable ({@link AI_OUTPUT_UNUSABLE}).
+ *  - 400, `repository` calls only: {@link REPOSITORY_REFUSAL_MESSAGES}.
+ */
+export function peerRefusal(err: unknown, opts: { repository?: boolean } = {}): string | null {
+  if (!(err instanceof DownstreamError)) return null;
+  if (err.status === 429) {
+    return opts.repository && err.code === 'REPOSITORY_RATE_LIMITED' ? REPOSITORY_READ_RATE_LIMITED : quotaRefusalMessage(err.code);
+  }
+  if (err.status === 502 && err.code === 'AI_OUTPUT_INVALID') return AI_OUTPUT_UNUSABLE;
+  if (opts.repository && err.status === 400 && err.code !== undefined && Object.hasOwn(REPOSITORY_REFUSAL_MESSAGES, err.code)) {
+    return REPOSITORY_REFUSAL_MESSAGES[err.code as keyof typeof REPOSITORY_REFUSAL_MESSAGES];
+  }
   return null;
 }
 

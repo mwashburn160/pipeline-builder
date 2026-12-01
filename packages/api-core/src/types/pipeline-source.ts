@@ -32,7 +32,7 @@
  */
 
 import {
-  AWS_REGION_PATTERN, INSPECT_BUILD_ID_PATTERN, INSPECT_CONNECTION_FAILED_PHASES, INSPECT_CONNECTION_STATES, INSPECT_MAX_LISTING_ENTRIES, INSPECT_MAX_READS,
+  AWS_ACCOUNT_ID_PATTERN, AWS_REGION_PATTERN, INSPECT_BUILD_ID_PATTERN, isIsoDateTime, INSPECT_CONNECTION_FAILED_PHASES, INSPECT_CONNECTION_STATES, INSPECT_MAX_LISTING_ENTRIES, INSPECT_MAX_READS,
   type InspectConnectionFailedPhase, type InspectConnectionState, type RepositoryRead, type SourceOptionsUnavailableReason,
 } from './pipeline-runners.js';
 
@@ -220,9 +220,10 @@ export const GIT_PROVIDERS = {
 /** Supported Git hosting providers. */
 export type GitProvider = keyof typeof GIT_PROVIDERS;
 
-/** The provider a hostname names (exact match), else `unknown`. */
+/** The provider a hostname names (case-insensitive, an optional `www.` ignored), else `unknown`. */
 export function providerForHost(host: string): GitProvider {
-  const hit = (Object.keys(GIT_PROVIDERS) as GitProvider[]).find((id) => GIT_PROVIDERS[id].host === host);
+  const name = host.trim().toLowerCase().replace(/^www\./, '');
+  const hit = (Object.keys(GIT_PROVIDERS) as GitProvider[]).find((id) => GIT_PROVIDERS[id].host === name);
   return hit ?? 'unknown';
 }
 
@@ -238,15 +239,22 @@ export type SourceConnectionProviderType = (typeof SOURCE_CONNECTION_PROVIDER_TY
 export const SOURCE_CONNECTION_STATUSES = ['PENDING', 'AVAILABLE', 'ERROR'] as const;
 export type SourceConnectionStatus = (typeof SOURCE_CONNECTION_STATUSES)[number];
 
-/** The provider type a connection to each public host has. */
-const PUBLIC_PROVIDER_TYPE: Readonly<Record<Exclude<GitProvider, 'unknown'>, SourceConnectionProviderType>> = {
-  github: 'GitHub',
-  gitlab: 'GitLab',
-  bitbucket: 'Bitbucket',
-};
-
-/** The provider types that reach a self-managed server through a CodeConnections HOST. */
-const SELF_MANAGED_PROVIDER_TYPES: readonly SourceConnectionProviderType[] = ['GitHubEnterpriseServer', 'GitLabSelfManaged'];
+/**
+ * THE CodeConnections provider-type catalog: how each type is shown, the
+ * CodeBuild source type a clone through it uses, and the public host it serves
+ * (`null` for a self-managed server, reached through a CodeConnections HOST).
+ */
+export const SOURCE_CONNECTION_PROVIDERS = {
+  GitHub: { label: 'GitHub', codebuildSourceType: 'GITHUB', publicProvider: 'github' },
+  GitHubEnterpriseServer: { label: 'GitHub Enterprise Server', codebuildSourceType: 'GITHUB_ENTERPRISE', publicProvider: null },
+  GitLab: { label: 'GitLab', codebuildSourceType: 'GITLAB', publicProvider: 'gitlab' },
+  GitLabSelfManaged: { label: 'GitLab self-managed', codebuildSourceType: 'GITLAB_SELF_MANAGED', publicProvider: null },
+  Bitbucket: { label: 'Bitbucket', codebuildSourceType: 'BITBUCKET', publicProvider: 'bitbucket' },
+} as const satisfies Record<SourceConnectionProviderType, {
+  label: string;
+  codebuildSourceType: string;
+  publicProvider: Exclude<GitProvider, 'unknown'> | null;
+}>;
 
 /** Where a repository lives: its (lowercased) host, the owner (first path segment) and the `owner/…/repo` path. */
 export interface RepositoryLocation {
@@ -266,10 +274,11 @@ export function repositoryLocation(gitUrl: string): RepositoryLocation | null {
   const trimmed = gitUrl.trim();
   let host: string;
   let rawPath: string;
-  const ssh = /^(?:ssh:\/\/)?git@([^:/\s]+)[:/](.+)$/.exec(trimmed);
-  if (ssh) {
-    host = ssh[1]!;
-    rawPath = ssh[2]!;
+  // scp-style `user@host:path` (any SSH user; no scheme, so no port).
+  const scp = /^[^@\s/:]+@([^:/\s]+):(?!\/\/)(.+)$/.exec(trimmed);
+  if (scp && !/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    host = scp[1]!;
+    rawPath = scp[2]!;
   } else {
     let url: URL;
     try {
@@ -277,7 +286,8 @@ export function repositoryLocation(gitUrl: string): RepositoryLocation | null {
     } catch {
       return null;
     }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    // ssh:// goes through URL too, so a port (`ssh://git@host:2222/…`) is never read as the owner.
+    if (url.protocol !== 'https:' && url.protocol !== 'http:' && url.protocol !== 'ssh:') return null;
     host = url.hostname;
     rawPath = url.pathname;
   }
@@ -340,8 +350,9 @@ export function connectionMatchesRepository(
 ): boolean {
   const host = repoHost.trim().toLowerCase();
   const provider = providerForHost(host);
-  if (provider !== 'unknown') return connection.providerType === PUBLIC_PROVIDER_TYPE[provider];
-  if (!SELF_MANAGED_PROVIDER_TYPES.includes(connection.providerType) || !connection.hostEndpoint) return false;
+  const served = SOURCE_CONNECTION_PROVIDERS[connection.providerType]?.publicProvider;
+  if (provider !== 'unknown') return served === provider;
+  if (served !== null || !connection.hostEndpoint) return false;
   try {
     return new URL(connection.hostEndpoint).hostname.toLowerCase() === host;
   } catch {
@@ -444,7 +455,6 @@ export interface RunnerSourcesReply {
   truncated: boolean;
 }
 
-const ACCOUNT_ID_PATTERN = /^\d{12}$/;
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function parseHostEndpoint(raw: unknown): string | undefined | null {
@@ -486,10 +496,7 @@ function parseGitHubToken(raw: unknown): GitHubTokenSecretDto | null {
   const { secretName, scope, lastChangedDate } = raw;
   if (typeof secretName !== 'string' || !GITHUB_TOKEN_SECRET_PATTERN.test(secretName)) return null;
   if (scope !== 'owner' && scope !== 'org') return null;
-  const date = typeof lastChangedDate === 'string' && !Number.isNaN(Date.parse(lastChangedDate)) && /^\d{4}-\d{2}-\d{2}T/.test(lastChangedDate)
-    ? lastChangedDate
-    : null;
-  return { secretName, scope, lastChangedDate: date };
+  return { secretName, scope, lastChangedDate: isIsoDateTime(lastChangedDate) ? lastChangedDate : null };
 }
 
 /**
@@ -501,7 +508,7 @@ function parseGitHubToken(raw: unknown): GitHubTokenSecretDto | null {
 export function parseRunnerSourcesReply(raw: unknown): RunnerSourcesReply | null {
   if (!isRecord(raw)) return null;
   const { accountId, region, connections } = raw;
-  if (typeof accountId !== 'string' || !ACCOUNT_ID_PATTERN.test(accountId)) return null;
+  if (typeof accountId !== 'string' || !AWS_ACCOUNT_ID_PATTERN.test(accountId)) return null;
   if (typeof region !== 'string' || !AWS_REGION_PATTERN.test(region)) return null;
   if (!Array.isArray(connections)) return null;
   const kept: SourceConnectionDto[] = [];
@@ -541,7 +548,7 @@ export type SourceOptionsDto =
     truncated: boolean;
     lastUsedConnectionArn: string | null;
   }
-  | { available: false; reason: SourceOptionsUnavailableReason; updateCommand?: string };
+  | { available: false; reason: SourceOptionsUnavailableReason };
 
 
 /**
@@ -611,6 +618,13 @@ const MAX_BASE64_CHARS = 200_000;
 
 const optionalString = (v: unknown, max: number): v is string | undefined | null => v === undefined || v === null || (typeof v === 'string' && v.length <= max);
 
+/** One listing entry's name: a single path segment, never `.` or `..` (the read and snapshot parsers share it). */
+const listingNameOk = (name: string): boolean => name !== '.' && name !== '..' && !name.includes('/') && READ_SEGMENT_PATTERN.test(name);
+
+/** One language → bytes entry: a short name and a finite, non-negative count. */
+const languageEntryOk = (name: string, bytes: unknown): boolean =>
+  name.length <= 100 && typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0;
+
 /**
  * What one read's answer may hold — exactly the fields the GitHub analyzer
  * reads — or null when it holds anything else (treated as a failed read):
@@ -638,13 +652,13 @@ export function parseRepositoryReadBody(read: RepositoryRead, body: unknown): un
   if (read.kind === 'languages') {
     if (!isRecord(body)) return null;
     const entries = Object.entries(body);
-    if (entries.length > MAX_LANGUAGES || entries.some(([k, v]) => k.length > 100 || typeof v !== 'number' || !Number.isFinite(v))) return null;
+    if (entries.length > MAX_LANGUAGES || entries.some(([k, v]) => !languageEntryOk(k, v))) return null;
     return Object.fromEntries(entries);
   }
   if (Array.isArray(body)) {
     if (body.length > INSPECT_MAX_LISTING_ENTRIES) return null;
     return body
-      .filter((e): e is { name: string; type: 'file' | 'dir' } => isRecord(e) && typeof e.name === 'string' && e.name.length <= 255 && (e.type === 'file' || e.type === 'dir'))
+      .filter((e): e is { name: string; type: 'file' | 'dir' } => isRecord(e) && typeof e.name === 'string' && listingNameOk(e.name) && (e.type === 'file' || e.type === 'dir'))
       .map((e) => ({ name: e.name, type: e.type }));
   }
   if (!isRecord(body)) return null;
@@ -710,7 +724,7 @@ export function parseRepositorySnapshot(raw: unknown): RepositorySnapshot | null
     if (!snapshotPathOk(path) || !Array.isArray(entries) || entries.length > INSPECT_MAX_LISTING_ENTRIES) return null;
     const kept: Array<{ name: string; type: 'file' | 'dir' }> = [];
     for (const e of entries) {
-      if (!isRecord(e) || typeof e.name !== 'string' || !READ_SEGMENT_PATTERN.test(e.name) || (e.type !== 'file' && e.type !== 'dir')) return null;
+      if (!isRecord(e) || typeof e.name !== 'string' || !listingNameOk(e.name) || (e.type !== 'file' && e.type !== 'dir')) return null;
       kept.push({ name: e.name, type: e.type });
     }
     outListings[path] = kept;
@@ -723,7 +737,7 @@ export function parseRepositorySnapshot(raw: unknown): RepositorySnapshot | null
   }
 
   const langEntries = Object.entries(languages);
-  if (langEntries.length > MAX_LANGUAGES || langEntries.some(([k, v]) => k.length > 100 || typeof v !== 'number' || !Number.isFinite(v) || v < 0)) return null;
+  if (langEntries.length > MAX_LANGUAGES || langEntries.some(([k, v]) => !languageEntryOk(k, v))) return null;
 
   return { branch, listings: outListings, files: Object.fromEntries(fileEntries) as Record<string, string>, languages: Object.fromEntries(langEntries) as Record<string, number> };
 }

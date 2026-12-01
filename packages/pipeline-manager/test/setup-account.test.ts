@@ -87,6 +87,8 @@ function fakeDeps(opts: {
   enabledRegions?: string[] | Error;
   /** CDK bootstrap version per region (missing = not bootstrapped). */
   bootstrap?: Record<string, number>;
+  /** Stack status per stack name (default CREATE_COMPLETE for a deployed stack). */
+  stackStatus?: Record<string, string>;
 } = {}) {
   const calls: string[] = [];
   const detail: Record<string, unknown[]> = {};
@@ -94,6 +96,7 @@ function fakeDeps(opts: {
   const questions: string[] = [];
   const rec = (name: string, d?: unknown) => { calls.push(name); (detail[name] ??= []).push(d); };
   const deployed = new Set((opts.stacks ?? []).map((s) => s.stackName));
+  if (opts.reportingStack) deployed.add('pipeline-builder-reporting-org-1');
   const bootstrapped: Record<string, number> = { ...(opts.bootstrap ?? { 'us-east-1': 28, 'eu-west-2': 28 }) };
   let stepUps = 0;
   const deps: AccountDeps = {
@@ -134,9 +137,8 @@ function fakeDeps(opts: {
     async deployStack(a) { deployed.add(a.stackName); rec('deployStack', a); },
     async describeStack(name) {
       rec(`describeStack ${name}`);
-      if (name.startsWith('pipeline-builder-reporting-') && opts.reportingStack) deployed.add(name);
       if (!deployed.has(name)) return undefined;
-      return { outputs: { EndpointUrl: ENDPOINT, FunctionName: 'fn-runner', EventsFunctionName: 'fn-events', RenewFunctionName: 'fn-renew' }, parameters: {} };
+      return { status: opts.stackStatus?.[name] ?? 'CREATE_COMPLETE', outputs: { EndpointUrl: ENDPOINT, FunctionName: 'fn-runner', EventsFunctionName: 'fn-events', RenewFunctionName: 'fn-renew' }, parameters: {} };
     },
     async setStackPolicy(name, policy, region) { rec('setStackPolicy', { name, policy, region }); },
     async forwarderRegions(name, regions) { rec('forwarderRegions', { name, regions }); return (opts.forwarders ?? []).filter((r) => regions.includes(r)); },
@@ -150,7 +152,7 @@ function fakeDeps(opts: {
       return opts.enabledRegions ?? ['us-east-1'];
     },
     async listRunnerStacks(regions, required) { rec('listRunnerStacks', { regions, required }); return opts.stacks ?? []; },
-    async deleteStack(name, region) { rec('deleteStack', { name, region }); },
+    async deleteStack(name, region) { deployed.delete(name); delete opts.stackStatus?.[name]; rec('deleteStack', { name, region }); },
     async uploadCode(fn, _region, bundle) { rec('uploadCode', `${bundle}:${fn}`); },
     async registeredPipelineNames() { rec('registry'); return opts.names ?? ['acme-app-pipeline', 'acme-web-pipeline']; },
     bundleSha256: () => SHA,
@@ -179,6 +181,13 @@ describe('planAccount', () => {
   it('a free-text name is trimmed; a name with control characters is refused', () => {
     expect(basePlan({ name: '  Prod — US East  ' }).name).toBe('Prod — US East');
     expect(() => basePlan({ name: 'bad\nname' })).toThrow(/--name must be 1-64 characters/);
+  });
+
+  it('prefixes and regions follow the platform\'s own rules (api-core): up to 100 characters, the CodePipeline name limit', () => {
+    expect(basePlan({ allowedPrefixes: 'a'.repeat(100) }).prefixes).toEqual(['a'.repeat(100)]);
+    expect(() => basePlan({ allowedPrefixes: 'a'.repeat(101) })).toThrow(/not a valid CodePipeline name prefix/);
+    expect(() => basePlan({ allowedPrefixes: 'bad prefix' })).toThrow(/not a valid CodePipeline name prefix/);
+    expect(() => basePlan({ region: 'us-east' })).toThrow(/not an AWS region/);
   });
 
   it('--no-runner and --no-reporting leave nothing; runner-only flags need the runner', () => {
@@ -226,6 +235,21 @@ describe('setup-account: a new connector', () => {
     expect(f.calls).toContain('PATCH /api/pipelines/runners/run-1');
     expect(r).toMatchObject({ action: 'created', runnerId: 'run-1', name: '111111111111 · us-east-1', reporting: { enabled: true, forwarders: [], removedForwarders: [] } });
     expect(RENEWABLE_LEAVES).toEqual(['platform', 'reporting-ingest', 'registry-push', 'pipeline-registry-write']);
+  });
+
+  it('a stack left in ROLLBACK_COMPLETE by a failed first create is deleted (with a warning) and created again', async () => {
+    // CloudFormation can't update a ROLLBACK_COMPLETE stack: without this every re-run failed until it was deleted by hand.
+    const name = 'pipeline-builder-reporting-org-1';
+    const f = fakeDeps({ reportingStack: true, stackStatus: { [name]: 'ROLLBACK_COMPLETE' } });
+    const r = await setupAccountFlow(basePlan({ runner: false }), f.deps);
+    const del = f.calls.indexOf('deleteStack');
+    expect(del).toBeGreaterThan(-1);
+    expect(f.detail.deleteStack![0]).toEqual({ name, region: 'us-east-1' });
+    expect(del).toBeLessThan(f.calls.indexOf('deployStack'));
+    // Created again: the policy is set after the create, never on the failed stack.
+    expect(f.calls.indexOf('setStackPolicy')).toBeGreaterThan(f.calls.indexOf('deployStack'));
+    expect(f.warnings.join('\n')).toMatch(/ROLLBACK_COMPLETE/);
+    expect(r.action).toBe('created');
   });
 
   it('refuses reporting without the reporting-ingest credential, before anything is created', async () => {

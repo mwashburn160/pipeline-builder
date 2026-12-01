@@ -34,8 +34,8 @@
  *   5. start (clientRequestToken = requestId) / stop (the execution must belong
  *      to that pipeline) / status (read-only GetPipelineExecution) / probe
  *      (lookup only, never acts) / ping (its pong reports the regions, the
- *      prefix allowlist and the capabilities: `sources:1` always, `deploy:1`
- *      with EnableDeploy).
+ *      prefix allowlist and the per-stack capabilities: `deploy:1` with
+ *      EnableDeploy, `events:1` with reporting).
  *   The deploy actions (deploy / deploy_status / deploy_cancel / undeploy) run
  *   the stack's deploy CodeBuild project instead: runner-deploy.ts. The source
  *   actions (list_sources / check_source) skip the pipeline lookup and read the
@@ -73,13 +73,13 @@ import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { GetQueueAttributesCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import {
-  claimRegion, DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, displayRunnerName, EVENTS_CAPABILITY, IDENTITY_CAPABILITY, INSPECT_CAPABILITY, INSPECT_CONNECTION_ACTION_CAPABILITY, INSPECT_CONNECTION_CAPABILITY, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath, SOURCE_ACTION_CAPABILITY, SOURCES_CAPABILITY,
+  claimRegion, DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, displayRunnerName, EVENTS_CAPABILITY, INSPECT_CONNECTION_ACTIONS, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath, SOURCE_ACTIONS,
   type DeployBuildState, type DeployJobResultCode, type DeployStage, type RunnerCapability, type RunnerOutcome, type RunnerReplyErrorCode,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import type { InspectionStatus, RepositoryReadResult } from '@pipeline-builder/api-core/pipeline-source';
 import { readPipelineIdTag, type Sender } from './pipeline-tag.js';
 import { deployConfigFromEnv, runDeployAction, type DeployConfig } from './runner-deploy.js';
-import { inspectionStatus, startInspection, type InspectConnectionConfig } from './runner-inspect-connection.js';
+import { inspectionStatus, startInspection, stopInspection, type InspectConnectionConfig } from './runner-inspect-connection.js';
 import { githubGet, inspectRepository, type GitHubGet } from './runner-inspect.js';
 import {
   JwksCache, JwksUnavailableError, ReplayCache, SignatureError, verifyRunRequest,
@@ -122,6 +122,8 @@ export interface OutcomeDetails {
   state?: InspectionStatus['state'];
   failedPhase?: Extract<InspectionStatus, { state: 'failed' }>['failedPhase'];
   snapshot?: Extract<InspectionStatus, { state: 'succeeded' }>['snapshot'];
+  /** inspect_connection_stop: false when the build had already finished. */
+  stopped?: boolean;
 }
 
 export interface RunnerResult {
@@ -144,8 +146,8 @@ export interface RunnerConfig {
   version: string;
   /** Deploys through this runner (EnableDeploy): the stack's deploy project, pull host, credential and grant key. */
   deploy: DeployConfig;
-  /** The stack's inspect build and results bucket (inspect_connection_*); absent = the stack has none. */
-  inspectConnection?: InspectConnectionConfig;
+  /** The stack's inspect build and results bucket (inspect_connection_*): every runner stack has them. */
+  inspectConnection: InspectConnectionConfig;
   /** The stack's EventBridge reporting (events:1): its dead-letter queue and last-event parameter; absent = no reporting. */
   reporting?: ReportingConfig;
 }
@@ -208,7 +210,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     allowedPrefixes,
     version: env.RUNNER_VERSION?.trim() || '0.0.0',
     deploy: deployConfigFromEnv(env),
-    ...inspectConnectionFromEnv(env),
+    inspectConnection: inspectConnectionFromEnv(env),
     ...reportingFromEnv(env),
   };
 }
@@ -220,12 +222,13 @@ function reportingFromEnv(env: Record<string, string | undefined>): { reporting?
   return deadLetterQueueUrl && lastEventParameter ? { reporting: { deadLetterQueueUrl, lastEventParameter } } : {};
 }
 
-/** The inspect build's project, bucket and region, when the stack has them. */
-function inspectConnectionFromEnv(env: Record<string, string | undefined>): { inspectConnection?: InspectConnectionConfig } {
+/** The inspect build's project, bucket and region — set by every runner stack, so required. */
+function inspectConnectionFromEnv(env: Record<string, string | undefined>): InspectConnectionConfig {
   const projectName = env.INSPECT_PROJECT_NAME?.trim();
   const bucket = env.INSPECT_RESULTS_BUCKET?.trim();
   const region = env.AWS_REGION?.trim();
-  return projectName && bucket && region ? { inspectConnection: { projectName, bucket, region } } : {};
+  if (!projectName || !bucket || !region) throw new Error('INSPECT_PROJECT_NAME, INSPECT_RESULTS_BUCKET and AWS_REGION environment variables are required');
+  return { projectName, bucket, region };
 }
 
 function defaultLog(level: 'INFO' | 'WARN' | 'ERROR', msg: string, data?: Record<string, unknown>): void {
@@ -530,18 +533,21 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
   }
 
   /**
-   * inspect_connection_start / _status: no pipeline lookup; an allowlisted
-   * region only, and a stack with the inspect build (runner-inspect-connection.ts).
+   * inspect_connection_start / _status / _stop: no pipeline lookup; an allowlisted
+   * region only (runner-inspect-connection.ts).
    */
   async function inspectConnectionAction(claims: RunClaims, account: AccountContext | undefined): Promise<RunnerResult> {
     const claim = claims.inspectConnection!;
     if (!config.allowedRegions.includes(claim.region)) return fail('SOURCE_REGION_NOT_ALLOWED');
     const inspect = config.inspectConnection;
-    if (!inspect) return fail('INSPECT_REGION_UNSUPPORTED');
     if (claim.kind === 'start') {
       if (!account) return internal();
       const started = await startInspection(claim, account.accountId, inspect, deps);
       return typeof started === 'string' ? fail(started) : ok('inspection_started', { buildId: started.buildId });
+    }
+    if (claim.kind === 'stop') {
+      const stopped = await stopInspection(claim, inspect, deps);
+      return typeof stopped === 'string' ? fail(stopped) : ok('inspection_stopped', { stopped: stopped.stopped });
     }
     const status = await inspectionStatus(claim, inspect, deps);
     return typeof status === 'string' ? fail(status) : ok('inspection_status', { ...status });
@@ -576,17 +582,15 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
   async function act(claims: RunClaims, account: AccountContext | undefined): Promise<RunnerResult> {
     if (claims.action === 'ping') {
       const capabilities: RunnerCapability[] = [
-        ...(config.deploy.enabled ? [DEPLOY_CAPABILITY] : []), SOURCES_CAPABILITY, INSPECT_CAPABILITY,
-        ...(config.inspectConnection ? [INSPECT_CONNECTION_CAPABILITY] : []),
-        IDENTITY_CAPABILITY,
+        ...(config.deploy.enabled ? [DEPLOY_CAPABILITY] : []),
         ...(config.reporting ? [EVENTS_CAPABILITY] : []),
       ];
       const reporting = await reportingHealth();
       return ok('pong', { regions: [...config.allowedRegions], capabilities, pipelinePrefixes: [...config.allowedPrefixes], ...(reporting ? { reporting } : {}) });
     }
-    if (Object.hasOwn(INSPECT_CONNECTION_ACTION_CAPABILITY, claims.action)) return inspectConnectionAction(claims, account);
+    if ((INSPECT_CONNECTION_ACTIONS as readonly string[]).includes(claims.action)) return inspectConnectionAction(claims, account);
     if (Object.hasOwn(DEPLOY_ACTION_CAPABILITY, claims.action)) return deployAction(claims);
-    if (Object.hasOwn(SOURCE_ACTION_CAPABILITY, claims.action)) return sourceAction(claims, account);
+    if ((SOURCE_ACTIONS as readonly string[]).includes(claims.action)) return sourceAction(claims, account);
     if (claims.action === 'inspect_repository') return inspectAction(claims);
 
     const found = await findPipeline(config, deps, account, claims.pipelineId!, claims.hint);
@@ -609,7 +613,7 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
 
   /**
    * One request: its result, and — when the request was verified — the identity
-   * the HTTP reply echoes (identity:1): this connector's id, the request id, the
+   * the HTTP reply echoes: this connector's id, the request id, the
    * AWS account and the signed name (informational, cleaned).
    */
   async function handle(jws: string, opts: { account?: AccountContext } = {}): Promise<{ result: RunnerResult; identity?: Record<string, string> }> {

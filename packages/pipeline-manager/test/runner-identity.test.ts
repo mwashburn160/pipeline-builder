@@ -4,12 +4,12 @@
 /**
  * Account connector identity on the runner: every reply to a request it
  * verified echoes the connector id, the request id, its AWS account and the
- * (informational) name; a ping reports identity:1, and events:1 with the
+ * (informational) name; a ping reports events:1 with the
  * reporting health when the stack has EventBridge reporting.
  */
 
 import { describe, expect, it } from '@jest/globals';
-import { claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand } from './helpers/runner-fixtures.js';
+import { claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand, INSPECT_CONFIG } from './helpers/runner-fixtures.js';
 
 const { createRunner, configFromEnv } = await import('../src/lambda/runner-handler.js');
 type RunnerConfig = import('../src/lambda/runner-handler.js').RunnerConfig;
@@ -27,6 +27,7 @@ function setup(config: Partial<RunnerConfig> = {}, aws: { sqs?: (n: string, i: a
   const runner = createRunner({
     runnerId: 'runner-1',
     platformBaseUrl: 'https://platform.example',
+    inspectConnection: INSPECT_CONFIG,
     allowedRegions: ['us-east-1'],
     allowedPrefixes: ['acme-'],
     version: '9.9.9',
@@ -93,9 +94,8 @@ describe('the runner echoes its identity', () => {
 });
 
 describe('ping capabilities and reporting health', () => {
-  it('reports identity:1 always; events:1 and the reporting health when the stack has reporting', async () => {
+  it('reports events:1 and the reporting health when the stack has reporting', async () => {
     const plain = setup();
-    expect((await plain.http({ action: 'ping', pipelineId: undefined })).body.capabilities).toEqual(expect.arrayContaining(['identity:1']));
     expect((await plain.http({ action: 'ping', pipelineId: undefined, jti: 'req-2' })).body.capabilities).not.toContain('events:1');
 
     const { http, sent } = setup(
@@ -106,7 +106,7 @@ describe('ping capabilities and reporting health', () => {
       },
     );
     const r = await http({ action: 'ping', pipelineId: undefined });
-    expect(r.body.capabilities).toEqual(expect.arrayContaining(['identity:1', 'events:1']));
+    expect(r.body.capabilities).toEqual(expect.arrayContaining(['events:1']));
     expect(r.body.reporting).toEqual({ failedEvents: 4, lastEventAt: '2026-12-01T10:00:00.000Z' });
     expect(sent.map((s) => s.name)).toEqual(['GetQueueAttributesCommand', 'GetParameterCommand']);
   });
@@ -124,7 +124,7 @@ describe('ping capabilities and reporting health', () => {
   });
 
   it('configFromEnv reads the reporting queue and parameter', () => {
-    const env = { PLATFORM_BASE_URL: 'https://p', ALLOWED_REGIONS: 'us-east-1', ALLOWED_PIPELINE_PREFIXES: 'acme-', RUNNER_ID: 'r', REPORTING_DLQ_URL: 'https://sqs/q', REPORTING_LAST_EVENT_PARAMETER: '/p' };
+    const env = { PLATFORM_BASE_URL: 'https://p', ALLOWED_REGIONS: 'us-east-1', ALLOWED_PIPELINE_PREFIXES: 'acme-', RUNNER_ID: 'r', INSPECT_PROJECT_NAME: 'pipeline-builder-inspect-r1', INSPECT_RESULTS_BUCKET: 'results', AWS_REGION: 'us-east-1', REPORTING_DLQ_URL: 'https://sqs/q', REPORTING_LAST_EVENT_PARAMETER: '/p' };
     expect(configFromEnv(env).reporting).toEqual({ deadLetterQueueUrl: 'https://sqs/q', lastEventParameter: '/p' });
     expect(configFromEnv({ ...env, REPORTING_DLQ_URL: '' }).reporting).toBeUndefined();
   });

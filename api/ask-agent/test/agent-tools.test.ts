@@ -743,7 +743,15 @@ describe('create proposals', () => {
   it.each(['propose_pipeline_from_repo', 'propose_plugin_from_repo'])('%s DECLINES a refused URL (400 VALIDATION_ERROR) saying what URL to give', async (toolName) => {
     pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/x -> 400', 400, 'VALIDATION_ERROR'));
     const out = await call(toolName, { gitUrl: 'https://user:tok@github.com/o/app' });
-    expect(out).toMatchObject({ error: expect.stringMatching(/URL wasn't accepted.*without credentials/s) });
+    expect(out).toMatchObject({ error: expect.stringMatching(/URL wasn't accepted, or the repository couldn't be analyzed.*https:\/\/, ssh:\/\/ or git@ URL.*without credentials/s) });
+    expect(String(out.error)).not.toMatch(/renamed or moved/);
+    expect(String(out.error)).not.toContain('400');
+  });
+
+  it.each(['propose_pipeline_from_repo', 'propose_plugin_from_repo'])('%s DECLINES a moved repository (400 REPOSITORY_MOVED) asking for its current URL', async (toolName) => {
+    pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/x -> 400', 400, 'REPOSITORY_MOVED'));
+    const out = await call(toolName, { gitUrl: 'https://github.com/o/old-name' });
+    expect(out).toMatchObject({ error: expect.stringMatching(/renamed or moved.*current URL/s) });
     expect(String(out.error)).not.toContain('400');
   });
 
@@ -754,12 +762,29 @@ describe('create proposals', () => {
     expect(plugin.post).not.toHaveBeenCalled();
   });
 
-  it('propose_plugin_from_repo DECLINES a rate-limited analysis (429 RATE_LIMIT_EXCEEDED) with the rate-limit wording, never a bare status', async () => {
-    pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/analyze/from-url -> 429', 429, 'RATE_LIMIT_EXCEEDED'));
-    const out = await call('propose_plugin_from_repo', { gitUrl: 'https://github.com/o/app' });
-    expect(out).toMatchObject({ kind: 'plugin', error: expect.stringContaining('rate-limited') });
+  it.each([
+    ['propose_plugin_from_repo', 'plugin', '/pipelines/analyze/from-url'],
+    ['propose_pipeline_from_repo', 'pipeline', '/pipelines/generate/from-url'],
+  ])('%s DECLINES a Git host\'s used-up limit (429 REPOSITORY_RATE_LIMITED) naming the anonymous limit and the token that lifts it', async (toolName, kind, path) => {
+    pipeline.post.mockRejectedValue(new DownstreamError(`POST ${path} -> 429`, 429, 'REPOSITORY_RATE_LIMITED'));
+    const out = await call(toolName, { gitUrl: 'https://github.com/o/app' });
+    expect(out).toMatchObject({ kind, error: expect.stringMatching(/Git host's limit on anonymous reads.*Private repository token/s) });
     expect(String(out.error)).not.toContain('429');
+    expect(String(out.error)).not.toContain('Try again in a minute');
     expect(plugin.post).not.toHaveBeenCalled();
+  });
+
+  it('propose_pipeline_from_repo DECLINES the generator\'s own limiter (429 RATE_LIMIT_EXCEEDED) with the rate-limit wording, not the Git host\'s', async () => {
+    pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/generate/from-url -> 429', 429, 'RATE_LIMIT_EXCEEDED'));
+    const out = await call('propose_pipeline_from_repo', { gitUrl: 'https://github.com/o/app' });
+    expect(out).toMatchObject({ error: expect.stringContaining('rate-limited') });
+    expect(String(out.error)).not.toMatch(/Git host/);
+  });
+
+  it('propose_plugin_from_repo DECLINES a quota-refused analysis (429 QUOTA_EXCEEDED) with the quota wording', async () => {
+    pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/analyze/from-url -> 429', 429, 'QUOTA_EXCEEDED'));
+    const out = await call('propose_plugin_from_repo', { gitUrl: 'https://github.com/o/app' });
+    expect(out).toMatchObject({ kind: 'plugin', error: expect.stringContaining('no AI generation quota left') });
   });
 
   it('a generator failure that is NOT a 429 still surfaces as a tool error', async () => {

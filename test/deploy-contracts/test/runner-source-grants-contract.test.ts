@@ -43,12 +43,12 @@ const bySid = (sid: string): Doc => statements.find((st) => st.Sid === sid)!;
 describe('runner role: the source picker grants', () => {
   it('holds exactly these actions, and no other', () => {
     expect(statements.flatMap(actionsOf).sort()).toEqual([
-      'codebuild:BatchGetBuilds', 'codebuild:BatchGetBuilds', 'codebuild:ListBuildsForProject', 'codebuild:StartBuild', 'codebuild:StartBuild', 'codebuild:StopBuild',
+      'codebuild:BatchGetBuilds', 'codebuild:BatchGetBuilds', 'codebuild:ListBuildsForProject', 'codebuild:StartBuild', 'codebuild:StartBuild', 'codebuild:StopBuild', 'codebuild:StopBuild',
       'codeconnections:GetConnection', 'codeconnections:GetHost', 'codeconnections:ListConnections', 'codeconnections:ListHosts', 'codeconnections:PassConnection',
       'codepipeline:GetPipelineExecution', 'codepipeline:ListTagsForResource', 'codepipeline:StartPipelineExecution', 'codepipeline:StopPipelineExecution',
       'codestar-connections:GetConnection', 'codestar-connections:GetHost', 'codestar-connections:ListConnections', 'codestar-connections:ListHosts',
       'codestar-connections:PassConnection',
-      's3:DeleteObject', 's3:GetObject',
+      's3:GetObject',
       'secretsmanager:DescribeSecret', 'secretsmanager:GetSecretValue',
       // The reporting health a ping reports (events:1): its own dead-letter queue depth and last-event parameter.
       'sqs:GetQueueAttributes', 'ssm:GetParameter',
@@ -78,17 +78,18 @@ describe('runner role: the source picker grants', () => {
     }
   });
 
-  it('starts and reads the stack\'s own inspect project only, and reads and deletes its results only', () => {
+  it('starts, reads and stops the stack\'s own inspect project only, and reads its results only', () => {
     expect(bySid('InspectBuild')).toEqual({
       Sid: 'InspectBuild',
       Effect: 'Allow',
-      Action: ['codebuild:StartBuild', 'codebuild:BatchGetBuilds'],
+      Action: ['codebuild:StartBuild', 'codebuild:BatchGetBuilds', 'codebuild:StopBuild'],
       Resource: { 'Fn::Sub': 'arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/pipeline-builder-inspect-${RunnerId}' },
     });
     expect(bySid('ReadInspectResults')).toEqual({
       Sid: 'ReadInspectResults',
       Effect: 'Allow',
-      Action: ['s3:GetObject', 's3:DeleteObject'],
+      // Read only: the snapshot is re-readable (a dropped status reply is polled again) and expires after a day.
+      Action: 's3:GetObject',
       Resource: { 'Fn::Sub': '${InspectResultsBucket.Arn}/*' },
     });
   });

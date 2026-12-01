@@ -21,7 +21,7 @@ const GITHUB_TOKEN_LEAVES = ['github-token', 'github-token-??????', 'github-toke
 const {
   buildAccountTemplate, CDK_BOOTSTRAP_ROLE_KINDS, DEFAULT_CDK_QUALIFIER, DEFAULT_WAF_RATE_LIMIT, pipelineActionResources, accountStackParameters,
   RUNNER_DEPLOY_BUILD_ACTIONS, RUNNER_PIPELINE_ACTIONS, RUNNER_SOURCE_LIST_ACTIONS, RUNNER_SOURCE_READ_ACTIONS, runnerFunctionName, DEPLOY_RESULT_FILE,
-  DEPLOY_TIMEOUT_MAX_MINUTES,
+  DEPLOY_TIMEOUT_MAX_MINUTES, DEPLOY_CONCURRENCY,
 } = await import('../src/utils/account-template.js');
 const {
   DEPLOY_BUILD_QUEUED_TIMEOUT_MINUTES, DEPLOY_BUILD_TIMEOUT_MINUTES, DEPLOY_JOB_EXPORTED_VARIABLES, DEPLOY_JOB_OVERRIDE_ENV,
@@ -236,6 +236,34 @@ describe('buildAccountTemplate IAM: the source actions (list_sources / check_sou
   });
 });
 
+describe('buildAccountTemplate IAM: the events role follows events into every allowlisted region', () => {
+  // Forwarders send other regions' CodePipeline events to the home rule, and the
+  // handler reads tags, build facts, logs and commits in the EVENT's region: a
+  // home-region-only grant made every forwarded event fail its tag lookup.
+  const opts = { regions: ['us-east-1', 'eu-west-1'], prefixes: ['acme-', 'shop-'] };
+  const eventsStatements = (tpl: Json): Json[] => tpl.Resources.EventsRole.Properties.Policies[0].PolicyDocument.Statement
+    .map((s: Json) => s['Fn::If'] ? s['Fn::If'][1] : s);
+  const bySid = (tpl: Json, sid: string): Json => eventsStatements(tpl).find((s: Json) => s.Sid === sid);
+  const subs = (st: Json): string[] => st.Resource.map((r: Json) => r['Fn::Sub']);
+
+  it('tags: only the allowlisted pipelines, in every allowlisted region', () => {
+    const st = bySid(buildAccountTemplate(opts, base()), 'EventPipelineTags');
+    expect(st.Action).toBe('codepipeline:ListTagsForResource');
+    expect(subs(st)).toEqual(pipelineActionResources(opts.regions, opts.prefixes).map((r) => r['Fn::Sub']));
+  });
+
+  it('build facts, build logs and commit metadata: one resource per allowlisted region', () => {
+    const tpl = buildAccountTemplate(opts, base());
+    for (const [sid, service, rest] of [
+      ['EventBuildFacts', 'codebuild', 'project/*'],
+      ['EventBuildLogs', 'logs', 'log-group:/aws/codebuild/*:*'],
+      ['EventCommitMeta', 'codecommit', '*'],
+    ] as const) {
+      expect(subs(bySid(tpl, sid))).toEqual(opts.regions.map((r) => `arn:\${AWS::Partition}:${service}:${r}:\${AWS::AccountId}:${rest}`));
+    }
+  });
+});
+
 describe('API Gateway WAF rate limit', () => {
   it('a REGIONAL WebACL with one IP rate-based rule, associated with the runner stage, only on the API Gateway entry point', () => {
     const tpl = base();
@@ -382,7 +410,7 @@ describe('account-stack.json: deploys (opt-in)', () => {
     expect(p.DeployTimeoutMinutes).toMatchObject({
       Type: 'Number', Default: DEPLOY_BUILD_TIMEOUT_MINUTES.default, MinValue: DEPLOY_BUILD_TIMEOUT_MINUTES.min, MaxValue: 120,
     });
-    expect(p.DeployConcurrency).toMatchObject({ Type: 'Number', Default: 2, MinValue: 1 });
+    expect(p.DeployConcurrency).toMatchObject({ Type: 'Number', Default: DEPLOY_CONCURRENCY.default, MinValue: DEPLOY_CONCURRENCY.min, MaxValue: DEPLOY_CONCURRENCY.max });
     expect(p.PermissionsBoundaryArn).toMatchObject({ Type: 'String', Default: '' });
   });
 

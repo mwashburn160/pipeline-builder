@@ -2,19 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useId } from 'react';
-import type { SourceConnectionDto } from '@pipeline-builder/api-core/pipeline-source';
+import type { SourceOptionsUnavailableReason } from '@pipeline-builder/api-core/pipeline-runners';
+import { SOURCE_CONNECTION_PROVIDERS, type SourceConnectionDto } from '@pipeline-builder/api-core/pipeline-source';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import { PROVIDER_LABEL } from '@/lib/source-options';
 import { storedTokenOffered, type RepoReadBlock } from '@/hooks/internal/useRepoAnalysis';
 
 /** How Generate from Git reads a repository it couldn't read anonymously. */
 export type RepoReadMode = 'stored_token' | 'connection' | 'token' | 'skip';
 
-/** Why the last read through a connection didn't happen (REPOSITORY_CONNECTION_READ_FAILED), with the runner's update command when it needs one. */
+/** Why the last read through a connection didn't happen (REPOSITORY_CONNECTION_READ_FAILED). */
 export interface ConnectionReadProblem {
   message: string;
-  updateCommand?: string;
 }
 
 /**
@@ -25,19 +24,18 @@ export interface ConnectionReadProblem {
 export interface StoredTokenChoice {
   available: boolean;
   reason?: string;
-  updateCommand?: string;
 }
 
 /**
  * Why the stored GitHub token can't read the repository (the server's
- * `details.storedToken.reason`). `runner_update_required` also shows the command.
+ * `details.storedToken.reason`).
  * (`runner_choice_required` keeps the choice: see `chooseRunnerCopy`.)
  */
-const STORED_TOKEN_UNAVAILABLE_COPY: Readonly<Record<string, string>> = {
+const STORED_TOKEN_UNAVAILABLE_COPY: Readonly<Record<Exclude<SourceOptionsUnavailableReason, 'runner_choice_required'> | 'token_missing', string>> = {
   no_runner: 'No pipeline runner can read with the stored GitHub token yet.',
-  runner_update_required: 'To read it with the stored GitHub token, update the pipeline runner:',
   runner_unreachable: "The pipeline runner that reads with the stored GitHub token can't be reached right now.",
   team_deploys_not_shared: "The pipeline runner that holds the stored GitHub token isn't shared with your team.",
+  rate_limited: 'Too many runner lookups right now — paste a token, or try again in a minute.',
   token_missing: 'No GitHub token is stored for your organization yet.',
 };
 
@@ -52,7 +50,7 @@ interface RepoReadPromptProps {
   /**
    * Why to ask how to read it (null: don't ask): the repository couldn't be read
    * (REPOSITORY_NOT_ACCESSIBLE), or the Git host's request limit is used up
-   * (RATE_LIMIT_EXCEEDED during the analysis), with the server's reason.
+   * (REPOSITORY_RATE_LIMITED), with the server's reason.
    */
   block: RepoReadBlock | null;
   /** The stored-token answer (github.com only); null: not offered. */
@@ -129,9 +127,8 @@ export function RepoReadPrompt({
     : null;
   // Why the stored token isn't a choice (only where it would have been one).
   const unavailable = offerStoredAndSkip && storedToken && !storedTokenOffered(storedToken) && storedToken.reason
-    ? STORED_TOKEN_UNAVAILABLE_COPY[storedToken.reason] ?? null
+    ? STORED_TOKEN_UNAVAILABLE_COPY[storedToken.reason as keyof typeof STORED_TOKEN_UNAVAILABLE_COPY] ?? null
     : null;
-  const updateCommand = storedToken?.reason === 'runner_update_required' ? storedToken.updateCommand : undefined;
   const radio = (value: RepoReadMode, label: string) => (
     <label className="flex items-center gap-2 text-sm">
       <input type="radio" name={name} value={value} checked={mode === value} onChange={() => onModeChange(value)} disabled={disabled} />
@@ -157,14 +154,14 @@ export function RepoReadPrompt({
             onChange={(e) => onConnectionChange?.(e.target.value)}
             disabled={disabled}
           >
-            {connections!.map((c) => <option key={c.arn} value={c.arn}>{c.name} ({PROVIDER_LABEL[c.providerType]})</option>)}
+            {connections!.map((c) => <option key={c.arn} value={c.arn}>{c.name} ({SOURCE_CONNECTION_PROVIDERS[c.providerType].label})</option>)}
           </Select>
           <p className="text-xs text-fg-subtle mt-1">A pipeline runner clones it in your AWS account with this connection; it also becomes the pipeline&apos;s source.</p>
         </div>
       )}
       {connectionProblem && (
         <p className="text-xs text-warning-strong pl-6" data-testid="connection-read-problem">
-          {connectionProblem.message}{connectionProblem.updateCommand && <> <code className="break-all">{connectionProblem.updateCommand}</code></>}
+          {connectionProblem.message}
         </p>
       )}
       {!notInspected && radio('token', 'Paste a token for this one inspection')}
@@ -172,7 +169,7 @@ export function RepoReadPrompt({
       {offerStoredAndSkip && radio('skip', notInspected ? 'Keep the draft generated from the URL alone' : 'Generate without inspecting (less accurate)')}
       {unavailable && (
         <p className="text-xs text-fg-subtle" data-testid="stored-token-unavailable">
-          {unavailable}{updateCommand && <> <code className="break-all">{updateCommand}</code></>}
+          {unavailable}
         </p>
       )}
       <p className="text-xs text-fg-subtle">Then Generate again.</p>

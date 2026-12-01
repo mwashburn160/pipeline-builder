@@ -36,7 +36,7 @@ test('pick a runner, follow the deploy through its stages, and cancel it', async
 
   // Several deployable runners: nothing is pre-picked; the outdated one is offered disabled.
   const runner = panel.getByLabel('Pipeline runner');
-  await expect(runner.locator('option', { hasText: 'legacy' })).toBeDisabled();
+  await expect(runner.locator('option', { hasText: 'offline' })).toBeDisabled();
   await expect(panel.getByRole('button', { name: /^Deploy to/ })).toHaveCount(0);
   await runner.selectOption({ label: 'prod' });
   await panel.getByRole('button', { name: 'Deploy to prod (us-east-1)' }).click();

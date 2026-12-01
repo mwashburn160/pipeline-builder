@@ -1,13 +1,102 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { envBool, envFloat, envInt, envList, envOneOf, envStr, PLAN_TIERS, type PlanTier, type PlanTierLimits, VALID_TIERS, QUOTA_RESET_DAYS } from '@pipeline-builder/api-core';
+import { envBool, envFloat, envInt, envOneOf, envParsed, envStr, PLAN_TIERS, type PlanTier, type PlanTierLimits, VALID_TIERS, QUOTA_RESET_DAYS } from '@pipeline-builder/api-core';
 import { assertWebAuthnConfig, resolveWebAuthnConfig } from './webauthn-validate.js';
+import type { OAuthProviderName } from '../types/oauth-provider.js';
 
 const isDev = (process.env.NODE_ENV || 'development') === 'development';
 
 /** Default platform URL used as fallback for PLATFORM_BASE_URL, CORS, OAuth callbacks, and service URLs. */
 const DEFAULT_PLATFORM_URL = 'https://localhost:8443';
+
+/**
+ * Read an absolute http(s) URL. Unset / blank → `def`. Anything else — a
+ * relative path, another scheme, garbage — falls back to `def` AND is recorded,
+ * so startServer's `assertEnvValid` refuses the boot naming it (a typo'd OAuth
+ * token endpoint used to be accepted as written and only failed at the first
+ * sign-in). A `base` URL has its trailing slashes trimmed because callers append
+ * paths to it; an endpoint is kept exactly as written (the breach-check range
+ * prefix ends in `/` on purpose, Microsoft's carry a `{tenant}` placeholder).
+ */
+function envHttpUrl(name: string, def: string, opts: { base?: boolean } = {}): string {
+  return envParsed(name, def, (raw) => {
+    let url: URL;
+    try { url = new URL(raw); } catch { throw new Error('must be an absolute http(s) URL'); }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('must be an absolute http(s) URL');
+    return opts.base ? raw.replace(/\/+$/, '') : raw;
+  });
+}
+
+/** Where the console is served; the default for CORS, WebAuthn and OAuth callbacks. */
+const FRONTEND_URL = envHttpUrl('PLATFORM_FRONTEND_URL', DEFAULT_PLATFORM_URL, { base: true });
+
+/** The targets the deploy trees set as `DEPLOY_TARGET`; `local` is the dev default. */
+export const DEPLOY_TARGETS = ['local', 'docker', 'minikube', 'aws-ec2', 'aws-eks'] as const;
+export type DeployTarget = (typeof DEPLOY_TARGETS)[number];
+
+/**
+ * Each social sign-in provider as DATA: its env-var prefix and default
+ * endpoints. `config.oauth.<provider>` is built from it, so a provider is its
+ * client id/secret (`OAUTH_<PREFIX>_CLIENT_ID` / `_SECRET`) plus three
+ * overridable endpoints (`<PREFIX>_AUTHORIZE_URL` / `_TOKEN_URL` /
+ * `_USERINFO_URL`), and adding one to `OAUTH_PROVIDERS` without an entry here
+ * is a compile error. GitLab's endpoints default to blank: they derive from
+ * its base URL at provider construction.
+ */
+const OAUTH_PROVIDER_ENDPOINTS = {
+  google: {
+    prefix: 'GOOGLE',
+    authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: 'https://oauth2.googleapis.com/token',
+    userinfoUrl: 'https://openidconnect.googleapis.com/v1/userinfo',
+  },
+  github: {
+    prefix: 'GITHUB',
+    authorizeUrl: 'https://github.com/login/oauth/authorize',
+    tokenUrl: 'https://github.com/login/oauth/access_token',
+    userinfoUrl: 'https://api.github.com/user',
+  },
+  // Facebook Login is OAuth2 (NOT standards-OIDC): authorize on facebook.com,
+  // token + Graph userinfo on graph.facebook.com. The Graph version is pinned
+  // and overridable so a Facebook API deprecation is a config change, not a deploy.
+  facebook: {
+    prefix: 'FACEBOOK',
+    authorizeUrl: 'https://www.facebook.com/v19.0/dialog/oauth',
+    tokenUrl: 'https://graph.facebook.com/v19.0/oauth/access_token',
+    userinfoUrl: 'https://graph.facebook.com/v19.0/me',
+  },
+  // Entra/Azure AD v2 (OIDC). The authorize/token URLs interpolate the tenant at
+  // provider-construction time; userinfo is the tenant-agnostic Graph endpoint.
+  microsoft: {
+    prefix: 'MICROSOFT',
+    authorizeUrl: 'https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize',
+    tokenUrl: 'https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token',
+    userinfoUrl: 'https://graph.microsoft.com/oidc/userinfo',
+  },
+  gitlab: { prefix: 'GITLAB', authorizeUrl: '', tokenUrl: '', userinfoUrl: '' },
+  // "Sign in with LinkedIn using OpenID Connect" (OIDC).
+  linkedin: {
+    prefix: 'LINKEDIN',
+    authorizeUrl: 'https://www.linkedin.com/oauth/v2/authorization',
+    tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken',
+    userinfoUrl: 'https://api.linkedin.com/v2/userinfo',
+  },
+} as const satisfies Record<OAuthProviderName, { prefix: string; authorizeUrl: string; tokenUrl: string; userinfoUrl: string }>;
+
+/** One provider's config, from {@link OAUTH_PROVIDER_ENDPOINTS}. Enabled iff it has a client id. */
+function oauthProviderConfig(name: OAuthProviderName) {
+  const { prefix, authorizeUrl, tokenUrl, userinfoUrl } = OAUTH_PROVIDER_ENDPOINTS[name];
+  const clientId = process.env[`OAUTH_${prefix}_CLIENT_ID`] || '';
+  return {
+    clientId,
+    clientSecret: process.env[`OAUTH_${prefix}_CLIENT_SECRET`] || '',
+    enabled: !!clientId,
+    authorizeUrl: envHttpUrl(`${prefix}_AUTHORIZE_URL`, authorizeUrl),
+    tokenUrl: envHttpUrl(`${prefix}_TOKEN_URL`, tokenUrl),
+    userinfoUrl: envHttpUrl(`${prefix}_USERINFO_URL`, userinfoUrl),
+  };
+}
 
 /**
  * Per-tier rate-limit multipliers on `rateLimit.max`, as DATA: the code default
@@ -88,12 +177,12 @@ requireEncryptionKey();
 export const config = {
   app: {
     port: envInt('PORT', 3000),
-    frontendUrl: process.env.PLATFORM_FRONTEND_URL || DEFAULT_PLATFORM_URL,
+    frontendUrl: FRONTEND_URL,
   },
 
   // Deployment target (aws-ec2 | aws-eks | local | docker | minikube), surfaced by
   // the public /config endpoint so the frontend can gate target-specific UI.
-  deployTarget: process.env.DEPLOY_TARGET || 'local',
+  deployTarget: envOneOf('DEPLOY_TARGET', DEPLOY_TARGETS, 'local'),
   // Whether the gateway serves the five operator consoles at all. The AWS nginx
   // trees swap in a 404 stub when this is false, so the dashboard must not offer
   // a tile that cannot work — reported through /config for the same reason
@@ -135,9 +224,7 @@ export const config = {
   cli: (() => {
     const npmPackage = process.env.CLI_NPM_PACKAGE?.trim() || '@pipeline-builder/pipeline-manager';
     const fallbackUrl = `https://www.npmjs.com/package/${npmPackage}`;
-    const raw = process.env.CLI_NPM_URL?.trim();
-    const safe = raw && /^https?:\/\//i.test(raw) ? raw : fallbackUrl;
-    return { npmPackage, npmUrl: safe };
+    return { npmPackage, npmUrl: envHttpUrl('CLI_NPM_URL', fallbackUrl) };
   })(),
 
   server: {
@@ -150,7 +237,21 @@ export const config = {
 
   cors: {
     credentials: envBool('CORS_CREDENTIALS', true),
-    origin: envList('CORS_ORIGIN', [process.env.PLATFORM_FRONTEND_URL || DEFAULT_PLATFORM_URL]),
+    // Each entry must be an http(s) ORIGIN (scheme://host[:port]), stored in its
+    // canonical form: a trailing slash or a path never matches a browser's
+    // Origin header, so such a value used to fail silently as blocked requests.
+    origin: envParsed('CORS_ORIGIN', [new URL(FRONTEND_URL).origin], (raw) => {
+      const origins = raw.split(',').map((entry) => entry.trim()).filter(Boolean);
+      if (origins.length === 0) throw new Error('must list at least one origin');
+      return origins.map((entry) => {
+        let url: URL;
+        try { url = new URL(entry); } catch { throw new Error(`"${entry}" is not an absolute http(s) origin`); }
+        if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.pathname !== '/' || url.search || url.hash) {
+          throw new Error(`"${entry}" is not an http(s) origin (scheme://host[:port], no path)`);
+        }
+        return url.origin;
+      });
+    }),
   },
 
   rateLimit: {
@@ -339,7 +440,7 @@ export const config = {
      * and is consumed once.
      */
     webauthn: {
-      ...resolveWebAuthnConfig(process.env, process.env.PLATFORM_FRONTEND_URL || DEFAULT_PLATFORM_URL),
+      ...resolveWebAuthnConfig(process.env, FRONTEND_URL),
       challengeTtlMs: envInt('WEBAUTHN_CHALLENGE_TTL_MS', 120_000), // 2 min
       /** Cap on the in-memory challenge fallback (Redis-less deployments). */
       maxPendingCeremonies: envInt('WEBAUTHN_MAX_PENDING_CEREMONIES', 1000),
@@ -360,11 +461,9 @@ export const config = {
        */
       mds: {
         blobPath: process.env.FIDO_MDS_BLOB_PATH || undefined,
-        url: (() => {
-          const raw = (process.env.FIDO_MDS_URL ?? '').trim();
-          if (raw.toLowerCase() === 'off') return undefined;
-          return raw || 'https://mds.fidoalliance.org/';
-        })(),
+        url: (process.env.FIDO_MDS_URL ?? '').trim().toLowerCase() === 'off'
+          ? undefined
+          : envHttpUrl('FIDO_MDS_URL', 'https://mds.fidoalliance.org/'),
         fetchTimeoutMs: envInt('FIDO_MDS_FETCH_TIMEOUT_MS', 10_000),
         refreshMs: envInt('FIDO_MDS_REFRESH_MS', 86_400_000), // 24 h
         /** After a FAILED load, loads are not retried for this long — an
@@ -391,7 +490,7 @@ export const config = {
      */
     passwordBreachCheck: {
       mode: envOneOf('PASSWORD_BREACH_CHECK', ['hibp', 'off'] as const, 'hibp'),
-      rangeUrl: process.env.PASSWORD_BREACH_CHECK_URL || 'https://api.pwnedpasswords.com/range/',
+      rangeUrl: envHttpUrl('PASSWORD_BREACH_CHECK_URL', 'https://api.pwnedpasswords.com/range/'),
       timeoutMs: envInt('PASSWORD_BREACH_CHECK_TIMEOUT_MS', 2_000),
     },
 
@@ -585,7 +684,7 @@ export const config = {
 
   oauth: {
     /** Base URL for OAuth callback redirects (e.g. https://yourdomain.com) */
-    callbackBaseUrl: process.env.OAUTH_CALLBACK_BASE_URL || process.env.PLATFORM_FRONTEND_URL || DEFAULT_PLATFORM_URL,
+    callbackBaseUrl: envHttpUrl('OAUTH_CALLBACK_BASE_URL', FRONTEND_URL, { base: true }),
     /** How long any one call to an OAuth provider (token exchange, user info)
      *  may take — headers AND body — before it is abandoned as a provider failure. */
     providerFetchTimeoutMs: envInt('OAUTH_PROVIDER_FETCH_TIMEOUT_MS', 10_000, { min: 1000 }),
@@ -610,67 +709,28 @@ export const config = {
     /** How long the one-time handoff minted by the ACS stays redeemable — the
      *  few seconds it takes the browser to follow one redirect. */
     samlHandoffTtlMs: envInt('SAML_HANDOFF_TTL_MS', 2 * 60 * 1000),
-    google: {
-      clientId: process.env.OAUTH_GOOGLE_CLIENT_ID || '',
-      clientSecret: process.env.OAUTH_GOOGLE_CLIENT_SECRET || '',
-      enabled: !!process.env.OAUTH_GOOGLE_CLIENT_ID,
-      authorizeUrl: process.env.GOOGLE_AUTHORIZE_URL || 'https://accounts.google.com/o/oauth2/v2/auth',
-      tokenUrl: process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token',
-      userinfoUrl: process.env.GOOGLE_USERINFO_URL || 'https://openidconnect.googleapis.com/v1/userinfo',
-    },
-    github: {
-      clientId: process.env.OAUTH_GITHUB_CLIENT_ID || '',
-      clientSecret: process.env.OAUTH_GITHUB_CLIENT_SECRET || '',
-      enabled: !!process.env.OAUTH_GITHUB_CLIENT_ID,
-      authorizeUrl: process.env.GITHUB_AUTHORIZE_URL || 'https://github.com/login/oauth/authorize',
-      tokenUrl: process.env.GITHUB_TOKEN_URL || 'https://github.com/login/oauth/access_token',
-      userinfoUrl: process.env.GITHUB_USERINFO_URL || 'https://api.github.com/user',
-    },
-    facebook: {
-      clientId: process.env.OAUTH_FACEBOOK_CLIENT_ID || '',
-      clientSecret: process.env.OAUTH_FACEBOOK_CLIENT_SECRET || '',
-      enabled: !!process.env.OAUTH_FACEBOOK_CLIENT_ID,
-      // Facebook Login is OAuth2 (NOT standards-OIDC): authorize on facebook.com,
-      // token + Graph userinfo on graph.facebook.com. The Graph version is pinned
-      // and overridable so a Facebook API deprecation is a config change, not a deploy.
-      authorizeUrl: process.env.FACEBOOK_AUTHORIZE_URL || 'https://www.facebook.com/v19.0/dialog/oauth',
-      tokenUrl: process.env.FACEBOOK_TOKEN_URL || 'https://graph.facebook.com/v19.0/oauth/access_token',
-      userinfoUrl: process.env.FACEBOOK_USERINFO_URL || 'https://graph.facebook.com/v19.0/me',
-    },
+    /** An IdP-initiated SAML logout revokes the matching sessions in batches of
+     *  this many, and at most `samlSloMaxSessions` per message: one replayed
+     *  LogoutRequest must not pull unbounded rows or hold the request open. Over
+     *  the cap is reported (audit detail + metric), never silent. */
+    samlSloRevokeBatchSize: envInt('SAML_SLO_REVOKE_BATCH_SIZE', 100, { min: 1 }),
+    samlSloMaxSessions: envInt('SAML_SLO_MAX_SESSIONS', 1000, { min: 1 }),
+    google: oauthProviderConfig('google'),
+    github: oauthProviderConfig('github'),
+    facebook: oauthProviderConfig('facebook'),
     microsoft: {
-      clientId: process.env.OAUTH_MICROSOFT_CLIENT_ID || '',
-      clientSecret: process.env.OAUTH_MICROSOFT_CLIENT_SECRET || '',
-      enabled: !!process.env.OAUTH_MICROSOFT_CLIENT_ID,
-      // Entra/Azure AD v2 (OIDC). `tenant` scopes the authority: `common` (any
-      // Microsoft account — default), `organizations`, `consumers`, or a specific
-      // tenant id/domain. The authorize/token URLs interpolate the tenant at
-      // provider-construction time; userinfo is the tenant-agnostic Graph endpoint.
+      ...oauthProviderConfig('microsoft'),
+      // `common` (any Microsoft account — default), `organizations`,
+      // `consumers`, or a specific tenant id/domain.
       tenant: process.env.OAUTH_MICROSOFT_TENANT || 'common',
-      authorizeUrl: process.env.MICROSOFT_AUTHORIZE_URL || 'https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize',
-      tokenUrl: process.env.MICROSOFT_TOKEN_URL || 'https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token',
-      userinfoUrl: process.env.MICROSOFT_USERINFO_URL || 'https://graph.microsoft.com/oidc/userinfo',
     },
     gitlab: {
-      clientId: process.env.OAUTH_GITLAB_CLIENT_ID || '',
-      clientSecret: process.env.OAUTH_GITLAB_CLIENT_SECRET || '',
-      enabled: !!process.env.OAUTH_GITLAB_CLIENT_ID,
-      // GitLab OIDC. `baseUrl` points at gitlab.com by default but can target a
-      // self-hosted instance; the authorize/token/userinfo endpoints are derived
-      // from it at provider-construction time (overridable individually if needed).
-      baseUrl: process.env.OAUTH_GITLAB_BASE_URL || 'https://gitlab.com',
-      authorizeUrl: process.env.GITLAB_AUTHORIZE_URL || '',
-      tokenUrl: process.env.GITLAB_TOKEN_URL || '',
-      userinfoUrl: process.env.GITLAB_USERINFO_URL || '',
+      ...oauthProviderConfig('gitlab'),
+      // gitlab.com by default, or a self-hosted instance; the endpoints derive
+      // from it unless overridden individually.
+      baseUrl: envHttpUrl('OAUTH_GITLAB_BASE_URL', 'https://gitlab.com', { base: true }),
     },
-    linkedin: {
-      clientId: process.env.OAUTH_LINKEDIN_CLIENT_ID || '',
-      clientSecret: process.env.OAUTH_LINKEDIN_CLIENT_SECRET || '',
-      enabled: !!process.env.OAUTH_LINKEDIN_CLIENT_ID,
-      // "Sign in with LinkedIn using OpenID Connect" (OIDC).
-      authorizeUrl: process.env.LINKEDIN_AUTHORIZE_URL || 'https://www.linkedin.com/oauth/v2/authorization',
-      tokenUrl: process.env.LINKEDIN_TOKEN_URL || 'https://www.linkedin.com/oauth/v2/accessToken',
-      userinfoUrl: process.env.LINKEDIN_USERINFO_URL || 'https://api.linkedin.com/v2/userinfo',
-    },
+    linkedin: oauthProviderConfig('linkedin'),
   },
 
   observability: {
@@ -695,7 +755,7 @@ export const config = {
     // the newest rows + rewinding the in-DB head) detectable. Disabled when the
     // endpoint/bucket/credentials are unset.
     headExport: {
-      endpoint: process.env.AUDIT_HEAD_EXPORT_S3_ENDPOINT || '',
+      endpoint: envHttpUrl('AUDIT_HEAD_EXPORT_S3_ENDPOINT', '', { base: true }),
       bucket: process.env.AUDIT_HEAD_EXPORT_S3_BUCKET || 'audit-heads',
       region: process.env.AUDIT_HEAD_EXPORT_S3_REGION || 'us-east-1',
       accessKeyId: process.env.AUDIT_HEAD_EXPORT_S3_ACCESS_KEY_ID || '',

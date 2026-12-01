@@ -22,6 +22,7 @@ import type { Types } from 'mongoose';
 import { assertActorMayAssignRole, effectiveRolePermissions, ROLE_PERMISSION_FIELDS } from './role-authority.js';
 import type { OrgId, RoleAssignmentActor, UserId } from './role-authority.js';
 import { RL_ROLE_NOT_FOUND, RL_SUPERADMIN_ROLE_NOT_INVITABLE } from './roles-errors.js';
+import type { GrantableOrgRole } from '../constants/member-roles.js';
 import { Role, RoleAssignment, User, UserOrganization } from '../models/index.js';
 
 const logger = createLogger('roles-service');
@@ -225,7 +226,7 @@ export async function recomputeUserOrgRole(
     : [];
   const grants = new Set(roles.map((g) => g.grantsRole));
   const isSuperadmin = grants.has('superadmin');
-  const roleGrant: 'admin' | 'member' = (isSuperadmin || grants.has('admin')) ? 'admin' : 'member';
+  const roleGrant: GrantableOrgRole = (isSuperadmin || grants.has('admin')) ? 'admin' : 'member';
 
   // Track whether this recompute actually flips an effective privilege, so we
   // only invalidate the user's tokens when something real changed.

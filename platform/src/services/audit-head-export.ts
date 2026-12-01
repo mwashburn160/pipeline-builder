@@ -164,13 +164,16 @@ export async function fetchPublishedHead(
   if (!target) return null;
   const raw = await s3GetObject(target, headKey(cfg.prefix, chainKey, 'latest.json'));
   if (raw === null) return null;
-  let parsed: ExportedHead;
+  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw) as ExportedHead;
+    parsed = JSON.parse(raw);
   } catch {
     throw new PublishedHeadInvalidError('published head is not valid JSON');
   }
-  const { sig, ...payload } = parsed;
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new PublishedHeadInvalidError('published head is not a JSON object');
+  }
+  const { sig, ...payload } = parsed as ExportedHead;
   if (
     typeof sig !== 'string'
     || payload.v !== HEAD_FORMAT_VERSION

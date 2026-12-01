@@ -4,8 +4,8 @@
 /**
  * The ingestion Lambda's configuration — the ONLY module that reads `process.env`.
  *
- * `packages/pipeline-manager/src/templates/events-stack.json` sets these on the
- * function (keep the two in sync). Each value is read on every call rather than
+ * `packages/pipeline-manager/src/templates/account-stack.json` sets these on the
+ * events function (keep the two in sync). Each value is read on every call rather than
  * once at module load: a warm container's env never changes, the parse is cheap,
  * and tests set `process.env` between cases.
  *
@@ -40,6 +40,12 @@ export interface EventsConfig {
   tagCacheTtlMs: number;
   /** `EVENT_TAG_MISS_CACHE_TTL_MS` — how long an untagged / unreadable pipeline is remembered as such. */
   tagMissCacheTtlMs: number;
+  /** `LAST_EVENT_PARAMETER` — the SSM parameter stamped with the last delivered event's time (the runner's events:1 health); undefined → no stamp. */
+  lastEventParameter: string | undefined;
+  /** `EVENT_LAST_STAMP_INTERVAL_MS` — minimum gap between last-event stamps from one container. */
+  lastStampIntervalMs: number;
+  /** `SCM_COOLDOWN_MS` — after a forge answers 403/429 (rate-limited), how long this container stops calling it. */
+  scmCooldownMs: number;
 }
 
 /** Name of the env var that hands the Lambda the `pb_sa_…` key directly (skips Secrets Manager). */
@@ -54,6 +60,8 @@ export const EVENTS_CONFIG_DEFAULTS = {
   redriveMaxAgeSec: 6 * 60 * 60,
   tagCacheTtlMs: 15 * 60 * 1000,
   tagMissCacheTtlMs: 5 * 60 * 1000,
+  lastStampIntervalMs: 60 * 1000,
+  scmCooldownMs: 2 * 60 * 1000,
 } as const;
 
 /** A set, non-blank value (trimmed), or undefined. */
@@ -86,6 +94,17 @@ function dlqArn(): string | undefined {
   return raw;
 }
 
+/** An SSM parameter path: `/`-rooted, SSM's name characters, at most 1011 characters. */
+const SSM_PARAMETER_PATH_RE = /^\/[A-Za-z0-9_.\-/]{1,1010}$/;
+
+function lastEventParameter(): string | undefined {
+  const raw = str('LAST_EVENT_PARAMETER');
+  if (raw !== undefined && !SSM_PARAMETER_PATH_RE.test(raw)) {
+    throw new Error('LAST_EVENT_PARAMETER must be an SSM parameter path (/name, letters, digits, _.-/ only)');
+  }
+  return raw;
+}
+
 /**
  * Read and validate the Lambda's configuration from `process.env`. Throws on any
  * malformed value: the numbers and the flag go through api-core's strict readers
@@ -106,5 +125,8 @@ export function loadEventsConfig(): EventsConfig {
     redriveMaxAgeSec: positive('EVENT_DLQ_REDRIVE_MAX_AGE_SEC', d.redriveMaxAgeSec),
     tagCacheTtlMs: positive('EVENT_TAG_CACHE_TTL_MS', d.tagCacheTtlMs),
     tagMissCacheTtlMs: positive('EVENT_TAG_MISS_CACHE_TTL_MS', d.tagMissCacheTtlMs),
+    lastEventParameter: lastEventParameter(),
+    lastStampIntervalMs: positive('EVENT_LAST_STAMP_INTERVAL_MS', d.lastStampIntervalMs),
+    scmCooldownMs: positive('SCM_COOLDOWN_MS', d.scmCooldownMs),
   };
 }

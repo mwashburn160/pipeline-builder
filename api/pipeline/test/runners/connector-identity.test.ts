@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Account connector identity: every identity:1 reply echoes the connector id,
- * the request id and the AWS account; the platform refuses a reply from the
+ * Account connector identity: every verified reply echoes the connector id,
+ * the request id, the AWS account and home region; the platform refuses a reply from the
  * wrong connector, pins the connector to its first AWS account and stops
  * delivering when a later reply comes from another one.
  */
@@ -16,7 +16,7 @@ const RID = '11111111-2222-4333-8444-555555555555';
 const JTI = '99999999-2222-4333-8444-555555555555';
 const ACCT = '111111111111';
 const claims = { runnerId: RID, requestId: JTI, action: 'start' as const, pipelineId: 'p', requestedBy: 'u' };
-const identity = (over: Record<string, unknown> = {}) => ({ runnerId: RID, requestId: JTI, accountId: ACCT, name: 'Prod', ...over });
+const identity = (over: Record<string, unknown> = {}) => ({ runnerId: RID, requestId: JTI, accountId: ACCT, homeRegion: 'us-east-1', name: 'Prod', ...over });
 
 describe('interpretReply carries the echoed identity', () => {
   it('on a success and on a refusal', () => {
@@ -42,26 +42,29 @@ describe('deliverPush checks the identity and pins the AWS account', () => {
   it('refuses a reply echoing another connector id or another request id', async () => {
     for (const bad of [identity({ runnerId: '22222222-2222-4333-8444-555555555555' }), identity({ requestId: '33333333-2222-4333-8444-555555555555' })]) {
       const deps = testDeps();
-      const runner = runnerRow({ id: RID, capabilities: ['identity:1'] });
+      const runner = runnerRow({ id: RID });
       deps.store.runners.set(RID, runner);
       deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'started', executionId: 'e', identity: bad }));
       expect(await deliverPush(deps, runner, claims)).toEqual({ kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' });
     }
   });
 
-  it('an identity:1 connector must echo its identity on a success', async () => {
+  it('a success without the identity echo is refused', async () => {
     const deps = testDeps();
-    const runner = runnerRow({ id: RID, capabilities: ['identity:1'] });
+    const runner = runnerRow({ id: RID });
     deps.store.runners.set(RID, runner);
-    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'started', executionId: 'e' }));
+    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'started', executionId: 'e' }, { noIdentity: true }));
     expect(await deliverPush(deps, runner, claims)).toEqual({ kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' });
   });
 
-  it('a connector without identity:1 is unchanged (no echo required)', async () => {
-    const deps = testDeps();
-    const runner = runnerRow({ id: RID });
-    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'started', executionId: 'e' }));
-    expect(await deliverPush(deps, runner, claims)).toEqual({ kind: 'success', outcome: 'started', executionId: 'e' });
+  it('an echo without the AWS account or home region is refused', async () => {
+    for (const bad of [identity({ accountId: undefined }), identity({ homeRegion: undefined })]) {
+      const deps = testDeps();
+      const runner = runnerRow({ id: RID });
+      deps.store.runners.set(RID, runner);
+      deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'started', executionId: 'e', identity: bad }));
+      expect(await deliverPush(deps, runner, claims)).toEqual({ kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' });
+    }
   });
 
   it('pins the connector to the AWS account of its first identity reply', async () => {
@@ -106,7 +109,7 @@ describe('reporting health (events:1 pong)', () => {
     const { runSweep, REPORTING_FAILED_GAUGE } = await import('../../src/runners/lifecycle.js');
     const deps = testDeps();
     deps.store.runners.set(RID, runnerRow({ id: RID }));
-    deps.store.runners.set('r2', runnerRow({ id: 'r2' }));
+    deps.store.runners.set('22222222-2222-4333-8444-555555555555', runnerRow({ id: '22222222-2222-4333-8444-555555555555' }));
     // Each connector's health ping answers with 3 failed events waiting.
     deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'pong', capabilities: ['events:1'], reporting: { failedEvents: 3, lastEventAt: null } }));
     await runSweep(deps);
@@ -129,7 +132,7 @@ describe('reporting health (events:1 pong)', () => {
 
     it('refuses a reply that acted in another region than the request named', async () => {
       const deps = testDeps();
-      const runner = runnerRow({ id: RID, capabilities: ['identity:1'] });
+      const runner = runnerRow({ id: RID });
       deps.store.runners.set(RID, runner);
       const listing = {
         runnerId: RID,
@@ -140,6 +143,25 @@ describe('reporting health (events:1 pong)', () => {
       };
       deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'sources', accountId: ACCT, region: 'eu-west-2', connections: [], githubToken: null, truncated: false, identity: identity({ region: 'us-east-1' }) }));
       expect(await deliverPush(deps, runner, listing as any)).toEqual({ kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' });
+    });
+
+    it('a reply to a request that named a region must echo it (an omitted region is not a match)', async () => {
+      const deps = testDeps();
+      const runner = runnerRow({ id: RID });
+      deps.store.runners.set(RID, runner);
+      const listing = {
+        runnerId: RID,
+        requestId: JTI,
+        action: 'list_sources' as const,
+        requestedBy: 'u',
+        sources: { orgId: 'o', region: 'eu-west-2', repository: { host: 'github.com', owner: 'acme' } },
+      };
+      const body = { outcome: 'sources', accountId: ACCT, region: 'eu-west-2', connections: [], githubToken: null, truncated: false };
+      deps.fetchMock.mockResolvedValue(reply(200, { ...body, identity: identity() }));
+      expect(await deliverPush(deps, runner, listing as any)).toEqual({ kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' });
+      // The same reply WITH the region echoed is accepted.
+      deps.fetchMock.mockResolvedValue(reply(200, { ...body, identity: identity({ region: 'eu-west-2' }) }));
+      expect(await deliverPush(deps, runner, listing as any)).toMatchObject({ kind: 'success', outcome: 'sources' });
     });
   });
 });

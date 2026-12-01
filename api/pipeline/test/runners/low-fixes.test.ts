@@ -14,12 +14,10 @@ jest.unstable_mockModule('../../src/services/pipeline-service.js', () => ({ pipe
 
 const { recordRunnerFailure } = await import('../../src/runners/lifecycle.js');
 const { enqueueRun } = await import('../../src/runners/routing.js');
-const { registerRunner, updateRunner } = await import('../../src/runners/admin.js');
 const { routeExecution } = await import('../../src/runners/execution-routing.js');
-const { ORG, PIPE, reply, runnerRow, testDeps, URL_A } = await import('../helpers/runner-fakes.js');
+const { ORG, PIPE, runnerRow, testDeps } = await import('../helpers/runner-fakes.js');
 
 type Deps = ReturnType<typeof testDeps>;
-const URL_B = 'https://def456.lambda-url.us-east-1.on.aws/';
 function add(deps: Deps, over: Parameters<typeof runnerRow>[0] = {}) {
   const r = runnerRow(over); deps.store.runners.set(r.id, r); return r;
 }
@@ -60,23 +58,6 @@ describe('2. one pending start per pipeline (the unique index)', () => {
     const first = await enqueueRun(deps, r, input());
     expect(first.reused).toBe(false);
     expect(await enqueueRun(deps, r, input())).toMatchObject({ requestId: first.requestId, reused: true });
-  });
-});
-
-describe('5. admin pings keep the MIN_RUNNER_VERSION bookkeeping', () => {
-  it('a register / URL change that reports an old version starts the grace clock; a current one clears it', async () => {
-    process.env.MIN_RUNNER_VERSION = '2.0.0';
-    const deps = testDeps();
-    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'pong', runnerVersion: '1.0.0' }));
-    const reg = await registerRunner(deps, ORG, 'u', { label: 'a', functionUrl: URL_A });
-    expect(reg.updateRequiredSince).toEqual(new Date(deps.clock.t));
-    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'pong', runnerVersion: '2.1.0' }));
-    const { runner } = await updateRunner(deps, ORG, 'u', reg.id, { functionUrl: URL_B });
-    expect(runner).toMatchObject({ version: '2.1.0', updateRequiredSince: null });
-    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'pong', runnerVersion: '1.5.0' }));
-    const again = await updateRunner(deps, ORG, 'u', reg.id, { functionUrl: URL_A });
-    expect(again.runner.updateRequiredSince).toEqual(new Date(deps.clock.t));
-    expect(deps.notified).toHaveLength(2); // once per transition below the minimum
   });
 });
 

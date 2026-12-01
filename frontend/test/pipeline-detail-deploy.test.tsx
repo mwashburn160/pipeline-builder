@@ -72,7 +72,7 @@ const runnersDto = (capabilities: string[]) => ({
   success: true,
   data: {
     available: true, unavailableReason: null, platformEgressIps: null, signingKey: null, inherited: [],
-    own: [{ id: 'r1', orgId: 'org-1', label: 'Production', functionUrl: null, shareWithTeams: false, version: '1', regions: ['us-east-1'], health: 'healthy', status: 'active', lastDeliveryAt: null, createdAt: '2026-01-01T00:00:00Z', updateRequired: false, jwksUrl: 'x', pipelineCount: 1, capabilities, shareDeploysWithTeams: false, pipelinePrefixes: ['*'] }],
+    own: [{ id: 'r1', orgId: 'org-1', label: 'Production', functionUrl: null, shareWithTeams: false, version: '1', regions: ['us-east-1'], health: 'healthy', status: 'active', lastDeliveryAt: null, createdAt: '2026-01-01T00:00:00Z', jwksUrl: 'x', pipelineCount: 1, capabilities, shareDeploysWithTeams: false, pipelinePrefixes: ['*'] }],
   },
 });
 

@@ -39,7 +39,6 @@ import { formatError } from '@/lib/constants';
 import { connectorSecondary,
   ONE_RUNNER_PER_ACCOUNT_COPY,
   PIPELINE_RUNNERS_ANCHOR,
-  RUNNER_UPDATE_COPY,
   asCidr,
   isLiveRunner,
   isRunnerError,
@@ -47,7 +46,7 @@ import { connectorSecondary,
   runnerErrorCopy,
   runnerLabelProblem,
   runnerTestFailureCopy,
-  setupRunnerCommand,
+  setupAccountCommand,
 } from '@/lib/pipeline-runners';
 import { DEFAULT_SETUP_REGION, isAwsRegion } from '@/lib/setup-guide';
 
@@ -119,8 +118,8 @@ const PENDING_WRITES: { [K in WriteKind]: WriteSpec<K> } = {
   },
   confirmAccount: {
     send: (p, stepUpToken) => api.confirmPipelineRunnerAccount(p.runner.id, stepUpToken),
-    title: (p) => `Accept AWS account ${p.runner.accountMismatchId} for ${p.runner.label}?`,
-    action: (p) => `Accept the AWS account of the account connector ${p.runner.label}`,
+    title: (p) => `Accept ${connectorMove(p.runner).what} ${connectorMove(p.runner).value} for ${p.runner.label}?`,
+    action: (p) => `Accept the ${connectorMove(p.runner).what} of the account connector ${p.runner.label}`,
     details: (p) => (
       <p>
         {p.runner.label} was set up in {connectorSecondary(p.runner)} and now answers from {connectorSecondary({ awsAccountId: p.runner.accountMismatchId, awsHomeRegion: p.runner.homeRegionMismatch })}.
@@ -180,21 +179,14 @@ function writeErrorMessage(e: unknown, keyWrite: boolean): string {
   return formatError(e, keyWrite ? 'Could not change the signing key' : 'Could not save the pipeline runner');
 }
 
-function RunnerHealthBadge({ runner }: { runner: Pick<PipelineRunner, 'health' | 'status' | 'updateRequired' | 'capabilities'> }) {
+function RunnerHealthBadge({ runner }: { runner: Pick<PipelineRunner, 'health' | 'status' | 'capabilities'> }) {
   const b = runnerBadge(runner);
   return (
     <>
       <Badge color={b.color}>{b.label}</Badge>
-      {runner.updateRequired && runner.status !== 'revoked' && <Badge color="yellow">Update required</Badge>}
       {runner.status !== 'revoked' && deploysEnabled(runner) && <Badge color="blue">Deploys enabled</Badge>}
     </>
   );
-}
-
-/** What an "Update required" runner's admin should do. */
-function UpdateRequired({ runner }: { runner: PipelineRunner }) {
-  if (!runner.updateRequired || runner.status === 'revoked') return null;
-  return <p className="text-xs text-warning-strong mt-1" data-testid={`runner-update-${runner.id}`}>{RUNNER_UPDATE_COPY}.</p>;
 }
 
 /** Version · regions · last delivery. */
@@ -249,12 +241,12 @@ function InstallInstructions({ egressIps }: { egressIps: string[] | null }) {
         The platform sends each signed request to the runner&apos;s Function URL. Add{' '}
         <code>--api-gateway --allow-ip &lt;cidr&gt;</code> to put it behind an IP allowlist instead.
       </p>
-      <HelpCodeBlock content={setupRunnerCommand({ region: commandRegion, label: commandLabel })} language="bash" />
+      <HelpCodeBlock content={setupAccountCommand({ region: commandRegion, label: commandLabel })} language="bash" />
       {ips.length > 0 && (
         <div className="space-y-2" data-testid="runner-egress">
           <div className="text-fg-muted">The platform pushes from these addresses — allow them with the API Gateway variant:</div>
           <CopyableId value={ips.map(asCidr).join(' ')} size="sm" label="Copy the platform egress addresses" />
-          <HelpCodeBlock content={setupRunnerCommand({ region: commandRegion, label: commandLabel, allowIps: ips })} language="bash" />
+          <HelpCodeBlock content={setupAccountCommand({ region: commandRegion, label: commandLabel, allowIps: ips })} language="bash" />
         </div>
       )}
       <p className="text-fg-muted">
@@ -298,7 +290,17 @@ function RunnerPipelines({ runner }: { runner: PipelineRunner }) {
   );
 }
 
-/** The runner's own JWKS URL: the public keys it verifies requests with. */
+/**
+ * What moved when a connector answers from somewhere new: its AWS account (and
+ * maybe region), or only its home region in the same account — said as such.
+ */
+function connectorMove(r: Pick<PipelineRunner, 'awsAccountId' | 'accountMismatchId' | 'homeRegionMismatch'>): { what: string; short: string; value: string } {
+  if (r.accountMismatchId && r.accountMismatchId === r.awsAccountId && r.homeRegionMismatch) {
+    return { what: 'home region', short: 'home region', value: r.homeRegionMismatch };
+  }
+  return { what: 'AWS account', short: 'account', value: r.accountMismatchId ?? '' };
+}
+
 /** The connector's secondary line: its AWS account and home region (plain form). */
 function RunnerAccount({ runner }: { runner: PipelineRunner }) {
   const secondary = connectorSecondary(runner);
@@ -316,25 +318,19 @@ function RunnerId({ runner }: { runner: PipelineRunner }) {
   );
 }
 
-/** "N min ago" for a past ISO time (whole minutes, then hours, then days). */
-function ago(iso: string): string {
-  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
-  if (min < 60) return `${min} min ago`;
-  const h = Math.round(min / 60);
-  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
-}
-
 /** EventBridge reporting health (events:1): the last event delivered and the failed ones waiting. */
 function RunnerReporting({ runner }: { runner: PipelineRunner }) {
   const r = runner.reporting;
   if (!r) return null;
+  const lastEvent = r.lastEventAt && Number.isFinite(Date.parse(r.lastEventAt)) ? r.lastEventAt : null;
   return (
     <div className={`text-xs mt-1 ${r.failedEvents > 0 ? 'text-warning-strong' : 'text-fg-muted'}`} data-testid={`runner-reporting-${runner.id}`}>
-      {`Reporting: ${r.lastEventAt ? `last event ${ago(r.lastEventAt)}` : 'no event yet'} · ${r.failedEvents} failed`}
+      Reporting: {lastEvent ? <>last event <RelativeTime value={lastEvent} live /></> : 'no event yet'}{` · ${r.failedEvents} failed`}
     </div>
   );
 }
 
+/** The runner's own JWKS URL: the public keys it verifies requests with. */
 function RunnerJwks({ runner }: { runner: PipelineRunner }) {
   if (!runner.jwksUrl) return null;
   return (
@@ -410,7 +406,6 @@ function OwnRunnerCard({
           <RunnerMeta runner={runner} />
           <RunnerId runner={runner} />
           <RunnerReporting runner={runner} />
-          <UpdateRequired runner={runner} />
           <RunnerPipelines runner={runner} />
           <RunnerJwks runner={runner} />
           {runner.functionUrl && (
@@ -442,7 +437,7 @@ function OwnRunnerCard({
 
       {runner.accountMismatchId && (
         <div className="mt-2" data-testid={`runner-account-changed-${runner.id}`}>
-        <Callout variant="danger" title={`${runner.label}'s AWS account changed`}>
+        <Callout variant="danger" title={`${runner.label}'s ${connectorMove(runner).what} changed`}>
           <p>
             It answered from {connectorSecondary({ awsAccountId: runner.accountMismatchId, awsHomeRegion: runner.homeRegionMismatch })}, not {connectorSecondary(runner)}, so the platform stopped delivering to it.
             If you redeployed it there on purpose, accept the new account; otherwise revoke it.
@@ -450,7 +445,7 @@ function OwnRunnerCard({
           {!readOnly && (
             <Button type="button" size="sm" variant="secondary" className="mt-2" disabled={locked}
               onClick={() => onWrite({ kind: 'confirmAccount', runner })}>
-              {`Confirm account ${runner.accountMismatchId}`}
+              {`Confirm ${connectorMove(runner).short} ${connectorMove(runner).value}`}
             </Button>
           )}
         </Callout>
@@ -707,8 +702,7 @@ export function PipelineRunnersSettings({ orgId, readOnly = false, parentOrgName
                     Uses {runner.fromOrgName}&apos;s signing key, whatever this team&apos;s key setting.
                   </p>
                   <RunnerMeta runner={runner} />
-                  <UpdateRequired runner={runner} />
-                  <RunnerJwks runner={runner} />
+                          <RunnerJwks runner={runner} />
                   <UnhealthyBanner runner={runner} readOnly={readOnly} locked={locked} />
                 </div>
               ))}

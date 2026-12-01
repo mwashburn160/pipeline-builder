@@ -287,7 +287,7 @@ export class RepositoryNotAccessibleError extends Error {
  * The provider refused because its request limit is used up — NOT a private
  * repository. GitHub answers an exhausted limit with a 403 (`x-ratelimit-remaining:
  * 0`) that would otherwise read as "private or doesn't exist"; every provider may
- * answer 429. Answered as RATE_LIMIT_EXCEEDED: a token raises the limit.
+ * answer 429. Answered as REPOSITORY_RATE_LIMITED (with `resetAt`): a token raises the limit.
  */
 export class RepositoryRateLimitedError extends Error {
   constructor(readonly providerName: string, readonly resetAt?: Date) {

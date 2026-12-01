@@ -52,8 +52,7 @@ const HEALTH_BADGE: Readonly<Record<RunnerHealth, RunnerBadge>> = {
 const UNKNOWN_BADGE: RunnerBadge = { label: 'Unknown', color: 'gray' };
 
 /** Health badge per runner: a revoked or pending runner reads its status
- *  whatever its health; an active one reads its health. ("Update required" is
- *  a second badge, added by the panel.) */
+ *  whatever its health; an active one reads its health. */
 export function runnerBadge(r: Pick<PipelineRunner, 'health' | 'status'>): RunnerBadge {
   return STATUS_BADGE[r.status] ?? HEALTH_BADGE[r.health] ?? UNKNOWN_BADGE;
 }
@@ -74,9 +73,6 @@ export function usableRunnerCount(
   if (!dto || !dto.available) return null;
   return dto.own.filter(isLiveRunner).length + dto.inherited.filter(isLiveRunner).length;
 }
-
-/** What an "Update required" runner tells its admin to do. */
-export const RUNNER_UPDATE_COPY = 'Re-run pipeline-manager infra setup-account to update';
 
 /** Where an error's banner points the reader. */
 export type RunnerErrorLink = 'install' | 'test' | 'runners' | null;
@@ -208,11 +204,6 @@ const COPY = {
     title: 'The pipeline runner did not answer the platform\'s ping.',
     body: 'Check the runner stack is deployed and its Function URL is reachable, then test it again.',
     link: 'test',
-  },
-  RUNNER_UPDATE_REQUIRED: {
-    title: 'The pipeline runner needs an update.',
-    body: 'Re-run pipeline-manager infra setup-account to update it, then try again.',
-    link: 'runners',
   },
   TOO_MANY_PENDING: {
     title: 'Too many requests are already waiting for this pipeline runner.',
@@ -546,7 +537,7 @@ export function connectorSecondary(r: { awsAccountId: string | null; awsHomeRegi
 }
 
 /** The install command for an account connector in `region`; `allowIps` = the API Gateway variant; `label` its name. */
-export function setupRunnerCommand(opts: { region: string; label?: string; allowIps?: string[] }): string {
+export function setupAccountCommand(opts: { region: string; label?: string; allowIps?: string[] }): string {
   const parts = ['pipeline-manager infra setup-account', `--region ${opts.region || '<region>'}`];
   if (opts.allowIps && opts.allowIps.length > 0) parts.push('--api-gateway', `--allow-ip ${opts.allowIps.map(asCidr).join(' ')}`);
   if (opts.label?.trim()) parts.push(`--name ${shellQuote(opts.label.trim())}`);

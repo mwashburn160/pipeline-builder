@@ -9,8 +9,8 @@
  */
 
 import {
-  CONNECTIONS_CONSOLE_URL, connectionArnParts,
-  type RepoVisibility, type SourceConnectionDto, type SourceConnectionProviderType, type SourceOptionsDto,
+  CONNECTIONS_CONSOLE_URL, connectionArnParts, SOURCE_CONNECTION_PROVIDERS,
+  type GitProvider, type RepoVisibility, type SourceConnectionDto, type SourceConnectionProviderType, type SourceOptionsDto,
 } from '@pipeline-builder/api-core/pipeline-source';
 import type { SourceOptionsUnavailableReason } from '@pipeline-builder/api-core/pipeline-runners';
 import type { SourcePick } from '@/lib/pipeline-source-draft';
@@ -110,19 +110,20 @@ export function pastedArnMismatch(arn: string, runnerAccountId: string | null, r
 export const SOURCE_OPTIONS_UNAVAILABLE_COPY: Readonly<Record<SourceOptionsUnavailableReason, string>> = {
   no_runner: 'No pipeline runner can list your connections yet — paste a connection ARN.',
   runner_choice_required: 'Several pipeline runners can list connections — choose one under "Deploy with", or paste a connection ARN.',
-  runner_update_required: 'The pipeline runner needs an update before it can list your connections — paste a connection ARN meanwhile, or update it:',
   runner_unreachable: "The pipeline runner can't be reached right now, so your connections can't be listed — paste a connection ARN.",
   team_deploys_not_shared: "The runner's owner hasn't shared deploys with your team, so its connections can't be listed — paste a connection ARN.",
   rate_limited: 'Too many connection lookups just now — paste a connection ARN, or try again in a minute.',
 };
 
-/** How a provider type reads in a sentence. */
-export const PROVIDER_LABEL: Readonly<Record<SourceConnectionProviderType, string>> = {
-  GitHub: 'GitHub',
-  GitHubEnterpriseServer: 'GitHub Enterprise Server',
-  GitLab: 'GitLab',
-  GitLabSelfManaged: 'GitLab self-managed',
-  Bitbucket: 'Bitbucket',
+/**
+ * A Git provider's name in a sentence — null for a self-hosted server, which
+ * callers name by its hostname (the picker) or as "self-hosted" (the analysis).
+ */
+export const GIT_PROVIDER_NAME: Readonly<Record<GitProvider, string | null>> = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  bitbucket: 'Bitbucket',
+  unknown: null,
 };
 
 /** What the picker reports for the deploy summary: the runner's account and how the source reads. */
@@ -145,7 +146,7 @@ export function deploySummary({ runnerLabel, region, secondary, source }: {
 }): { main: string; secondary: string | null } {
   let reading = '';
   const via = source?.via;
-  if (via?.kind === 'connection') reading = `, reading ${PROVIDER_LABEL[via.providerType]} through connection ${via.name}`;
+  if (via?.kind === 'connection') reading = `, reading ${SOURCE_CONNECTION_PROVIDERS[via.providerType].label} through connection ${via.name}`;
   else if (via?.kind === 'github-token') reading = ', reading GitHub with the stored GitHub token';
   else if (via?.kind === 'pasted') reading = ', reading the repository through the pasted connection';
   return { main: `Deploys to ${region} through ${runnerLabel}${reading}.`, secondary };

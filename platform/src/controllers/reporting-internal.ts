@@ -55,6 +55,7 @@ import {
   resolveUserPermissions,
 } from '@pipeline-builder/api-core';
 import { ADMIN_ORG_ROLES, isAdminOrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
+import { envLite } from '../config/env-lite.js';
 import { withController } from '../helpers/controller-helper.js';
 import { toOrgId } from '../helpers/org-id.js';
 import { orgFeatureOverrides, type StoredFeatureOverrides } from '../helpers/user-response.js';
@@ -268,11 +269,6 @@ export const getAccessPosture = withController('Access posture', async (req, res
   });
 });
 
-/** The most reader ids one answer carries. */
-export const REPORT_READERS_CAP = 500;
-
-/** How many memberships are resolved at once — bounded so one org cannot flood Mongo. */
-const READER_RESOLVE_BATCH = 25;
 
 /**
  * GET /internal/reporting/report-readers/:orgId → `{ userIds, truncated }`
@@ -291,7 +287,7 @@ const READER_RESOLVE_BATCH = 25;
  * SCOPED to the path org: the service token's org claim must equal `:orgId`, so a
  * token minted for one org cannot list another's readers.
  *
- * CAPPED at {@link REPORT_READERS_CAP}, in a stable order (by user id), with
+ * CAPPED at `envLite.reportReadersCap`, in a stable order (by user id), with
  * `truncated: true` when more members hold the permission.
  */
 export const getReportReaders = withController('Report readers', async (req, res) => {
@@ -312,8 +308,10 @@ export const getReportReaders = withController('Report readers', async (req, res
 
   const readers: string[] = [];
   // One past the cap is enough to know the answer was truncated.
-  for (let i = 0; i < memberIds.length && readers.length <= REPORT_READERS_CAP; i += READER_RESOLVE_BATCH) {
-    const batch = memberIds.slice(i, i + READER_RESOLVE_BATCH).filter((id) => superAdmin.has(id));
+  const cap = envLite.reportReadersCap;
+  const batchSize = envLite.reportReadersResolveBatchSize;
+  for (let i = 0; i < memberIds.length && readers.length <= cap; i += batchSize) {
+    const batch = memberIds.slice(i, i + batchSize).filter((id) => superAdmin.has(id));
     const resolved = await Promise.all(batch.map(async (userId) => {
       const membership = await resolveOrgMembership(userId, orgId);
       if (!membership) return null;
@@ -324,15 +322,13 @@ export const getReportReaders = withController('Report readers', async (req, res
   }
 
   sendSuccess(res, 200, {
-    userIds: readers.slice(0, REPORT_READERS_CAP),
-    truncated: readers.length > REPORT_READERS_CAP,
+    userIds: readers.slice(0, cap),
+    truncated: readers.length > cap,
   });
 });
 
 /** The entitlement a shared stakeholder report is served under. */
 const REPORT_ENTITLEMENT = 'stakeholder_reports';
-/** The most admin memberships one entitlement answer resolves. */
-const ORG_ENTITLEMENT_ADMIN_CAP = 50;
 
 /**
  * GET /internal/reporting/org-entitlement/:orgId → `{ entitled }`
@@ -366,7 +362,7 @@ export const getReportOrgEntitlement = withController('Report org entitlement', 
     isActive: true,
     role: { $in: [...ADMIN_ORG_ROLES] },
   }).select('userId').lean();
-  const adminIds = [...new Set(memberships.map((m) => String(m.userId)))].sort().slice(0, ORG_ENTITLEMENT_ADMIN_CAP);
+  const adminIds = [...new Set(memberships.map((m) => String(m.userId)))].sort().slice(0, envLite.reportEntitlementAdminCap);
   const users = adminIds.length > 0
     ? await User.find({ _id: { $in: adminIds } }).select('featureOverrides').lean()
     : [];

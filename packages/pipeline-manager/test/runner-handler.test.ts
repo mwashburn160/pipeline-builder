@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { awsError, claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand } from './helpers/runner-fixtures.js';
+import { awsError, claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand, INSPECT_CONFIG } from './helpers/runner-fixtures.js';
 
 const {
   createRunner, configFromEnv, isAllowed, parsePipelineArn, accountFromFunctionArn, handler, _resetRunnerForTests,
@@ -34,6 +34,7 @@ function setup(opts: { config?: Partial<RunnerConfig>; tagging?: Responder; cp?:
   const config: RunnerConfig = {
     runnerId: 'runner-1',
     platformBaseUrl: 'https://platform.example',
+    inspectConnection: INSPECT_CONFIG,
     allowedRegions: ['us-east-1', 'eu-west-2'],
     allowedPrefixes: ['acme-'],
     version: '9.9.9',
@@ -85,7 +86,7 @@ describe('helpers', () => {
   });
 
   it('configFromEnv validates required settings', () => {
-    const env = { PLATFORM_BASE_URL: 'https://p/', ALLOWED_REGIONS: 'us-east-1, eu-west-2', ALLOWED_PIPELINE_PREFIXES: 'acme-', RUNNER_ID: 'r1' };
+    const env = { PLATFORM_BASE_URL: 'https://p/', ALLOWED_REGIONS: 'us-east-1, eu-west-2', ALLOWED_PIPELINE_PREFIXES: 'acme-', RUNNER_ID: 'r1', INSPECT_PROJECT_NAME: 'pipeline-builder-inspect-r1', INSPECT_RESULTS_BUCKET: 'results', AWS_REGION: 'us-east-1' };
     expect(configFromEnv(env)).toMatchObject({ platformBaseUrl: 'https://p', allowedRegions: ['us-east-1', 'eu-west-2'], runnerId: 'r1', version: '0.0.0' });
     expect(() => configFromEnv({ ...env, ALLOWED_REGIONS: '' })).toThrow(/ALLOWED_REGIONS/);
     expect(() => configFromEnv({ ...env, ALLOWED_PIPELINE_PREFIXES: '' })).toThrow(/PREFIXES/);
@@ -256,7 +257,7 @@ describe('actions', () => {
 
   it('ping: pong with the allowed regions, no AWS call', async () => {
     const t = setup();
-    expect(await t.send({ action: 'ping', pipelineId: undefined })).toEqual({ status: 200, body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['sources:1', 'inspect:1', 'identity:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' } });
+    expect(await t.send({ action: 'ping', pipelineId: undefined })).toEqual({ status: 200, body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: [], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' } });
     expect(t.aws).toEqual([]);
   });
 });
@@ -270,7 +271,7 @@ describe('response vocabulary', () => {
   });
 
   it('every response carries runnerVersion (RUNNER_VERSION, semver default 0.0.0)', async () => {
-    expect(configFromEnv({ PLATFORM_BASE_URL: 'https://p', ALLOWED_REGIONS: 'us-east-1', ALLOWED_PIPELINE_PREFIXES: 'a-' }).version).toBe('0.0.0');
+    expect(configFromEnv({ PLATFORM_BASE_URL: 'https://p', ALLOWED_REGIONS: 'us-east-1', ALLOWED_PIPELINE_PREFIXES: 'a-', INSPECT_PROJECT_NAME: 'pipeline-builder-inspect-r1', INSPECT_RESULTS_BUCKET: 'results', AWS_REGION: 'us-east-1' }).version).toBe('0.0.0');
     const t = setup({ tagging: tagged({ 'us-east-1': [arn('us-east-1', 'acme-app')] }) });
     const bodies = [
       (await t.send()).body,
@@ -390,7 +391,7 @@ describe('replay', () => {
   function createRunnerWithSlowStart(gate: Promise<void>) {
     const c = clock();
     const f = fakeFetch({ 'jwks.json': () => ({ status: 200, body: { keys: [key.jwk] } }) });
-    const r = createRunner({ runnerId: 'runner-1', platformBaseUrl: 'https://p', allowedRegions: ['us-east-1'], allowedPrefixes: ['acme-'], version: '9.9.9', deploy: { enabled: false } }, {
+    const r = createRunner({ runnerId: 'runner-1', platformBaseUrl: 'https://p', allowedRegions: ['us-east-1'], allowedPrefixes: ['acme-'], version: '9.9.9', deploy: { enabled: false }, inspectConnection: INSPECT_CONFIG }, {
       fetch: f.fn,
       now: c.now,
       log: () => {},

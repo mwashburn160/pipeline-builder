@@ -10,6 +10,7 @@ import { assertActorMayAssignBuiltinAdmin, assignBuiltinAdminRole, ensureBaselin
 import { deleteAllSlots } from './session/session-store.js';
 import { deleteUserCascade } from './user-cascade.js';
 import { UA_USER_NOT_FOUND, UA_USERNAME_TAKEN, UA_EMAIL_TAKEN, UA_ORG_NOT_FOUND, UA_CANNOT_CHANGE_OWNER, UA_SEAT_LIMIT, UA_ROLES_NEED_ORG } from './user-errors.js';
+import type { GrantableOrgRole } from '../constants/member-roles.js';
 import { loadActiveOrgInfo } from '../helpers/active-org-info.js';
 import { toOrgId } from '../helpers/org-id.js';
 import { assertNewPasswordAcceptable } from '../helpers/password-policy.js';
@@ -295,7 +296,7 @@ class UserAdminService {
       username?: string;
       email?: string;
       /** Ownership is not assignable here — it moves only via transferOwnership. */
-      role?: 'admin' | 'member';
+      role?: GrantableOrgRole;
       organizationId?: string | null;
       password?: string;
     },

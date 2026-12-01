@@ -126,6 +126,11 @@ export type DomainJoinMode = (typeof DOMAIN_JOIN_MODES)[number];
 export const REFRESH_SESSION_KINDS = ['interactive', 'machine'] as const;
 export type RefreshSessionKind = (typeof REFRESH_SESSION_KINDS)[number];
 
+/** A credential's state as the account pages show it: an access key
+ *  (`GET /user/keys`) or an issued token (`GET /user/tokens`). */
+export const CREDENTIAL_STATUSES = ['active', 'expired', 'revoked'] as const;
+export type CredentialStatus = (typeof CREDENTIAL_STATUSES)[number];
+
 // -----------------------------------------------------------------------------
 // Audit
 // -----------------------------------------------------------------------------

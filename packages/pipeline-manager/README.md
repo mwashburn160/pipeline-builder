@@ -23,6 +23,10 @@ pipeline-manager auth login --url https://platform.example.com
 # One-time per AWS account/region: deploy the CDK toolkit stack pipelines deploy into
 pipeline-manager infra bootstrap --account 123456789012 --region us-east-1
 
+# One-time per AWS account: install its connector (the pipeline runner that
+# deploys from the platform, CodePipeline event reporting and key renewal)
+pipeline-manager infra setup-account --region us-east-1 --deploy
+
 # Register a pipeline definition (props.json from `template instantiate`, or your own)
 pipeline-manager pipeline create -f props.json
 
@@ -64,7 +68,7 @@ pipeline-manager infra provision --target docker --repo --with-all --with-smoke-
 - **AI-optional.** Set `ANTHROPIC_API_KEY` (or `AI_PROVIDER` + its key) to parse a natural-language `--prompt` and add free-form failure diagnosis; without a key it falls back to the deterministic issue matcher.
 - **Bootstrap a fresh machine (`--repo`).** Without a checkout, `--repo` git-clones the platform repo first, then runs from it. The clone is **sparse + partial** (`--filter=blob:none` + cone `sparse-checkout`, git ≥ 2.27 — else a full-clone fallback): it materializes only the deploy folders the selected target + options need. The common base is just `deploy/bin`; each target adds its own folder (e.g. `deploy/local/docker`; minikube is self-contained), and each post-install load adds its folder. Re-syncs are **additive** — a single `--workdir` can accumulate multiple targets. Override with `--repo <url>`, `--ref <branch|tag>`, `--workdir <dir>`.
 - **Run in Docker, zero host installs.** Don't want `git`/`yq`/AWS CLI on your machine? [`deploy/bin/provision-docker.sh`](../../deploy/bin/provision-docker.sh) runs `provision` inside a throwaway `node:26-slim` container, installing only the tools the chosen target needs: **ec2** → git + AWS CLI (mounts `~/.aws` read-only); **eks** → + openssl + envsubst + eksctl + kubectl (mounts `~/.aws` + `~/.kube`); **local** → git + yq + openssl, with **Docker + Docker Compose used *externally*** from the host via the mounted socket (Docker Desktop already provides them — they're never installed in the image). Host footprint = just Docker. Args pass straight through: `deploy/bin/provision-docker.sh --target eks --repo --domain … --yes`. (On macOS the container can't drive Docker Desktop's CLI, so run **local** on the host instead — the wrapper shines for the AWS targets.)
-- **Post-install steps.** After deploy + health, `provision` registers the admin (non-interactive with `--admin-email`/`--admin-password`) and runs the opt-in loads — passed as flags, or **offered interactively after the clone** when none are given (each picked load is then fetched via an additive sparse re-sync): `--with-plugins` (adds `deploy/plugins`), `--with-compliance` (`deploy/compliance`), `--with-samples` (`deploy/samples`), or `--with-all`. Plus `--with-smoke-test` (read-only API check), **`--with-events`** (AWS event ingestion — a two-step bundle: **`store-token`** writes a platform JWT to Secrets Manager at pipeline-builder's own pattern `pipeline-builder/{orgId}/platform`, then **`setup-account`** deploys the EventBridge → SQS → Lambda that reads it), and repeatable `--post-step "<cmd>"`. Default is register-only; `--init skip` skips even that. All steps are idempotent, so re-running with more options just layers them on.
+- **Post-install steps.** After deploy + health, `provision` registers the admin (non-interactive with `--admin-email`/`--admin-password`) and runs the opt-in loads — passed as flags, or **offered interactively after the clone** when none are given (each picked load is then fetched via an additive sparse re-sync): `--with-plugins` (adds `deploy/plugins`), `--with-compliance` (`deploy/compliance`), `--with-samples` (`deploy/samples`), or `--with-all`. Plus `--with-smoke-test` (read-only API check), **`--with-events`** (AWS event ingestion — **`store-token`** stores the org's service-account key at `pipeline-builder/{orgId}/platform` plus the single-purpose `reporting:ingest`, `registry:push` and `pipeline_registry:write` keys beside it, then **`setup-account --no-runner`** deploys the account connector's reporting part: EventBridge → SQS → Lambda, and the daily renewal of those keys), and repeatable `--post-step "<cmd>"`. Default is register-only; `--init skip` skips even that. All steps are idempotent, so re-running with more options just layers them on.
 
 The underlying `bin/setup.sh` / `bin/shutdown.sh` scripts (and `aws cloudformation delete-stack` for ec2) remain the source of truth and can always be run directly. Full guide: [AWS deployment → AI-assisted install](https://mwashburn160.github.io/pipeline-builder/docs/aws-deployment#ai-assisted-install-provision).
 
@@ -91,6 +95,7 @@ Commands are grouped by task: `pipeline-manager <group> <verb>`. `pipeline-manag
 | `pipeline register` | Re-register a deployed pipeline and drain registrations queued by failed deploys (recovery path; non-zero exit if any still fails) |
 | `pipeline deregister` | Remove one `pipeline_registry` row by its registry id (`--yes` required) — the fix for an `audit stacks` missing-stack finding |
 | `pipeline delete` | Delete a pipeline definition (`--yes` required). A deployed stack is left in AWS |
+| `pipeline run` / `pipeline stop` | Start a deployed pipeline, or stop a running execution, with your own AWS credentials (checks the pipeline's `pb.pipeline-id` tag first) |
 
 ### `plugin` — author and publish plugins
 
@@ -118,9 +123,11 @@ Commands are grouped by task: `pipeline-manager <group> <verb>`. `pipeline-manag
 | Command | Purpose |
 | --- | --- |
 | `infra bootstrap` | Deploy the AWS CDK toolkit stack in the target account/region (`--account`, `--qualifier`, `--trust` for cross-account) — needed once before the first `pipeline deploy` there |
-| `infra setup-account` | Deploy the EventBridge → SQS → Lambda stack that streams CodePipeline events into reporting |
+| `infra setup-account` | Install or update this AWS account's **connector** — one stack per account and organization: the pipeline runner the platform deploys and inspects through (`--deploy` lets it deploy pipelines), EventBridge → SQS → Lambda reporting of CodePipeline events, and daily renewal of the stored keys. `--no-runner` / `--no-reporting` leave a part out; `--regions` adds forwarders that send other regions' events to the home region; `--name` sets the connector's name. Safe to re-run |
+| `infra remove-account` | Revoke the account's connector on the platform and its reporting key, delete its forwarder and home stacks, and list what is kept |
 | `infra redrive-events` | Move dead-lettered CodePipeline events back onto the ingestion queue (manual fallback for the Lambda's own redrive) |
-| `infra store-token` | Provision an org service-account key and store it in AWS Secrets Manager for CDK synth steps and the events Lambda (`--schedule` adds daily auto-renewal) |
+| `infra store-token` | Provision an org service-account key and store it in AWS Secrets Manager for CDK synth steps; `--scope reporting:ingest` / `registry:push` / `pipeline_registry:write` stores a single-purpose key instead. Renewal is the connector's (`setup-account`) |
+| `infra store-github-token` | Store a GitHub token as the org default `pipeline-builder/<orgId>/github-token`, or with `--owner` for one GitHub owner — read by GitHub sources without a token (the owner's first), DORA lead time and private-repository inspection. Read from stdin or a hidden prompt, never an argument |
 | `infra provision` | Install (or `--teardown`) the **platform** on local/Minikube/EC2/EKS. See [Install the platform](#install-the-platform-provision) |
 
 ### `audit` — operator audits (cron-friendly)
@@ -136,6 +143,7 @@ These report drift and exit non-zero when there are findings. Designed to run on
 
 | Command | Purpose |
 | --- | --- |
+| `runner signing-key` | Your organization's runner signing key: status, generate, rotate, finish |
 | `toolchain export` | Write the pipeline toolchain release your org resolves to (or `--release <V>`) as JSON: both images' repositories and signed digests, the release and its tool versions — the input to `pipeline deploy --local-spec --toolchain-file` |
 | `org export` | Export an organization's data as JSON for GDPR portability (sysadmins any org; org admins their own) |
 | `report list` / `create` / `run` / `publish` / `link` / `pdf` / `transfer` | Stakeholder reports: save a scheduled report, compose a period (or backfill past ones), publish it, mint a read-only link, download the PDF, hand it to a new owner |

@@ -79,6 +79,27 @@ export const envLite = {
     return envInt('IMPERSONATION_REAP_BATCH_SIZE', 500, { min: 1 });
   },
 
+  /** Rows `/audit/verify` streams per cursor batch while walking a chain
+   *  (helpers/audit-chain.ts, imported by every audit write). */
+  get auditChainVerifyBatchSize(): number {
+    return envInt('AUDIT_CHAIN_VERIFY_BATCH_SIZE', 500, { min: 1 });
+  },
+
+  /** The internal reporting reads (controllers/reporting-internal.ts): the most
+   *  reader ids one report-readers answer carries (the rest reported as
+   *  `truncated`), how many memberships each lookup batch resolves (bounded so
+   *  one org cannot flood Mongo), and the most admin memberships one
+   *  org-entitlement answer checks. */
+  get reportReadersCap(): number {
+    return envInt('REPORT_READERS_CAP', 500, { min: 1 });
+  },
+  get reportReadersResolveBatchSize(): number {
+    return envInt('REPORT_READERS_RESOLVE_BATCH_SIZE', 25, { min: 1 });
+  },
+  get reportEntitlementAdminCap(): number {
+    return envInt('REPORT_ENTITLEMENT_ADMIN_CAP', 50, { min: 1 });
+  },
+
   /** Most domains one org may register for domain-join (abuse / squatting bound). */
   get orgMaxDomains(): number {
     return envInt('ORG_MAX_DOMAINS', 20, { min: 1 });

@@ -43,19 +43,15 @@ describe('deploy actions and outcomes', () => {
     expect([...RUN_REQUEST_ACTIONS]).toEqual(['start', 'stop', 'probe', 'deploy', 'undeploy']);
   });
 
-  it('gates every deploy action on deploy:1, the source actions on sources:1, inspect_repository on inspect:1, the connection inspection on inspect_connection:1, and nothing else', () => {
-    expect([...RUNNER_CAPABILITIES]).toEqual(['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1', 'identity:1', 'events:1']);
+  it('has only per-stack capabilities, and gates only the deploy actions (on deploy:1)', () => {
+    expect([...RUNNER_CAPABILITIES]).toEqual(['deploy:1', 'events:1']);
     expect(DEPLOY_CAPABILITY).toBe('deploy:1');
     expect(Object.keys(DEPLOY_ACTION_CAPABILITY).sort()).toEqual(['deploy', 'deploy_cancel', 'deploy_status', 'undeploy']);
-    const sourceActions = ['check_source', 'list_sources'];
-    const inspectActions = ['inspect_repository', 'inspect_connection_start', 'inspect_connection_status'];
     for (const a of RUNNER_ACTIONS) {
-      const gated = a in DEPLOY_ACTION_CAPABILITY || sourceActions.includes(a) || inspectActions.includes(a);
-      expect([a, runnerSupportsAction([], a)]).toEqual([a, !gated]);
-      expect([a, runnerSupportsAction(['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1'], a)]).toEqual([a, true]);
-      expect([a, runnerSupportsAction(['deploy:1'], a)]).toEqual([a, !sourceActions.includes(a) && !inspectActions.includes(a)]);
+      expect([a, runnerSupportsAction([], a)]).toEqual([a, !(a in DEPLOY_ACTION_CAPABILITY)]);
+      expect([a, runnerSupportsAction(['deploy:1'], a)]).toEqual([a, true]);
     }
-    // An old runner, or one that lists an unknown capability only.
+    // An unknown capability enables nothing.
     expect(runnerSupportsAction(['deploy:2'], 'deploy')).toBe(false);
   });
 
@@ -308,7 +304,7 @@ describe('the session facade', () => {
 
 describe('deploy targets', () => {
   it('names why a runner is not deployable', () => {
-    expect([...DEPLOY_TARGET_REASONS]).toEqual(['deploy_not_enabled', 'update_required', 'unhealthy', 'prefix_mismatch', 'team_deploys_not_shared', 'region']);
+    expect([...DEPLOY_TARGET_REASONS]).toEqual(['deploy_not_enabled', 'unhealthy', 'prefix_mismatch', 'team_deploys_not_shared', 'region']);
   });
 });
 

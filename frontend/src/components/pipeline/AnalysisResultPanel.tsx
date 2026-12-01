@@ -6,6 +6,7 @@ import { Globe, Code, Lock, Package, Plug, CheckCircle, AlertCircle, Loader } fr
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import type { RepoAnalysisData, MissingPluginProposal, PluginCreationStatus } from '@/hooks/internal/useRepoAnalysis';
+import { GIT_PROVIDER_NAME } from '@/lib/source-options';
 
 /**
  * Shared shell for the two read-only panels the generation stream fills in.
@@ -54,7 +55,7 @@ export function AnalysisResultPanel({ analysis }: { analysis: RepoAnalysisData }
       heading={
         <>
           <span className="text-sm font-medium text-fg-muted">{analysis.owner}/{analysis.repo}</span>
-          <span className="text-xs text-fg-subtle">({analysis.provider}) · {analysis.branch || analysis.defaultBranch}{analysis.subdirectory ? ` · ${analysis.subdirectory}` : ''}</span>
+          <span className="text-xs text-fg-subtle">({GIT_PROVIDER_NAME[analysis.provider] ?? 'self-hosted'}) · {analysis.branch || analysis.defaultBranch}{analysis.subdirectory ? ` · ${analysis.subdirectory}` : ''}</span>
         </>
       }
     >

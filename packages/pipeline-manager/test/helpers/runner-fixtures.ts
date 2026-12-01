@@ -83,3 +83,6 @@ export function awsError(name: string, status?: number): Error {
   if (status) e.$metadata = { httpStatusCode: status };
   return e;
 }
+
+/** The inspect project and results bucket every runner stack has (RunnerConfig.inspectConnection). */
+export const INSPECT_CONFIG = { projectName: 'pipeline-builder-inspect-runner-1', bucket: 'inspect-results', region: 'us-east-1' };

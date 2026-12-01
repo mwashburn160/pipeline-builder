@@ -19,7 +19,7 @@ import { arnRef, BoundedMap, CACHE_MAX_ENTRIES, dnsSuffixForPartition, fetchWith
 // (so a message that always fails can't loop DLQ→main→DLQ forever), and throttled via
 // module timestamps. NEVER throws — a failure here must not fail the batch.
 //
-// IAM required (document only — granted on the events stack):
+// IAM required (document only — granted to EventsRole in account-stack.json):
 //   sqs:GetQueueAttributes, sqs:ListMessageMoveTasks, sqs:StartMessageMoveTask (on the DLQ)
 //   cloudwatch:GetMetricStatistics (resource "*") — the DLQ's oldest-message age
 
@@ -269,18 +269,16 @@ interface SsmModule {
 let ssmMod: SsmModule | undefined;
 let ssm: { send: (cmd: unknown) => Promise<unknown> } | undefined;
 let lastStampAt = 0;
-/** At most one stamp a minute: the runner's health ping reads it every few minutes. */
-const STAMP_EVERY_MS = 60_000;
-
 /**
  * Stamp `LAST_EVENT_PARAMETER` (the account connector stack's SSM parameter)
  * with `now` after events reached the platform — what the runner's events:1
- * health ping reports as "last event". Throttled to once a minute and
- * best-effort: never fails the batch. No parameter configured: nothing.
+ * health ping reports as "last event". Throttled to one stamp per
+ * `EVENT_LAST_STAMP_INTERVAL_MS` (default a minute; the ping reads it every few
+ * minutes) and best-effort: never fails the batch. No parameter configured: nothing.
  */
 export async function stampLastEvent(now: number = Date.now()): Promise<void> {
-  const name = process.env.LAST_EVENT_PARAMETER?.trim();
-  if (!name || now - lastStampAt < STAMP_EVERY_MS) return;
+  const { lastEventParameter: name, lastStampIntervalMs } = loadEventsConfig();
+  if (!name || now - lastStampAt < lastStampIntervalMs) return;
   lastStampAt = now;
   try {
     if (!ssmMod) ssmMod = await loadSdk<SsmModule>('@aws-sdk/client-ssm');

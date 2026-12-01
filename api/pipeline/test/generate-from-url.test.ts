@@ -259,7 +259,7 @@ jest.unstable_mockModule('../src/services/ai-generation-service.js', () => ({
 
 /** The stored-token read through a pipeline runner (runners/repository-inspect.ts). */
 class StoredTokenUnavailableError extends Error {
-  constructor(readonly reason: string, readonly updateCommand?: string) {
+  constructor(readonly reason: string) {
     super(`stored token unavailable: ${reason}`);
     this.name = 'StoredTokenUnavailableError';
   }
@@ -275,13 +275,12 @@ jest.unstable_mockModule('../src/runners/repository-inspect.js', () => ({
 }));
 /** The read through a CodeConnections connection (runners/connection-inspect.ts). */
 class ConnectionReadError extends Error {
-  constructor(readonly reason: string, readonly extra: { refusal?: string; updateCommand?: string } = {}) {
+  constructor(readonly reason: string, readonly extra: { refusal?: string } = {}) {
     super(`connection read failed: ${reason}`);
     this.name = 'ConnectionReadError';
   }
 
   get refusal() { return this.extra.refusal; }
-  get updateCommand() { return this.extra.updateCommand; }
 }
 const mockConnectionReadRoute = jest.fn<AnyFn>(async () => ({ available: false, reason: 'no_runner' }));
 const SNAPSHOT = { branch: 'main', listings: {}, files: {}, languages: {} };
@@ -1647,11 +1646,11 @@ describe('from-URL generation: branch, subdirectory, the repository source and a
       type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: expect.stringContaining('private or doesn'), details: { storedToken: { available: true } },
     });
 
-    mockStoredTokenRoute.mockResolvedValue({ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account' });
+    mockStoredTokenRoute.mockResolvedValue({ available: false, reason: 'runner_unreachable' });
     const jsonRes = mockSseRes();
     await jsonHandler(mockReq(), jsonRes);
     expect(mockSendError).toHaveBeenCalledWith(jsonRes, 400, expect.stringContaining('private or doesn'), 'REPOSITORY_NOT_ACCESSIBLE', {
-      storedToken: { available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account' },
+      storedToken: { available: false, reason: 'runner_unreachable' },
     });
     expect(mockGeneratePipelineConfig).not.toHaveBeenCalled();
   });
@@ -1758,21 +1757,21 @@ describe('from-URL review fixes: a rate limit, and a runner lookup that fails', 
     mockStreamPipelineConfig.mockImplementation(() => createMockStreamResult([], MOCK_FINAL_OUTPUT));
   });
 
-  it('a used-up provider limit is 429 RATE_LIMIT_EXCEEDED — not "private" — offering the stored token, on every from-URL route', async () => {
+  it('a used-up provider limit is 429 REPOSITORY_RATE_LIMITED — not "private", not the platform limiter — offering the stored token, on every from-URL route', async () => {
     const { RepositoryRateLimitedError } = await import('../src/services/git-analysis/analysis-core.js');
-    mockAnalyzeRepository.mockRejectedValue(new RepositoryRateLimitedError('GitHub'));
+    mockAnalyzeRepository.mockRejectedValue(new RepositoryRateLimitedError('GitHub', new Date('2026-12-01T13:00:00.000Z')));
     mockStoredTokenRoute.mockResolvedValue({ available: true, runner: { id: 'r' }, region: 'us-east-1' });
     mockValidateBody.mockReturnValue({ ok: true, value: body() });
 
     const res = mockSseRes();
     await streamHandler(mockReq(), res);
     expect(parseSseEvents(res.chunks)).toContainEqual({
-      type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: expect.stringContaining('limit'), details: { storedToken: { available: true } },
+      type: 'error', code: 'REPOSITORY_RATE_LIMITED', message: expect.stringContaining('limit'), details: { storedToken: { available: true }, resetAt: '2026-12-01T13:00:00.000Z' },
     });
     for (const h of [jsonHandler, analyzeHandler]) {
       const r = mockSseRes();
       await h(mockReq(), r);
-      expect(mockSendError).toHaveBeenLastCalledWith(r, 429, expect.stringContaining('limit'), 'RATE_LIMIT_EXCEEDED', { storedToken: { available: true } });
+      expect(mockSendError).toHaveBeenLastCalledWith(r, 429, expect.stringContaining('limit'), 'REPOSITORY_RATE_LIMITED', { storedToken: { available: true }, resetAt: '2026-12-01T13:00:00.000Z' });
     }
   });
 
@@ -1822,12 +1821,12 @@ describe('a renamed or moved repository', () => {
     mockValidateBody.mockReturnValue({ ok: true, value: { gitUrl: 'https://github.com/test/app', provider: 'anthropic', model: 'claude-sonnet-5' } });
   });
 
-  it('is a 400 with its own message — no "analysis failed" prefix, no private-repository prompt', async () => {
+  it('is a 400 REPOSITORY_MOVED with its own message — no "analysis failed" prefix, no private-repository prompt', async () => {
     const { RepositoryMovedError } = await import('../src/services/git-analysis/analysis-core.js');
     mockAnalyzeRepository.mockRejectedValue(new RepositoryMovedError());
     const res = mockSseRes();
     await getHandler('post', '/analyze/from-url')(mockReq(), res);
-    expect(mockSendBadRequest).toHaveBeenCalledWith(res, new RepositoryMovedError().message, 'VALIDATION_ERROR');
+    expect(mockSendError).toHaveBeenCalledWith(res, 400, new RepositoryMovedError().message, 'REPOSITORY_MOVED', undefined);
     expect(mockStoredTokenRoute).not.toHaveBeenCalled();
   });
 });
@@ -1872,13 +1871,13 @@ describe('repoRead connection', () => {
   });
 
   it('with no runner able to read it answers 409 REPOSITORY_CONNECTION_READ_FAILED before reserving anything', async () => {
-    mockConnectionReadRoute.mockResolvedValue({ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account' });
+    mockConnectionReadRoute.mockResolvedValue({ available: false, reason: 'runner_unreachable' });
     mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'connection', connectionArn: ARN }) });
     for (const h of [streamHandler, jsonHandler]) {
       const res = mockSseRes();
       await h(mockReq(), res);
-      expect(mockSendError).toHaveBeenLastCalledWith(res, 409, 'connection read failed: runner_update_required', 'REPOSITORY_CONNECTION_READ_FAILED', {
-        reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account',
+      expect(mockSendError).toHaveBeenLastCalledWith(res, 409, 'connection read failed: runner_unreachable', 'REPOSITORY_CONNECTION_READ_FAILED', {
+        reason: 'runner_unreachable',
       });
     }
     expect(mockReserveQuota).not.toHaveBeenCalled();

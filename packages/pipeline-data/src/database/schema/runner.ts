@@ -44,8 +44,6 @@ export const pipelineRunner = pgTable('pipeline_runners', {
   regions: text('regions').array().notNull().default(sql`'{}'::text[]`),
   health: varchar('health', { length: 16 }).$type<RunnerHealth>().notNull().default('healthy'),
   status: varchar('status', { length: 16 }).$type<RunnerStatus>().notNull().default('pending'),
-  /** First seen below MIN_RUNNER_VERSION (the upgrade grace period runs from here). */
-  updateRequiredSince: timestamp('update_required_since', { withTimezone: true }),
   consecutiveFailures: integer('consecutive_failures').notNull().default(0),
   createdBy: varchar('created_by', { length: 255 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
@@ -61,7 +59,7 @@ export const pipelineRunner = pgTable('pipeline_runners', {
   pipelinePrefixes: text('pipeline_prefixes').array().notNull().default(sql`'{}'::text[]`),
   /** Teams this runner is shared with may also DEPLOY through it (needs `share_with_teams`). */
   shareDeploysWithTeams: boolean('share_deploys_with_teams').notNull().default(false),
-  /** The AWS account the connector is pinned to (its first identity:1 reply). */
+  /** The AWS account the connector is pinned to (its first reply). */
   awsAccountId: varchar('aws_account_id', { length: 12 }),
   /** Its home region, pinned together with the account. */
   awsHomeRegion: varchar('aws_home_region', { length: 32 }),

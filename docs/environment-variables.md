@@ -86,15 +86,15 @@ Use the [Table of Contents](#table-of-contents) below to jump to a section.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PLATFORM_BASE_URL` | `https://localhost:8443` | API gateway URL. Must be an absolute `http(s)` URL (a trailing `/` is trimmed); anything else refuses startup |
-| `PLATFORM_FRONTEND_URL` | `https://localhost:8443` | Frontend URL (email links, OAuth redirects) |
-| `DEPLOY_TARGET` | `local` | Deployment target (`aws-ec2`, `aws-eks`, `local`, `docker`, `minikube`). Served by the platform `/config` endpoint at runtime (the frontend is one shared prebuilt image, so this is NOT a `NEXT_PUBLIC_*` build-time inline); the onboarding CLI-setup step shows the AWS-only `store-token`/`setup-account` section only on the AWS targets |
+| `PLATFORM_FRONTEND_URL` | `https://localhost:8443` | Frontend URL (email links, OAuth redirects). Must be an absolute `http(s)` URL; anything else refuses startup |
+| `DEPLOY_TARGET` | `local` | Deployment target (`aws-ec2`, `aws-eks`, `local`, `docker`, `minikube`). Served by the platform `/config` endpoint at runtime (the frontend is one shared prebuilt image, so this is NOT a `NEXT_PUBLIC_*` build-time inline); the onboarding CLI-setup step shows the AWS-only `store-token`/`setup-account` section only on the AWS targets. Any other value refuses startup |
 | `PORT` | `3000` | Service listen port |
 | `TRUST_PROXY` | `1` | Reverse-proxy hops Express trusts for `req.ip`. `1` on every target: nginx is the only hop a service sees, and it OVERWRITES `X-Forwarded-For` with the client address (on AWS that address comes from nginx `real_ip`, which trusts `X-Forwarded-For` only from the load balancer CIDRs the setup script derives — `PB_TRUSTED_PROXY_CIDRS`). |
 | `LOG_LEVEL` | `info` | `error`, `warn`, `info`, `http`, `verbose`, `debug` or `silly`. Any other value refuses startup |
 | `LOG_FORMAT` | `json` | `json` (structured) or `text` (human-readable). Any other value refuses startup |
 | `SERVICE_NAME` | `api` | Service name in logs |
 | `CORS_CREDENTIALS` | `true` | Allow credentials in CORS requests |
-| `CORS_ORIGIN` | `PLATFORM_BASE_URL` | CORS allowed origins (optional), comma-separated; unset or blank allows `PLATFORM_BASE_URL`; a trailing `/` on each is trimmed. Set but listing no origin (for example only commas) refuses startup |
+| `CORS_ORIGIN` | `PLATFORM_BASE_URL` | CORS allowed origins (optional), comma-separated; unset or blank allows `PLATFORM_BASE_URL`; a trailing `/` on each is trimmed. Each entry is normalised to its origin (scheme + host + port); an entry with a path or a non-`http(s)` scheme, or a list with no origin at all (for example only commas), refuses startup |
 
 ---
 
@@ -123,7 +123,7 @@ Use the [Table of Contents](#table-of-contents) below to jump to a section.
 | `AUTH_LOGIN_BINDING_COOKIE_PATH` | `/api` | `Path` on the short-lived login-binding cookie. It must stay a prefix of the routes that finish a login — widen it only if the platform is mounted somewhere other than `/api`, because a path the browser does not send the cookie back on fails the binding check and the login cannot complete |
 | `PASSWORD_MIN_LENGTH` | `8` | Platform minimum password length — the floor every org's own minimum sits on (an org can raise it for its members, up to 128; see [Org password policy](authentication.md#org-password-policy)) |
 | `PASSWORD_BREACH_CHECK` | `hibp` | Breached-password check at registration, password change and admin reset. `hibp` queries the Have I Been Pwned "Pwned Passwords" range API with only the first 5 hex characters of the password's SHA-1 (k-anonymity, padded responses); `off` disables it (air-gapped installs). Any other value (any case) refuses startup. **Fail-open**: a timeout or error lets the password through and is metered as `platform_password_breach_checks_total{outcome="unavailable"}` |
-| `PASSWORD_BREACH_CHECK_URL` | `https://api.pwnedpasswords.com/range/` | Range API base (the 5-char prefix is appended). Point at an internal mirror to keep the check without public egress |
+| `PASSWORD_BREACH_CHECK_URL` | `https://api.pwnedpasswords.com/range/` | Range API base (the 5-char prefix is appended). Point at an internal mirror to keep the check without public egress. Must be an absolute `http(s)` URL; anything else refuses startup |
 | `PASSWORD_BREACH_CHECK_TIMEOUT_MS` | `2000` | Per-check timeout; past it the check fails open |
 | `PASSWORD_CHANGE_CHALLENGE_TTL_MS` | `600000` | Lifetime (ms, at least 60000) of the forced-password-change handle a sign-in returns when the account must change its password before it gets a session. Platform |
 | `LOGIN_ACCOUNT_LIMITER_MAX` | `10` | Per-**account** failed password sign-ins allowed per window on `POST /auth/login` (keyed on a SHA-256 of the normalized identifier; successful sign-ins are not counted). The per-IP limit is `AUTH_LIMITER_*` |
@@ -177,9 +177,10 @@ AI provider keys and IdP client secrets are encrypted at rest. `SECRET_ENCRYPTIO
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AUDIT_CHAIN_HMAC_KEY` | — | **Required in production** (platform refuses to boot without it; ≥ 32 chars). HMAC-SHA256 key of the audit hash chain. Lives outside the database on purpose — someone with Mongo write access but not this key cannot rebuild a consistent chain after editing or deleting events. Generated by `deploy/bin/gen-env-secrets.sh` (secret; k8s: `app-secrets`). |
-| `AUDIT_HEAD_EXPORT_S3_ENDPOINT` | — | S3 endpoint for the signed chain-head export. `http://rustfs:9000` on every target; unset = export off (`/audit/verify` then cannot detect tail truncation). |
+| `AUDIT_HEAD_EXPORT_S3_ENDPOINT` | — | S3 endpoint for the signed chain-head export. `http://rustfs:9000` on every target; unset = export off (`/audit/verify` then cannot detect tail truncation). When set, must be an absolute `http(s)` URL; anything else refuses startup. |
 | `AUDIT_HEAD_EXPORT_S3_BUCKET` | `audit-heads` | Bucket — created **with Object Lock** by the `rustfs-init` bootstrap Job on every target, verified live at bootstrap by a WORM smoke test. |
 | `AUDIT_HEAD_EXPORT_S3_REGION` | `us-east-1` | Region used for request signing. |
+| `AUDIT_CHAIN_VERIFY_BATCH_SIZE` | `500` | Platform. Events `/audit/verify` reads per cursor batch while it walks the chain (positive integer). Larger batches finish a long chain in fewer round trips at the cost of memory per batch |
 | `AUDIT_HEAD_EXPORT_S3_TIMEOUT_MS` | `10000` | Deadline for one chain-head PUT/GET. The export runs in a leader-locked background job, which is where an untimed request hides: the job keeps its lock, the anchor silently stops being published, and the symptom is a head that is weeks old. A bounded request fails and the next tick retries. |
 | `AUDIT_HEAD_EXPORT_S3_ACCESS_KEY_ID` | — | Bucket-scoped user (`audit-heads-svc`): Put (with lock headers) / Get / List on `audit-heads` only — no delete, the same fine-grained IAM policy MinIO's `mc admin policy` used (RustFS's `rc` is `mc` renamed almost verbatim, same JSON policy syntax). |
 | `AUDIT_HEAD_EXPORT_S3_SECRET_ACCESS_KEY` | — | Its secret; generated by `gen-env-secrets.sh`. |
@@ -273,7 +274,7 @@ deployment. The redirect URI to register in each provider's console is
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OAUTH_CALLBACK_BASE_URL` | `${PLATFORM_FRONTEND_URL}` | OAuth redirect origin (each handler appends `/auth/callback/<provider>`) |
+| `OAUTH_CALLBACK_BASE_URL` | `${PLATFORM_FRONTEND_URL}` | OAuth redirect origin (each handler appends `/auth/callback/<provider>`). Must be an absolute `http(s)` URL; anything else refuses startup |
 | `OAUTH_STATE_TTL_MS` | `600000` | OAuth state (CSRF) token TTL (10 min) |
 | `OAUTH_CLEANUP_INTERVAL_MS` | `60000` | Stale state cleanup interval |
 | `OAUTH_MAX_PENDING_STATES` | `1000` | Cap on the in-memory pending-state fallback (used only when Redis is unset) |
@@ -284,6 +285,8 @@ deployment. The redirect URI to register in each provider's console is
 | `SAML_HANDOFF_TTL_MS` | `120000` | Lifetime of the one-time handoff the SAML ACS hands the browser — the few seconds it takes to follow one redirect |
 | `OAUTH_PROVIDER_FETCH_TIMEOUT_MS` | `10000` | Timeout (ms, at least 1000) for one call to an OAuth provider (token exchange or user info). Platform |
 | `SAML_METADATA_FETCH_TIMEOUT_MS` | `5000` | Timeout (ms, at least 500) for fetching an org's SAML IdP metadata URL during SSO self-setup. Platform |
+| `SAML_SLO_REVOKE_BATCH_SIZE` | `100` | Sessions an IdP-initiated SAML logout revokes per batch (positive integer). Platform |
+| `SAML_SLO_MAX_SESSIONS` | `1000` | Most sessions one SAML `LogoutRequest` revokes (positive integer); any beyond it are left signed in, audited and counted in a metric. Platform |
 
 ### Device authorization (CLI sign-in)
 
@@ -334,7 +337,7 @@ default origin is its scheme + host + port. Nothing below needs to be set.
 | `WEBAUTHN_CHALLENGE_TTL_MS` | `120000` | How long a ceremony may take between `/options` and `/verify` (2 min). Challenges are single-use and held in the shared Redis |
 | `WEBAUTHN_MAX_PENDING_CEREMONIES` | `1000` | Cap on the in-memory ceremony fallback, used only when no Redis is configured |
 | `FIDO_MDS_BLOB_PATH` | — | Path to a downloaded FIDO Metadata Service (MDS3) blob JWT. Consulted only for orgs with an approved-authenticator (AAGUID) allowlist; wins over `FIDO_MDS_URL` (the air-gapped option). Its signature chain is verified against the FIDO root before any statement is trusted |
-| `FIDO_MDS_URL` | `https://mds.fidoalliance.org/` | Where to fetch the MDS blob when no path is set; `off` disables fetching. With no metadata loaded, passkey registrations into an allowlisted org are **refused** (fail closed) |
+| `FIDO_MDS_URL` | `https://mds.fidoalliance.org/` | Where to fetch the MDS blob when no path is set; `off` disables fetching; any other value must be an absolute `http(s)` URL or startup is refused. With no metadata loaded, passkey registrations into an allowlisted org are **refused** (fail closed) |
 | `FIDO_MDS_FETCH_TIMEOUT_MS` | `10000` | Blob fetch timeout. After a failed load, loads are not retried for `FIDO_MDS_RETRY_AFTER_FAILURE_MS` (a stale snapshot, if any, keeps serving) |
 | `FIDO_MDS_RETRY_AFTER_FAILURE_MS` | `300000` | After a failed metadata load, how long (ms, at least 1000) before loading is tried again (5 min) |
 | `FIDO_MDS_REFRESH_MS` | `86400000` | How long a loaded blob is cached before it is re-read (24 h) |
@@ -376,13 +379,13 @@ owning user, so the master-key rotation notes above apply to them too.
 | `OAUTH_GITHUB_CLIENT_SECRET` | — | GitHub client secret |
 | `OAUTH_FACEBOOK_CLIENT_ID` | — | Facebook app ID ([Meta for Developers](https://developers.facebook.com/apps)) |
 | `OAUTH_FACEBOOK_CLIENT_SECRET` | — | Facebook app secret |
-| `{PROVIDER}_AUTHORIZE_URL` / `_TOKEN_URL` / `_USERINFO_URL` | provider defaults | Override a social provider's three OAuth endpoints, where `{PROVIDER}` is `GOOGLE`, `GITHUB`, `GITLAB`, `MICROSOFT`, `FACEBOOK` or `LINKEDIN` — e.g. `GITLAB_AUTHORIZE_URL` for a self-hosted GitLab. Note these carry **no** `OAUTH_` prefix, unlike the client id/secret pair above. Unset uses the provider's public endpoints; set all three together when pointing at a self-hosted instance |
+| `{PROVIDER}_AUTHORIZE_URL` / `_TOKEN_URL` / `_USERINFO_URL` | provider defaults | Override a social provider's three OAuth endpoints, where `{PROVIDER}` is `GOOGLE`, `GITHUB`, `GITLAB`, `MICROSOFT`, `FACEBOOK` or `LINKEDIN` — e.g. `GITLAB_AUTHORIZE_URL` for a self-hosted GitLab. Note these carry **no** `OAUTH_` prefix, unlike the client id/secret pair above. Unset uses the provider's public endpoints; set all three together when pointing at a self-hosted instance. Each must be an absolute `http(s)` URL; anything else refuses startup |
 | `OAUTH_MICROSOFT_CLIENT_ID` | — | Microsoft/Entra client ID ([Entra admin center](https://entra.microsoft.com) → App registrations) |
 | `OAUTH_MICROSOFT_CLIENT_SECRET` | — | Microsoft/Entra client secret |
 | `OAUTH_MICROSOFT_TENANT` | `common` | Entra tenant: `common` (any account) or a specific tenant id/domain |
 | `OAUTH_GITLAB_CLIENT_ID` | — | GitLab application ID ([GitLab Applications](https://gitlab.com/-/profile/applications)) |
 | `OAUTH_GITLAB_CLIENT_SECRET` | — | GitLab application secret |
-| `OAUTH_GITLAB_BASE_URL` | `https://gitlab.com` | GitLab base URL (point at a self-hosted instance to use it) |
+| `OAUTH_GITLAB_BASE_URL` | `https://gitlab.com` | GitLab base URL (point at a self-hosted instance to use it). Must be an absolute `http(s)` URL; anything else refuses startup |
 | `OAUTH_LINKEDIN_CLIENT_ID` | — | LinkedIn client ID ([LinkedIn Developers](https://www.linkedin.com/developers/apps), "Sign in with LinkedIn using OpenID Connect") |
 | `OAUTH_LINKEDIN_CLIENT_SECRET` | — | LinkedIn client secret |
 
@@ -1090,11 +1093,16 @@ Event reporting (`setup-account` → the reporting service) and DORA metrics. Al
 | `KEY_TTL_DAYS` | `30` | Set on the **key-rotation Lambda** (not a service var) by its stack's `KeyLifetimeDays` parameter, from `infra store-token --expires-days`. The lifetime (1–365 days; blank means 30) of each key the rotator mints — not how often it rotates (the schedule is daily). |
 | `DORA_ENABLED` | `false` | Set on the **event-ingestion Lambda** (not a service var) to enable DORA **lead-time** commit-range resolution in your AWS account (SCM calls + `github-token` read). Toggle via `pipeline-manager infra setup-account --dora`, not by hand. Must be `true` or `false`; anything else stops the Lambda. Off ⇒ standard reporting still works and DORA lead time reports `unknown`. |
 | `DORA_INCIDENT_WINDOW_HOURS` | `24` | Reporting service. Window in which a production **incident** correlates to the most recent deploy (feeds post-deploy CFR / MTTR). Per-org override via `dora_settings`. Must be a positive number; anything else refuses startup. |
+| `REPORT_READERS_CAP` | `500` | Platform (internal reporting API). Most reader ids one report-readers answer carries; the rest are reported as `truncated` (positive integer) |
+| `REPORT_READERS_RESOLVE_BATCH_SIZE` | `25` | Platform. Memberships resolved per lookup batch when answering report readers (positive integer) |
+| `REPORT_ENTITLEMENT_ADMIN_CAP` | `50` | Platform. Most admin memberships one org-entitlement answer checks (positive integer) |
 | `REPORTING_RETENTION_ENABLED` | `true` | Master switch for the retention purge sweep. **Set `false` to keep all reporting history forever** — recommended for self-hosted / unlimited-tier deployments that want unbounded retention. |
 | `REPORTING_EVENT_RETENTION_DAYS` | `30` | Retention (days) for **standard** pipeline events (non-deploy STAGE / ACTION / build). Older rows are purged by the sweep. Per-org override via `dora_settings`. |
 | `EVENT_DLQ_ARN` | set by the events stack | The event consumer's dead-letter queue, which the health probe reads and redrives. **Set by the account connector's stack** (`setup-account`) to its `EventDeadLetterQueue` ARN; leave it alone. Unset falls back to `<main-queue>-dlq` derived from the SQS trigger ARN. A value that is not an SQS queue ARN (`arn:<partition>:sqs:<region>:<account>:<name>`) stops the Lambda |
-| `LAST_EVENT_PARAMETER` | set by the account connector | The SSM parameter the events Lambda stamps (at most once a minute) with the time it last delivered events to the platform; the runner's health ping reports it as the connector's reporting health. **Set by the account connector's stack** (`setup-account`); unset = no stamp |
+| `LAST_EVENT_PARAMETER` | set by the account connector | The SSM parameter the events Lambda stamps (at most once per `EVENT_LAST_STAMP_INTERVAL_MS`, default a minute) with the time it last delivered events to the platform; the runner's health ping reports it as the connector's reporting health. **Set by the account connector's stack** (`setup-account`); unset = no stamp. Must be an SSM parameter path (`/…`); anything else stops the Lambda |
 | `SCM_FETCH_TIMEOUT_MS` | `3000` | **Event-ingestion Lambda.** Deadline (ms, positive integer) for one GitHub or Bitbucket call during commit-range resolution |
+| `SCM_COOLDOWN_MS` | `120000` | **Event-ingestion Lambda.** After a Git host answers 403 or 429, how long (ms, positive integer) the Lambda stops calling it |
+| `EVENT_LAST_STAMP_INTERVAL_MS` | `60000` | **Event-ingestion Lambda.** Minimum gap (ms, positive integer) between the last-event stamps one container writes to `LAST_EVENT_PARAMETER` |
 | `EVENT_HEALTH_INTERVAL_MS` | `60000` | **Event-ingestion Lambda.** Minimum gap (ms) between ingest-health posts to the reporting service |
 | `EVENT_DLQ_REDRIVE_INTERVAL_MS` | `300000` | **Event-ingestion Lambda.** Minimum gap (ms) between DLQ → main-queue redrive attempts |
 | `EVENT_DLQ_REDRIVE_MAX_AGE_SEC` | `21600` | **Event-ingestion Lambda.** Poison ceiling (seconds): the redrive is skipped while the DLQ's oldest message is older than this |
@@ -1169,8 +1177,6 @@ All optional (defaults shown). They tune behavior that matters only under horizo
 |----------|---------|-------------|
 | `PIPELINE_EXEC_IDEMPOTENCY_WINDOW_SECONDS` | `10` | Window for the execution-trigger idempotency guard, per (org, pipeline), shared by every start path — a second `POST /pipelines/:id/executions` or plugin-upgrade apply with `redeploy` within it queues no second run request (a 409 / that pipeline's `redeploy.error`) |
 | `RUNNER_DISPATCH_CONCURRENCY` | `16` | How many run requests one pipeline replica delivers to runners in parallel (the `runner-dispatch` queue's worker concurrency). Requests for the same pipeline are still delivered one at a time. |
-| `MIN_RUNNER_VERSION` | `7.0.0` | Oldest runner version the dispatcher accepts: 7.0.0 is the first runner that verifies against its own per-runner JWKS. Empty sets no minimum. A runner reporting an older version keeps working for `RUNNER_UPGRADE_GRACE_DAYS`, then is refused. |
-| `RUNNER_UPGRADE_GRACE_DAYS` | `30` | Days a runner below `MIN_RUNNER_VERSION` keeps receiving run requests after it is first seen below it. |
 | `RUNNER_PLATFORM_EGRESS_IPS` | — | Comma-separated public egress IPs (or CIDRs) this platform sends run requests from, shown in the runner install instructions for an API Gateway runner's IP allowlist (`--allow-ip`). Empty = not shown. |
 | `RUNNER_REQUEST_RETENTION_DAYS` | `90` | Days a started or stopped run request is kept before the retention sweep deletes it. |
 | `RUNNER_FAILED_REQUEST_RETENTION_DAYS` | `30` | Days a failed or expired run request is kept before the retention sweep deletes it. |
@@ -1410,6 +1416,7 @@ Every AI call (Ask, the agent, report summaries, pipeline/plugin generation) run
 |----------|---------|-------------|
 | `AI_REQUEST_TIMEOUT_MS` | `120000` | Wall-clock bound on one AI call, SDK retries included. A stalled provider aborts with a timeout (answered 504) instead of holding the request — or a scheduled report run — open. |
 | `AI_MAX_OUTPUT_TOKENS` | `8192` | Platform ceiling on output tokens per model call. Callers may ask for less (Ask caps at `ASK_MAX_OUTPUT_TOKENS`, report summaries at 400), never more. |
+| `PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS` | `4096` | Pipeline service. Tokens a declared model context window (`OPENAI_COMPATIBLE_CONTEXT_TOKENS`) keeps free for the generated pipeline, at most a quarter of the window; the prompt is fitted to the rest. Integer; values below 256 are held at 256 |
 | `AI_MAX_RETRIES` | `2` | SDK same-provider retries per call (408/409/429/5xx, connection errors). |
 | `AI_FAILOVER_PROVIDERS` | *(every configured provider)* | Comma-separated platform providers to fail over to, in order, when a provider fails retryably (5xx/529/timeout) before responding. Applies only to calls on the **platform's** keys — a bring-your-own or organization key is never retried on another provider. |
 | `AI_MODEL_WEIGHTS` | *(unset — every model weighs 1; `openai-compatible` weighs 0)* | Model-class weighting of `aiCalls`: a JSON object of `key → integer weight` (0–100), e.g. `{"opus":3,"sonnet":1,"haiku":1}`. A key equal to the provider id wins, else the longest key contained in the model id; no match weighs 1. Built in: the self-hosted OpenAI-compatible provider weighs 0 (no unit reserved, still recorded) — set `{"openai-compatible":1}` to meter it. A malformed value is ignored (logged). Read by every AI service (ask, pipeline, plugin, reporting). See [API Quotas → AI calls](quotas.md#ai-calls). |
@@ -1428,7 +1435,7 @@ Point the provider registry at any OpenAI-compatible endpoint — a **Docker mod
 | `OPENAI_COMPATIBLE_MODELS` | Comma-separated model list the endpoint serves, each `id[|Display Name]` (e.g. `qwen2.5:1.5b-instruct-ctx16k|Qwen 2.5 1.5B Instruct, llama3.1:8b`). Defaults to `local|Local model` when unset. |
 | `OPENAI_COMPATIBLE_NAME` | Display name for the provider (defaults to `Local model (OpenAI-compatible)`). Applies in the Ask panel; the create dialogs always show it as the combined **Local model** option. |
 | `OPENAI_COMPATIBLE_API_KEY` | Optional. Most local servers ignore it; a placeholder is sent when unset. |
-| `OPENAI_COMPATIBLE_CONTEXT_TOKENS` | Optional. The served model's context window in tokens. It must match the server's own window (Ollama `num_ctx`, e.g. `OLLAMA_NUM_CTX=16384` with `OPENAI_COMPATIBLE_CONTEXT_TOKENS=16384`, as every shipped deploy target sets). When set, pipeline generation fits its prompt to the window, leaving 4096 tokens for the answer (a quarter of a smaller window): it first shortens the repository file contents, then offers only the best-ranked plugins that fit, and it lists each shortening in the result's warnings. A request that still can't fit is refused before the model is called. An answer whose prompt filled the window is reported as `AI_OUTPUT_INVALID` with reason `context-overflow`, not as a format problem. Unset (or `0`) means the window is unknown and the prompt is sent whole. This matters because Ollama doesn't refuse an over-long prompt: it keeps the end and silently drops the instructions at the start. |
+| `OPENAI_COMPATIBLE_CONTEXT_TOKENS` | Optional. The served model's context window in tokens. It must match the server's own window (Ollama `num_ctx`, e.g. `OLLAMA_NUM_CTX=16384` with `OPENAI_COMPATIBLE_CONTEXT_TOKENS=16384`, as every shipped deploy target sets). When set, pipeline generation fits its prompt to the window, leaving `PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS` (default 4096) tokens for the answer, at most a quarter of the window: it first shortens the repository file contents, then offers only the best-ranked plugins that fit, and it lists each shortening in the result's warnings. A request that still can't fit is refused before the model is called. An answer whose prompt filled the window is reported as `AI_OUTPUT_INVALID` with reason `context-overflow`, not as a format problem. Unset (or `0`) means the window is unknown and the prompt is sent whole. This matters because Ollama doesn't refuse an over-long prompt: it keeps the end and silently drops the instructions at the start. |
 
 The deploy targets ship an **Ollama model container** you can use instead of running your own endpoint. How it is enabled differs per target:
 - **aws/eks** (`deploy/aws/eks/k8s/ask-model.yaml`) — deployed **by default** (listed in `kustomization.yaml`) on a dedicated GPU node, running **Qwen 2.5 32B Instruct** (`qwen2.5:32b-instruct`, Q4_K_M, a ~20GB pull) served as `qwen2.5:32b-instruct-ctx16k` with a 16k context window. `OPENAI_COMPATIBLE_BASE_URL=http://ask-model:11434/v1`, `OPENAI_COMPATIBLE_MODELS=qwen2.5:32b-instruct-ctx16k|Qwen 2.5 32B Instruct` and `OPENAI_COMPATIBLE_CONTEXT_TOKENS=16384` are set on the `ask-agent`, `pipeline` and `plugin` Deployments. The 32B needs **one GPU with ≥24GB** (A10G or L4): ~18.5GiB of weights plus a ~2.1GiB 8-bit KV cache at 16k (`OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`), so the `ask-model-gpu` NodePool requires `eks.amazonaws.com/instance-gpu-memory` above 20000 MiB, which excludes the 16GB T4 (g4dn). This manifest is the reference for running the 32B anywhere.
@@ -1483,7 +1490,7 @@ deploy/aws/eks/bin/backup.sh        # or deploy/aws/ec2/bin/backup.sh
 | Variable | Description |
 |----------|-------------|
 | `CLI_NPM_PACKAGE` | `@pipeline-builder/pipeline-manager` | The CLI package name the onboarding step tells a new org to install. Served by the platform `/config` endpoint at RUNTIME, like `DEPLOY_TARGET`, because the frontend ships as one prebuilt image across every target — a build-time inline could not be set from a deployment's `.env`. Set it when you republish the CLI under your own name or to a private registry, or the step prints an install command for a package your users cannot reach |
-| `CLI_NPM_URL` | derived: `https://www.npmjs.com/package/<CLI_NPM_PACKAGE>` | Where the onboarding step's "View on npm" button points. Derived from `CLI_NPM_PACKAGE` when unset, so renaming the package alone keeps the link correct; set it for a private registry's package page. Rendered into an `href`, so a value that is not `http://` or `https://` is **rejected in favour of the default** rather than handed to the browser |
+| `CLI_NPM_URL` | derived: `https://www.npmjs.com/package/<CLI_NPM_PACKAGE>` | Where the onboarding step's "View on npm" button points. Derived from `CLI_NPM_PACKAGE` when unset, so renaming the package alone keeps the link correct; set it for a private registry's package page. Rendered into an `href`, so a value that is not an absolute `http://` or `https://` URL **refuses startup** rather than being handed to the browser |
 | `ASK_UI_MODE` | `ask-agent` (default) offers the Ask agent, with help topics one click away. `help-topics` offers the help topics **only** — no question box and no model calls. Any other value refuses startup. |
 
 For a deployment that does not want to run the assistant at all: no GPU node, no provider key, or a policy against sending questions to a model. It is **not** the business-hours switch — that is `ASK_SCHEDULE_*` below, and the panel already falls back to help topics on its own while the model is scaled down.

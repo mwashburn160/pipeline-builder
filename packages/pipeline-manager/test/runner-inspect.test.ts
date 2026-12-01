@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { awsError, claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand } from './helpers/runner-fixtures.js';
+import { awsError, claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand, INSPECT_CONFIG } from './helpers/runner-fixtures.js';
 
 const { createRunner, accountFromFunctionArn } = await import('../src/lambda/runner-handler.js');
 type RunnerConfig = import('../src/lambda/runner-handler.js').RunnerConfig;
@@ -50,6 +50,7 @@ function setup(opts: { sm?: Record<string, string>; gh?: ReturnType<typeof githu
   const config: RunnerConfig = {
     runnerId: 'runner-1',
     platformBaseUrl: 'https://platform.example',
+    inspectConnection: INSPECT_CONFIG,
     allowedRegions: ['us-east-1', 'eu-west-2'],
     allowedPrefixes: ['acme-'],
     version: '9.9.9',
@@ -86,9 +87,9 @@ const OWNER_SECRET = 'pipeline-builder/org-1/github-token/acmecorp';
 const ORG_SECRET = 'pipeline-builder/org-1/github-token';
 
 describe('ping', () => {
-  it('reports inspect:1 beside sources:1', async () => {
+  it('reports no capability for the baseline actions', async () => {
     const r = await setup().ping();
-    expect((r.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1', 'identity:1']);
+    expect((r.body as { capabilities: string[] }).capabilities).toEqual([]);
   });
 });
 

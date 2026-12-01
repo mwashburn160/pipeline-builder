@@ -54,6 +54,14 @@ jest.unstable_mockModule('../src/helpers/org-hierarchy-client.js', () => ({
   resolveParentOrgId: jest.fn<AnyFn>(),
 }));
 
+const policyFindPaginatedMock = jest.fn<(...a: unknown[]) => Promise<Record<string, unknown>>>();
+jest.unstable_mockModule('../src/services/policy-service.js', () => ({
+  compliancePolicyService: {
+    findPaginated: (...a: unknown[]) => policyFindPaginatedMock(...a),
+    findById: async () => null,
+  },
+}));
+
 jest.unstable_mockModule('../src/services/compliance-rule-service.js', () => ({
   complianceRuleService: {
     findById: async () => null,
@@ -269,5 +277,58 @@ describe('subscription read filters are validated', () => {
     const { status } = await call('createPublishedRulesCatalogRoutes', '/', query);
     expect(status).toHaveBeenCalledWith(400);
     expect(listPublishedCatalogMock).not.toHaveBeenCalled();
+  });
+});
+
+// Like the subscription filters above, the rule and policy list filters reach
+// SQL: `policyId` is a uuid column (a malformed one made Postgres throw → 500),
+// and an off-vocabulary target/severity/scope silently matched nothing.
+describe('rule and policy list filters are validated', () => {
+  async function list(factory: 'rules' | 'policies', query: Record<string, unknown>) {
+    const mod = factory === 'rules'
+      ? await import('../src/routes/read-rules.js') as any
+      : await import('../src/routes/read-policies.js') as any;
+    const router = factory === 'rules' ? mod.createReadRuleRoutes() : mod.createReadPolicyRoutes();
+    const handler = lastHandler(router, '/', 'get');
+    const { res, status } = makeRes();
+    await handler({ __orgId: 'root-1', query, user: ROOT_USER } as any, res);
+    return status;
+  }
+
+  it.each([
+    [{ policyId: 'not-a-uuid' }],
+    [{ target: 'bogus' }],
+    [{ severity: 'bogus' }],
+    [{ scope: 'bogus' }],
+    [{ name: ['a', 'b'] }],
+    [{ tag: ['a', 'b'] }],
+  ])('GET /rules 400s %j without querying', async (query) => {
+    const status = await list('rules', query);
+    expect(status).toHaveBeenCalledWith(400);
+    expect(findPaginatedMock).not.toHaveBeenCalled();
+  });
+
+  it('GET /rules passes valid filters through', async () => {
+    findPaginatedMock.mockResolvedValueOnce({ data: [], total: 0, limit: 20, offset: 0, hasMore: false });
+    await list('rules', { policyId: RULE_ID, target: 'plugin', severity: 'error', scope: 'org', name: 'n', tag: 't' });
+    expect(findPaginatedMock).toHaveBeenCalledWith(
+      { policyId: RULE_ID, target: 'plugin', severity: 'error', scope: 'org', name: 'n', tag: 't' },
+      'root-1', expect.anything(), undefined,
+    );
+  });
+
+  it.each([
+    [{ name: ['a', 'b'] }],
+    [{ isTemplate: 'maybe' }],
+  ])('GET /policies 400s %j without querying', async (query) => {
+    const status = await list('policies', query);
+    expect(status).toHaveBeenCalledWith(400);
+    expect(policyFindPaginatedMock).not.toHaveBeenCalled();
+  });
+
+  it('GET /policies passes valid filters through', async () => {
+    policyFindPaginatedMock.mockResolvedValueOnce({ data: [], total: 0, limit: 20, offset: 0, hasMore: false });
+    await list('policies', { name: 'n', isTemplate: 'true' });
+    expect(policyFindPaginatedMock).toHaveBeenCalledWith({ name: 'n', isTemplate: true }, 'root-1', expect.anything());
   });
 });

@@ -4,10 +4,7 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   EXPECTED_OUTCOMES,
-  INSPECT_ACTION_CAPABILITY,
-  INSPECT_CAPABILITY,
   INSPECT_MAX_READS,
-  parseRunnerCapabilities,
   RUN_REQUEST_ACTIONS,
   RUNNER_ACTIONS,
   runnerSupportsAction,
@@ -21,11 +18,8 @@ describe('inspect_repository', () => {
     expect(RUN_REQUEST_ACTIONS as readonly string[]).not.toContain('inspect_repository');
   });
 
-  it('is gated by inspect:1, which a pong may report', () => {
-    expect(INSPECT_ACTION_CAPABILITY).toEqual({ inspect_repository: INSPECT_CAPABILITY });
-    expect(runnerSupportsAction(['sources:1', 'deploy:1'], 'inspect_repository')).toBe(false);
-    expect(runnerSupportsAction(['inspect:1'], 'inspect_repository')).toBe(true);
-    expect(parseRunnerCapabilities(['inspect:1', 'nope'])).toEqual(['inspect:1']);
+  it('is a baseline action every runner speaks — no capability gates it', () => {
+    expect(runnerSupportsAction([], 'inspect_repository')).toBe(true);
   });
 });
 
@@ -82,5 +76,16 @@ describe('parseRepositoryReadBody', () => {
     expect(parseRepositoryReadBody(read, { name: 'Dockerfile', type: 'file', encoding: 'base64', content: 'RlJPTQ==', size: 4 }))
       .toEqual({ name: 'Dockerfile', type: 'file', encoding: 'base64', content: 'RlJPTQ==' });
     expect(parseRepositoryReadBody(read, { name: 'x', type: 'file', encoding: 'utf8', content: 'a' })).toBeNull();
+  });
+
+  it('drops listing entries whose names are not one path segment (as the snapshot parser does)', () => {
+    const read = { kind: 'contents', path: '', ref: 'main' } as const;
+    expect(parseRepositoryReadBody(read, [
+      { name: '..', type: 'dir' }, { name: '.', type: 'dir' }, { name: 'a/b', type: 'file' }, { name: 'q?x', type: 'file' }, { name: 'ok.py', type: 'file' },
+    ])).toEqual([{ name: 'ok.py', type: 'file' }]);
+  });
+
+  it('refuses a language map with a negative byte count (as the snapshot parser does)', () => {
+    expect(parseRepositoryReadBody({ kind: 'languages' }, { Python: -1 })).toBeNull();
   });
 });

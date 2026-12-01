@@ -4,7 +4,7 @@
 import { DEFAULT_TIER, PLAN_TIERS, type PlanTier, type PlanTierLimits, VALID_TIERS, nextQuotaResetDate, quotaPeriodDays } from '@pipeline-builder/api-core';
 import { Schema, model, Types, Model, type HydratedDocument } from 'mongoose';
 import { ORG_SLUG_MAX, ORG_SLUG_PATTERN, ORG_SLUG_PATTERN_MESSAGE } from '../constants/org-slug.js';
-import { IMPERSONATION_POLICIES } from '../constants/vocabulary.js';
+import { IMPERSONATION_POLICIES, type ImpersonationPolicy } from '../constants/vocabulary.js';
 import { nextOrgSlug, orgSlugBase, orgSlugCollisionPattern } from '../helpers/org-slug.js';
 
 /**
@@ -61,7 +61,7 @@ export interface OrganizationData {
   featureEntitlements: string[];
   /** Stored impersonation policy. ABSENT on most documents — read only via
    *  `resolveImpersonationPolicy`, which owns the default. */
-  impersonationPolicy?: 'open' | 'consent' | 'denied';
+  impersonationPolicy?: ImpersonationPolicy;
   /** Stored self-approval flag. Same absent-value rule as `impersonationPolicy`. */
   allowSelfApproval?: boolean;
   /**

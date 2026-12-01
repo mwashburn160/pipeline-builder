@@ -62,18 +62,18 @@ describe('RunnerRouteError', () => {
 });
 
 describe('deliverPush', () => {
-  const claims = (action: 'start' | 'stop' | 'probe' | 'ping' = 'start') => ({ runnerId: 'r-1', requestId: 'q-1', action, pipelineId: 'p', requestedBy: 'u' });
+  const claims = (action: 'start' | 'stop' | 'probe' | 'ping' = 'start') => ({ runnerId: '0e0e0e0e-0000-4000-8000-000000000001', requestId: '0f0f0f0f-0000-4000-8000-000000000001', action, pipelineId: 'p', requestedBy: 'u' });
 
   it('POSTs the compact JWS as application/jwt to the Function URL, 10 s timeout', async () => {
     const deps = testDeps();
     deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'started', executionId: 'e-9' }));
-    const runner = runnerRow({ id: 'r-1' });
+    const runner = runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' });
     expect(await deliverPush(deps, runner, claims())).toEqual({ kind: 'success', outcome: 'started', executionId: 'e-9' });
     const [url, opts] = deps.fetchMock.mock.calls[0]!;
     expect(url).toBe(URL_A);
     expect(opts).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/jwt' }, timeoutMs: 10_000 });
     const jws = String(opts.body);
-    expect(verifyEdDsaJws(jws, deps.testSigner.jwks().keys).payload).toMatchObject({ aud: 'r-1', jti: 'q-1', action: 'start' });
+    expect(verifyEdDsaJws(jws, deps.testSigner.jwks().keys).payload).toMatchObject({ aud: '0e0e0e0e-0000-4000-8000-000000000001', jti: '0f0f0f0f-0000-4000-8000-000000000001', action: 'start' });
     // Signed with the key of the org that OWNS the runner (from its row).
     expect(deps.signerOrgs).toEqual([runner.orgId]);
     expect(claimsOf(jws).exp).toBe((claimsOf(jws).iat as number) + 600);
@@ -83,47 +83,47 @@ describe('deliverPush', () => {
   it('classifies transport failures (timeout / conn_refused / dns_nxdomain — the last one immediate)', async () => {
     const deps = testDeps();
     deps.fetchMock.mockRejectedValueOnce(new Error('Request timed out'));
-    expect(await deliverPush(deps, runnerRow(), claims())).toEqual({ kind: 'retry', code: 'timeout', transport: true });
+    expect(await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims())).toEqual({ kind: 'retry', code: 'timeout', transport: true });
     deps.fetchMock.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
-    expect(await deliverPush(deps, runnerRow(), claims())).toEqual({ kind: 'retry', code: 'conn_refused', transport: true });
+    expect(await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims())).toEqual({ kind: 'retry', code: 'conn_refused', transport: true });
     deps.fetchMock.mockRejectedValueOnce(new Error('URL resolves to a private address'));
-    expect(await deliverPush(deps, runnerRow(), claims())).toEqual({ kind: 'retry', code: 'conn_refused', transport: true });
+    expect(await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims())).toEqual({ kind: 'retry', code: 'conn_refused', transport: true });
     deps.fetchMock.mockRejectedValueOnce(Object.assign(new Error('getaddrinfo ENOTFOUND abc.lambda-url.us-east-1.on.aws'), { code: 'ENOTFOUND' }));
-    expect(await deliverPush(deps, runnerRow(), claims())).toEqual({ kind: 'retry', code: 'dns_nxdomain', transport: true, immediate: true });
+    expect(await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims())).toEqual({ kind: 'retry', code: 'dns_nxdomain', transport: true, immediate: true });
   });
 
   it('a redirect is refused, an unparseable body is a runner error, and an outcome must fit the action', async () => {
     const deps = testDeps();
     deps.fetchMock.mockResolvedValueOnce(reply(302, {}, { redirected: true }));
-    expect(await deliverPush(deps, runnerRow(), claims())).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
+    expect(await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims())).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
     deps.fetchMock.mockResolvedValueOnce({ ...reply(200, {}), json: () => { throw new Error('bad json'); } });
-    expect(await deliverPush(deps, runnerRow(), claims())).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
+    expect(await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims())).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
     deps.fetchMock.mockResolvedValueOnce(reply(200, { outcome: 'pong' }));
-    expect(await deliverPush(deps, runnerRow(), claims('start'))).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
+    expect(await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims('start'))).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
   });
 
   it('paused, a missing or unreadable org key, or no URL: nothing is signed or sent', async () => {
     const paused = testDeps();
     paused.availability.available = false;
     paused.availability.reason = 'paused';
-    expect(await deliverPush(paused, runnerRow(), claims())).toEqual({ kind: 'fail', code: 'RUNNERS_UNAVAILABLE', reason: 'paused' });
+    expect(await deliverPush(paused, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims())).toEqual({ kind: 'fail', code: 'RUNNERS_UNAVAILABLE', reason: 'paused' });
     expect(paused.signerOrgs).toEqual([]);
     for (const code of ['RUNNER_KEY_MISSING', 'RUNNER_KEY_UNREADABLE'] as const) {
       const d = testDeps({ signerFor: async () => { throw new RunnerRouteError(code, 'm'); } });
-      expect(await deliverPush(d, runnerRow(), claims())).toEqual({ kind: 'fail', code });
+      expect(await deliverPush(d, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims())).toEqual({ kind: 'fail', code });
       expect(d.fetchMock).not.toHaveBeenCalled();
     }
     const odd = testDeps({ signerFor: async () => { throw new Error('boom'); } });
-    expect(await deliverPush(odd, runnerRow(), claims())).toEqual({ kind: 'fail', code: 'RUNNERS_UNAVAILABLE' });
+    expect(await deliverPush(odd, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims())).toEqual({ kind: 'fail', code: 'RUNNERS_UNAVAILABLE' });
     const d2 = testDeps();
-    expect(await deliverPush(d2, runnerRow({ functionUrl: '' }), claims())).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
+    expect(await deliverPush(d2, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001', functionUrl: '' }), claims())).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
     expect(paused.fetchMock).not.toHaveBeenCalled();
     expect(d2.fetchMock).not.toHaveBeenCalled();
   });
 });
 
 describe('pipeline_runner_delivery_total{outcome, code}', () => {
-  const claims = (action: 'start' | 'stop' = 'start') => ({ runnerId: 'r-secret-id', requestId: 'q-1', action, pipelineId: 'p', requestedBy: 'u' });
+  const claims = (action: 'start' | 'stop' = 'start') => ({ runnerId: '0e0e0e0e-0000-4000-8000-000000000001', requestId: '0f0f0f0f-0000-4000-8000-000000000001', action, pipelineId: 'p', requestedBy: 'u' });
   const last = (deps: ReturnType<typeof testDeps>) => deps.counters.filter(([n]) => n === 'pipeline_runner_delivery_total').at(-1)?.[1];
 
   it.each([
@@ -141,21 +141,21 @@ describe('pipeline_runner_delivery_total{outcome, code}', () => {
   ])('%s', async (_name, answer, labels) => {
     const deps = testDeps();
     deps.fetchMock.mockResolvedValueOnce(answer());
-    await deliverPush(deps, runnerRow({ id: 'r-secret-id' }), claims());
+    await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims());
     expect(last(deps)).toEqual(labels);
   });
 
   it('a transport failure carries its failure class', async () => {
     const deps = testDeps();
     deps.fetchMock.mockRejectedValueOnce(new Error('Request timed out'));
-    await deliverPush(deps, runnerRow(), claims());
+    await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims());
     expect(last(deps)).toEqual({ outcome: 'retry', code: 'timeout' });
   });
 
   it('an outcome that does not fit the action is COUNTED as a refusal (it was not before)', async () => {
     const deps = testDeps();
     deps.fetchMock.mockResolvedValueOnce(reply(200, { outcome: 'pong' }));
-    await deliverPush(deps, runnerRow(), claims('start'));
+    await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims('start'));
     expect(last(deps)).toEqual({ outcome: 'refused', code: 'RUNNER_ERROR' });
   });
 
@@ -165,7 +165,7 @@ describe('pipeline_runner_delivery_total{outcome, code}', () => {
       .mockResolvedValueOnce(reply(200, { outcome: 'started' }))
       .mockResolvedValueOnce(reply(401, { errorCode: 'SIGNATURE_INVALID' }))
       .mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
-    for (let i = 0; i < 3; i++) await deliverPush(deps, runnerRow(), claims());
+    for (let i = 0; i < 3; i++) await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), claims());
     const sets = deps.counters.filter(([n]) => n === 'pipeline_runner_delivery_total').map(([, l]) => Object.keys(l).sort().join(','));
     expect(new Set(sets)).toEqual(new Set(['code,outcome']));
   });
@@ -246,10 +246,10 @@ describe('deliverPush: the reply cap', () => {
     const deps = testDeps();
     deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'repository_reads', results: [] }));
     const inspect = { orgId: 'o', region: 'eu-west-2', repository: { owner: 'a', repo: 'b' }, reads: [{ kind: 'repo' as const }] };
-    await deliverPush(deps, runnerRow(), { runnerId: 'r-1', requestId: 'q-1', action: 'inspect_repository', inspect, requestedBy: 'u' });
+    await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), { runnerId: '0e0e0e0e-0000-4000-8000-000000000001', requestId: '0f0f0f0f-0000-4000-8000-000000000001', action: 'inspect_repository', inspect, requestedBy: 'u' });
     expect(deps.fetchMock.mock.calls[0]![1].maxResponseBytes).toBe(1024 * 1024 + 64 * 1024);
     deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'started', executionId: 'e' }));
-    await deliverPush(deps, runnerRow(), { runnerId: 'r-1', requestId: 'q-2', action: 'start', pipelineId: 'p', requestedBy: 'u' });
+    await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), { runnerId: '0e0e0e0e-0000-4000-8000-000000000001', requestId: '0f0f0f0f-0000-4000-8000-000000000002', action: 'start', pipelineId: 'p', requestedBy: 'u' });
     expect(deps.fetchMock.mock.calls[1]![1].maxResponseBytes).toBe(64 * 1024);
   });
 });
@@ -272,7 +272,7 @@ describe('interpretReply: the connection inspection replies', () => {
   it('lets an inspect_connection_status reply be as large as a snapshot (plus its envelope)', async () => {
     const deps = testDeps();
     deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'inspection_status', state: 'running' }));
-    await deliverPush(deps, runnerRow(), { runnerId: 'r-1', requestId: 'q-1', action: 'inspect_connection_status', inspectConnection: { kind: 'status', region: 'eu-west-2', buildId: BUILD }, requestedBy: 'u' });
+    await deliverPush(deps, runnerRow({ id: '0e0e0e0e-0000-4000-8000-000000000001' }), { runnerId: '0e0e0e0e-0000-4000-8000-000000000001', requestId: '0f0f0f0f-0000-4000-8000-000000000001', action: 'inspect_connection_status', inspectConnection: { kind: 'status', region: 'eu-west-2', buildId: BUILD }, requestedBy: 'u' });
     expect(deps.fetchMock.mock.calls[0]![1].maxResponseBytes).toBe(1024 * 1024 + 64 * 1024);
   });
 });

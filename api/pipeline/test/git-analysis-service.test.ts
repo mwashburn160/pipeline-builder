@@ -111,12 +111,20 @@ describe('parseGitUrl', () => {
     expect(parseGitUrl('http://github.com/owner/repo')).toEqual({ host: 'github.com', owner: 'owner', repo: 'repo', provider: 'github' });
   });
 
-  it('refuses a URL carrying credentials (a token in the userinfo) — only SSH\'s git@ user is allowed', () => {
+  it('refuses a URL carrying credentials (a token in the userinfo, or any password)', () => {
     expect(parseGitUrl('https://user:ghp_secret@github.com/owner/repo')).toBeNull();
     expect(parseGitUrl('https://ghp_secret@github.com/owner/repo')).toBeNull();
     expect(parseGitUrl('ssh://deploy:pw@github.com/owner/repo.git')).toBeNull();
     expect(parseGitUrl('ssh://git@github.com/owner/repo.git')).toEqual({ host: 'github.com', owner: 'owner', repo: 'repo', provider: 'github' });
     expect(parseGitUrl('git@github.com:owner/repo.git')).toEqual({ host: 'github.com', owner: 'owner', repo: 'repo', provider: 'github' });
+  });
+
+  it('reads SSH URLs by the shared credential rule: any SSH user, a port is never the owner, a password is refused', () => {
+    expect(parseGitUrl('ssh://git@git.example.com:2222/platform/app.git')).toEqual({ host: 'git.example.com', owner: 'platform', repo: 'app', provider: 'unknown' });
+    expect(parseGitUrl('ssh://deploy@github.com/owner/repo.git')).toEqual({ host: 'github.com', owner: 'owner', repo: 'repo', provider: 'github' });
+    expect(parseGitUrl('gitlab@ghe.example.com:a/b')).toEqual({ host: 'ghe.example.com', owner: 'a', repo: 'b', provider: 'unknown' });
+    expect(parseGitUrl('gitlab:pw@ghe.example.com:a/b')).toBeNull();
+    expect(parseGitUrl('ssh://deploy:pw@git.example.com:2222/a/b.git')).toBeNull();
   });
 
   it('trims whitespace from input', () => {

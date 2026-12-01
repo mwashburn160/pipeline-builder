@@ -45,7 +45,6 @@ const { createDeployRoutes } = await import('../../src/routes/deploy-routes.js')
 const { setRunnerDepsForTesting } = await import('../../src/runners/deps.js');
 const { clearSourceOptionsCache } = await import('../../src/runners/source-options.js');
 const { SOURCE_OPTIONS_UNAVAILABLE_METRIC } = await import('../../src/runners/delivery.js');
-const { DEPLOY_SETUP_COMMAND, SOURCES_SETUP_COMMAND } = await import('@pipeline-builder/api-core/pipeline-runners');
 const { ORG, PARENT, PIPE, claimsOf, reply, runnerRow, testDeps, uuid } = await import('../helpers/runner-fakes.js');
 
 const router = createDeployRoutes() as any;
@@ -76,7 +75,7 @@ const listing = (connections: unknown[], over: Record<string, unknown> = {}) => 
 const GIT = 'https://github.com/AcmeCorp/app';
 
 let deps: ReturnType<typeof testDeps>;
-const add = (over: Parameters<typeof runnerRow>[0] = {}) => { const r = runnerRow({ capabilities: ['sources:1'], ...over }); deps.store.runners.set(r.id, r); return r; };
+const add = (over: Parameters<typeof runnerRow>[0] = {}) => { const r = runnerRow({ ...over }); deps.store.runners.set(r.id, r); return r; };
 const unavailableCounts = () => deps.counters.filter(([n]) => n === SOURCE_OPTIONS_UNAVAILABLE_METRIC).map(([, l]) => l.reason);
 
 beforeEach(async () => {
@@ -128,18 +127,18 @@ describe('GET /pipelines/source-options (new pipeline)', () => {
     expect(deps.fetchMock).not.toHaveBeenCalled();
   });
 
+  it('follows the shared credential rule: an ssh:// user without a password is not a credential', async () => {
+    add();
+    deps.fetchMock.mockResolvedValue(reply(200, listing([])));
+    const r = await listNew({ gitUrl: 'ssh://deploy@github.com/acme/web.git' });
+    expect(r.statusCode).toBe(200);
+    expect(r.body.data.available).toBe(true);
+  });
+
   it('no usable runner: available false, no_runner (counted)', async () => {
     const r = await listNew({ gitUrl: GIT });
     expect(r.body.data).toEqual({ available: false, reason: 'no_runner' });
     expect(unavailableCounts()).toEqual(['no_runner']);
-  });
-
-  it('a runner without sources:1 needs updating — with the command that keeps deploys on when it has them', async () => {
-    const plain = add({ capabilities: [] });
-    expect((await listNew({ gitUrl: GIT, runnerId: plain.id })).body.data).toEqual({ available: false, reason: 'runner_update_required', updateCommand: SOURCES_SETUP_COMMAND });
-    const deploying = add({ capabilities: ['deploy:1'] });
-    expect((await listNew({ gitUrl: GIT, runnerId: deploying.id })).body.data).toEqual({ available: false, reason: 'runner_update_required', updateCommand: DEPLOY_SETUP_COMMAND });
-    expect(deps.fetchMock).not.toHaveBeenCalled();
   });
 
   it('an ancestor\'s runner whose owner has not shared deploys with teams is not listed through', async () => {
@@ -149,15 +148,15 @@ describe('GET /pipelines/source-options (new pipeline)', () => {
     expect(deps.fetchMock).not.toHaveBeenCalled();
   });
 
-  it('an unreachable, refusing or garbled runner is runner_unreachable; a role without the grants needs updating', async () => {
+  it('an unreachable, refusing or garbled runner is runner_unreachable', async () => {
     const runner = add();
     deps.fetchMock.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
     expect((await listNew({ gitUrl: GIT })).body.data).toEqual({ available: false, reason: 'runner_unreachable' });
     deps.fetchMock.mockResolvedValueOnce(reply(200, listing([], { accountId: 'nope' })));
     expect((await listNew({ gitUrl: `${GIT}2` })).body.data).toEqual({ available: false, reason: 'runner_unreachable' });
     deps.fetchMock.mockResolvedValueOnce(reply(403, { errorCode: 'RUNNER_PERMISSION_DENIED' }));
-    expect((await listNew({ gitUrl: `${GIT}3` })).body.data).toEqual({ available: false, reason: 'runner_update_required', updateCommand: SOURCES_SETUP_COMMAND });
-    expect(unavailableCounts()).toEqual(['runner_unreachable', 'runner_unreachable', 'runner_update_required']);
+    expect((await listNew({ gitUrl: `${GIT}3` })).body.data).toEqual({ available: false, reason: 'runner_unreachable' });
+    expect(unavailableCounts()).toEqual(['runner_unreachable', 'runner_unreachable', 'runner_unreachable']);
     expect(runner.id).toBeTruthy();
   });
 

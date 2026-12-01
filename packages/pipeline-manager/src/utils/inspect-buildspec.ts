@@ -12,7 +12,7 @@
  * {@link INSPECT_MAX_LISTING_ENTRIES} entries per listing, a file over
  * {@link INSPECT_MAX_READ_BYTES} skipped, the whole snapshot under
  * {@link INSPECT_MAX_REPLY_BYTES}), and writes it to the results bucket as
- * `<build uuid>.json` for the runner to read once.
+ * `<build uuid>.json` for the runner to read (the bucket expires it after a day).
  *
  * Symlinks are never followed and every path is resolved inside the clone, so a
  * repository can't make the build read a file outside it. Nothing is printed

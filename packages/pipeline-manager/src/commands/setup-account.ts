@@ -60,7 +60,7 @@ import { LambdaClient, UpdateFunctionCodeCommand, waitUntilFunctionUpdatedV2 } f
 import { DescribeSecretCommand, GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import {
-  cdkBootstrapCommand, DEPLOY_BUILD_TIMEOUT_MINUTES, MIN_CDK_BOOTSTRAP_VERSION, normalizeRunnerLabel, registryPullCredentialCommand, reportingStackName,
+  AWS_REGION_PATTERN, cdkBootstrapCommand, DEPLOY_BUILD_TIMEOUT_MINUTES, MIN_CDK_BOOTSTRAP_VERSION, normalizeRunnerLabel, PIPELINE_PREFIX_PATTERN, registryPullCredentialCommand, reportingStackName,
   RUNNER_ERRORS, runnerJwksPath, runnerLabelError, RUNNER_STACK_PREFIX, runnerStackName,
   type RunnerErrorCode, type RunnerHealth, type RunnerOutcome, type RunnerSigningKeyDto, type RunnersUnavailableReason, type RunnerStatus,
 } from '@pipeline-builder/api-core/pipeline-runners';
@@ -70,7 +70,7 @@ import { buildStepUpProvider, chooseStepUp, STORE_TOKEN_SCOPES } from './store-t
 import { APP_VERSION, cliEnv } from '../config/cli.constants.js';
 import {
   accountStackParameters, accountStackPolicy, buildAccountTemplate, buildForwarderTemplate, CDK_BOOTSTRAP_ROLE_KINDS, connectorNameSuffix,
-  DEFAULT_CDK_QUALIFIER, DEFAULT_DEPLOY_CONCURRENCY, DEFAULT_WAF_RATE_LIMIT, DEPLOY_TIMEOUT_MAX_MINUTES, forwarderStackName, pipelineActionResources,
+  DEFAULT_CDK_QUALIFIER, DEFAULT_WAF_RATE_LIMIT, DEPLOY_CONCURRENCY, DEPLOY_TIMEOUT_MAX_MINUTES, forwarderStackName, pipelineActionResources,
   reportingEventPattern, RUNNER_PIPELINE_ACTIONS, WAF_RATE_LIMIT_MAX, WAF_RATE_LIMIT_MIN,
 } from '../utils/account-template.js';
 import { auditLog } from '../utils/audit-log.js';
@@ -142,7 +142,6 @@ export interface RunnerDeployPlan {
   registryPullHost?: string;
 }
 
-const DEPLOY_CONCURRENCY_MAX = 20;
 const QUALIFIER_RE = /^[A-Za-z0-9]{1,10}$/;
 const BOUNDARY_RE = /^arn:[a-z-]+:iam::\d{12}:policy\/.+$/;
 const PULL_HOST_RE = /^[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
@@ -182,8 +181,6 @@ export interface AccountPlan {
   deploy?: RunnerDeployPlan;
 }
 
-const REGION_RE = /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/;
-const PREFIX_RE = /^[A-Za-z0-9._@-]{1,80}$/;
 const IPV4_CIDR_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}\/(3[0-2]|[12]?\d)$/;
 const IPV6_CIDR_RE = /^[0-9a-fA-F:]{2,39}\/(12[0-8]|1[01]\d|[1-9]?\d)$/;
 
@@ -196,10 +193,10 @@ export function planAccount(input: AccountPlanInput): AccountPlan {
     if (runnerLabelError(input.name)) throw new ValidationError(`--name ${runnerLabelError(input.name)!.replace(/^name /, '')}`, 'name');
     name = normalizeRunnerLabel(input.name);
   }
-  if (!REGION_RE.test(input.region)) throw new ValidationError(`--region "${input.region}" is not an AWS region`, 'region');
+  if (!AWS_REGION_PATTERN.test(input.region)) throw new ValidationError(`--region "${input.region}" is not an AWS region`, 'region');
   const regions = input.regions ? csv(input.regions) : [input.region];
   if (regions.length === 0) throw new ValidationError('--regions needs at least one region', 'regions');
-  for (const r of regions) if (!REGION_RE.test(r)) throw new ValidationError(`--regions: "${r}" is not an AWS region`, 'regions');
+  for (const r of regions) if (!AWS_REGION_PATTERN.test(r)) throw new ValidationError(`--regions: "${r}" is not an AWS region`, 'regions');
   // The home region leads: it holds the stack, the reporting queue and the template bucket.
   const ordered = [input.region, ...regions.filter((r) => r !== input.region)];
 
@@ -218,7 +215,7 @@ export function planAccount(input: AccountPlanInput): AccountPlan {
       }
       prefixes = ['*'];
     } else {
-      for (const p of prefixes) if (!PREFIX_RE.test(p)) throw new ValidationError(`--allowed-prefixes "${p}" is not a valid CodePipeline name prefix`, 'allowed-prefixes');
+      for (const p of prefixes) if (p === '*' || !PIPELINE_PREFIX_PATTERN.test(p)) throw new ValidationError(`--allowed-prefixes "${p}" is not a valid CodePipeline name prefix`, 'allowed-prefixes');
     }
   }
 
@@ -302,7 +299,7 @@ function planDeploy(input: AccountPlanInput, qualifier: string): RunnerDeployPla
   return {
     qualifier,
     timeoutMinutes: wholeNumber(input.deployTimeout, '--deploy-timeout', DEPLOY_BUILD_TIMEOUT_MINUTES.min, DEPLOY_TIMEOUT_MAX_MINUTES, DEPLOY_BUILD_TIMEOUT_MINUTES.default),
-    concurrency: wholeNumber(input.deployConcurrency, '--deploy-concurrency', 1, DEPLOY_CONCURRENCY_MAX, DEFAULT_DEPLOY_CONCURRENCY),
+    concurrency: wholeNumber(input.deployConcurrency, '--deploy-concurrency', DEPLOY_CONCURRENCY.min, DEPLOY_CONCURRENCY.max, DEPLOY_CONCURRENCY.default),
     requireBootstrap: !!input.requireBootstrap,
     bootstrap: !!input.bootstrap,
     ...(input.registryPullHost !== undefined ? { registryPullHost: input.registryPullHost } : {}),
@@ -491,7 +488,7 @@ export interface AccountDeps {
   /** Set the stack's policy (before an update; after a create). */
   setStackPolicy(stackName: string, policy: Record<string, unknown>, region: string): Promise<void>;
   /** The stack's outputs and parameters, or undefined when it does not exist. */
-  describeStack(stackName: string, region: string): Promise<{ outputs: Record<string, string>; parameters: Record<string, string> } | undefined>;
+  describeStack(stackName: string, region: string): Promise<{ status: string; outputs: Record<string, string>; parameters: Record<string, string> } | undefined>;
   /** The account's enabled regions (EC2 DescribeRegions, AllRegions=false), asked in `region`. */
   enabledRegions(region: string): Promise<string[]>;
   /**
@@ -998,6 +995,12 @@ export async function setupAccountFlow(plan: AccountPlan, deps: AccountDeps): Pr
 
   const stackName = runner ? runnerStackName(runner.id) : reportingStackName(orgId);
   const nameSuffix = connectorNameSuffix({ runnerId: runner?.id, orgId });
+  // A failed FIRST create leaves the stack in ROLLBACK_COMPLETE, which CloudFormation
+  // can never update: it holds nothing worth keeping, so it goes and is created again.
+  if ((await deps.describeStack(stackName, plan.region))?.status === 'ROLLBACK_COMPLETE') {
+    deps.warn(`${stackName} is in ROLLBACK_COMPLETE (its first create failed) — deleting it and creating it again`);
+    await deps.deleteStack(stackName, plan.region);
+  }
   if (!runner && await deps.describeStack(stackName, plan.region)) action = 'updated';
   const renewed: string[] = [];
   for (const leaf of RENEWABLE_LEAVES) if (await deps.secretExists(orgSecret(orgId, leaf), plan.region)) renewed.push(orgSecret(orgId, leaf));
@@ -1287,7 +1290,7 @@ function realAwsDeps(profile: string | undefined, interactive: boolean): Pick<Ac
         execFile('aws', args, { encoding: 'utf-8' }, (err, out, errOut) => (err ? reject(new Error(String(errOut || err.message).trim())) : resolve(out)));
       });
       const regions: unknown = JSON.parse(stdout);
-      if (!Array.isArray(regions) || !regions.every((r) => typeof r === 'string' && REGION_RE.test(r))) {
+      if (!Array.isArray(regions) || !regions.every((r) => typeof r === 'string' && AWS_REGION_PATTERN.test(r))) {
         throw new Error('describe-regions answered no region list');
       }
       return regions as string[];
@@ -1330,6 +1333,7 @@ function realAwsDeps(profile: string | undefined, interactive: boolean): Pick<Ac
         const s = out.Stacks?.[0];
         if (!s) return undefined;
         return {
+          status: s.StackStatus ?? '',
           outputs: Object.fromEntries((s.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? ''])),
           parameters: Object.fromEntries((s.Parameters ?? []).map((p) => [p.ParameterKey ?? '', p.ParameterValue ?? ''])),
         };
@@ -1569,7 +1573,7 @@ export function setupAccount(program: Command): void {
     .option('--deploy', 'Let the platform deploy never-deployed pipelines through this connector (a deploy CodeBuild project; needs the registry-push secret). Without it, deploys are off', false)
     .option('--require-bootstrap', 'With --deploy: refuse when an allowlisted region has no current CDK bootstrap (default: warn)', false)
     .option('--deploy-timeout <minutes>', `With --deploy: the deploy build timeout, ${DEPLOY_BUILD_TIMEOUT_MINUTES.min}-${DEPLOY_TIMEOUT_MAX_MINUTES} (default ${DEPLOY_BUILD_TIMEOUT_MINUTES.default})`)
-    .option('--deploy-concurrency <n>', `With --deploy: deploy builds at once, 1-${DEPLOY_CONCURRENCY_MAX} (default ${DEFAULT_DEPLOY_CONCURRENCY})`)
+    .option('--deploy-concurrency <n>', `With --deploy: deploy builds at once, ${DEPLOY_CONCURRENCY.min}-${DEPLOY_CONCURRENCY.max} (default ${DEPLOY_CONCURRENCY.default})`)
     .option('--registry-pull-host <host[:port]>', 'With --deploy: the registry host the deploy build pulls from (default: the platform URL\'s host)')
     .option('--dry-run', 'Show what would be deployed without calling AWS or the platform', false))
     .addHelpText('after', SETUP_ACCOUNT_HELP)

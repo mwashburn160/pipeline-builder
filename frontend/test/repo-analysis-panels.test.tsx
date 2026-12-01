@@ -28,13 +28,18 @@ describe('AnalysisResultPanel', () => {
   it('leads with the repo and shows what was detected', () => {
     render(<AnalysisResultPanel analysis={analysis} />);
     expect(screen.getByText('acme/widgets')).toBeInTheDocument();
-    expect(screen.getByText('(github) · main')).toBeInTheDocument();
+    expect(screen.getByText('(GitHub) · main')).toBeInTheDocument();
     expect(screen.getByText('node')).toBeInTheDocument();
     expect(screen.getByText('pnpm')).toBeInTheDocument();
     expect(screen.getByText('next')).toBeInTheDocument();
     expect(screen.getByText('Docker')).toBeInTheDocument();
     expect(screen.queryByText('AWS CDK')).not.toBeInTheDocument();
     expect(screen.getByText('A thing.')).toBeInTheDocument();
+  });
+
+  it('names a self-hosted server as such, never by the raw provider id', () => {
+    render(<AnalysisResultPanel analysis={{ ...analysis, provider: 'unknown', inspected: false }} />);
+    expect(screen.getByText('(self-hosted) · main')).toBeInTheDocument();
   });
 
   it('caps the language chips at three', () => {
@@ -154,13 +159,11 @@ describe('RepoReadPrompt', () => {
     expect(onTokenChange).toHaveBeenCalledWith('ghp_x');
   });
 
-  it('without a runner that can read it, offers no stored-token choice — and says how to get it when the runner needs an update', () => {
-    const { rerender } = render(<RepoReadPrompt {...base} mode="token" storedToken={{ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-account' }} />);
+  it('without a runner that can read it, offers no stored-token choice', () => {
+    const { rerender } = render(<RepoReadPrompt {...base} mode="token" storedToken={{ available: false, reason: 'runner_unreachable' }} />);
     expect(screen.queryByRole('radio', { name: /stored GitHub token/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/update the pipeline runner/)).toHaveTextContent('pipeline-manager infra setup-account');
     rerender(<RepoReadPrompt {...base} mode="token" storedToken={null} />);
     expect(screen.queryByRole('radio', { name: /stored GitHub token/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/update the pipeline runner/)).not.toBeInTheDocument();
   });
 
   it('says why the stored token can\'t read it, for every reason the server gives', () => {
@@ -169,6 +172,7 @@ describe('RepoReadPrompt', () => {
       ['no_runner', /^No pipeline runner can read with the stored GitHub token yet/],
       ['runner_unreachable', /^The pipeline runner that reads with the stored GitHub token can't be reached right now/],
       ['team_deploys_not_shared', /^The pipeline runner that holds the stored GitHub token isn't shared with your team/],
+      ['rate_limited', /^Too many runner lookups right now/],
     ];
     for (const [reason, copy] of cases) {
       const { unmount } = render(<RepoReadPrompt {...base} mode="token" storedToken={{ available: false, reason }} />);
@@ -232,9 +236,9 @@ describe('RepoReadPrompt: reading through a CodeConnections connection', () => {
     expect(screen.queryByRole('radio', { name: /CodeConnections/ })).not.toBeInTheDocument();
   });
 
-  it('says why a read through the connection failed, with the update command when the runner needs one', () => {
-    render(<RepoReadPrompt {...base} connectionProblem={{ message: 'The pipeline runner needs an update.', updateCommand: 'pipeline-manager infra setup-account' }} />);
-    expect(screen.getByTestId('connection-read-problem')).toHaveTextContent('The pipeline runner needs an update. pipeline-manager infra setup-account');
+  it('says why a read through the connection failed', () => {
+    render(<RepoReadPrompt {...base} connectionProblem={{ message: 'The connection couldn\'t clone the repository.' }} />);
+    expect(screen.getByTestId('connection-read-problem')).toHaveTextContent('The connection couldn\'t clone the repository.');
   });
 
   it('asks a self-hosted server it couldn\'t read directly, keeping the URL-only draft as the other choice', () => {

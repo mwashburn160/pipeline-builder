@@ -20,7 +20,7 @@ import { DEFAULT_CLI_NPM_PACKAGE, DEFAULT_CLI_NPM_URL } from '@/lib/constants';
 import type { TierKey } from '@/lib/tiers';
 import { isAwsTarget } from '@/lib/deploy-target';
 import { ACCESS_KEYS_HREF } from '@/lib/security-links';
-import { ONE_RUNNER_PER_ACCOUNT_COPY, PIPELINE_RUNNERS_HREF, setupRunnerCommand } from '@/lib/pipeline-runners';
+import { ONE_RUNNER_PER_ACCOUNT_COPY, PIPELINE_RUNNERS_HREF, setupAccountCommand } from '@/lib/pipeline-runners';
 import { CLI_MIN_NODE, DEFAULT_SETUP_REGION, isAwsRegion, setupCommands } from '@/lib/setup-guide';
 import { useFeatures } from '@/hooks/useFeatures';
 import type { User } from '@/types';
@@ -193,7 +193,7 @@ export function OrgSetupStep({
             platform gets no access to your account.
           </p>
           <p className="text-xs text-fg-muted" data-testid="setup-account-one-per-account">{ONE_RUNNER_PER_ACCOUNT_COPY}</p>
-          <HelpCodeBlock content={setupRunnerCommand({ region: regionValid ? region : DEFAULT_SETUP_REGION })} language="bash" />
+          <HelpCodeBlock content={setupAccountCommand({ region: regionValid ? region : DEFAULT_SETUP_REGION })} language="bash" />
           <LinkButton href={PIPELINE_RUNNERS_HREF} variant="secondary" size="sm">
             <Server className="w-4 h-4 mr-1.5" /> Pipeline runners
           </LinkButton>

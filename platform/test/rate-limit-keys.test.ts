@@ -203,6 +203,15 @@ describe('peekJwtClaims', () => {
     expect(peekJwtClaims(req({ headers: { authorization: 'Bearer a.b' } }))).toEqual({});
     expect(peekJwtClaims(req({ headers: { authorization: 'Bearer a.!!!.c' } }))).toEqual({});
   });
+
+  it('returns {} when the payload is valid JSON but not an object (null, a number, a string, an array)', () => {
+    // A crafted `Bearer a.<base64url("null")>.c` reached the pre-auth middleware
+    // as `null`, and `peekJwtClaims(req).impersonationReadOnly` threw on it.
+    for (const json of ['null', '1', '"claims"', '[]']) {
+      const payload = Buffer.from(json).toString('base64url');
+      expect(peekJwtClaims(req({ headers: { authorization: `Bearer a.${payload}.c` } }))).toEqual({});
+    }
+  });
 });
 
 describe('verifiedIsSuperAdmin', () => {

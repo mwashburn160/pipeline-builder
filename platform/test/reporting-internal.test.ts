@@ -90,7 +90,9 @@ jest.unstable_mockModule('../src/services/session/membership-context.js', () => 
   resolveOrgMembership: (...a: unknown[]) => mockMembership(...a),
 }));
 
-const { getReportAuthority, getRecipientCheck, getAccessPosture, getReportReaders, getReportOrgEntitlement, REPORT_READERS_CAP, REPORT_PERMISSIONS } = await import('../src/controllers/reporting-internal.js');
+const { getReportAuthority, getRecipientCheck, getAccessPosture, getReportReaders, getReportOrgEntitlement, REPORT_PERMISSIONS } = await import('../src/controllers/reporting-internal.js');
+/** The readers cap at its default (REPORT_READERS_CAP unset). */
+const REPORT_READERS_CAP = (await import('../src/config/env-lite.js')).envLite.reportReadersCap;
 const { ALL_PERMISSIONS } = await import('@pipeline-builder/api-core');
 
 function mockRes() {

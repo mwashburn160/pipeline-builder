@@ -24,7 +24,7 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import { ENABLE_DEPLOY_RECHECK_MS } from '../src/components/pipeline/EnableDeploysInAws';
 import { PipelineRunnersSettings } from '../src/components/settings/PipelineRunnersSettings';
 import { ApiError, MfaRequiredError, StepUpRequiredError } from '../src/lib/api/errors';
-import { ONE_RUNNER_PER_ACCOUNT_COPY, PIPELINE_RUNNERS_ANCHOR, PIPELINE_RUNNERS_HREF, RUNNER_ERROR_COPY, setupRunnerCommand } from '../src/lib/pipeline-runners';
+import { ONE_RUNNER_PER_ACCOUNT_COPY, PIPELINE_RUNNERS_ANCHOR, PIPELINE_RUNNERS_HREF, RUNNER_ERROR_COPY, setupAccountCommand } from '../src/lib/pipeline-runners';
 import { RUNNER_LABEL_MESSAGE, cdkBootstrapCommand, registryPullCredentialCommand, type EnableDeployLinkDto } from '@pipeline-builder/api-core/pipeline-runners';
 import type { PipelineRunner, PipelineRunnersDto } from '../src/lib/api/domains/pipelines';
 import { pageToast } from './helpers/pageMocks';
@@ -66,7 +66,7 @@ const FN_URL = 'https://abc123.lambda-url.us-east-1.on.aws/';
 const runner = (over: Partial<PipelineRunner> = {}): PipelineRunner => ({
   id: 'r1', orgId: 'org-1', label: 'Production', functionUrl: FN_URL, shareWithTeams: false,
   version: '1.2.0', regions: ['us-east-1', 'eu-west-2'], health: 'healthy', status: 'active',
-  lastDeliveryAt: '2026-11-17T00:00:00Z', createdAt: '2026-11-01T00:00:00Z', updateRequired: false,
+  lastDeliveryAt: '2026-11-17T00:00:00Z', createdAt: '2026-11-01T00:00:00Z',
   jwksUrl: jwksOf(over.id ?? 'r1'), pipelineCount: 0,
   capabilities: [], shareDeploysWithTeams: false, pipelinePrefixes: [], enableDeploy: null,
   awsAccountId: null, awsHomeRegion: null, accountMismatchId: null, homeRegionMismatch: null, reporting: null,
@@ -180,19 +180,6 @@ describe('PipelineRunnersSettings — what it shows', () => {
     expect(within(row).getByRole('switch')).toBeInTheDocument();
   });
 
-  it('"Update required": a badge and the setup-account instruction, own and inherited', async () => {
-    api.getPipelineRunners.mockResolvedValue(ok(dto({
-      own: [runner({ updateRequired: true }), runner({ id: 'r2', label: 'Staging' })],
-      inherited: [{ ...runner({ id: 'p1', functionUrl: null, updateRequired: true }), fromOrgId: 'root', fromOrgName: 'Acme Root' }],
-    })));
-    render(<PipelineRunnersSettings orgId="team-1" />);
-    const row = await screen.findByTestId('runner-r1');
-    expect(within(row).getByText('Update required')).toBeInTheDocument();
-    expect(within(row).getByTestId('runner-update-r1')).toHaveTextContent('Re-run pipeline-manager infra setup-account to update');
-    expect(within(screen.getByTestId('runner-r2')).queryByText('Update required')).not.toBeInTheDocument();
-    expect(within(screen.getByTestId('runner-inherited-p1')).getByText('Update required')).toBeInTheDocument();
-  });
-
   it('shows the platform egress IPs (copyable) and the API Gateway command when the server knows them', async () => {
     api.getPipelineRunners.mockResolvedValue(ok(dto({ own: [], platformEgressIps: ['203.0.113.10', '198.51.100.0/24', '2001:db8::1'] })));
     render(<PipelineRunnersSettings orgId="org-1" />);
@@ -241,7 +228,7 @@ describe('PipelineRunnersSettings — what it shows', () => {
     fireEvent.change(within(install).getByLabelText('AWS region'), { target: { value: 'eu-west-2' } });
     fireEvent.change(within(install).getByLabelText('Connector name (optional)'), { target: { value: 'prod' } });
     expect(install).toHaveTextContent('pipeline-manager infra setup-account --region eu-west-2 --name \'prod\'');
-    expect(setupRunnerCommand({ region: '' })).toBe('pipeline-manager infra setup-account --region <region>');
+    expect(setupAccountCommand({ region: '' })).toBe('pipeline-manager infra setup-account --region <region>');
   });
 
   it('install instructions never put an invalid region into the copyable command', async () => {
@@ -350,7 +337,7 @@ describe('PipelineRunnersSettings — writes (step-up gated)', () => {
     expect(install).not.toHaveTextContent('--name');
     fireEvent.change(input, { target: { value: 'EU Prod' } });
     expect(within(install).queryByText(`Name ${RUNNER_LABEL_MESSAGE}.`)).not.toBeInTheDocument();
-    expect(install).toHaveTextContent(setupRunnerCommand({ region: 'us-east-1', label: 'EU Prod' }));
+    expect(install).toHaveTextContent(setupAccountCommand({ region: 'us-east-1', label: 'EU Prod' }));
   });
 
   it('turning sharing ON widens: the dialog\'s checkbox must be ticked before the step-up', async () => {
@@ -491,9 +478,9 @@ describe('PipelineRunnersSettings — review fixes', () => {
   });
 
   it('the install command quotes the name for a POSIX shell: $, backticks and quotes stay literal', () => {
-    expect(setupRunnerCommand({ region: 'us-east-1', label: 'Team $HOME `id` "x"' }))
+    expect(setupAccountCommand({ region: 'us-east-1', label: 'Team $HOME `id` "x"' }))
       .toBe('pipeline-manager infra setup-account --region us-east-1 --name \'Team $HOME `id` "x"\'');
-    expect(setupRunnerCommand({ region: 'us-east-1', label: "Bob's" }))
+    expect(setupAccountCommand({ region: 'us-east-1', label: "Bob's" }))
       .toBe("pipeline-manager infra setup-account --region us-east-1 --name 'Bob'\\''s'");
   });
 });
@@ -650,7 +637,7 @@ describe('account connector: AWS account and reporting', () => {
     expect(within(row).getByTestId(`runner-short-id-${id}`)).toHaveTextContent(/^3f2b8c1e$/);
     expect(within(row).getByRole('button', { name: `Copy the connector id of Prod — US East` })).toBeInTheDocument();
     const r1 = within(row);
-    expect(r1.getByTestId(`runner-reporting-${id}`)).toHaveTextContent('Reporting: last event 5 min ago · 2 failed');
+    expect(r1.getByTestId(`runner-reporting-${id}`)).toHaveTextContent('Reporting: last event 5 min. ago · 2 failed');
   });
 
   it('(reporting health) the original row ids still work', async () => {
@@ -660,7 +647,13 @@ describe('account connector: AWS account and reporting', () => {
     render(<PipelineRunnersSettings orgId="org-1" />);
     const row = await screen.findByTestId('runner-r1');
     expect(within(row).getByTestId('runner-account-r1')).toHaveTextContent('111111111111');
-    expect(within(row).getByTestId('runner-reporting-r1')).toHaveTextContent('Reporting: last event 5 min ago · 2 failed');
+    expect(within(row).getByTestId('runner-reporting-r1')).toHaveTextContent('Reporting: last event 5 min. ago · 2 failed');
+  });
+
+  it('an unreadable last-event time reads as no event, never "NaN"', async () => {
+    api.getPipelineRunners.mockResolvedValue(ok(dto({ own: [runner({ reporting: { failedEvents: 1, lastEventAt: 'not-a-date' } })] })));
+    render(<PipelineRunnersSettings orgId="org-1" />);
+    expect(await screen.findByTestId('runner-reporting-r1')).toHaveTextContent('Reporting: no event yet · 1 failed');
   });
 
   it('a reporting connector with no event yet, and one without reporting', async () => {
@@ -679,6 +672,15 @@ describe('account connector: AWS account and reporting', () => {
     fireEvent.click(within(banner).getByRole('button', { name: 'Confirm account 222222222222' }));
     confirmStepUp();
     await waitFor(() => expect(api.confirmPipelineRunnerAccount).toHaveBeenCalledWith('r1', expect.any(String)));
+  });
+
+  it('a HOME REGION change in the same account says so — not "AWS account changed"', async () => {
+    api.getPipelineRunners.mockResolvedValue(ok(dto({ own: [runner({ awsAccountId: '111111111111', awsHomeRegion: 'us-east-1', accountMismatchId: '111111111111', homeRegionMismatch: 'us-west-2', health: 'unreachable' })] })));
+    render(<PipelineRunnersSettings orgId="org-1" />);
+    const banner = await screen.findByTestId('runner-account-changed-r1');
+    expect(banner).toHaveTextContent("home region changed");
+    expect(banner).not.toHaveTextContent('AWS account changed');
+    expect(within(banner).getByRole('button', { name: 'Confirm home region us-west-2' })).toBeInTheDocument();
   });
 });
 });

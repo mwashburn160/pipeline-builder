@@ -9,6 +9,7 @@ import { authService } from './auth-service.js';
 import { deleteAllSlots, findSlot, listSlots, type RefreshSession } from './session/session-store.js';
 import { deleteUserCascade } from './user-cascade.js';
 import { PROFILE_USER_NOT_FOUND, PROFILE_EMAIL_TAKEN, PROFILE_EMAIL_SSO_MANAGED, PROFILE_INVALID_CREDENTIALS, USER_OWNER_HAS_ORGS } from './user-errors.js';
+import type { CredentialStatus } from '../constants/vocabulary.js';
 import { loadActiveOrgInfo } from '../helpers/active-org-info.js';
 import { toOrgId } from '../helpers/org-id.js';
 import { assertNewPasswordAcceptable } from '../helpers/password-policy.js';
@@ -496,7 +497,7 @@ class UserProfileService {
     return (user.issuedTokens ?? []).map((t) => {
       const expiresAt = t.expiresAt instanceof Date ? t.expiresAt : new Date(t.expiresAt);
       const createdAt = t.createdAt instanceof Date ? t.createdAt : new Date(t.createdAt);
-      let status: 'active' | 'expired' | 'revoked';
+      let status: CredentialStatus;
       if (expiresAt.getTime() <= now) status = 'expired';
       else if (t.tokenVersionAtIssue !== user.tokenVersion) status = 'revoked';
       else status = 'active';

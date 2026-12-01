@@ -19,7 +19,7 @@
 import { createLogger, parsePage } from '@pipeline-builder/api-core';
 import { IMP_NOT_APPROVED, IMP_EXPIRED, IMP_NOT_FOUND, IMP_ALREADY_DECIDED, IMP_NOT_LIVE } from './impersonation-errors.js';
 import { IMPERSONATION_REQUEST_TTL_MS, IMPERSONATION_SESSION_TTL_MS } from '../constants/impersonation.js';
-import { IMPERSONATION_OPEN_STATUSES, type ImpersonationApprovalReason, type ImpersonationApproverMode } from '../constants/vocabulary.js';
+import { IMPERSONATION_OPEN_STATUSES, type ImpersonationApprovalReason, type ImpersonationApproverMode, type ImpersonationPolicy } from '../constants/vocabulary.js';
 import { toOrgId } from '../helpers/org-id.js';
 import {
   ImpersonationRequest,
@@ -130,19 +130,23 @@ export type InitialApproval =
  */
 export function decideInitialApproval(input: {
   ancestorAuthority: boolean;
-  policy: { policy: 'open' | 'consent' | 'denied' } | undefined;
+  policy: { policy: ImpersonationPolicy } | undefined;
 }): InitialApproval {
   if (input.ancestorAuthority) return { kind: 'approved', reason: 'ancestor_authority' };
   // No policy supplied for a non-ancestor request is a caller bug. Fail toward
-  // asking, never toward open access.
+  // asking, never toward open access — and so does a value outside the catalog.
   if (!input.policy) return { kind: 'pending' };
-  switch (input.policy.policy) {
-    case 'open': return { kind: 'approved', reason: 'policy_open' };
-    case 'consent': return { kind: 'pending' };
-    case 'denied': return { kind: 'refused' };
-    default: return { kind: 'pending' };
-  }
+  return Object.hasOwn(APPROVAL_BY_POLICY, input.policy.policy)
+    ? APPROVAL_BY_POLICY[input.policy.policy]
+    : { kind: 'pending' };
 }
+
+/** What each org policy decides for a request without ancestor authority. */
+const APPROVAL_BY_POLICY = {
+  open: { kind: 'approved', reason: 'policy_open' },
+  consent: { kind: 'pending' },
+  denied: { kind: 'refused' },
+} as const satisfies Record<ImpersonationPolicy, InitialApproval>;
 
 class ImpersonationService {
   /**

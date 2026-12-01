@@ -9,8 +9,7 @@
  * `inspect_repository`; this service never sees the token.
  *
  *  - {@link storedTokenRoute}: which runner and region (the runner named, else
- *    the usable one — stage 2's choice, `chooseListingRunner`, for the
- *    `inspect:1` capability), or why none can. A runner with several regions
+ *    the usable one — `accountReadRunner`), or why none can. A runner with several regions
  *    reads from its first unless the request names one. No runner call: the
  *    REPOSITORY_NOT_ACCESSIBLE answer uses it to say whether the choice exists.
  *  - {@link runnerGitHubReader}: the GitHub analyzer's {@link GitHubReader}
@@ -27,24 +26,24 @@
  */
 
 import { createLogger } from '@pipeline-builder/api-core';
-import { INSPECT_MAX_READS, type RepositoryRead, type SourceOptionsUnavailableReason } from '@pipeline-builder/api-core/pipeline-runners';
+import { INSPECT_MAX_READS, type RepositoryRead } from '@pipeline-builder/api-core/pipeline-runners';
 import { parseRepositoryReadBody, repositoryReadProblem, type RepositoryReadResult } from '@pipeline-builder/api-core/pipeline-source';
 import { deliverPush, verdictCode } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
 import { recordRunnerFailure, recordRunnerSuccess } from './lifecycle.js';
 import { RunnerRouteError } from './routing.js';
-import { chooseListingRunner, listingBlocker, updateCommandFor, type RunnerChoiceQuery } from './source-options.js';
+import { accountReadRunner, runnerChoiceText, type RunnerChoiceQuery, type RunnerChoiceUnavailable } from './source-options.js';
 import type { RunnerRow } from './store.js';
 import type { GitHubReader, GitHubResponse } from '../services/git-analysis/github-analyzer.js';
 
 const logger = createLogger('runner-repository-inspect');
 
 /** Why the stored token can't be used: a runner reason, or no token stored. */
-export type StoredTokenUnavailableReason = Exclude<SourceOptionsUnavailableReason, 'rate_limited'> | 'token_missing';
+export type StoredTokenUnavailableReason = RunnerChoiceUnavailable['reason'] | 'token_missing';
 
 /** The stored-token read can't run — answered as REPOSITORY_STORED_TOKEN_UNAVAILABLE with `reason`. */
 export class StoredTokenUnavailableError extends Error {
-  constructor(readonly reason: StoredTokenUnavailableReason, readonly updateCommand?: string) {
+  constructor(readonly reason: StoredTokenUnavailableReason) {
     super(storedTokenMessage(reason));
     this.name = 'StoredTokenUnavailableError';
   }
@@ -52,11 +51,9 @@ export class StoredTokenUnavailableError extends Error {
 
 /** What each reason tells the person. */
 const STORED_TOKEN_TEXT: Record<StoredTokenUnavailableReason, string> = {
-  no_runner: 'Reading with the stored GitHub token needs a pipeline runner in the AWS account that holds it.',
-  runner_choice_required: 'Several pipeline runners can read it — choose one under "Deploy with".',
-  runner_update_required: 'The pipeline runner needs an update before it can read with the stored GitHub token.',
-  runner_unreachable: 'The pipeline runner could not be reached to read the repository. Try again, or choose another way to read it.',
-  team_deploys_not_shared: 'The pipeline runner\'s owner hasn\'t shared it with your team.',
+  ...runnerChoiceText({
+    noRunner: 'Reading with the stored GitHub token needs a pipeline runner in the AWS account that holds it.',
+  }),
   token_missing: 'No GitHub token is stored for this repository\'s owner or your organization in that region. Store one with `pipeline-manager infra store-github-token`, or choose another way to read it.',
 };
 
@@ -68,16 +65,12 @@ export function storedTokenMessage(reason: StoredTokenUnavailableReason): string
 /** Where a stored-token read runs. */
 export type StoredTokenRoute =
   | { available: true; runner: RunnerRow; region: string }
-  | { available: false; reason: StoredTokenUnavailableReason; updateCommand?: string };
+  | { available: false; reason: StoredTokenUnavailableReason };
 
 /** The runner and region a stored-token read runs through, or why none can (no runner call). */
 export async function storedTokenRoute(deps: RunnerDeps, q: RunnerChoiceQuery & { region?: string }): Promise<StoredTokenRoute> {
-  const avail = await deps.runnersAvailable();
-  if (!avail.available) return { available: false, reason: 'runner_unreachable' };
-  const chosen = await chooseListingRunner(deps, q, 'inspect_repository');
-  if ('available' in chosen) return chosen.reason === 'rate_limited' ? { available: false, reason: 'runner_unreachable' } : chosen as StoredTokenRoute;
-  const blocker = listingBlocker(deps, chosen.entry, 'inspect_repository');
-  if (blocker) return blocker.reason === 'rate_limited' ? { available: false, reason: 'runner_unreachable' } : blocker as StoredTokenRoute;
+  const chosen = await accountReadRunner(deps, q);
+  if ('available' in chosen) return chosen;
   const { runner } = chosen.entry;
   const regions = runner.regions ?? [];
   if (q.region && !regions.includes(q.region)) {
@@ -129,9 +122,7 @@ export function runnerGitHubReader(
     const code = verdictCode(verdict);
     const err = code === 'GITHUB_TOKEN_MISSING'
       ? new StoredTokenUnavailableError('token_missing')
-      : code === 'RUNNER_PERMISSION_DENIED'
-        ? new StoredTokenUnavailableError('runner_update_required', updateCommandFor(runner))
-        : new StoredTokenUnavailableError('runner_unreachable');
+      : new StoredTokenUnavailableError('runner_unreachable');
     if (err.reason === 'runner_unreachable') logger.warn('Repository inspection through the runner failed', { runnerId: runner.id, code: code ?? 'NO_READS' });
     for (const p of batch) p.reject(err);
   };

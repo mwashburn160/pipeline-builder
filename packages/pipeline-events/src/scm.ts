@@ -61,9 +61,8 @@ export const NO_RECORDED_DEPLOY_MAX = 1000;
 const noRecordedDeploy = new BoundedMap<string, true>(NO_RECORDED_DEPLOY_MAX);
 // Per-sha CodeCommit metadata cache (date + first-parent) for range walks.
 const commitMetaCache = new BoundedMap<string, { date?: string; parents?: string[] }>(CACHE_MAX_ENTRIES);
-// SCM rate-limit cooldown: after a 403/429 we stop calling the SCM for a while.
+// SCM rate-limit cooldown: after a 403/429 we stop calling the SCM for SCM_COOLDOWN_MS (config.ts).
 let scmCooldownUntil = 0;
-const SCM_COOLDOWN_MS = 2 * 60 * 1000;
 // Cap the CodeCommit first-parent walk so a long range can't blow the Lambda timeout.
 const MAX_COMMIT_WALK = 50;
 
@@ -251,7 +250,7 @@ async function resolveGitHub(owner: string, repo: string, sha: string, sinceSha:
 
   if (sinceSha) {
     const r = await fetchWithTimeout(`${base}/compare/${encodeURIComponent(sinceSha)}...${encodeURIComponent(sha)}`, { headers }, loadEventsConfig().scmFetchTimeoutMs);
-    if (rateLimited(r)) { scmCooldownUntil = Date.now() + SCM_COOLDOWN_MS; return {}; }
+    if (rateLimited(r)) { scmCooldownUntil = Date.now() + loadEventsConfig().scmCooldownMs; return {}; }
     if (r.ok) {
       const j = await r.json() as {
         total_commits?: number;
@@ -272,7 +271,7 @@ async function resolveGitHub(owner: string, repo: string, sha: string, sinceSha:
     // fall through to single-commit resolution
   }
   const r2 = await fetchWithTimeout(`${base}/commits/${encodeURIComponent(sha)}`, { headers }, loadEventsConfig().scmFetchTimeoutMs);
-  if (rateLimited(r2)) { scmCooldownUntil = Date.now() + SCM_COOLDOWN_MS; return {}; }
+  if (rateLimited(r2)) { scmCooldownUntil = Date.now() + loadEventsConfig().scmCooldownMs; return {}; }
   if (r2.ok) {
     const j = await r2.json() as { commit?: { committer?: { date?: string }; author?: { date?: string } } };
     const d = toIso(j.commit?.committer?.date ?? j.commit?.author?.date);
@@ -285,7 +284,7 @@ async function resolveBitbucket(owner: string, repo: string, sha: string): Promi
   const r = await fetchWithTimeout(`https://api.bitbucket.org/2.0/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commit/${encodeURIComponent(sha)}`, {
     headers: { 'User-Agent': 'pipeline-builder-forwarder', 'Accept': 'application/json' },
   }, loadEventsConfig().scmFetchTimeoutMs);
-  if (r.status === 429) { scmCooldownUntil = Date.now() + SCM_COOLDOWN_MS; return {}; }
+  if (r.status === 429) { scmCooldownUntil = Date.now() + loadEventsConfig().scmCooldownMs; return {}; }
   if (r.ok) {
     const j = await r.json() as { date?: string };
     const d = toIso(j.date);

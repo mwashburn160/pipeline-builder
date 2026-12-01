@@ -276,11 +276,14 @@ describe('raw process.env reads are documented too', () => {
   });
 
   it('finds the raw reads at all', () => {
-    // Guards a vacuous pass, and pins one known raw read so a regex change that
-    // stops matching `process.env.X` cannot read as "nothing undocumented".
+    // Guards a vacuous pass by pinning raw reads that are raw ON PURPOSE (secrets
+    // read at use, runtime identity), so a regex change that stops matching
+    // `process.env.X` cannot read as "nothing undocumented". Not a count: moving
+    // tunables into config modules lowers the number of raw reads by design.
     const found = rawReads();
-    expect(found.size).toBeGreaterThan(100);
-    expect(found.has('SECRET_ENCRYPTION_KEY')).toBe(true);
+    for (const name of ['SECRET_ENCRYPTION_KEY', 'SECRET_ENCRYPTION_KMS_KEY_ID', 'SERVICE_SIGNING_KEY_FILE', 'OTEL_EXPORTER_OTLP_ENDPOINT']) {
+      expect(found.has(name)).toBe(true);
+    }
   });
 
   it('expands pattern rows, so a documented family covers its members', () => {

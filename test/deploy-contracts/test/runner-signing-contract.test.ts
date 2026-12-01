@@ -206,8 +206,8 @@ const RUNNER_TUNABLES: Record<string, string> = (() => {
 
 it('reads the runner tunables from the service (guards against a vacuously passing extraction)', () => {
   expect(Object.keys(RUNNER_TUNABLES).sort()).toEqual([
-    'MIN_RUNNER_VERSION', 'RUNNER_DISPATCH_CONCURRENCY', 'RUNNER_FAILED_REQUEST_RETENTION_DAYS',
-    'RUNNER_PLATFORM_EGRESS_IPS', 'RUNNER_REQUEST_RETENTION_DAYS', 'RUNNER_UPGRADE_GRACE_DAYS',
+    'RUNNER_DISPATCH_CONCURRENCY', 'RUNNER_FAILED_REQUEST_RETENTION_DAYS',
+    'RUNNER_PLATFORM_EGRESS_IPS', 'RUNNER_REQUEST_RETENTION_DAYS',
   ]);
 });
 

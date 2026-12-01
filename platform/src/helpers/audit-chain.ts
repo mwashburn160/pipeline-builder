@@ -4,6 +4,7 @@
 import { createHmac, randomUUID } from 'crypto';
 import { createLogger, scrubAwsIdentifiers, errorMessage, safeEqual, stableStringify } from '@pipeline-builder/api-core';
 import { requireAuditChainHmacKey } from '../config/audit-chain-key.js';
+import { envLite } from '../config/env-lite.js';
 import AuditChainCheckpoint, { type AuditChainCheckpointDoc } from '../models/audit-chain-checkpoint.js';
 import AuditChainHead from '../models/audit-chain-head.js';
 import AuditEvent, { type AuditEventDocument, type StoredAuditEvent } from '../models/audit-event.js';
@@ -412,9 +413,6 @@ async function watermarkBelow(chainKey: string, seq?: number): Promise<AuditChai
   return AuditChainCheckpoint.findOne(filter).sort({ seq: -1 }).lean<AuditChainCheckpointDoc>();
 }
 
-/** Cursor batch size for {@link verifyAuditChain}'s streamed walk. */
-const VERIFY_BATCH_SIZE = 500;
-
 /** Why a verification failed. */
 export type AuditChainBreak =
   | 'hash-mismatch'
@@ -557,7 +555,7 @@ export async function verifyAuditChain(chainKey: string, opts: VerifyOptions = {
   const cursor = AuditEvent.find(chainFilter(chainKey))
     .sort({ seq: 1 })
     .lean()
-    .cursor({ batchSize: VERIFY_BATCH_SIZE });
+    .cursor({ batchSize: envLite.auditChainVerifyBatchSize });
 
   let expectedPrev: string | null = null;
   let prevSeq = 0;

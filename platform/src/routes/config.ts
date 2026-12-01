@@ -4,6 +4,7 @@
 import { sendSuccess, getPrimarySupportAlias, getAllSupportAliases, PLAN_TIERS, VALID_TIERS, type PlanTier } from '@pipeline-builder/api-core';
 import { Router } from 'express';
 import { config } from '../config/index.js';
+import { OAUTH_PROVIDER_NAMES } from '../types/oauth-provider.js';
 
 const router: Router = Router();
 
@@ -54,7 +55,8 @@ router.get('/', (_req, res) => {
     serviceFeatures: {
       billing: config.billing.enabled,
       email: config.email.enabled,
-      oauth: config.oauth.google.enabled,
+      // Social sign-in is available when ANY provider is configured.
+      oauth: OAUTH_PROVIDER_NAMES.some((name) => config.oauth[name].enabled),
     },
     // Primary support alias (from SUPPORT_ALIASES) so the UI's compose "To"
     // field prefills the configured value instead of a hardcoded string.

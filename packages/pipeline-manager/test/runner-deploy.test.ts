@@ -15,7 +15,7 @@ import { describe, it, expect } from '@jest/globals';
 import {
   DEPLOY_JOB_ENV, DEPLOY_JOB_OVERRIDE_ENV, deployGrantEncryptionContext, deployProjectName,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import { awsError, claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand } from './helpers/runner-fixtures.js';
+import { awsError, claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand, INSPECT_CONFIG } from './helpers/runner-fixtures.js';
 
 const { createRunner, configFromEnv, accountFromFunctionArn } = await import('../src/lambda/runner-handler.js');
 type RunnerConfig = import('../src/lambda/runner-handler.js').RunnerConfig;
@@ -76,6 +76,7 @@ function setup(opts: { config?: Partial<RunnerConfig>; deploy?: Partial<RunnerCo
   const config: RunnerConfig = {
     runnerId: 'runner-1',
     platformBaseUrl: 'https://platform.example',
+    inspectConnection: INSPECT_CONFIG,
     allowedRegions: ['us-east-1', 'eu-west-2'],
     allowedPrefixes: ['acme-'],
     version: '9.9.9',
@@ -117,13 +118,13 @@ describe('capability', () => {
     const t = setup();
     expect(await t.send({ action: 'ping', pipelineId: undefined })).toEqual({
       status: 200,
-      body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['deploy:1', 'sources:1', 'inspect:1', 'identity:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' },
+      body: { outcome: 'pong', regions: ['us-east-1', 'eu-west-2'], capabilities: ['deploy:1'], pipelinePrefixes: ['acme-'], runnerVersion: '9.9.9' },
     });
   });
 
-  it('…and no deploy capability without EnableDeploy (sources:1 and the prefixes are still reported)', async () => {
+  it('…and no deploy capability without EnableDeploy (the prefixes are still reported)', async () => {
     const t = setup({ deploy: { enabled: false } });
-    expect((await t.send({ action: 'ping', pipelineId: undefined })).body).toMatchObject({ capabilities: ['sources:1', 'inspect:1', 'identity:1'], pipelinePrefixes: ['acme-'] });
+    expect((await t.send({ action: 'ping', pipelineId: undefined })).body).toMatchObject({ capabilities: [], pipelinePrefixes: ['acme-'] });
   });
 
   it.each([
@@ -381,7 +382,7 @@ describe('deploy_cancel', () => {
 });
 
 describe('configFromEnv: deploys', () => {
-  const env = { PLATFORM_BASE_URL: 'https://p', ALLOWED_REGIONS: 'us-east-1', ALLOWED_PIPELINE_PREFIXES: 'acme-', RUNNER_ID: 'r1' };
+  const env = { PLATFORM_BASE_URL: 'https://p', ALLOWED_REGIONS: 'us-east-1', ALLOWED_PIPELINE_PREFIXES: 'acme-', RUNNER_ID: 'r1', INSPECT_PROJECT_NAME: 'pipeline-builder-inspect-r1', INSPECT_RESULTS_BUCKET: 'results', AWS_REGION: 'us-east-1' };
   const on = {
     ...env,
     DEPLOY_ENABLED: 'true',

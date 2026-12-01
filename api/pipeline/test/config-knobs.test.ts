@@ -18,10 +18,24 @@ const KEYS = [
   'PLUGIN_REMEDIATION_ROLLOUT_INTERVAL_MS', 'PLUGIN_REMEDIATION_ROLLOUT_STARTUP_DELAY_MS', 'PLUGIN_REMEDIATION_ROLLOUT_LOCK_TTL_MS',
   'PLUGIN_REMEDIATION_RUNNER_RETRY_MS', 'PLUGIN_REMEDIATION_RUNNER_RETRY_MAX_AGE_MS',
   'PLUGIN_REMEDIATION_REDEPLOY_RETRY_MS', 'PLUGIN_REMEDIATION_REDEPLOY_MAX_ATTEMPTS', 'PLUGIN_REMEDIATION_ENABLED',
+  'PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS',
 ];
 afterEach(() => { for (const k of KEYS) delete process.env[k]; });
 
 describe('pipeline config knobs', () => {
+  it('PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS: default 4096, read from env, bounded (garbage recorded; below 256 held at 256)', () => {
+    resetEnvProblems();
+    expect(config.generate.answerReserveTokens).toBe(4096);
+    process.env.PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS = '8192';
+    expect(config.generate.answerReserveTokens).toBe(8192);
+    process.env.PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS = 'lots';
+    expect(config.generate.answerReserveTokens).toBe(4096);
+    expect(envProblems().has('PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS')).toBe(true);
+    process.env.PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS = '100';
+    expect(config.generate.answerReserveTokens).toBe(256);
+    resetEnvProblems();
+  });
+
   it('reads PLUGIN_REMEDIATION_ENABLED as the fleet boolean (same as the plugin service): default on, false/0/no/off disable, garbage recorded', () => {
     resetEnvProblems();
     expect(config.remediation.enabled).toBe(true);

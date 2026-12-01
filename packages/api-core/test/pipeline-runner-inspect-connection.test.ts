@@ -4,8 +4,7 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   EXPECTED_OUTCOMES,
-  INSPECT_CONNECTION_ACTION_CAPABILITY,
-  INSPECT_CONNECTION_CAPABILITY,
+  INSPECT_CONNECTION_ACTIONS,
   INSPECT_CONNECTION_STATES,
   inspectConnectionRepositoryProblem,
   parseRunnerCapabilities,
@@ -44,14 +43,10 @@ describe('inspect_connection_start / inspect_connection_status', () => {
     expect(RUN_REQUEST_ACTIONS as readonly string[]).not.toContain('inspect_connection_status');
   });
 
-  it('are gated by inspect_connection:1, which a pong may report', () => {
-    expect(INSPECT_CONNECTION_ACTION_CAPABILITY).toEqual({
-      inspect_connection_start: INSPECT_CONNECTION_CAPABILITY,
-      inspect_connection_status: INSPECT_CONNECTION_CAPABILITY,
-    });
-    expect(runnerSupportsAction(['sources:1', 'inspect:1'], 'inspect_connection_start')).toBe(false);
-    expect(runnerSupportsAction(['inspect_connection:1'], 'inspect_connection_status')).toBe(true);
-    expect(parseRunnerCapabilities(['inspect_connection:1', 'x'])).toEqual(['inspect_connection:1']);
+  it('are baseline actions every runner speaks — no capability gates them', () => {
+    for (const a of INSPECT_CONNECTION_ACTIONS) expect(runnerSupportsAction([], a)).toBe(true);
+    expect([...INSPECT_CONNECTION_ACTIONS]).toEqual(['inspect_connection_start', 'inspect_connection_status', 'inspect_connection_stop']);
+    expect(parseRunnerCapabilities(['inspect_connection:1', 'deploy:1'])).toEqual(['deploy:1']);
   });
 
   it('has runner refusals of its own', () => {

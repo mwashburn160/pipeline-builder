@@ -182,4 +182,11 @@ describe('fetchPublishedHead', () => {
     objects.set('/audit-heads/audit-heads/org-b/latest.json', objects.get('/audit-heads/audit-heads/org-a/latest.json')!);
     await expect(fetchPublishedHead('org-b', headCfg)).rejects.toBeInstanceOf(PublishedHeadInvalidError);
   });
+
+  it('rejects a head that is valid JSON but not an object as INVALID, not a crash', async () => {
+    for (const body of ['null', '7', '"head"', '[]']) {
+      objects.set('/audit-heads/audit-heads/org-c/latest.json', { body, headers: {} });
+      await expect(fetchPublishedHead('org-c', headCfg)).rejects.toBeInstanceOf(PublishedHeadInvalidError);
+    }
+  });
 });

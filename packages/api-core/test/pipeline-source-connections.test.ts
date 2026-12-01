@@ -7,6 +7,7 @@ import {
   connectionArnParts,
   connectionMatchesRepository,
   gitUrlCredentialProblem,
+  providerForHost,
   repositoryLocation,
   secretLookupFromDescribe,
 } from '../src/types/pipeline-source.js';
@@ -56,6 +57,21 @@ describe('repositoryLocation', () => {
     expect(repositoryLocation('https://github.com/')).toBeNull();
     expect(repositoryLocation('https://github.com/only-owner')).toBeNull();
     expect(repositoryLocation('ftp://github.com/a/b')).toBeNull();
+  });
+
+  it('reads an ssh:// URL with a port, and scp-style URLs with any SSH user', () => {
+    expect(repositoryLocation('ssh://git@ghe.example.com:2222/platform/app.git')).toEqual({ host: 'ghe.example.com', owner: 'platform', path: 'platform/app' });
+    expect(repositoryLocation('ssh://deploy@git.example.com/team/app')).toEqual({ host: 'git.example.com', owner: 'team', path: 'team/app' });
+    expect(repositoryLocation('gitlab@ghe.example.com:a/b.git')).toEqual({ host: 'ghe.example.com', owner: 'a', path: 'a/b' });
+  });
+});
+
+describe('providerForHost', () => {
+  it('recognises a public host whatever its case, and with www.', () => {
+    expect(providerForHost('GitHub.com')).toBe('github');
+    expect(providerForHost('www.github.com')).toBe('github');
+    expect(providerForHost('www.gitlab.com')).toBe('gitlab');
+    expect(providerForHost('ghe.example.com')).toBe('unknown');
   });
 });
 

@@ -36,6 +36,7 @@ import { publishAccessKeyRevocation } from '../helpers/session-revocation.js';
 import { PersonalAccessToken, User, type PersonalAccessTokenData } from '../models/index.js';
 import { enforceOrgAssurance, signApiKeyToken, signServiceAccountToken, type SessionAuth } from './session/access-tokens.js';
 import { resolveOrgMembership } from './session/membership-context.js';
+import type { CredentialStatus } from '../constants/vocabulary.js';
 
 const logger = createLogger('api-key-service');
 
@@ -80,7 +81,7 @@ export interface AccessKeyView {
   /** IP it was created from, or null. Kept only as long as the record. */
   createdIp: string | null;
   revoked: boolean;
-  status: 'active' | 'expired' | 'revoked';
+  status: CredentialStatus;
   /** True when the key has never been exchanged — a candidate to clean up. */
   neverUsed: boolean;
   /** True when an ACTIVE key expires within the next 14 days. */

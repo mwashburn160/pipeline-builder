@@ -327,6 +327,13 @@ describe('verifyRunRequest: inspect_connection_start / _status', () => {
     expect(c.inspectConnection).toEqual({ kind: 'status', region: 'eu-west-2', buildId: BUILD });
   });
 
+  it('returns the validated stop block, and refuses a stop block on another action', async () => {
+    const { verify } = setup();
+    const c = await verify(signJws(key, claims({ action: 'inspect_connection_stop', pipelineId: undefined, inspectConnection: { kind: 'stop', region: 'eu-west-2', buildId: BUILD } })));
+    expect(c.inspectConnection).toEqual({ kind: 'stop', region: 'eu-west-2', buildId: BUILD });
+    await expect(verify(signJws(key, claims({ action: 'inspect_connection_status', pipelineId: undefined, inspectConnection: { kind: 'stop', region: 'eu-west-2', buildId: BUILD } })))).rejects.toThrow(/kind/);
+  });
+
   it.each([
     ['no block', undefined, /missing inspectConnection claim/],
     ['a status block', { kind: 'status', region: 'eu-west-2', buildId: BUILD }, /kind/],

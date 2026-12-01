@@ -13,7 +13,7 @@ const { processDelivery, runSweep } = await import('../../src/runners/lifecycle.
 const { routeExecution } = await import('../../src/runners/execution-routing.js');
 const { eligibleRunners } = await import('../../src/runners/routing.js');
 const { readRunRequest, resetRunRequestCachesForTesting } = await import('../../src/runners/run-request-status.js');
-const { runnerSettings, versionBelow } = await import('../../src/runners/vocabulary.js');
+const { runnerSettings } = await import('../../src/runners/vocabulary.js');
 const { claimsOf, ORG, PIPE, reply, runnerRow, testDeps, URL_A } = await import('../helpers/runner-fakes.js');
 
 type Deps = ReturnType<typeof testDeps>;
@@ -180,48 +180,6 @@ describe('G5 caps', () => {
   it('a tunable must be digits only: a fraction or exponent is the default, not a truncation', () => {
     expect(runnerSettings({ MAX_PENDING_PER_ORG: '7.9', RUN_REQUESTS_PER_MINUTE: '1e2', MAX_IN_FLIGHT_PER_RUNNER: '4 ' }))
       .toMatchObject({ maxPendingPerOrg: 500, runRequestsPerMinute: 6, maxInFlightPerRunner: 4 });
-  });
-});
-
-describe('G7 MIN_RUNNER_VERSION', () => {
-  it('compares semver', () => {
-    expect(versionBelow('1.2.3', '1.3.0')).toBe(true);
-    expect(versionBelow('1.10.0', '1.9.9')).toBe(false);
-    expect(versionBelow('v2.0.0', '2.0.0')).toBe(false);
-    expect(versionBelow('unknown', '2.0.0')).toBe(false);
-    expect(versionBelow('1.0.0', null)).toBe(false);
-  });
-
-  it('flags a below-minimum runner (updateRequired, one notice), refuses it after the grace period, clears on update', async () => {
-    process.env.MIN_RUNNER_VERSION = '2.0.0';
-    process.env.RUNNER_UPGRADE_GRACE_DAYS = '30';
-    const deps = testDeps();
-    const r = add(deps, { version: null });
-    deps.store.registry.set(PIPE, { orgId: ORG, pipelineName: 'p', region: null, runnerId: r.id });
-    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'pong', runnerVersion: '1.5.0' }));
-    await testRunner(deps, ORG, 'u', r.id);
-    await testRunner(deps, ORG, 'u', r.id);
-    const flagged = deps.store.runners.get(r.id)!;
-    expect(flagged.updateRequiredSince).toEqual(new Date(deps.clock.t));
-    expect(runnerDto(flagged, ORG).updateRequired).toBe(true);
-    expect(deps.notified.filter((n) => (n as { subject: string }).subject.includes('needs an update'))).toHaveLength(1);
-    // Inside the grace period: still routed.
-    expect(await routeExecution(input({ action: 'stop', executionId: 'e' }), deps)).toMatchObject({ status: 'queued' });
-    deps.clock.t += 31 * DAY;
-    expect(await refusal(routeExecution(input({ action: 'stop', executionId: 'e2' }), deps))).toMatchObject({ status: 409, code: 'RUNNER_UPDATE_REQUIRED' });
-    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'pong', runnerVersion: '2.1.0' }));
-    await testRunner(deps, ORG, 'u', r.id);
-    expect(deps.store.runners.get(r.id)!.updateRequiredSince).toBeNull();
-  });
-
-  it('defaults to 7.0.0 (the first runner on the per-runner JWKS URL); an explicitly empty MIN_RUNNER_VERSION flags nothing', () => {
-    expect(runnerSettings({}).minRunnerVersion).toBe('7.0.0');
-    process.env.MIN_RUNNER_VERSION = '';
-    expect(runnerSettings({ MIN_RUNNER_VERSION: '' }).minRunnerVersion).toBeNull();
-    expect(runnerDto(runnerRow({ version: '0.0.1' }), ORG).updateRequired).toBe(false);
-    delete process.env.MIN_RUNNER_VERSION;
-    expect(runnerDto(runnerRow({ version: '6.9.0' }), ORG).updateRequired).toBe(true);
-    expect(runnerDto(runnerRow({ version: '7.0.0' }), ORG).updateRequired).toBe(false);
   });
 });
 

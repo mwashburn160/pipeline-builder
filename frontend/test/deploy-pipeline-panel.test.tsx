@@ -127,7 +127,7 @@ describe('no deployable runner', () => {
 
 describe('exactly one deployable runner', () => {
   it('is pre-selected: one click, step-up, and the deploy is queued and followed', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'old', deployable: false, reason: 'update_required' })], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'offline', deployable: false, reason: 'unhealthy' })], { autoRunnerId: 'r1' }));
     render(<DeployPipelinePanel pipelineId="p1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' }));
     expect(screen.queryByRole('combobox', { name: /pipeline runner/i })).not.toBeInTheDocument();

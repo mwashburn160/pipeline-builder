@@ -81,11 +81,15 @@ export function peekJwtClaims(req: express.Request): TokenClaims {
   if (credential === undefined) return {};
   const parts = credential.split('.');
   if (parts.length !== 3 || !parts[1]) return {};
+  let payload: unknown;
   try {
-    return JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf-8')) as TokenClaims;
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf-8'));
   } catch {
     return {};
   }
+  // Valid JSON that isn't an object (`null`, a number, a string, an array) is
+  // as malformed as invalid JSON: callers read properties off the result.
+  return payload !== null && typeof payload === 'object' && !Array.isArray(payload) ? payload as TokenClaims : {};
 }
 
 /** Per-request memo: the skip, key and max callbacks all ask for the same token. */

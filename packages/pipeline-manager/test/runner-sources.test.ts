@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { awsError, claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand } from './helpers/runner-fixtures.js';
+import { awsError, claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand, INSPECT_CONFIG } from './helpers/runner-fixtures.js';
 
 const { createRunner, accountFromFunctionArn } = await import('../src/lambda/runner-handler.js');
 type RunnerConfig = import('../src/lambda/runner-handler.js').RunnerConfig;
@@ -60,6 +60,7 @@ function setup(opts: { config?: Partial<RunnerConfig>; cc?: Responder; sm?: Resp
   const config: RunnerConfig = {
     runnerId: 'runner-1',
     platformBaseUrl: 'https://platform.example',
+    inspectConnection: INSPECT_CONFIG,
     allowedRegions: ['us-east-1', 'eu-west-2'],
     allowedPrefixes: ['acme-'],
     version: '9.9.9',
@@ -95,12 +96,12 @@ const conn = (id: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe('ping', () => {
-  it('reports sources:1 and inspect:1 without deploys, and beside deploy:1 with them', async () => {
+  it('reports deploy:1 only when deploys are on (the source actions are baseline)', async () => {
     const without = await setup().ping();
-    expect((without.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1', 'identity:1']);
+    expect((without.body as { capabilities: string[] }).capabilities).toEqual([]);
     const deploy = { enabled: true, projectName: 'p', registryPullHost: 'r.example', registryCredentialSecret: 's', grantKeyArn: 'arn:aws:kms:eu-west-2:123456789012:key/k' };
     const withDeploy = await setup({ config: { deploy: deploy as unknown as RunnerConfig['deploy'] } }).ping();
-    expect((withDeploy.body as { capabilities: string[] }).capabilities).toEqual(['deploy:1', 'sources:1', 'inspect:1', 'identity:1']);
+    expect((withDeploy.body as { capabilities: string[] }).capabilities).toEqual(['deploy:1']);
   });
 });
 

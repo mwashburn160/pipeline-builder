@@ -7,8 +7,8 @@
  *  delivery   the dispatcher signs a `deploy` / `undeploy` request carrying the
  *             {@link RunDeployClaim} (with the single-use grant, re-signed from
  *             its encrypted copy on a redelivery) — only to a runner whose last
- *             pong listed `deploy:1` (an older bundle would answer 401
- *             SIGNATURE_INVALID and page RunnerSignatureInvalid);
+ *             pong listed `deploy:1` (a stack set up without --deploy has
+ *             no deploy project);
  *  accept     the runner answers `deploying` / `undeploying {buildId}`: the
  *             request leaves the 10-minute delivery lifetime and gets a
  *             deadline (RUNNER_DEPLOY_DEADLINE_MINUTES) and a poll schedule;

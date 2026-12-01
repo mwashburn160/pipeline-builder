@@ -21,3 +21,4 @@ import type { OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
  * trips the partial-unique owner index and would surface as an unmapped 500).
  */
 export const GRANTABLE_ORG_ROLES = ['admin', 'member'] as const satisfies readonly OrgRole[];
+export type GrantableOrgRole = (typeof GRANTABLE_ORG_ROLES)[number];

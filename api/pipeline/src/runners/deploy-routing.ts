@@ -5,9 +5,8 @@
  * Which runner deploys a never-deployed pipeline, and queueing the deploy.
  *
  * DEPLOYABLE = the org's eligible runners (its own, and each ancestor's shared
- * with teams — {@link eligibleRunners}) that are active, healthy, not past
- * their upgrade grace, list `deploy:1`, allow the pipeline's name by their
- * prefix allowlist and have a region — and, for an ancestor's runner, whose
+ * with teams — {@link eligibleRunners}) that are active, healthy, list
+ * `deploy:1`, allow the pipeline's name by their prefix allowlist and have a region — and, for an ancestor's runner, whose
  * owner turned on `shareDeploysWithTeams`. Every eligible runner is listed by
  * `GET …/deploy-targets` with its reason when it is not deployable.
  *
@@ -15,8 +14,8 @@
  * 409 DEPLOY_RUNNER_REQUIRED (details.runners); none → NO_RUNNER, or
  * RUNNER_DEPLOY_UNSUPPORTED when every runner just lacks `deploy:1`, else
  * RUNNER_NOT_DEPLOYABLE (details.reason). The region is the runner's only one,
- * else the body's (DEPLOY_REGION_NOT_ALLOWED outside the runner's). A runner
- * with `sources:1` then pre-checks the pipeline's source (a SOURCE_* /
+ * else the body's (DEPLOY_REGION_NOT_ALLOWED outside the runner's). The runner
+ * then pre-checks the pipeline's source (a SOURCE_* /
  * GITHUB_TOKEN_MISSING refusal fails the request before anything is queued).
  *
  * Picking a runner happens ONLY here, for a pipeline with no registry row. The
@@ -35,7 +34,6 @@ import { isUniqueViolation } from '@pipeline-builder/pipeline-data';
 import { runnerEnableDeploy } from './admin.js';
 import { newDeployRow } from './deploys.js';
 import type { RunnerDeps } from './deps.js';
-import { updateGraceExpired } from './lifecycle.js';
 import { eligibleRunners, RunnerRouteError, runnersUnavailable, type EligibleRunner } from './routing.js';
 import { checkDeploySource } from './source-options.js';
 import type { RunRequestRow, RunnerRow } from './store.js';
@@ -60,10 +58,9 @@ export interface DeployPipelineFacts {
 }
 
 /** Why `runner` cannot deploy a pipeline named `pipelineName` (null: it can). */
-function deployBlocker(deps: RunnerDeps, entry: EligibleRunner, pipelineName: string): DeployTargetReason | null {
+function deployBlocker(entry: EligibleRunner, pipelineName: string): DeployTargetReason | null {
   const { runner } = entry;
   if (!runnerSupportsAction(runner.capabilities ?? [], 'deploy')) return 'deploy_not_enabled';
-  if (updateGraceExpired(runner, deps.now())) return 'update_required';
   if (runner.health !== 'healthy') return 'unhealthy';
   if (entry.depth > 0 && !runner.shareDeploysWithTeams) return 'team_deploys_not_shared';
   if (!pipelineNameMatchesPrefixes(pipelineName, runner.pipelinePrefixes ?? [])) return 'prefix_mismatch';
@@ -87,7 +84,7 @@ async function judgeTargets(
   const foreign = [...new Set(eligible.filter((e) => e.depth > 0).map((e) => e.runner.orgId))];
   const names = foreign.length > 0 ? await deps.hierarchy.names(foreign) : {};
   const runners: DeployTargetRunnerDto[] = eligible.map((e) => {
-    const reason = deployBlocker(deps, e, facts.pipelineName);
+    const reason = deployBlocker(e, facts.pipelineName);
     return {
       id: e.runner.id,
       label: e.runner.label,
@@ -154,7 +151,6 @@ const unsupported = (label: string) => new RunnerRouteError('RUNNER_DEPLOY_UNSUP
 
 const REASON_TEXT: Record<DeployTargetReason, string> = {
   deploy_not_enabled: `deploys are not enabled on it (${DEPLOY_SETUP_COMMAND})`,
-  update_required: 'it runs an unsupported version (re-run pipeline-manager infra setup-account)',
   unhealthy: 'it is unreachable',
   prefix_mismatch: "its stack's pipeline-name allowlist does not cover this pipeline",
   team_deploys_not_shared: 'its owner has not shared deploys with teams',
@@ -167,7 +163,7 @@ async function chooseRunner(deps: RunnerDeps, facts: DeployPipelineFacts, body: 
   if (eligible.length === 0) {
     throw new RunnerRouteError('NO_RUNNER', `Deploying needs a pipeline runner in the target AWS account, set up with ${DEPLOY_SETUP_COMMAND}.`);
   }
-  const judged = eligible.map((e) => ({ entry: e, reason: deployBlocker(deps, e, facts.pipelineName) }));
+  const judged = eligible.map((e) => ({ entry: e, reason: deployBlocker(e, facts.pipelineName) }));
   let chosen: RunnerRow;
   if (body.runnerId) {
     const hit = judged.find((j) => j.entry.runner.id.toLowerCase() === body.runnerId!.toLowerCase());

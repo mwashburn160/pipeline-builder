@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { createLogger } from '@pipeline-builder/api-core';
 import type { InvitationEmailData } from './email.js';
 import { config } from '../config/index.js';
+import type { InvitationType } from '../constants/vocabulary.js';
 import { oauthProviderLabel, type OAuthProviderName } from '../types/oauth-provider.js';
 
 const logger = createLogger('email-templates');
@@ -113,59 +114,69 @@ function joinProviderLabels(providers: OAuthProviderName[]): string {
   return providers.map(oauthProviderLabel).join(', ');
 }
 
+/**
+ * How each invitation type says it can be accepted, as DATA: the plain-text
+ * line (given the provider list) and the HTML badge intro (`null` = no badges,
+ * the email-and-password note instead). `satisfies` makes a new invitation type
+ * without copy a compile error.
+ */
+const INVITATION_ACCEPT_COPY = {
+  email: {
+    text: (_providers: string) => 'You will need to create an account with email and password to accept this invitation.',
+    htmlIntro: null,
+  },
+  oauth: {
+    text: (providers: string) => `You can accept this invitation using your ${providers} account.`,
+    htmlIntro: 'Accept this invitation using:',
+  },
+  any: {
+    text: (providers: string) => `You can accept using email/password or sign in with ${providers}.`,
+    htmlIntro: 'Or sign in with:',
+  },
+} as const satisfies Record<InvitationType, { text: (providers: string) => string; htmlIntro: string | null }>;
+
+/** The invitation's accept copy, or undefined for a missing / unknown type. */
+function acceptCopy(type: string | undefined) {
+  return type !== undefined && Object.hasOwn(INVITATION_ACCEPT_COPY, type)
+    ? INVITATION_ACCEPT_COPY[type as InvitationType]
+    : undefined;
+}
+
+/** The providers an invitation offers — Google when it names none. */
+function offeredProviders(data: InvitationEmailData): OAuthProviderName[] {
+  return data.allowedOAuthProviders?.length ? data.allowedOAuthProviders : ['google'];
+}
+
 function buildOAuthText(data: InvitationEmailData): string {
-  switch (data.invitationType) {
-    case 'email':
-      return '\nYou will need to create an account with email and password to accept this invitation.\n';
-    case 'oauth': {
-      const providers = data.allowedOAuthProviders?.length
-        ? joinProviderLabels(data.allowedOAuthProviders)
-        : oauthProviderLabel('google');
-      return `\nYou can accept this invitation using your ${providers} account.\n`;
-    }
-    case 'any':
-    default: {
-      const providers = data.allowedOAuthProviders?.length
-        ? joinProviderLabels(data.allowedOAuthProviders)
-        : oauthProviderLabel('google');
-      return `\nYou can accept using email/password or sign in with ${providers}.\n`;
-    }
-  }
+  // A missing type reads as `any`: the text always says how to accept.
+  const copy = acceptCopy(data.invitationType) ?? INVITATION_ACCEPT_COPY.any;
+  return `\n${copy.text(joinProviderLabels(offeredProviders(data)))}\n`;
 }
 
 function buildOAuthHtml(data: InvitationEmailData): string {
-  switch (data.invitationType) {
-    case 'email':
-      return `
+  const copy = acceptCopy(data.invitationType);
+  // A missing type gets no section in the HTML (the text still has its line).
+  if (!copy) return '';
+  if (copy.htmlIntro === null) {
+    return `
         <div class="oauth-section">
           <p style="margin: 0; font-size: 14px; color: #6b7280;">
-            <strong>Note:</strong> You will need to create an account with email and password to accept this invitation.
+            <strong>Note:</strong> ${copy.text('')}
           </p>
         </div>
       `;
-    case 'oauth':
-    case 'any': {
-      const providers: OAuthProviderName[] = data.allowedOAuthProviders?.length
-        ? data.allowedOAuthProviders
-        : ['google'];
-      const providerBadges = providers
-        .map(p => `<span class="oauth-badge">${htmlEscape(oauthProviderLabel(p))}</span>`)
-        .join('');
-      const introText = data.invitationType === 'oauth'
-        ? 'Accept this invitation using:'
-        : 'Or sign in with:';
-      return `
+  }
+  const providerBadges = offeredProviders(data)
+    .map(p => `<span class="oauth-badge">${htmlEscape(oauthProviderLabel(p))}</span>`)
+    .join('');
+  return `
         <div class="oauth-section">
           <p style="margin: 0 0 8px 0; font-size: 14px; color: #6b7280;">
-            <strong>${introText}</strong>
+            <strong>${copy.htmlIntro}</strong>
           </p>
           <div>${providerBadges}</div>
         </div>
       `;
-    }
-    default:
-      return '';
-  }
 }
 
 // -----------------------------------------------------------------------------

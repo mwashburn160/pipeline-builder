@@ -10,15 +10,13 @@
  */
 
 import { beforeEach, describe, expect, it } from '@jest/globals';
-import { SOURCES_SETUP_COMMAND, type RunnerCapability } from '@pipeline-builder/api-core/pipeline-runners';
 import {
   connectionReadMessage, connectionReadRoute, ConnectionReadError, inspectThroughConnection, snapshotGitHubReader,
 } from '../../src/runners/connection-inspect.js';
 import { claimsOf, ORG, reply, runnerRow, testDeps } from '../helpers/runner-fakes.js';
 
 let deps: ReturnType<typeof testDeps>;
-const CAPS: RunnerCapability[] = ['sources:1', 'inspect:1', 'inspect_connection:1'];
-const add = (over: Parameters<typeof runnerRow>[0] = {}) => { const r = runnerRow({ capabilities: CAPS, regions: ['eu-west-2'], ...over }); deps.store.runners.set(r.id, r); return r; };
+const add = (over: Parameters<typeof runnerRow>[0] = {}) => { const r = runnerRow({ regions: ['eu-west-2'], ...over }); deps.store.runners.set(r.id, r); return r; };
 const ARN = 'arn:aws:codeconnections:eu-west-2:123456789012:connection/0a1b2c3d-4e5f-6789-abcd-ef0123456789';
 const BUILD = 'pipeline-builder-inspect-r1:0b9d8c1e-3a4f-4b5c-8d7e-1f2a3b4c5d6e';
 const b64 = (s: string) => Buffer.from(s).toString('base64');
@@ -42,11 +40,8 @@ describe('connectionReadRoute', () => {
     expect(await connectionReadRoute(deps, { orgId: ORG, userId: 'u', connectionArn: ARN })).toEqual({ available: false, reason: 'region_unsupported' });
   });
 
-  it('says why no runner can: none, an update (with the command), several to choose from', async () => {
+  it('says why no runner can: none, or several to choose from', async () => {
     expect(await connectionReadRoute(deps, { orgId: ORG, userId: 'u', connectionArn: ARN })).toEqual({ available: false, reason: 'no_runner' });
-    add({ capabilities: ['sources:1', 'inspect:1'] });
-    expect(await connectionReadRoute(deps, { orgId: ORG, userId: 'u', connectionArn: ARN })).toEqual({ available: false, reason: 'runner_update_required', updateCommand: SOURCES_SETUP_COMMAND });
-    deps.store.runners.clear();
     add();
     add();
     expect(await connectionReadRoute(deps, { orgId: ORG, userId: 'u', connectionArn: ARN })).toEqual({ available: false, reason: 'runner_choice_required' });
@@ -91,7 +86,7 @@ describe('inspectThroughConnection', () => {
     ['SOURCE_CONNECTION_WRONG_PROVIDER', 409, 'connection_unusable'],
     ['INSPECT_REGION_UNSUPPORTED', 409, 'region_unsupported'],
     ['INSPECT_BUSY', 409, 'busy'],
-    ['RUNNER_PERMISSION_DENIED', 403, 'runner_update_required'],
+    ['RUNNER_PERMISSION_DENIED', 403, 'runner_unreachable'],
   ])('a start refused with %s is %s', async (code, status, reason) => {
     const r = add();
     deps.fetchMock.mockResolvedValueOnce(reply(status, { errorCode: code, runnerVersion: '9.9.9' }));
@@ -148,6 +143,59 @@ describe('inspectThroughConnection', () => {
     expect(connectionReadMessage('clone_failed')).toMatch(/installed|branch/);
     expect(connectionReadMessage('connection_unusable', 'SOURCE_CONNECTION_NOT_AVAILABLE')).toMatch(/handshake/);
     expect(connectionReadMessage('region_unsupported')).toMatch(/region/);
+  });
+});
+
+describe('inspectThroughConnection stops an abandoned build (inspect_connection_stop, best-effort)', () => {
+  const req = { userId: 'u', connectionArn: ARN, repository: { host: 'gitlab.example.com', path: 'group/sub/api' }, branch: 'main', subdirectory: '' };
+  const fast = { pollMs: 1, deadlineMs: 2_000 };
+  const stops = () => deps.fetchMock.mock.calls.map((c) => claimsOf(String(c[1].body))).filter((c) => c.action === 'inspect_connection_stop');
+  const settle = async () => { for (let i = 0; i < 20 && stops().length === 0; i++) await new Promise((r) => setTimeout(r, 5)); };
+  const started = () => reply(200, { outcome: 'inspection_started', buildId: BUILD, runnerVersion: '9.9.9' });
+
+  it('at its deadline', async () => {
+    const r = add();
+    deps.fetchMock.mockResolvedValueOnce(started()).mockResolvedValue(reply(200, { outcome: 'inspection_status', state: 'running', runnerVersion: '9.9.9' }));
+    await expect(inspectThroughConnection(deps, { runner: r, region: 'eu-west-2' }, req, { pollMs: 5, deadlineMs: 30 })).rejects.toEqual(expect.objectContaining({ reason: 'timed_out' }));
+    await settle();
+    expect(stops()).toEqual([expect.objectContaining({ inspectConnection: { kind: 'stop', region: 'eu-west-2', buildId: BUILD } })]);
+  });
+
+  it('when the caller leaves', async () => {
+    const r = add();
+    const ctl = new AbortController();
+    deps.fetchMock.mockResolvedValueOnce(started())
+      .mockImplementation(async () => { ctl.abort(); return reply(200, { outcome: 'inspection_status', state: 'running', runnerVersion: '9.9.9' }); });
+    await expect(inspectThroughConnection(deps, { runner: r, region: 'eu-west-2' }, req, { ...fast, signal: ctl.signal })).rejects.toThrow(/aborted/i);
+    await settle();
+    expect(stops()).toHaveLength(1);
+  });
+
+  it('when the status reads fail after the start', async () => {
+    const r = add();
+    deps.fetchMock.mockResolvedValueOnce(started()).mockRejectedValue(Object.assign(new Error('timeout'), { name: 'TimeoutError' }));
+    await expect(inspectThroughConnection(deps, { runner: r, region: 'eu-west-2' }, req, fast)).rejects.toEqual(expect.objectContaining({ reason: 'runner_unreachable' }));
+    await settle();
+    expect(stops()).toHaveLength(1);
+  });
+
+  it.each([[{ state: 'failed', failedPhase: 'source' }], [{ state: 'timed_out' }], [{ state: 'succeeded', snapshot }]])('never for a build that already ended (%j)', async (status) => {
+    const r = add();
+    deps.fetchMock.mockResolvedValueOnce(started()).mockResolvedValueOnce(reply(200, { outcome: 'inspection_status', ...status, runnerVersion: '9.9.9' }));
+    await inspectThroughConnection(deps, { runner: r, region: 'eu-west-2' }, req, fast).catch(() => undefined);
+    await new Promise((res) => setTimeout(res, 30));
+    expect(stops()).toHaveLength(0);
+  });
+
+  it('a stop that fails changes nothing about the answer', async () => {
+    const r = add();
+    deps.fetchMock.mockResolvedValueOnce(started())
+      .mockImplementation(async (_u, init) => (claimsOf(String(init?.body)).action === 'inspect_connection_stop'
+        ? reply(500, { errorCode: 'RUNNER_ERROR' })
+        : reply(200, { outcome: 'inspection_status', state: 'running', runnerVersion: '9.9.9' })));
+    await expect(inspectThroughConnection(deps, { runner: r, region: 'eu-west-2' }, req, { pollMs: 5, deadlineMs: 30 })).rejects.toEqual(expect.objectContaining({ reason: 'timed_out' }));
+    await settle();
+    expect(stops()).toHaveLength(1);
   });
 });
 

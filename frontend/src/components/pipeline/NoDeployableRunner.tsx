@@ -29,12 +29,12 @@ export function NoDeployableRunner({ targets, onRecheck, title = 'No pipeline ru
   // "Enable deploys in AWS" was opened: re-read until a runner reports deploy:1.
   const [enabling, setEnabling] = useState(false);
   const recheck = useRecheckWhileEnabling(enabling, onRecheck);
-  // The setup command only helps a runner that has deploys off or is outdated
+  // The setup command only helps a runner that has deploys off
   // (or when there is none). For e.g. a prefix mismatch, deploys are already on:
   // offering `--deploy` again sent operators to re-run a setup that
   // changes nothing — each runner's reason line says what to do instead.
   const setupHelps = targets.runners.length === 0
-    || targets.runners.some((r) => !r.reason || r.reason === 'deploy_not_enabled' || r.reason === 'update_required');
+    || targets.runners.some((r) => !r.reason || r.reason === 'deploy_not_enabled');
   // The caller's own runners with deploys off: turned on in the AWS console, no CLI needed.
   const enableable = targets.runners.filter((r) => r.enableDeploy);
   return (

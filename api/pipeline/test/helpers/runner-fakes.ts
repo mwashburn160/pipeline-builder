@@ -9,7 +9,7 @@
 
 import { generateKeyPairSync } from 'node:crypto';
 import { jest } from '@jest/globals';
-import type { RunnersUnavailableReason } from '@pipeline-builder/api-core/pipeline-runners';
+import { claimRegion, type RunnersUnavailableReason } from '@pipeline-builder/api-core/pipeline-runners';
 import { fakeKeyStore, fakeSecrets } from './key-fakes.js';
 import type { RunnerDeps, SafeFetchFn } from '../../src/runners/deps.js';
 import { createOrgSignerCache, createRunRequestSigner, type RunRequestSigner } from '../../src/runners/signing.js';
@@ -46,7 +46,6 @@ export function runnerRow(over: Partial<RunnerRow> = {}): RunnerRow {
     createdAt: t,
     updatedAt: t,
     lastDeliveryAt: null,
-    updateRequiredSince: null,
     capabilities: [],
     pipelinePrefixes: [],
     shareDeploysWithTeams: false,
@@ -311,8 +310,13 @@ export function fakeDeployRegistry(store: FakeStore): { registerDeployment: (inp
 }
 
 /** A safeFetch reply. */
-export function reply(status: number, body: unknown, extra: { redirected?: boolean } = {}) {
-  const buf = Buffer.from(JSON.stringify(body));
+/**
+ * A runner's HTTP answer. Like a current runner, the fake delivery adds the
+ * identity echo to a 2xx body that has none (see `testDeps`); `noIdentity`
+ * leaves it out, to test the refusal.
+ */
+export function reply(status: number, body: unknown, extra: { redirected?: boolean; noIdentity?: boolean } = {}) {
+  const buf = Buffer.from(JSON.stringify(extra.noIdentity && body && typeof body === 'object' ? { ...body, [NO_IDENTITY]: true } : body));
   return {
     ok: status >= 200 && status < 300,
     status,
@@ -384,7 +388,8 @@ export function testDeps(over: Partial<RunnerDeps> = {}): TestDeps {
     publishKeyInvalidation: () => undefined,
     store,
     registry: fakeDeployRegistry(store),
-    fetch: fetchMock,
+    // A current runner echoes its identity on every verified reply: the fake adds it.
+    fetch: (async (url: string, init: Parameters<SafeFetchFn>[1]) => echoIdentity(await fetchMock(url, init), init, store)) as SafeFetchFn,
     fetchMock,
     now,
     clock,
@@ -417,6 +422,36 @@ export function testDeps(over: Partial<RunnerDeps> = {}): TestDeps {
     ...over,
   } as TestDeps;
   return deps;
+}
+
+const NO_IDENTITY = '__testNoIdentity';
+
+/** The fake runner's AWS account when its row has none pinned. */
+export const FAKE_RUNNER_ACCOUNT = '111111111111';
+
+/**
+ * Add the identity echo a current runner sends to a 2xx JSON answer that has
+ * none: the signed request's `aud` and `jti`, its region (when it names one),
+ * and the runner row's pinned account and home region (else the fake's).
+ */
+async function echoIdentity(res: Awaited<ReturnType<SafeFetchFn>>, init: Parameters<SafeFetchFn>[1] | undefined, store: ReturnType<typeof fakeStore>): Promise<Awaited<ReturnType<SafeFetchFn>>> {
+  if (res.status < 200 || res.status >= 300 || typeof init?.body !== 'string') return res;
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(res.text()) as Record<string, unknown>; } catch { return res; }
+  if (!body || typeof body !== 'object') return res;
+  if (body[NO_IDENTITY]) { const { [NO_IDENTITY]: _drop, ...rest } = body; return reply(res.status, rest); }
+  if ('identity' in body) return res;
+  const c = claimsOf(init.body);
+  const row = store.runners.get(String(c.aud));
+  const region = claimRegion(c as Parameters<typeof claimRegion>[0]);
+  const identity = {
+    runnerId: c.aud,
+    requestId: c.jti,
+    accountId: row?.awsAccountId ?? FAKE_RUNNER_ACCOUNT,
+    homeRegion: row?.awsHomeRegion ?? 'us-east-1',
+    ...(region ? { region } : {}),
+  };
+  return reply(res.status, { ...body, identity });
 }
 
 /** Decode a compact JWS's payload (tests only). */

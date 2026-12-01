@@ -86,14 +86,31 @@ export const RUNNER_ACTIONS = [
   // Reading a private GitHub repository for Generate from Git with the stored token, inside the account.
   'inspect_repository',
   // Reading any private repository for Generate from Git through a CodeConnections connection: a short
-  // CodeBuild job in the account clones it and leaves a bounded snapshot the platform reads back.
-  'inspect_connection_start', 'inspect_connection_status',
+  // CodeBuild job in the account clones it and leaves a bounded snapshot the platform reads back;
+  // _stop ends that job early when the platform gives up on it (deadline, cancel, failure).
+  'inspect_connection_start', 'inspect_connection_status', 'inspect_connection_stop',
 ] as const;
 export type RunnerAction = (typeof RUNNER_ACTIONS)[number];
 
-/** The actions recorded as a run request row (a `ping`, a `status` / `deploy_status` read, a `deploy_cancel` and the source actions never are). */
-export const RUN_REQUEST_ACTIONS = ['start', 'stop', 'probe', 'deploy', 'undeploy'] as const satisfies readonly RunnerAction[];
-export type RunRequestAction = (typeof RUN_REQUEST_ACTIONS)[number];
+// -----------------------------------------------------------------------------
+// Runner capabilities (reported in a pong, stored on the runner row)
+// -----------------------------------------------------------------------------
+
+/**
+ * What a runner's STACK was set up with, beyond the baseline every runner
+ * speaks (start/stop/probe/ping/status, the source actions, repository
+ * inspection with the stored token or through a connection, and the identity
+ * echo on every reply). Capabilities reflect per-stack settings only:
+ * `deploy:1` — set up with `--deploy` (EnableDeploy=true): the bundle speaks
+ * deploy, deploy_status, deploy_cancel and undeploy (one CodeBuild project).
+ * `events:1` — the stack has EventBridge reporting, and a pong carries its
+ * health (`reporting`: failed events in the dead-letter queue, last event time).
+ */
+export const RUNNER_CAPABILITIES = ['deploy:1', 'events:1'] as const;
+export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
+
+export const DEPLOY_CAPABILITY = 'deploy:1' as const satisfies RunnerCapability;
+export const EVENTS_CAPABILITY = 'events:1' as const satisfies RunnerCapability;
 
 /** A runner's successful answers (`outcome` of a 200). */
 export const RUNNER_OUTCOMES = [
@@ -101,101 +118,79 @@ export const RUNNER_OUTCOMES = [
   'deploying', 'deploy_status', 'deploy_cancelled', 'undeploying',
   'sources', 'source_ok',
   'repository_reads',
-  'inspection_started', 'inspection_status',
+  'inspection_started', 'inspection_status', 'inspection_stopped',
 ] as const;
 export type RunnerOutcome = (typeof RUNNER_OUTCOMES)[number];
 
+/** One runner action's contract. */
+interface RunnerActionSpec {
+  /** The outcome(s) a successful answer must carry. */
+  readonly outcomes: readonly RunnerOutcome[];
+  /**
+   * The per-stack capability a runner must report before it is sent this
+   * action (checked BEFORE signing): a stack set up without it has no project
+   * to run the action, so the platform never asks.
+   */
+  readonly capability?: RunnerCapability;
+  /** Recorded as a run request row (a ping, a status / deploy_status read, a deploy_cancel and the source / inspect actions never are). */
+  readonly runRequest?: true;
+}
+
+/**
+ * THE runner action catalog: every action's outcomes, gating capability and
+ * whether it is recorded as a run request. Everything below is derived from it.
+ */
+export const RUNNER_ACTION_SPECS = {
+  start: { outcomes: ['started'], runRequest: true },
+  stop: { outcomes: ['stopped'], runRequest: true },
+  probe: { outcomes: ['match', 'no_match'], runRequest: true },
+  ping: { outcomes: ['pong'] },
+  status: { outcomes: ['status'] },
+  deploy: { outcomes: ['deploying'], capability: DEPLOY_CAPABILITY, runRequest: true },
+  deploy_status: { outcomes: ['deploy_status'], capability: DEPLOY_CAPABILITY },
+  deploy_cancel: { outcomes: ['deploy_cancelled'], capability: DEPLOY_CAPABILITY },
+  undeploy: { outcomes: ['undeploying'], capability: DEPLOY_CAPABILITY, runRequest: true },
+  list_sources: { outcomes: ['sources'] },
+  check_source: { outcomes: ['source_ok'] },
+  inspect_repository: { outcomes: ['repository_reads'] },
+  inspect_connection_start: { outcomes: ['inspection_started'] },
+  inspect_connection_status: { outcomes: ['inspection_status'] },
+  inspect_connection_stop: { outcomes: ['inspection_stopped'] },
+} as const satisfies Record<RunnerAction, RunnerActionSpec>;
+
+type Specs = typeof RUNNER_ACTION_SPECS;
+
+/** The actions recorded as a run request row. */
+export type RunRequestAction = { [A in RunnerAction]: Specs[A] extends { runRequest: true } ? A : never }[RunnerAction];
+export const RUN_REQUEST_ACTIONS: readonly RunRequestAction[] = RUNNER_ACTIONS.filter(
+  (a): a is RunRequestAction => (RUNNER_ACTION_SPECS[a] as RunnerActionSpec).runRequest === true,
+);
+
 /** The outcome a successful answer to each action must carry. */
-export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOutcome[]>> = {
-  start: ['started'],
-  stop: ['stopped'],
-  probe: ['match', 'no_match'],
-  ping: ['pong'],
-  status: ['status'],
-  deploy: ['deploying'],
-  deploy_status: ['deploy_status'],
-  deploy_cancel: ['deploy_cancelled'],
-  undeploy: ['undeploying'],
-  list_sources: ['sources'],
-  check_source: ['source_ok'],
-  inspect_repository: ['repository_reads'],
-  inspect_connection_start: ['inspection_started'],
-  inspect_connection_status: ['inspection_status'],
-};
+export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOutcome[]>> = Object.fromEntries(
+  RUNNER_ACTIONS.map((a) => [a, RUNNER_ACTION_SPECS[a].outcomes]),
+) as unknown as Record<RunnerAction, readonly RunnerOutcome[]>;
 
-// -----------------------------------------------------------------------------
-// Runner capabilities (reported in a pong, stored on the runner row)
-// -----------------------------------------------------------------------------
+/** Each gated action's capability, for the actions `capability` gates. */
+function actionsGatedBy(capability: RunnerCapability): Readonly<Partial<Record<RunnerAction, RunnerCapability>>> {
+  return Object.freeze(Object.fromEntries(
+    RUNNER_ACTIONS.filter((a) => (RUNNER_ACTION_SPECS[a] as RunnerActionSpec).capability === capability).map((a) => [a, capability]),
+  ));
+}
 
+/** The deploy actions (deploy, deploy_status, deploy_cancel, undeploy) → `deploy:1`. */
+export const DEPLOY_ACTION_CAPABILITY = actionsGatedBy(DEPLOY_CAPABILITY);
+/** The source actions — what a runner routes and whose `sources` claim it accepts. */
+export const SOURCE_ACTIONS = ['list_sources', 'check_source'] as const satisfies readonly RunnerAction[];
 /**
- * What a runner bundle can do beyond start/stop/probe/ping/status. `deploy:1`:
- * the stack was set up with `--deploy` (EnableDeploy=true) and the
- * bundle speaks deploy, deploy_status, deploy_cancel and undeploy. One
- * capability covers undeploy too: it runs the same CodeBuild project.
- * `sources:1`: the bundle speaks list_sources and check_source and its role may
- * list the account's CodeConnections connections and describe its GitHub token
- * secrets — every bundle from this version on, with or without deploys.
- * `inspect:1`: the bundle speaks inspect_repository and its role may read the
- * org's GitHub token secrets' VALUES (GetSecretValue on
- * `pipeline-builder/<any org>/github-token[/<owner>]`) to read a private repository for
- * Generate from Git — the token never leaves the account.
- * `inspect_connection:1`: the bundle speaks inspect_connection_start /
- * inspect_connection_status and its stack has the inspect CodeBuild project and
- * results bucket — a repository read through a CodeConnections connection.
- * `identity:1`: every reply the bundle sends after verifying a request echoes
- * `identity` — the connector id, the request id (`jti`), the AWS account id and
- * the connector's name (informational) — so the platform can refuse a reply
- * from the wrong connector and pin the connector to one AWS account.
- * `events:1`: the stack has EventBridge reporting, and a pong carries its
- * health (`reporting`: failed events in the dead-letter queue, last event time).
+ * Every connection-inspection action — what a runner routes and whose
+ * `inspectConnection` claim it accepts.
  */
-export const RUNNER_CAPABILITIES = ['deploy:1', 'sources:1', 'inspect:1', 'inspect_connection:1', 'identity:1', 'events:1'] as const;
-export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
-
-export const DEPLOY_CAPABILITY = 'deploy:1' as const satisfies RunnerCapability;
-export const SOURCES_CAPABILITY = 'sources:1' as const satisfies RunnerCapability;
-export const INSPECT_CAPABILITY = 'inspect:1' as const satisfies RunnerCapability;
-export const INSPECT_CONNECTION_CAPABILITY = 'inspect_connection:1' as const satisfies RunnerCapability;
-export const IDENTITY_CAPABILITY = 'identity:1' as const satisfies RunnerCapability;
-export const EVENTS_CAPABILITY = 'events:1' as const satisfies RunnerCapability;
-
-/**
- * The capability each gated action needs. The platform checks it BEFORE
- * signing: a bundle without it answers an unknown action 401
- * SIGNATURE_INVALID, which would page RunnerSignatureInvalid.
- */
-export const DEPLOY_ACTION_CAPABILITY = {
-  deploy: DEPLOY_CAPABILITY,
-  deploy_status: DEPLOY_CAPABILITY,
-  deploy_cancel: DEPLOY_CAPABILITY,
-  undeploy: DEPLOY_CAPABILITY,
-} as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
-
-/** The source actions' capability (checked before signing, like the deploy actions'). */
-export const SOURCE_ACTION_CAPABILITY = {
-  list_sources: SOURCES_CAPABILITY,
-  check_source: SOURCES_CAPABILITY,
-} as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
-
-/** The repository-inspection action's capability. */
-export const INSPECT_ACTION_CAPABILITY = {
-  inspect_repository: INSPECT_CAPABILITY,
-} as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
-
-/** The connection-inspection actions' capability. */
-export const INSPECT_CONNECTION_ACTION_CAPABILITY = {
-  inspect_connection_start: INSPECT_CONNECTION_CAPABILITY,
-  inspect_connection_status: INSPECT_CONNECTION_CAPABILITY,
-} as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
-
-/** Every gated action's capability. */
-const ACTION_CAPABILITY: Partial<Record<RunnerAction, RunnerCapability>> = {
-  ...DEPLOY_ACTION_CAPABILITY, ...SOURCE_ACTION_CAPABILITY, ...INSPECT_ACTION_CAPABILITY, ...INSPECT_CONNECTION_ACTION_CAPABILITY,
-};
+export const INSPECT_CONNECTION_ACTIONS = ['inspect_connection_start', 'inspect_connection_status', 'inspect_connection_stop'] as const satisfies readonly RunnerAction[];
 
 /** Whether a runner reporting `capabilities` may be sent `action`. */
 export function runnerSupportsAction(capabilities: readonly string[], action: RunnerAction): boolean {
-  const needed = ACTION_CAPABILITY[action];
+  const needed = (RUNNER_ACTION_SPECS[action] as RunnerActionSpec).capability;
   return needed === undefined || capabilities.includes(needed);
 }
 
@@ -413,10 +408,15 @@ export interface RunnerPongDetails {
 /** A 12-digit AWS account id. Stored and shown in plain form (pinning, not secrecy). */
 export const AWS_ACCOUNT_ID_PATTERN = /^\d{12}$/;
 
+/** Whether `v` is an ISO-8601 date-time string (`YYYY-MM-DDT…`, parseable) — what a reply's timestamps must be. */
+export function isIsoDateTime(v: unknown): v is string {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) && !Number.isNaN(Date.parse(v));
+}
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * What an `identity:1` runner echoes in every reply to a request it verified:
+ * What a runner echoes in every reply to a request it verified:
  * its connector id (the request's `aud`), the request id (`jti`), its AWS
  * account id and its name. The platform refuses a reply whose `runnerId` or
  * `requestId` is not the request's, and pins the connector to `accountId`.
@@ -473,7 +473,7 @@ export function parseRunnerReporting(raw: unknown): RunnerReportingHealth | unde
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
   if (!Number.isSafeInteger(r.failedEvents) || (r.failedEvents as number) < 0) return undefined;
-  if (r.lastEventAt !== null && (typeof r.lastEventAt !== 'string' || Number.isNaN(Date.parse(r.lastEventAt)) || !/^\d{4}-\d{2}-\d{2}T/.test(r.lastEventAt))) return undefined;
+  if (r.lastEventAt !== null && !isIsoDateTime(r.lastEventAt)) return undefined;
   return { failedEvents: r.failedEvents as number, lastEventAt: r.lastEventAt as string | null };
 }
 
@@ -523,7 +523,6 @@ export const RUNNER_ERRORS = {
   RUNNER_ACCOUNT_CHANGED: { httpStatus: 409, retryable: false, category: 'platform' },
   RUN_REQUEST_RATE_LIMITED: { httpStatus: 429, retryable: false, category: 'platform' },
   TOO_MANY_PENDING: { httpStatus: 429, retryable: false, category: 'platform' },
-  RUNNER_UPDATE_REQUIRED: { httpStatus: 409, retryable: false, category: 'platform' },
   RUNNER_PENDING: { httpStatus: 409, retryable: false, category: 'platform' },
   /** The org's effective signing key exists but cannot be decrypted (wrong master, rotated KMS key). That org only. */
   RUNNER_KEY_UNREADABLE: { httpStatus: 409, retryable: false, category: 'platform' },
@@ -623,7 +622,7 @@ export const RUNNER_ERRORS = {
   INSPECT_BUSY: { httpStatus: 409, retryable: false, category: 'runner' },
   // -- Recorded by the platform --
   /** Not delivered within the request's lifetime. */
-  /** A reply whose echoed connector id or request id is not the request's (or an identity:1 reply without one). */
+  /** A reply whose echoed connector id, request id or region is not the request's, or a success without the echo. */
   RUNNER_IDENTITY_MISMATCH: { httpStatus: null, retryable: false, category: 'recorded' },
   RUN_REQUEST_EXPIRED: { httpStatus: null, retryable: false, category: 'recorded' },
   /** A discovery probe that found nothing (probe rows only). */
@@ -746,7 +745,7 @@ export interface RunClaims {
   sources?: RunSourcesClaim;
   /** inspect_repository only. */
   inspect?: RunInspectClaim;
-  /** inspect_connection_start and inspect_connection_status only. */
+  /** inspect_connection_start, _status and _stop only. */
   inspectConnection?: RunInspectConnectionClaim;
   /** The connector's current name — informational (logs), never checked by the runner. */
   name?: string;
@@ -888,7 +887,8 @@ export type RunInspectConnectionClaim =
     /** '' = the root. */
     subdirectory: string;
   }
-  | { kind: 'status'; region: string; buildId: string };
+  | { kind: 'status'; region: string; buildId: string }
+  | { kind: 'stop'; region: string; buildId: string };
 
 /** The repository a connection inspection clones: its host (lowercased) and its `owner/…/repo` path. */
 export interface InspectConnectionRepository {
@@ -941,10 +941,9 @@ export const INSPECT_BUILD_ID_PATTERN = /^pipeline-builder-inspect[A-Za-z0-9_-]{
  *  - `no_runner`: no runner can do it;
  *  - `runner_choice_required`: several can and none was named or is the obvious
  *    default — choose one (not `no_runner`, which would send someone to set one up);
- *  - `runner_update_required` / `runner_unreachable` / `team_deploys_not_shared`
- *    / `rate_limited`: as named.
+ *  - `runner_unreachable` / `team_deploys_not_shared` / `rate_limited`: as named.
  */
-export const SOURCE_OPTIONS_UNAVAILABLE_REASONS = ['no_runner', 'runner_choice_required', 'runner_update_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited'] as const;
+export const SOURCE_OPTIONS_UNAVAILABLE_REASONS = ['no_runner', 'runner_choice_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited'] as const;
 export type SourceOptionsUnavailableReason = (typeof SOURCE_OPTIONS_UNAVAILABLE_REASONS)[number];
 
 // -----------------------------------------------------------------------------
@@ -1504,13 +1503,6 @@ export function deployLogHint(runnerId: string, buildId: string | null): DeployL
 /** The command that turns deploys on for a runner. */
 export const DEPLOY_SETUP_COMMAND = 'pipeline-manager infra setup-account --deploy';
 
-/**
- * The command that updates a runner without deploys to the current bundle and
- * role (`sources:1` and its read-only grants). A runner WITH deploys is updated
- * with {@link DEPLOY_SETUP_COMMAND}, so the update keeps them on.
- */
-export const SOURCES_SETUP_COMMAND = 'pipeline-manager infra setup-account';
-
 // ---- The session facade (the job's only platform surface) ----
 
 /** The facade routes under `/api/pipelines/runner/deploys/:requestId/`. `session` exchanges the grant; the rest take the session token. */
@@ -1553,7 +1545,7 @@ export const STACK_RETAINED_REASONS = ['no_runner', 'runner_not_deploy_capable',
 export type StackRetainedReason = (typeof STACK_RETAINED_REASONS)[number];
 
 /** Why an eligible runner cannot deploy a pipeline (`GET …/deploy-targets`, `details.reason` of RUNNER_NOT_DEPLOYABLE). */
-export const DEPLOY_TARGET_REASONS = ['deploy_not_enabled', 'update_required', 'unhealthy', 'prefix_mismatch', 'team_deploys_not_shared', 'region'] as const;
+export const DEPLOY_TARGET_REASONS = ['deploy_not_enabled', 'unhealthy', 'prefix_mismatch', 'team_deploys_not_shared', 'region'] as const;
 export type DeployTargetReason = (typeof DEPLOY_TARGET_REASONS)[number];
 
 // ---- Metrics ----
@@ -1675,7 +1667,6 @@ export interface PipelineRunnerDto {
   status: RunnerStatus;
   lastDeliveryAt: string | null;
   createdAt: string;
-  updateRequired: boolean;
   /** Absolute: PLATFORM_BASE_URL + {@link runnerJwksPath}(id). */
   jwksUrl: string;
   /** Pipelines linked to this runner (`pipeline_registry.runner_id`). */

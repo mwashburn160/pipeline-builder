@@ -29,7 +29,7 @@ import {
 import { isUniqueViolation } from '@pipeline-builder/pipeline-data';
 import { deliverPush } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
-import { PLATFORM_SIDE, recordRunnerFailure, recordRunnerSuccess, updateGraceExpired } from './lifecycle.js';
+import { PLATFORM_SIDE, recordRunnerFailure, recordRunnerSuccess } from './lifecycle.js';
 import type { RegistryLink, RunRequestRow, RunnerRow } from './store.js';
 import { isSystemRequester, RUN_REQUEST_TTL_MS, runnerSettings } from './vocabulary.js';
 
@@ -173,13 +173,6 @@ export interface QueuedRun {
   reused: boolean;
 }
 
-/** A below-minimum runner past its upgrade grace is refused. */
-function assertUpToDate(deps: RunnerDeps, runner: RunnerRow): void {
-  if (updateGraceExpired(runner, deps.now())) {
-    throw new RunnerRouteError('RUNNER_UPDATE_REQUIRED', `Pipeline runner "${runner.label}" runs an unsupported version (${runner.version}); update it with pipeline-manager infra setup-account.`, { runnerLabel: runner.label });
-  }
-}
-
 /**
  * Record + enqueue one start/stop for a runner. A START while another start of
  * the same pipeline is still pending returns that one (no second run); then the
@@ -198,7 +191,6 @@ export async function enqueueRun(deps: RunnerDeps, runner: RunnerRow, input: Rou
     const existing = await reuse();
     if (existing) return existing;
   }
-  assertUpToDate(deps, runner);
   if (!isSystemRequester(input.requestedBy)) {
     const { maxPendingPerOrg, runRequestsPerMinute } = runnerSettings();
     if ((await deps.store.countPending(input.orgId)) >= maxPendingPerOrg) {

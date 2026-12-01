@@ -11,9 +11,7 @@
  * none of those: `runner_choice_required`). USABLE = eligible
  * (own, or an ancestor's shared with teams) and — for an ancestor's — its owner
  * shared deploys with teams: listing an account's connections is the first
- * step of deploying into it. The runner must list `sources:1` (an older bundle
- * answers an unknown action 401 SIGNATURE_INVALID, which would page). One
- * signed list_sources per runner + region + repository is reused for
+ * step of deploying into it. One signed list_sources per runner + region + repository is reused for
  * SOURCE_OPTIONS_CACHE_SECONDS; a fresh one counts against the org's
  * SOURCE_OPTIONS_REQUESTS_PER_MINUTE (fail closed). Anything that stops a
  * listing is answered `available: false` with its reason (counted in
@@ -25,8 +23,8 @@
  * carry it): choosing a connection in that account needs them, and only the
  * runner's owner, or orgs its owner shared deploys with, can ask.
  *
- * Pre-check ({@link checkDeploySource}): before a deploy is queued, a runner
- * with `sources:1` confirms a codestar connection exists, is AVAILABLE and is in
+ * Pre-check ({@link checkDeploySource}): before a deploy is queued, the runner
+ * confirms a codestar connection exists, is AVAILABLE and is in
  * its account and the deploy region, or that a token-less GitHub source's token
  * secret exists. A refusal fails the deploy request up front; an unreachable
  * runner does not block (the deploy job would fail the same way, later).
@@ -34,13 +32,13 @@
 
 import { createCacheService, createLogger } from '@pipeline-builder/api-core';
 import {
-  DEPLOY_CAPABILITY, DEPLOY_SETUP_COMMAND, SOURCE_CHECK_REFUSALS, SOURCE_HOST_PATTERN, SOURCE_OWNER_PATTERN, SOURCES_SETUP_COMMAND,
-  runnerSupportsAction, type RunSourceCheck, type RunSourcesClaim, type SourceCheckRefusal,
+  SOURCE_CHECK_REFUSALS, SOURCE_HOST_PATTERN, SOURCE_OWNER_PATTERN,
+  type RunSourceCheck, type RunSourcesClaim, type SourceCheckRefusal, type SourceOptionsUnavailableReason,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import { repositoryLocation, type RunnerSourcesReply, type SourceOptionsDto } from '@pipeline-builder/api-core/pipeline-source';
+import { gitUrlCredentialProblem, repositoryLocation, type RunnerSourcesReply, type SourceOptionsDto } from '@pipeline-builder/api-core/pipeline-source';
 import { deliverPush, SOURCE_OPTIONS_UNAVAILABLE_METRIC, verdictCode } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
-import { recordRunnerFailure, recordRunnerSuccess, updateGraceExpired } from './lifecycle.js';
+import { recordRunnerFailure, recordRunnerSuccess } from './lifecycle.js';
 import { eligibleRunners, RunnerRouteError, type EligibleRunner } from './routing.js';
 import type { RunnerRow } from './store.js';
 import { tunable } from './vocabulary.js';
@@ -69,21 +67,27 @@ export interface SourceOptionsQuery {
 
 type Unavailable = Extract<SourceOptionsDto, { available: false }>;
 
-/** The update command for a runner: one that keeps deploys on when it has them. */
-export function updateCommandFor(runner: RunnerRow): string {
-  return (runner.capabilities ?? []).includes(DEPLOY_CAPABILITY) ? DEPLOY_SETUP_COMMAND : SOURCES_SETUP_COMMAND;
+/** Why an account-level read has no runner to go through (`rate_limited` is the listing's own, never a runner choice's). */
+export type RunnerChoiceUnavailable = { available: false; reason: Exclude<SourceOptionsUnavailableReason, 'rate_limited'> };
+
+/**
+ * What each runner-choice reason tells the person, for one kind of repository
+ * read: the reason that depends on the read (no runner where it runs) is the
+ * caller's; the rest are shared.
+ */
+export function runnerChoiceText(read: { noRunner: string }): Record<RunnerChoiceUnavailable['reason'], string> {
+  return {
+    no_runner: read.noRunner,
+    runner_choice_required: 'Several pipeline runners can read it — choose one under "Deploy with".',
+    runner_unreachable: 'The pipeline runner could not be reached to read the repository. Try again, or choose another way to read it.',
+    team_deploys_not_shared: 'The pipeline runner\'s owner hasn\'t shared it with your team.',
+  };
 }
 
-/** The account-level reads a runner is chosen for: the source listing, or a repository inspection (the stored token, or a connection). */
-export type AccountReadAction = 'list_sources' | 'inspect_repository' | 'inspect_connection_start';
-
 /** Why a runner can't do `action` for the org (null: it can). */
-export function listingBlocker(deps: RunnerDeps, entry: EligibleRunner, action: AccountReadAction = 'list_sources'): Unavailable | null {
+export function listingBlocker(entry: EligibleRunner): RunnerChoiceUnavailable | null {
   const { runner } = entry;
   if (entry.depth > 0 && !runner.shareDeploysWithTeams) return { available: false, reason: 'team_deploys_not_shared' };
-  if (!runnerSupportsAction(runner.capabilities ?? [], action) || updateGraceExpired(runner, deps.now())) {
-    return { available: false, reason: 'runner_update_required', updateCommand: updateCommandFor(runner) };
-  }
   if (runner.health !== 'healthy' || !runner.functionUrl) return { available: false, reason: 'runner_unreachable' };
   return null;
 }
@@ -93,8 +97,8 @@ export type RunnerChoiceQuery = Pick<SourceOptionsQuery, 'orgId' | 'parentOrgId'
 
 /** The runner (and its default region) an account-level read goes through, or why there is none. */
 export async function chooseListingRunner(
-  deps: RunnerDeps, q: RunnerChoiceQuery, action: AccountReadAction = 'list_sources',
-): Promise<{ entry: EligibleRunner; region?: string } | Unavailable> {
+  deps: RunnerDeps, q: RunnerChoiceQuery,
+): Promise<{ entry: EligibleRunner; region?: string } | RunnerChoiceUnavailable> {
   const eligible = await eligibleRunners(deps, q.orgId, q.parentOrgId);
   const byId = (id: string | null | undefined) => (id ? eligible.find((e) => e.runner.id.toLowerCase() === id.toLowerCase()) : undefined);
   if (q.runnerId) {
@@ -106,7 +110,7 @@ export async function chooseListingRunner(
     const used = byId(last?.runnerId);
     if (last && used) return { entry: used, region: (await deps.store.getDeploy(last.id))?.region ?? undefined };
   }
-  const usable = eligible.filter((e) => listingBlocker(deps, e, action) === null);
+  const usable = eligible.filter((e) => listingBlocker(e) === null);
   if (usable.length === 1) return { entry: usable[0]! };
   if (usable.length > 1) {
     const lastUsed = byId(await deps.store.lastDeployRunnerOf(q.orgId, q.userId));
@@ -114,9 +118,23 @@ export async function chooseListingRunner(
     // Several could, and none is the obvious one: the caller has to pick.
     return { available: false, reason: 'runner_choice_required' };
   }
-  // None usable: name the first eligible runner's reason (an update, a share), else no runner at all.
+  // None usable: name the first eligible runner's reason (a share, unreachable), else no runner at all.
   const first = eligible[0];
-  return first ? (listingBlocker(deps, first, action) ?? { available: false, reason: 'no_runner' }) : { available: false, reason: 'no_runner' };
+  return first ? (listingBlocker(first) ?? { available: false, reason: 'no_runner' }) : { available: false, reason: 'no_runner' };
+}
+
+/**
+ * The runner an account-level read goes through, ready to use (the runners
+ * available, the choice made, nothing blocking it), or why none can.
+ */
+export async function accountReadRunner(
+  deps: RunnerDeps, q: RunnerChoiceQuery,
+): Promise<{ entry: EligibleRunner; region?: string } | RunnerChoiceUnavailable> {
+  const avail = await deps.runnersAvailable();
+  if (!avail.available) return { available: false, reason: 'runner_unreachable' };
+  const chosen = await chooseListingRunner(deps, q);
+  if ('available' in chosen) return chosen;
+  return listingBlocker(chosen.entry) ?? chosen;
 }
 
 /** The listing's region: the one asked for, else the default, else the runner's only one. */
@@ -132,21 +150,9 @@ function listingRegion(runner: RunnerRow, asked: string | undefined, fallback: s
   return region;
 }
 
-/** Whether `gitUrl` carries credentials (`https://user:token@host/…`); SSH's own `git@` user doesn't count. */
-function carriesCredentials(gitUrl: string): boolean {
-  const s = gitUrl.trim();
-  if (/^git@[^:/]+:/.test(s)) return false;
-  try {
-    const u = new URL(s);
-    return u.protocol === 'ssh:' ? (u.username !== 'git' || u.password !== '') : (u.username !== '' || u.password !== '');
-  } catch {
-    return false;
-  }
-}
-
 /** The repository's host and owner as a claim carries them, or a 400 (the URL is never echoed). */
 function repositoryOf(gitUrl: string): { host: string; owner: string } {
-  if (carriesCredentials(gitUrl)) {
+  if (gitUrlCredentialProblem(gitUrl)) {
     throw new RunnerRouteError('VALIDATION_ERROR', 'gitUrl must not carry credentials: use the repository URL without a user or token.');
   }
   const loc = repositoryLocation(gitUrl);
@@ -163,14 +169,9 @@ export async function listSourceOptions(deps: RunnerDeps, q: SourceOptionsQuery)
     deps.metrics.inc(SOURCE_OPTIONS_UNAVAILABLE_METRIC, { reason: u.reason });
     return u;
   };
-  const avail = await deps.runnersAvailable();
-  if (!avail.available) return unavailable({ available: false, reason: 'runner_unreachable' });
-
-  const chosen = await chooseListingRunner(deps, q);
+  const chosen = await accountReadRunner(deps, q);
   if ('available' in chosen) return unavailable(chosen);
   const { runner } = chosen.entry;
-  const blocker = listingBlocker(deps, chosen.entry);
-  if (blocker) return unavailable(blocker);
   const region = listingRegion(runner, q.region, chosen.region);
 
   const key = [q.orgId, runner.id, region, repository.host, repository.owner].map((s) => s.toLowerCase()).join(':');
@@ -185,8 +186,6 @@ export async function listSourceOptions(deps: RunnerDeps, q: SourceOptionsQuery)
     if (verdict.kind !== 'success' || !verdict.sources) {
       if (verdict.kind === 'retry' && verdict.transport) await recordRunnerFailure(deps, runner, verdict.immediate);
       const code = verdictCode(verdict);
-      // A role without the new read-only grants: the stack predates them.
-      if (code === 'RUNNER_PERMISSION_DENIED') return unavailable({ available: false, reason: 'runner_update_required', updateCommand: updateCommandFor(runner) });
       logger.warn('Source listing failed', { runnerId: runner.id, code: code ?? 'NO_LISTING' });
       return unavailable({ available: false, reason: 'runner_unreachable' });
     }
@@ -237,11 +236,10 @@ const REFUSAL_TEXT: Record<SourceCheckRefusal, (runner: string, region: string) 
 /**
  * The deploy pre-check: throws a {@link RunnerRouteError} with the runner's
  * refusal code when the source can't be read in that account and region. Skipped
- * for a runner without `sources:1` or a source with nothing to check; a runner
- * that can't be reached does not block (logged).
+ * for a source with nothing to check; a runner that can't be reached does not
+ * block (logged).
  */
 export async function checkDeploySource(deps: RunnerDeps, runner: RunnerRow, orgId: string, region: string, requestedBy: string, source: unknown): Promise<void> {
-  if (!runnerSupportsAction(runner.capabilities ?? [], 'check_source')) return;
   const target = sourceToCheck(source);
   if (!target) return;
   const sources: RunSourcesClaim = { orgId, region, ...(target.repository ? { repository: target.repository } : {}), source: target.check };

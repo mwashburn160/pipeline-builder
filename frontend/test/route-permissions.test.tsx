@@ -866,7 +866,7 @@ const CONTROLS: Control[] = [
       api: {
         getPipelineRunners: {
           available: true, unavailableReason: null, platformEgressIps: null,
-          own: [{ id: 'r1', orgId: 'org-1', label: 'prod', functionUrl: 'https://abc.lambda-url.us-east-1.on.aws/', shareWithTeams: true, version: '1.0.0', regions: ['us-east-1'], health: 'healthy', status: 'active', lastDeliveryAt: null, createdAt: '2026-11-19T00:00:00Z', updateRequired: false, jwksUrl: 'https://pb.test/api/pipelines/runner/runners/r1/jwks.json', pipelineCount: 0 }],
+          own: [{ id: 'r1', orgId: 'org-1', label: 'prod', functionUrl: 'https://abc.lambda-url.us-east-1.on.aws/', shareWithTeams: true, version: '1.0.0', regions: ['us-east-1'], health: 'healthy', status: 'active', lastDeliveryAt: null, createdAt: '2026-11-19T00:00:00Z', jwksUrl: 'https://pb.test/api/pipelines/runner/runners/r1/jwks.json', pipelineCount: 0 }],
           inherited: [],
           signingKey: null,
         },

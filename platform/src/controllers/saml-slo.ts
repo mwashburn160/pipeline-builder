@@ -107,14 +107,12 @@ export const startSsoLogout = withController('Start SSO logout', async (req, res
  * amplification lever for anyone who can get one signed logout replayed.
  *
  * So: bounded batches, each revoked in parallel, repeated until the filter is
- * drained or {@link SLO_MAX_SESSIONS_PER_REQUEST} rows have been handled. The
+ * drained or `config.oauth.samlSloMaxSessions` rows have been handled. The
  * cap is not a correctness loss — every unrevoked row is a refresh slot that
  * still expires on its own TTL, and the person's next SLO (or sign-out) clears
  * the rest — but it IS reported, in the audit detail and as its own metric
  * label, so a tenant legitimately over the cap is visible rather than silent.
  */
-const SLO_REVOKE_BATCH_SIZE = 100;
-const SLO_MAX_SESSIONS_PER_REQUEST = 1000;
 
 /**
  * Revoke the platform sessions matching an IdP LogoutRequest, in bounded
@@ -127,11 +125,11 @@ async function revokeMatchingSamlSessions(
   const seenUsers = new Set<string>();
   let revoked = 0;
   for (;;) {
-    const remaining = SLO_MAX_SESSIONS_PER_REQUEST - revoked;
+    const remaining = config.oauth.samlSloMaxSessions - revoked;
     if (remaining <= 0) return { revoked, userIds: [...seenUsers], drained: false };
     const rows = await SamlSession.find(filter)
       .select('_id userId sessionId')
-      .limit(Math.min(SLO_REVOKE_BATCH_SIZE, remaining))
+      .limit(Math.min(config.oauth.samlSloRevokeBatchSize, remaining))
       .lean();
     if (rows.length === 0) return { revoked, userIds: [...seenUsers], drained: true };
 
@@ -220,13 +218,13 @@ export const handleSamlSlo = withController('SAML SLO', async (req, res) => {
     targetType: 'user',
     ...(userIds.length === 1 ? { targetId: userIds[0] } : {}),
     affectedOrgId: orgId,
-    details: { direction: 'idp', sessionsRevoked: revoked, userIds, ...(drained ? {} : { capped: SLO_MAX_SESSIONS_PER_REQUEST }) },
+    details: { direction: 'idp', sessionsRevoked: revoked, userIds, ...(drained ? {} : { capped: config.oauth.samlSloMaxSessions }) },
   });
   incCounter('platform_saml_slo_total', { direction: 'idp', result: revoked > 0 ? 'revoked' : 'no_session' });
   if (!drained) {
     incCounter('platform_saml_slo_total', { direction: 'idp', result: 'capped' });
     logger.warn('[SAML] IdP-initiated logout hit its per-request cap — remaining sessions lapse with their refresh window', {
-      orgId, revoked, cap: SLO_MAX_SESSIONS_PER_REQUEST,
+      orgId, revoked, cap: config.oauth.samlSloMaxSessions,
     });
   }
   logger.info('[SAML] IdP-initiated logout', { orgId, sessionsRevoked: revoked });

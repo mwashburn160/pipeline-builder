@@ -3,6 +3,7 @@
 
 import { asPromptData, asPromptDataBlock } from '@pipeline-builder/ai-core';
 import { createLogger, providerForHost, type GitProvider } from '@pipeline-builder/api-core';
+import { gitUrlCredentialProblem } from '@pipeline-builder/api-core/pipeline-source';
 import { resolveTarget, type AnalysisTarget, type ParsedGitUrl, type RepoAnalysis } from './git-analysis/analysis-core.js';
 import { analyzeBitbucketRepo } from './git-analysis/bitbucket-analyzer.js';
 import { analyzeGitHubRepo, type GitHubReader } from './git-analysis/github-analyzer.js';
@@ -12,16 +13,25 @@ const logger = createLogger('git-analysis');
 
 // URL Parsing
 
+/** An SSH URL's host and `owner/…/repo` path as a parsed repository (null without both an owner and a repo). */
+function sshRepository(host: string, path: string): ParsedGitUrl | null {
+  const segments = path.split('/');
+  if (segments.length < 2 || segments.some((seg) => !seg)) return null;
+  const repo = segments.pop()!;
+  return { host, owner: segments.join('/'), repo, provider: providerForHost(host) };
+}
+
 /**
  * Parse a Git URL into its component parts.
  *
  * Supports:
  * - HTTPS: `https://github.com/owner/repo`, `https://gitlab.com/group/repo.git`
- * - SSH: `git@github.com:owner/repo.git`, `git@gitlab.com:group/repo.git`
- * - SSH with protocol: `ssh://git@github.com/owner/repo.git`
+ * - SSH: `git@github.com:owner/repo.git`, `deploy@ghe.example.com:group/repo.git` (any SSH user)
+ * - SSH with protocol: `ssh://git@github.com/owner/repo.git`, `ssh://git@host:2222/owner/repo.git`
  *
  * Refused (null): any other scheme, a URL without a host, and a URL carrying
- * credentials (`https://user:token@…`; SSH's own `git@` user is the only one).
+ * credentials by api-core's `gitUrlCredentialProblem` (an http(s) user or any
+ * password; an SSH user alone is not a credential).
  * - Browse URLs naming a branch and directory (kept as `ref` / `subpath`):
  *   `https://github.com/owner/repo/tree/main/src`, GitLab `…/-/tree/main/src`,
  *   Bitbucket `…/src/main/src`
@@ -45,45 +55,32 @@ export function parseGitUrl(url: string): ParsedGitUrl | null {
   const trimmed = url.trim();
   if (!trimmed) return null;
 
-  // SSH format: git@host:owner/repo.git (a hostname only: no second user, no port).
-  const sshMatch = trimmed.match(/^git@([A-Za-z0-9._-]+):(.+?)(?:\.git)?$/);
-  if (sshMatch) {
-    const [, host, path] = sshMatch;
-    const segments = path.split('/');
-    if (segments.length < 2) return null;
-    const repo = segments.pop()!;
-    const owner = segments.join('/');
-    return {
-      host,
-      owner,
-      repo,
-      provider: providerForHost(host),
-    };
+  // A URL carrying a password (or an http(s) user) is refused outright, by the
+  // shared rule (api-core gitUrlCredentialProblem): it would put the secret
+  // wherever the URL goes (logs, the prompt, a stored draft).
+  if (gitUrlCredentialProblem(trimmed)) return null;
+
+  // SSH, scp-style: <user>@host:owner/repo.git — any SSH user, a hostname only (no port).
+  const scp = trimmed.match(/^[A-Za-z0-9._-]+@([A-Za-z0-9._-]+):(?!\/\/)(.+?)(?:\.git)?$/);
+  if (scp) return sshRepository(scp[1]!, scp[2]!);
+
+  // SSH with protocol: ssh://<user>@host[:port]/owner/repo.git — parsed as a URL,
+  // so a port is never read as the owner.
+  if (/^ssh:\/\//i.test(trimmed)) {
+    let ssh: URL;
+    try {
+      ssh = new URL(trimmed);
+    } catch {
+      return null;
+    }
+    if (!ssh.hostname || !/^[A-Za-z0-9._-]+$/.test(ssh.hostname)) return null;
+    return sshRepository(ssh.hostname, ssh.pathname.replace(/^\//, '').replace(/\.git$/, '').replace(/\/$/, ''));
   }
 
-  // SSH with protocol: ssh://git@host[:port]/owner/repo.git
-  const sshProtoMatch = trimmed.match(/^ssh:\/\/git@([A-Za-z0-9._-]+)(?::\d{1,5})?\/(.+?)(?:\.git)?$/);
-  if (sshProtoMatch) {
-    const [, host, path] = sshProtoMatch;
-    const segments = path.split('/');
-    if (segments.length < 2) return null;
-    const repo = segments.pop()!;
-    const owner = segments.join('/');
-    return {
-      host,
-      owner,
-      repo,
-      provider: providerForHost(host),
-    };
-  }
-
-  // HTTPS format. Only http(s) with a host; never a URL carrying credentials —
-  // `https://user:token@host/…` would put the token wherever the URL goes (logs,
-  // the prompt, a stored draft), so it is refused outright rather than stripped.
+  // HTTPS format: only http(s) with a host (credentials were refused above).
   try {
     const parsed = new URL(trimmed);
     if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) return null;
-    if (parsed.username || parsed.password) return null;
     const host = parsed.hostname;
     // Remove leading slash, strip .git suffix
     const path = parsed.pathname.replace(/^\//, '').replace(/\.git$/, '');

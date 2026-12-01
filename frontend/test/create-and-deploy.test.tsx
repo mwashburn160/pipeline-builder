@@ -107,7 +107,7 @@ describe('"Deploy with" on the review', () => {
   });
 
   it('one deployable runner: shown read-only, and Create and deploy is enabled', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'old', deployable: false, reason: 'update_required' })], { autoRunnerId: 'r1' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'offline', deployable: false, reason: 'unhealthy' })], { autoRunnerId: 'r1' }));
     render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     await uploadDraft();
     expect(await screen.findByTestId('deploy-with-runner')).toHaveTextContent('prod (us-east-1)');

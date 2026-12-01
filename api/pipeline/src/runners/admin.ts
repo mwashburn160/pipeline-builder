@@ -17,11 +17,11 @@ import {
 import { isUniqueViolation } from '@pipeline-builder/pipeline-data';
 import { deliverPush, verdictCode } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
-import { finishRequest, notifyUpdateRequired, recordRunnerFailure, recordRunnerSuccess, versionPatch } from './lifecycle.js';
+import { finishRequest, recordRunnerFailure, recordRunnerSuccess } from './lifecycle.js';
 import { eligibleRunners, RunnerRouteError } from './routing.js';
 import type { RunnerRow } from './store.js';
 import { checkFunctionUrl } from './url-policy.js';
-import { MAX_RUNNERS_PER_ORG, PENDING_STATUSES, runnerSettings, versionBelow } from './vocabulary.js';
+import { MAX_RUNNERS_PER_ORG, PENDING_STATUSES } from './vocabulary.js';
 
 /** The runner as the API returns it. */
 export interface RunnerDto {
@@ -36,8 +36,6 @@ export interface RunnerDto {
   status: string;
   lastDeliveryAt: string | null;
   createdAt: string | null;
-  /** Below MIN_RUNNER_VERSION: re-run setup-account (refused after the grace period). */
-  updateRequired: boolean;
   /** This runner's own JWKS (absolute: PLATFORM_BASE_URL + its per-runner path). */
   jwksUrl: string;
   /** Pipelines linked to this runner (`pipeline_registry.runner_id`); 0 outside the list. */
@@ -95,7 +93,6 @@ export function runnerDto(row: RunnerRow, viewerOrgId: string, pipelineCount = 0
     status: row.status,
     lastDeliveryAt: iso(row.lastDeliveryAt),
     createdAt: iso(row.createdAt),
-    updateRequired: versionBelow(row.version, runnerSettings().minRunnerVersion),
     jwksUrl: runnerJwksUrl(row.id),
     pipelineCount,
     capabilities: row.capabilities ?? [],
@@ -186,7 +183,6 @@ export async function registerRunner(deps: RunnerDeps, orgId: string, userId: st
     createdAt: now,
     updatedAt: now,
     lastDeliveryAt: null,
-    updateRequiredSince: null,
     capabilities: [],
     pipelinePrefixes: [],
     shareDeploysWithTeams: false,
@@ -199,8 +195,6 @@ export async function registerRunner(deps: RunnerDeps, orgId: string, userId: st
   };
   if (!url) return labelSafe(input.label, () => deps.store.insertRunner(draft));
   const pong = await requirePong(deps, draft, userId);
-  // The same MIN_RUNNER_VERSION bookkeeping a dispatcher ping applies.
-  const version = versionPatch(draft, pong.runnerVersion, new Date(deps.now()));
   const stored = await labelSafe(input.label, () => deps.store.insertRunner({
     ...draft,
     version: pong.runnerVersion ?? null,
@@ -208,9 +202,7 @@ export async function registerRunner(deps: RunnerDeps, orgId: string, userId: st
     capabilities: pong.capabilities ?? [],
     pipelinePrefixes: pong.pipelinePrefixes ?? [],
     lastDeliveryAt: new Date(deps.now()),
-    ...version.patch,
   }));
-  if (version.flagged) await notifyUpdateRequired(deps, stored, pong.runnerVersion!);
   return stored;
 }
 
@@ -234,7 +226,6 @@ export async function updateRunner(deps: RunnerDeps, orgId: string, userId: stri
   const runner = await ownLiveRunner(deps, orgId, id);
   const patch: Partial<RunnerRow> = {};
   const changed: string[] = [];
-  let flaggedVersion: string | undefined;
   if (input.label !== undefined && input.label !== runner.label) {
     await requireFreeLabel(deps, orgId, input.label, runner.id);
     patch.label = input.label;
@@ -253,9 +244,7 @@ export async function updateRunner(deps: RunnerDeps, orgId: string, userId: stri
     if (url.url !== runner.functionUrl || runner.status === 'pending') {
       // The deployed stack's ping (aud = this runner's id): a pending runner becomes active.
       const pong = await requirePong(deps, { ...runner, functionUrl: url.url }, userId);
-      const version = versionPatch(runner, pong.runnerVersion, new Date(deps.now()));
-      if (version.flagged) flaggedVersion = pong.runnerVersion;
-      Object.assign(patch, version.patch, {
+      Object.assign(patch, {
         functionUrl: url.url,
         health: 'healthy',
         consecutiveFailures: 0,
@@ -274,7 +263,6 @@ export async function updateRunner(deps: RunnerDeps, orgId: string, userId: stri
   // Un-sharing needs no link cleanup: a team's pipeline linked to this runner
   // no longer finds it eligible, so its next run goes through discovery.
   const updated = (await labelSafe(patch.label ?? runner.label, () => deps.store.updateRunner(runner.id, patch))) ?? runner;
-  if (flaggedVersion) await notifyUpdateRequired(deps, updated, flaggedVersion);
   return { runner: updated, changed, previousLabel: runner.label };
 }
 

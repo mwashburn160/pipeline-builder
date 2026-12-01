@@ -528,14 +528,12 @@ CREATE TABLE IF NOT EXISTS pipeline_registry (    id UUID PRIMARY KEY DEFAULT ge
 -- (the signed request's `aud`, never changes) and `label` its free-text name.
 -- The platform holds no AWS access and no credential for it — only how to reach
 -- it, and the AWS account it was pinned to (`aws_account_id`, recorded from its
--- first identity:1 reply). Delivery is PUSH: the pipeline service POSTs a
+-- first reply). Delivery is PUSH: the pipeline service POSTs a
 -- signed run request to `function_url` (a Lambda Function URL or API Gateway
 -- endpoint), a secret of the owning org, and the answer is the HTTP response.
 -- Register-then-deploy: a runner is created `pending` (no URL yet), its stack is
 -- deployed with its id, and the URL is set by a PATCH that must answer a signed
 -- ping — only then is it `active`. Pending runners older than 24 h are swept.
--- `update_required_since`: when the runner was first seen reporting a version
--- below MIN_RUNNER_VERSION (cleared once it reports one at or above it).
 
 CREATE TABLE IF NOT EXISTS pipeline_runners (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -552,7 +550,6 @@ CREATE TABLE IF NOT EXISTS pipeline_runners (
                         CHECK (health IN ('healthy', 'unreachable')),
     status VARCHAR(16) NOT NULL DEFAULT 'pending'
                         CHECK (status IN ('pending', 'active', 'revoked')),
-    update_required_since TIMESTAMPTZ,
     consecutive_failures INT NOT NULL DEFAULT 0,
     created_by VARCHAR(255),
     created_at TIMESTAMPTZ DEFAULT now(),

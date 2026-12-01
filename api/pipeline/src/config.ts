@@ -32,6 +32,11 @@ export interface PipelineServiceConfig {
   generate: {
     /** Per-org AI generation / repository analysis requests per minute. */
     readonly rateLimitPerMin: number;
+    /**
+     * Tokens a declared context window keeps free for the generated answer (at
+     * most a quarter of the window); the prompt is fitted to the rest.
+     */
+    readonly answerReserveTokens: number;
   };
   pluginService: {
     /** Timeout (ms) for this service's calls into the plugin service. */
@@ -75,6 +80,7 @@ export const config: PipelineServiceConfig = {
   },
   generate: {
     get rateLimitPerMin() { return envInt('PIPELINE_GENERATE_RATE_LIMIT_PER_MIN', 20, { min: 1 }); },
+    get answerReserveTokens() { return envInt('PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS', 4096, { min: 256 }); },
   },
   pluginService: {
     // 30s: these calls are sometimes slow because plugin upload responses

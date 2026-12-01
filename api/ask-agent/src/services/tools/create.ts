@@ -22,13 +22,12 @@ import { validateTemplateDraft } from '@pipeline-builder/pipeline-core';
 import { z } from 'zod';
 
 import { checkDraft, pipelineAttributes, pluginAttributes } from './compliance.js';
-import { DownstreamError } from '../downstream-error.js';
 import type { ServiceClient } from '../internal-http.js';
 import { ASK_MAX_TURN_GENERATIONS } from '../model.js';
 import { ASK_PROVENANCE, declined, type DeclinedProposal, type ProposalKind } from '../proposals.js';
 import type { AgentToolDeps } from '../tool-deps.js';
 import { ResourceId } from '../tool-deps.js';
-import { AI_OUTPUT_UNUSABLE, AI_QUOTA_EXHAUSTED, asRecord, quotaRefusalMessage, repositoryRefusal, unwrap } from '../tool-helpers.js';
+import { AI_QUOTA_EXHAUSTED, asRecord, peerRefusal, unwrap } from '../tool-helpers.js';
 
 /** Shape the model drafts for a reusable pipeline template. */
 const TemplateSchema = z.object({
@@ -81,9 +80,9 @@ export function createTools(deps: AgentToolDeps): ToolSet {
    * generation timeout, and turns a peer's 429 into the same declined draft an
    * in-process quota denial produces — rather than a bare "-> 429" the model
    * would read back to the user. A peer's 502 `AI_OUTPUT_INVALID` (the model's
-   * answer was unusable) declines the same way, saying what to do about it, and
-   * for a `repository` generation so does a 400 refusing the repository
-   * (`repositoryRefusal`: private or missing, or a URL it won't take).
+   * answer was unusable) declines the same way, and for a `repository`
+   * generation so does a 400 refusing the repository and a Git-host rate limit
+   * (`peerRefusal` holds the whole mapping).
    */
   const delegate = async (
     kind: ProposalKind,
@@ -98,9 +97,7 @@ export function createTools(deps: AgentToolDeps): ToolSet {
       generations.delegated(toolName);
       return { data };
     } catch (err) {
-      if (err instanceof DownstreamError && err.status === 429) return { declined: declined(kind, quotaRefusalMessage(err.code)) };
-      if (err instanceof DownstreamError && err.status === 502 && err.code === 'AI_OUTPUT_INVALID') return { declined: declined(kind, AI_OUTPUT_UNUSABLE) };
-      const refusal = opts.repository ? repositoryRefusal(err) : null;
+      const refusal = peerRefusal(err, opts);
       if (refusal) return { declined: declined(kind, refusal) };
       throw err;
     }
@@ -258,9 +255,8 @@ export function createTools(deps: AgentToolDeps): ToolSet {
         try {
           analyzed = unwrap<Generated>(await pipeline.post('/pipelines/analyze/from-url', analyzeBody)) ?? {};
         } catch (err) {
-          // Refused like a delegated generation: a limit by its own wording, the repository by ours.
-          if (err instanceof DownstreamError && err.status === 429) return declined('plugin', quotaRefusalMessage(err.code));
-          const refusal = repositoryRefusal(err);
+          // Refused exactly like a delegated repository generation.
+          const refusal = peerRefusal(err, { repository: true });
           if (refusal) return declined('plugin', refusal);
           throw err;
         }

@@ -5,14 +5,14 @@
  * The runner's connection inspection: inspect_connection_start checks the
  * connection and starts the stack's inspect build with the clone overrides;
  * inspect_connection_status reads the build and, once it succeeded, the
- * snapshot it left in the results bucket — read once, then deleted. Every AWS
+ * snapshot it left in the results bucket (re-readable until its one-day expiry). Every AWS
  * call faked.
  */
 
 import { describe, it, expect } from '@jest/globals';
 import { awsError, claims, clock, fakeFetch, fakeSender, makeKey, signJws, type SentCommand } from './helpers/runner-fixtures.js';
 
-const { startInspection, inspectionStatus } = await import('../src/lambda/runner-inspect-connection.js');
+const { startInspection, inspectionStatus, stopInspection } = await import('../src/lambda/runner-inspect-connection.js');
 
 const ACCOUNT = '123456789012';
 const ARN = `arn:aws:codeconnections:eu-west-2:${ACCOUNT}:connection/0a1b2c3d-4e5f-6789-abcd-ef0123456789`;
@@ -43,6 +43,7 @@ function deps(opts: {
   connection?: Record<string, unknown> | null;
   host?: Record<string, unknown>;
   startBuild?: () => unknown;
+  stopBuild?: () => unknown;
   build?: Record<string, unknown> | null;
   object?: { body: string; length?: number } | 'missing';
 } = {}) {
@@ -60,6 +61,7 @@ function deps(opts: {
     codebuild: () => fakeSender((name) => {
       if (name === 'StartBuildCommand') return opts.startBuild ? opts.startBuild() : { build: { id: BUILD } };
       if (name === 'BatchGetBuildsCommand') return { builds: opts.build ? [opts.build] : [], buildsNotFound: opts.build ? [] : [BUILD] };
+      if (name === 'StopBuildCommand') return opts.stopBuild ? opts.stopBuild() : { build: { id: BUILD, buildStatus: 'STOPPED' } };
       throw new Error(`unexpected ${name}`);
     }, log),
     s3: () => fakeSender((name, input) => {
@@ -169,22 +171,25 @@ describe('inspectionStatus', () => {
     expect(await inspectionStatus(status, CONFIG, deps({ build: { id: BUILD, ...build } }))).toEqual(expected);
   });
 
-  it('returns the snapshot once the build succeeded, and deletes it after reading', async () => {
+  it('returns the snapshot once the build succeeded, and again on a re-read (a reply lost in transit is polled again)', async () => {
     const d = deps({ build: { id: BUILD, buildStatus: 'SUCCEEDED' } });
+    expect(await inspectionStatus(status, CONFIG, d)).toEqual({ state: 'succeeded', snapshot });
     expect(await inspectionStatus(status, CONFIG, d)).toEqual({ state: 'succeeded', snapshot });
     const get = d.log.find((c) => c.name === 'GetObjectCommand')!;
     expect(get.input).toEqual({ Bucket: 'results-bucket', Key: `${UUID}.json` });
-    expect(d.log.find((c) => c.name === 'DeleteObjectCommand')!.input).toEqual({ Bucket: 'results-bucket', Key: `${UUID}.json` });
+    // Never deleted here: the platform rides out a dropped status reply by polling
+    // again, so a read-once delete failed a build that had succeeded. The bucket's
+    // one-day lifecycle removes it.
+    expect(d.log.some((c) => c.name === 'DeleteObjectCommand')).toBe(false);
   });
 
   it.each([
     ['too large', { object: { body: '{}', length: 1024 * 1024 + 1 } }],
     ['malformed', { object: { body: JSON.stringify({ ...snapshot, files: { '../x': 'AA==' } }) } }],
     ['not JSON', { object: { body: 'nope' } }],
-  ])('treats a %s snapshot as a failed build, and still deletes it', async (_n, opts) => {
+  ])('treats a %s snapshot as a failed build', async (_n, opts) => {
     const d = deps({ build: { id: BUILD, buildStatus: 'SUCCEEDED' }, ...opts });
     expect(await inspectionStatus(status, CONFIG, d)).toEqual({ state: 'failed', failedPhase: 'build' });
-    expect(d.log.some((c) => c.name === 'DeleteObjectCommand')).toBe(true);
   });
 
   it('treats a missing snapshot as a failed build', async () => {
@@ -195,6 +200,30 @@ describe('inspectionStatus', () => {
 
 const { createRunner, accountFromFunctionArn, configFromEnv } = await import('../src/lambda/runner-handler.js');
 type RunnerConfig = import('../src/lambda/runner-handler.js').RunnerConfig;
+
+describe('stopInspection', () => {
+  const stop = { kind: 'stop' as const, region: 'eu-west-2', buildId: BUILD };
+
+  it('stops the stack\'s own inspect build', async () => {
+    const d = deps();
+    expect(await stopInspection(stop, CONFIG, d)).toEqual({ stopped: true });
+    expect(d.log).toEqual([expect.objectContaining({ name: 'StopBuildCommand', input: { id: BUILD } })]);
+  });
+
+  it('refuses a build of any other project, without an AWS call', async () => {
+    const d = deps();
+    expect(await stopInspection({ ...stop, buildId: `pipeline-builder-inspect-other:${UUID}` }, CONFIG, d)).toBe('INSPECT_BUILD_NOT_FOUND');
+    expect(d.log).toEqual([]);
+  });
+
+  it('answers stopped: false for a build that already finished', async () => {
+    expect(await stopInspection(stop, CONFIG, deps({ stopBuild: () => awsError('InvalidInputException', 400) }))).toEqual({ stopped: false });
+  });
+
+  it('answers INSPECT_BUILD_NOT_FOUND for an unknown build', async () => {
+    expect(await stopInspection(stop, CONFIG, deps({ stopBuild: () => awsError('ResourceNotFoundException', 400) }))).toBe('INSPECT_BUILD_NOT_FOUND');
+  });
+});
 
 describe('the runner handler', () => {
   const key = makeKey('k1');
@@ -233,17 +262,10 @@ describe('the runner handler', () => {
     return { d, send };
   }
 
-  it('reports inspect_connection:1 only when the stack has the inspect project', async () => {
-    const withIt = await setup().send('ping');
-    expect((withIt.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1', 'inspect_connection:1', 'identity:1']);
-    const without = await setup({ inspectConnection: undefined }).send('ping');
-    expect((without.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1', 'identity:1']);
-  });
-
-  it('reads the inspect project and bucket from the environment', () => {
+  it('requires the inspect project and bucket — every runner stack has them', () => {
     const base = { PLATFORM_BASE_URL: 'https://p', ALLOWED_REGIONS: 'eu-west-2', ALLOWED_PIPELINE_PREFIXES: '*', AWS_REGION: 'eu-west-2' };
     expect(configFromEnv({ ...base, INSPECT_PROJECT_NAME: PROJECT, INSPECT_RESULTS_BUCKET: 'results-bucket' }).inspectConnection).toEqual(CONFIG);
-    expect(configFromEnv(base).inspectConnection).toBeUndefined();
+    expect(() => configFromEnv(base)).toThrow(/INSPECT_PROJECT_NAME/);
   });
 
   it('starts an inspection and answers its status', async () => {
@@ -254,6 +276,11 @@ describe('the runner handler', () => {
     expect(r.body).toMatchObject({ errorCode: 'INSPECT_BUILD_NOT_FOUND' });
   });
 
+  it('stops an inspection (inspect_connection_stop)', async () => {
+    const r = await setup().send('inspect_connection_stop', { kind: 'stop', region: 'eu-west-2', buildId: BUILD });
+    expect(r).toEqual({ status: 200, body: { outcome: 'inspection_stopped', stopped: true, runnerVersion: '9.9.9' } });
+  });
+
   it('refuses a region outside the allowlist, and answers a refusal with its code', async () => {
     const t = setup();
     const outside = await t.send('inspect_connection_start', startClaim({ region: 'ap-south-1', connectionArn: ARN.replace('eu-west-2', 'ap-south-1') }));
@@ -262,8 +289,4 @@ describe('the runner handler', () => {
     expect(wrong).toMatchObject({ status: 409, body: { errorCode: 'SOURCE_CONNECTION_WRONG_ACCOUNT' } });
   });
 
-  it('refuses the actions when the stack has no inspect project', async () => {
-    const r = await setup({ inspectConnection: undefined }).send('inspect_connection_start', startClaim());
-    expect(r.body).toMatchObject({ errorCode: 'INSPECT_REGION_UNSUPPORTED' });
-  });
 });

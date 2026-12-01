@@ -554,6 +554,8 @@ describe('decideInitialApproval — the consent decision', () => {
 
   it('an unrecognised policy fails toward asking', () => {
     expect(decideInitialApproval({ ancestorAuthority: false, policy: { policy: 'wide-open' as never } })).toEqual({ kind: 'pending' });
+    // A name the lookup table inherits from Object.prototype is not a policy either.
+    expect(decideInitialApproval({ ancestorAuthority: false, policy: { policy: 'toString' as never } })).toEqual({ kind: 'pending' });
   });
 });
 

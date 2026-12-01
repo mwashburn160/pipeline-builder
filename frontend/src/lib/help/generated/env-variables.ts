@@ -1,6 +1,6 @@
 // GENERATED FROM docs/environment-variables.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 46f4104b889c3f21fa20655197a63d531d38988371a378c150450dae8a432121
+// SOURCE-SHA256: 4efb207cd98a01afde5ef5cba46e329124224cf37d8fcdee219f64280af32dfc
 // SPDX-License-Identifier: Apache-2.0
 import { FileCode } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -156,12 +156,12 @@ export const envVariablesTopic: HelpTopic = {
             [
               "PLATFORM_FRONTEND_URL",
               "https://localhost:8443",
-              "Frontend URL (email links, OAuth redirects)"
+              "Frontend URL (email links, OAuth redirects). Must be an absolute http(s) URL; anything else refuses startup"
             ],
             [
               "DEPLOY_TARGET",
               "local",
-              "Deployment target (aws-ec2, aws-eks, local, docker, minikube). Served by the platform /config endpoint at runtime (the frontend is one shared prebuilt image, so this is NOT a NEXT_PUBLIC_* build-time inline); the onboarding CLI-setup step shows the AWS-only store-token/setup-account section only on the AWS targets"
+              "Deployment target (aws-ec2, aws-eks, local, docker, minikube). Served by the platform /config endpoint at runtime (the frontend is one shared prebuilt image, so this is NOT a NEXT_PUBLIC_* build-time inline); the onboarding CLI-setup step shows the AWS-only store-token/setup-account section only on the AWS targets. Any other value refuses startup"
             ],
             [
               "PORT",
@@ -196,7 +196,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "CORS_ORIGIN",
               "PLATFORM_BASE_URL",
-              "CORS allowed origins (optional), comma-separated; unset or blank allows PLATFORM_BASE_URL; a trailing / on each is trimmed. Set but listing no origin (for example only commas) refuses startup"
+              "CORS allowed origins (optional), comma-separated; unset or blank allows PLATFORM_BASE_URL; a trailing / on each is trimmed. Each entry is normalised to its origin (scheme + host + port); an entry with a path or a non-http(s) scheme, or a list with no origin at all (for example only commas), refuses startup"
             ]
           ]
         }
@@ -322,7 +322,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "PASSWORD_BREACH_CHECK_URL",
               "https://api.pwnedpasswords.com/range/",
-              "Range API base (the 5-char prefix is appended). Point at an internal mirror to keep the check without public egress"
+              "Range API base (the 5-char prefix is appended). Point at an internal mirror to keep the check without public egress. Must be an absolute http(s) URL; anything else refuses startup"
             ],
             [
               "PASSWORD_BREACH_CHECK_TIMEOUT_MS",
@@ -528,7 +528,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "AUDIT_HEAD_EXPORT_S3_ENDPOINT",
               "—",
-              "S3 endpoint for the signed chain-head export. http://rustfs:9000 on every target; unset = export off (/audit/verify then cannot detect tail truncation)."
+              "S3 endpoint for the signed chain-head export. http://rustfs:9000 on every target; unset = export off (/audit/verify then cannot detect tail truncation). When set, must be an absolute http(s) URL; anything else refuses startup."
             ],
             [
               "AUDIT_HEAD_EXPORT_S3_BUCKET",
@@ -539,6 +539,11 @@ export const envVariablesTopic: HelpTopic = {
               "AUDIT_HEAD_EXPORT_S3_REGION",
               "us-east-1",
               "Region used for request signing."
+            ],
+            [
+              "AUDIT_CHAIN_VERIFY_BATCH_SIZE",
+              "500",
+              "Platform. Events /audit/verify reads per cursor batch while it walks the chain (positive integer). Larger batches finish a long chain in fewer round trips at the cost of memory per batch"
             ],
             [
               "AUDIT_HEAD_EXPORT_S3_TIMEOUT_MS",
@@ -808,7 +813,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "OAUTH_CALLBACK_BASE_URL",
               "${PLATFORM_FRONTEND_URL}",
-              "OAuth redirect origin (each handler appends /auth/callback/<provider>)"
+              "OAuth redirect origin (each handler appends /auth/callback/<provider>). Must be an absolute http(s) URL; anything else refuses startup"
             ],
             [
               "OAUTH_STATE_TTL_MS",
@@ -859,6 +864,16 @@ export const envVariablesTopic: HelpTopic = {
               "SAML_METADATA_FETCH_TIMEOUT_MS",
               "5000",
               "Timeout (ms, at least 500) for fetching an org's SAML IdP metadata URL during SSO self-setup. Platform"
+            ],
+            [
+              "SAML_SLO_REVOKE_BATCH_SIZE",
+              "100",
+              "Sessions an IdP-initiated SAML logout revokes per batch (positive integer). Platform"
+            ],
+            [
+              "SAML_SLO_MAX_SESSIONS",
+              "1000",
+              "Most sessions one SAML LogoutRequest revokes (positive integer); any beyond it are left signed in, audited and counted in a metric. Platform"
             ]
           ]
         },
@@ -1001,7 +1016,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "FIDO_MDS_URL",
               "https://mds.fidoalliance.org/",
-              "Where to fetch the MDS blob when no path is set; off disables fetching. With no metadata loaded, passkey registrations into an allowlisted org are refused (fail closed)"
+              "Where to fetch the MDS blob when no path is set; off disables fetching; any other value must be an absolute http(s) URL or startup is refused. With no metadata loaded, passkey registrations into an allowlisted org are refused (fail closed)"
             ],
             [
               "FIDO_MDS_FETCH_TIMEOUT_MS",
@@ -1120,7 +1135,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "{PROVIDER}_AUTHORIZE_URL / _TOKEN_URL / _USERINFO_URL",
               "provider defaults",
-              "Override a social provider's three OAuth endpoints, where {PROVIDER} is GOOGLE, GITHUB, GITLAB, MICROSOFT, FACEBOOK or LINKEDIN — e.g. GITLAB_AUTHORIZE_URL for a self-hosted GitLab. Note these carry no OAUTH_ prefix, unlike the client id/secret pair above. Unset uses the provider's public endpoints; set all three together when pointing at a self-hosted instance"
+              "Override a social provider's three OAuth endpoints, where {PROVIDER} is GOOGLE, GITHUB, GITLAB, MICROSOFT, FACEBOOK or LINKEDIN — e.g. GITLAB_AUTHORIZE_URL for a self-hosted GitLab. Note these carry no OAUTH_ prefix, unlike the client id/secret pair above. Unset uses the provider's public endpoints; set all three together when pointing at a self-hosted instance. Each must be an absolute http(s) URL; anything else refuses startup"
             ],
             [
               "OAUTH_MICROSOFT_CLIENT_ID",
@@ -1150,7 +1165,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "OAUTH_GITLAB_BASE_URL",
               "https://gitlab.com",
-              "GitLab base URL (point at a self-hosted instance to use it)"
+              "GitLab base URL (point at a self-hosted instance to use it). Must be an absolute http(s) URL; anything else refuses startup"
             ],
             [
               "OAUTH_LINKEDIN_CLIENT_ID",
@@ -3945,6 +3960,21 @@ export const envVariablesTopic: HelpTopic = {
               "Reporting service. Window in which a production incident correlates to the most recent deploy (feeds post-deploy CFR / MTTR). Per-org override via dora_settings. Must be a positive number; anything else refuses startup."
             ],
             [
+              "REPORT_READERS_CAP",
+              "500",
+              "Platform (internal reporting API). Most reader ids one report-readers answer carries; the rest are reported as truncated (positive integer)"
+            ],
+            [
+              "REPORT_READERS_RESOLVE_BATCH_SIZE",
+              "25",
+              "Platform. Memberships resolved per lookup batch when answering report readers (positive integer)"
+            ],
+            [
+              "REPORT_ENTITLEMENT_ADMIN_CAP",
+              "50",
+              "Platform. Most admin memberships one org-entitlement answer checks (positive integer)"
+            ],
+            [
               "REPORTING_RETENTION_ENABLED",
               "true",
               "Master switch for the retention purge sweep. Set false to keep all reporting history forever — recommended for self-hosted / unlimited-tier deployments that want unbounded retention."
@@ -3962,12 +3992,22 @@ export const envVariablesTopic: HelpTopic = {
             [
               "LAST_EVENT_PARAMETER",
               "set by the account connector",
-              "The SSM parameter the events Lambda stamps (at most once a minute) with the time it last delivered events to the platform; the runner's health ping reports it as the connector's reporting health. Set by the account connector's stack (setup-account); unset = no stamp"
+              "The SSM parameter the events Lambda stamps (at most once per EVENT_LAST_STAMP_INTERVAL_MS, default a minute) with the time it last delivered events to the platform; the runner's health ping reports it as the connector's reporting health. Set by the account connector's stack (setup-account); unset = no stamp. Must be an SSM parameter path (/…); anything else stops the Lambda"
             ],
             [
               "SCM_FETCH_TIMEOUT_MS",
               "3000",
               "Event-ingestion Lambda. Deadline (ms, positive integer) for one GitHub or Bitbucket call during commit-range resolution"
+            ],
+            [
+              "SCM_COOLDOWN_MS",
+              "120000",
+              "Event-ingestion Lambda. After a Git host answers 403 or 429, how long (ms, positive integer) the Lambda stops calling it"
+            ],
+            [
+              "EVENT_LAST_STAMP_INTERVAL_MS",
+              "60000",
+              "Event-ingestion Lambda. Minimum gap (ms, positive integer) between the last-event stamps one container writes to LAST_EVENT_PARAMETER"
             ],
             [
               "EVENT_HEALTH_INTERVAL_MS",
@@ -4271,16 +4311,6 @@ export const envVariablesTopic: HelpTopic = {
               "RUNNER_DISPATCH_CONCURRENCY",
               "16",
               "How many run requests one pipeline replica delivers to runners in parallel (the runner-dispatch queue's worker concurrency). Requests for the same pipeline are still delivered one at a time."
-            ],
-            [
-              "MIN_RUNNER_VERSION",
-              "7.0.0",
-              "Oldest runner version the dispatcher accepts: 7.0.0 is the first runner that verifies against its own per-runner JWKS. Empty sets no minimum. A runner reporting an older version keeps working for RUNNER_UPGRADE_GRACE_DAYS, then is refused."
-            ],
-            [
-              "RUNNER_UPGRADE_GRACE_DAYS",
-              "30",
-              "Days a runner below MIN_RUNNER_VERSION keeps receiving run requests after it is first seen below it."
             ],
             [
               "RUNNER_PLATFORM_EGRESS_IPS",
@@ -5130,6 +5160,11 @@ export const envVariablesTopic: HelpTopic = {
               "Platform ceiling on output tokens per model call. Callers may ask for less (Ask caps at ASK_MAX_OUTPUT_TOKENS, report summaries at 400), never more."
             ],
             [
+              "PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS",
+              "4096",
+              "Pipeline service. Tokens a declared model context window (OPENAI_COMPATIBLE_CONTEXT_TOKENS) keeps free for the generated pipeline, at most a quarter of the window; the prompt is fitted to the rest. Integer; values below 256 are held at 256"
+            ],
+            [
               "AI_MAX_RETRIES",
               "2",
               "SDK same-provider retries per call (408/409/429/5xx, connection errors)."
@@ -5196,7 +5231,7 @@ export const envVariablesTopic: HelpTopic = {
             ],
             [
               "OPENAI_COMPATIBLE_CONTEXT_TOKENS",
-              "Optional. The served model's context window in tokens. It must match the server's own window (Ollama num_ctx, e.g. OLLAMA_NUM_CTX=16384 with OPENAI_COMPATIBLE_CONTEXT_TOKENS=16384, as every shipped deploy target sets). When set, pipeline generation fits its prompt to the window, leaving 4096 tokens for the answer (a quarter of a smaller window): it first shortens the repository file contents, then offers only the best-ranked plugins that fit, and it lists each shortening in the result's warnings. A request that still can't fit is refused before the model is called. An answer whose prompt filled the window is reported as AI_OUTPUT_INVALID with reason context-overflow, not as a format problem. Unset (or 0) means the window is unknown and the prompt is sent whole. This matters because Ollama doesn't refuse an over-long prompt: it keeps the end and silently drops the instructions at the start."
+              "Optional. The served model's context window in tokens. It must match the server's own window (Ollama num_ctx, e.g. OLLAMA_NUM_CTX=16384 with OPENAI_COMPATIBLE_CONTEXT_TOKENS=16384, as every shipped deploy target sets). When set, pipeline generation fits its prompt to the window, leaving PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS (default 4096) tokens for the answer, at most a quarter of the window: it first shortens the repository file contents, then offers only the best-ranked plugins that fit, and it lists each shortening in the result's warnings. A request that still can't fit is refused before the model is called. An answer whose prompt filled the window is reported as AI_OUTPUT_INVALID with reason context-overflow, not as a format problem. Unset (or 0) means the window is unknown and the prompt is sent whole. This matters because Ollama doesn't refuse an over-long prompt: it keeps the end and silently drops the instructions at the start."
             ]
           ]
         },
@@ -5351,7 +5386,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "CLI_NPM_URL",
               "derived: https://www.npmjs.com/package/<CLI_NPM_PACKAGE>",
-              "Where the onboarding step's \"View on npm\" button points. Derived from CLI_NPM_PACKAGE when unset, so renaming the package alone keeps the link correct; set it for a private registry's package page. Rendered into an href, so a value that is not http:// or https:// is rejected in favour of the default rather than handed to the browser"
+              "Where the onboarding step's \"View on npm\" button points. Derived from CLI_NPM_PACKAGE when unset, so renaming the package alone keeps the link correct; set it for a private registry's package page. Rendered into an href, so a value that is not an absolute http:// or https:// URL refuses startup rather than being handed to the browser"
             ],
             [
               "ASK_UI_MODE",

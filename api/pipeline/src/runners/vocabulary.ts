@@ -73,8 +73,6 @@ const envNumber = (raw: string | undefined, fallback: number, min: number): numb
  */
 export const RUNNER_SETTING_DEFAULTS = {
   RUNNER_DISPATCH_CONCURRENCY: '16',
-  MIN_RUNNER_VERSION: '7.0.0',
-  RUNNER_UPGRADE_GRACE_DAYS: '30',
   RUNNER_PLATFORM_EGRESS_IPS: '',
   RUNNER_REQUEST_RETENTION_DAYS: '90',
   RUNNER_FAILED_REQUEST_RETENTION_DAYS: '30',
@@ -83,10 +81,6 @@ const DEFAULTS = RUNNER_SETTING_DEFAULTS;
 
 /** Deployment knobs (all optional, safe defaults). */
 export interface RunnerSettings {
-  /** MIN_RUNNER_VERSION — runners below it are flagged `updateRequired`; null = no minimum. */
-  minRunnerVersion: string | null;
-  /** RUNNER_UPGRADE_GRACE_DAYS (30) — after this, a below-minimum runner is refused. */
-  upgradeGraceDays: number;
   /** RUNNER_DISPATCH_CONCURRENCY (16) — the dispatcher's global worker concurrency. */
   dispatchConcurrency: number;
   /** RUNNER_PLATFORM_EGRESS_IPS (csv) — shown to admins for an API Gateway IP allowlist. */
@@ -116,11 +110,8 @@ export interface RunnerSettings {
 }
 
 export function runnerSettings(env: NodeJS.ProcessEnv = process.env): RunnerSettings {
-  const min = (env.MIN_RUNNER_VERSION ?? DEFAULTS.MIN_RUNNER_VERSION).trim();
   const ips = (env.RUNNER_PLATFORM_EGRESS_IPS ?? DEFAULTS.RUNNER_PLATFORM_EGRESS_IPS).split(',').map((s) => s.trim()).filter(Boolean);
   return {
-    minRunnerVersion: /^\d+\.\d+\.\d+/.test(min) ? min : null,
-    upgradeGraceDays: envNumber(env.RUNNER_UPGRADE_GRACE_DAYS, Number(DEFAULTS.RUNNER_UPGRADE_GRACE_DAYS), 0),
     dispatchConcurrency: envNumber(env.RUNNER_DISPATCH_CONCURRENCY, Number(DEFAULTS.RUNNER_DISPATCH_CONCURRENCY), 1),
     platformEgressIps: ips.length > 0 ? ips : null,
     retentionDays: envNumber(env.RUNNER_REQUEST_RETENTION_DAYS, Number(DEFAULTS.RUNNER_REQUEST_RETENTION_DAYS), 1),
@@ -135,21 +126,6 @@ export function runnerSettings(env: NodeJS.ProcessEnv = process.env): RunnerSett
     deployDeadlineMs: tunable('RUNNER_DEPLOY_DEADLINE_MINUTES', env) * 60_000,
     deployStatusPollMs: tunable('RUNNER_DEPLOY_STATUS_POLL_SECONDS', env) * 1000,
   };
-}
-
-/**
- * Whether `version` is below `min` (semver major.minor.patch; pre-release and
- * build suffixes ignored). An unparseable version is never "below" — a runner
- * that reports none is not refused for it.
- */
-export function versionBelow(version: string | null | undefined, min: string | null): boolean {
-  if (!min || !version) return false;
-  const parse = (v: string) => /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim())?.slice(1).map(Number);
-  const a = parse(version);
-  const b = parse(min);
-  if (!a || !b) return false;
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]!;
-  return false;
 }
 
 /** The `requestedBy` of system-initiated requests. */

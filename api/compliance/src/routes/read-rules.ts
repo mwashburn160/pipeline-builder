@@ -1,9 +1,13 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { sendSuccess, sendPaginatedNested, sendEntityNotFound, getParam, parsePaginationParams, requirePermission, type RuleScope, type RuleSeverity, type RuleTarget } from '@pipeline-builder/api-core';
+import {
+  ErrorCode, RULE_SCOPES, RULE_SEVERITIES, RULE_TARGETS,
+  sendSuccess, sendPaginatedNested, sendEntityNotFound, sendBadRequest, getParam, parsePaginationParams, requirePermission, validateQuery,
+} from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
 import { Router } from 'express';
+import { z } from 'zod';
 import { withInheritedSource } from '../helpers/inherited-source.js';
 import { complianceRuleService } from '../services/compliance-rule-service.js';
 
@@ -15,20 +19,30 @@ import { complianceRuleService } from '../services/compliance-rule-service.js';
  */
 const requireComplianceRead = requirePermission('compliance:read');
 
+/**
+ * The list filters, validated like every other list query: they reach SQL, so
+ * a malformed `policyId` (a uuid column — Postgres threw, a 500) or an
+ * off-vocabulary target/severity/scope (silently matched nothing) 400s, and a
+ * repeated `?name=a&name=b` (an array) never reaches the query builder.
+ */
+const RuleListQuerySchema = z.object({
+  name: z.string().max(255).optional(),
+  policyId: z.string().uuid().optional(),
+  target: z.enum(RULE_TARGETS).optional(),
+  severity: z.enum(RULE_SEVERITIES).optional(),
+  scope: z.enum(RULE_SCOPES).optional(),
+  tag: z.string().max(255).optional(),
+});
+
 export function createReadRuleRoutes(): Router {
   const router = Router();
 
   // GET / — list rules with pagination and filters
   router.get('/', requireComplianceRead, withRoute(async ({ req, res, ctx, orgId }) => {
     const { limit, offset, sortBy, sortOrder } = parsePaginationParams(req.query);
-    const filter = {
-      name: req.query.name as string | undefined,
-      policyId: req.query.policyId as string | undefined,
-      target: req.query.target as RuleTarget | undefined,
-      severity: req.query.severity as RuleSeverity | undefined,
-      scope: req.query.scope as RuleScope | undefined,
-      tag: req.query.tag as string | undefined,
-    };
+    const r = validateQuery(req, RuleListQuerySchema);
+    if (!r.ok) return sendBadRequest(res, r.error, ErrorCode.VALIDATION_ERROR);
+    const filter = r.value;
 
     // A team also SEES its parent's `propagateToChildren` rules here, exactly as
     // `/enforced` and upload-time validation do — they bind the team, so hiding

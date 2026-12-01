@@ -3,7 +3,7 @@
 
 import crypto from 'crypto';
 import { createLogger, PLAN_TIERS, SYSTEM_ORG_ID, SYSTEM_ORG_SLUG, type PlanTier } from '@pipeline-builder/api-core';
-import { isAdminOrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
+import { isAdminOrgRole, type OrgRole } from '@pipeline-builder/api-core/wire-vocabulary';
 import type { ClientSession } from 'mongoose';
 import { DUPLICATE_CREDENTIALS, RESERVED_ORG_NAME, ONBOARDING_USER_NOT_FOUND, ONBOARDING_NO_ORG, ACCOUNT_EMAIL_UNVERIFIED, OAUTH_LINK_REQUIRES_SIGN_IN, SSO_SUPERADMIN_REFUSED } from './auth-errors.js';
 import { seedDefaultRoles } from './roles-service.js';
@@ -62,7 +62,7 @@ interface RegisterResult {
   sub: string;
   email: string;
   /** `owner` of the org this registration created; the invited role when it joined one. */
-  role: 'owner' | 'admin' | 'member';
+  role: OrgRole;
   organizationId: string;
   organizationName: string;
   /** The new org's plan. Absent when the account joined an existing org by invitation. */

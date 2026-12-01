@@ -437,6 +437,20 @@ function deduped(event: string): void {
   incCounter('plugin_security_notifications_deduplicated_total', { event });
 }
 
+type NoticeSender<N extends RemediationNotice> = (n: N, claims: Claims) => Promise<void>;
+
+/**
+ * The sender for each notice code — keyed by the code, so a new notice type
+ * fails to compile until it has one.
+ */
+const NOTICE_SENDERS: { [C in RemediationNotice['code']]: NoticeSender<Extract<RemediationNotice, { code: C }>> } = {
+  N36: sendFixPublished,
+  N37: sendRollout,
+  N38: sendRollback,
+  N39: sendOwnerRequest,
+  N40: sendPublisherFixRequestNotice,
+};
+
 /**
  * Send one remediation notice (N36–N40). The org's plugin security settings
  * pick the recipients and the digest; nothing is sent while remediation is
@@ -446,13 +460,7 @@ export async function sendRemediationNotice(n: RemediationNotice): Promise<void>
   if (!remediationNoticesEnabled()) return;
   const claims: Claims = [];
   try {
-    switch (n.code) {
-      case 'N36': return await sendFixPublished(n, claims);
-      case 'N37': return await sendRollout(n, claims);
-      case 'N38': return await sendRollback(n, claims);
-      case 'N39': return await sendOwnerRequest(n, claims);
-      case 'N40': return await sendPublisherFixRequestNotice(n, claims);
-    }
+    await (NOTICE_SENDERS[n.code] as NoticeSender<RemediationNotice>)(n, claims);
   } catch (err) {
     // Not sent: give the dedupe claim back, so the retried job (or the next
     // report) sends it instead of reading it as a duplicate for 90 days.

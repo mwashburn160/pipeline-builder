@@ -28,7 +28,7 @@
 import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import {
-  githubOwnerProblem, githubTokenStoreCommand, providerForHost, repositoryLocation, type GitProvider, type RepoVisibility,
+  githubOwnerProblem, githubTokenStoreCommand, MAX_SOURCE_CONNECTIONS, providerForHost, repositoryLocation, SOURCE_CONNECTION_PROVIDERS, type RepoVisibility,
   type SourceConnectionDto,
 } from '@pipeline-builder/api-core/pipeline-source';
 import { ConnectionArnField } from '@/components/pipeline/editors/ConnectionArnField';
@@ -44,7 +44,7 @@ import { formatError } from '@/lib/constants';
 import { formatDate } from '@/lib/format';
 import type { SourcePick } from '@/lib/pipeline-source-draft';
 import {
-  connectionConsoleUrl, defaultSourcePick, lookupGitUrl, pastedArnMismatch, PROVIDER_LABEL, SOURCE_OPTIONS_UNAVAILABLE_COPY,
+  connectionConsoleUrl, defaultSourcePick, GIT_PROVIDER_NAME, lookupGitUrl, pastedArnMismatch, SOURCE_OPTIONS_UNAVAILABLE_COPY,
   type AvailableSourceOptions, type SourceSummary,
 } from '@/lib/source-options';
 
@@ -52,9 +52,6 @@ import {
 const URL_SETTLE_MS = 400;
 const GITHUB_TOKEN = '__github_token__';
 const PASTE = '__paste__';
-
-/** A hosted provider's name in a sentence (a self-managed host is named by its hostname). */
-const HOSTED_PROVIDER_NAME: Partial<Record<GitProvider, string>> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket' };
 
 /** Why a connection can't be chosen, as its option says it. */
 const STATUS_NOTE: Record<Exclude<SourceConnectionDto['status'], 'AVAILABLE'>, string> = {
@@ -221,9 +218,6 @@ export function SourceConnectionPicker({
       <div className="space-y-2" data-testid="source-connection-picker">
         <p className="text-xs text-fg-muted" data-testid="source-options-unavailable">
           {SOURCE_OPTIONS_UNAVAILABLE_COPY[answer.reason]}
-          {answer.reason === 'runner_update_required' && answer.updateCommand && (
-            <> <code className="break-all">{answer.updateCommand}</code></>
-          )}
         </p>
         {pasteField('Source connection *')}
       </div>
@@ -235,7 +229,7 @@ export function SourceConnectionPicker({
   const token = isGitHub ? listing.githubToken : null;
   const owner = location.owner;
   const storeCommand = githubTokenStoreCommand(githubOwnerProblem(owner) === null ? owner : undefined, listing.region);
-  const providerName = HOSTED_PROVIDER_NAME[providerForHost(location.host)] ?? location.host;
+  const providerName = GIT_PROVIDER_NAME[providerForHost(location.host)] ?? location.host;
 
   return (
     <div className="space-y-2" data-testid="source-connection-picker">
@@ -252,7 +246,7 @@ export function SourceConnectionPicker({
             <optgroup label="CodeConnections connections">
               {listing.connections.map((c) => (
                 <option key={c.arn} value={c.arn} disabled={c.status !== 'AVAILABLE'}>
-                  {c.name} ({PROVIDER_LABEL[c.providerType]}){c.status !== 'AVAILABLE' ? ` — ${STATUS_NOTE[c.status]}` : ''}
+                  {c.name} ({SOURCE_CONNECTION_PROVIDERS[c.providerType].label}){c.status !== 'AVAILABLE' ? ` — ${STATUS_NOTE[c.status]}` : ''}
                 </option>
               ))}
             </optgroup>
@@ -315,7 +309,7 @@ export function SourceConnectionPicker({
 
       <p className="text-xs text-fg-subtle">
         A connection reads only the repositories its {isGitHub ? 'GitHub App installation' : `${providerName} authorization`} covers — make sure it covers {owner}.
-        {listing.truncated ? ' Only the first 100 connections are listed; paste the ARN of one that is not.' : ''}
+        {listing.truncated ? ` Only the first ${MAX_SOURCE_CONNECTIONS} connections are listed; paste the ARN of one that is not.` : ''}
       </p>
     </div>
   );

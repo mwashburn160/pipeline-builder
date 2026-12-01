@@ -24,7 +24,7 @@
  *    `requested_at → accepted_at` (stamped by the dispatcher on every start
  *    the runner accepts). `n` is the sample.
  *  - FAILURE CODES. Bounded by api-core's RUNNER_ERRORS catalog: a stored code
- *    outside it (an older runner's, a typo) is counted as `OTHER`, so the list
+ *    outside it (a typo) is counted as `OTHER`, so the list
  *    can never carry free text.
  *  - RUNNERS. Every runner the scope's requests went through, plus the scope's
  *    own non-revoked runners (with zeros when idle), plus — when the caller

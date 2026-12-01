@@ -10,12 +10,11 @@
  */
 
 import { beforeEach, describe, expect, it } from '@jest/globals';
-import { SOURCES_SETUP_COMMAND } from '@pipeline-builder/api-core/pipeline-runners';
 import { runnerGitHubReader, storedTokenRoute, StoredTokenUnavailableError } from '../../src/runners/repository-inspect.js';
 import { claimsOf, ORG, reply, runnerRow, testDeps } from '../helpers/runner-fakes.js';
 
 let deps: ReturnType<typeof testDeps>;
-const add = (over: Parameters<typeof runnerRow>[0] = {}) => { const r = runnerRow({ capabilities: ['sources:1', 'inspect:1'], ...over }); deps.store.runners.set(r.id, r); return r; };
+const add = (over: Parameters<typeof runnerRow>[0] = {}) => { const r = runnerRow({ ...over }); deps.store.runners.set(r.id, r); return r; };
 const q = (over: Record<string, unknown> = {}) => ({ orgId: ORG, userId: 'user-1', ...over });
 
 beforeEach(() => { deps = testDeps(); });
@@ -32,11 +31,8 @@ describe('storedTokenRoute', () => {
     expect(await storedTokenRoute(deps, q({ runnerId: r.id, region: 'us-east-1' }))).toMatchObject({ available: true, region: 'us-east-1' });
   });
 
-  it('says why it can\'t: no runner, an update (with the command), or unreachable', async () => {
+  it('says why it can\'t: no runner, or unreachable', async () => {
     expect(await storedTokenRoute(deps, q())).toEqual({ available: false, reason: 'no_runner' });
-    deps.store.runners.clear();
-    add({ capabilities: ['sources:1'] });
-    expect(await storedTokenRoute(deps, q())).toEqual({ available: false, reason: 'runner_update_required', updateCommand: SOURCES_SETUP_COMMAND });
     deps.store.runners.clear();
     add({ health: 'unreachable' });
     expect(await storedTokenRoute(deps, q())).toEqual({ available: false, reason: 'runner_unreachable' });
@@ -78,9 +74,9 @@ describe('runnerGitHubReader', () => {
     await expect(reader.repo()).rejects.toEqual(expect.objectContaining({ name: 'StoredTokenUnavailableError', reason: 'token_missing' }));
   });
 
-  it('a role without the read grant asks for an update; anything else is unreachable', async () => {
+  it('a refusal or a failure other than a missing token is unreachable', async () => {
     deps.fetchMock.mockResolvedValue(reply(403, { errorCode: 'RUNNER_PERMISSION_DENIED', runnerVersion: '9.9.9' }));
-    await expect(runnerGitHubReader(deps, route(), ctx).repo()).rejects.toEqual(expect.objectContaining({ reason: 'runner_update_required', updateCommand: SOURCES_SETUP_COMMAND }));
+    await expect(runnerGitHubReader(deps, route(), ctx).repo()).rejects.toEqual(expect.objectContaining({ reason: 'runner_unreachable' }));
     deps.fetchMock.mockRejectedValue(Object.assign(new Error('timeout'), { name: 'TimeoutError' }));
     const err = await runnerGitHubReader(deps, route(), ctx).repo().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(StoredTokenUnavailableError);

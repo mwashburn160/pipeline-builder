@@ -11,7 +11,7 @@ import { routesViaAskAgent } from '@/lib/ai-constants';
 import { streamAgentDraft } from '@/lib/ask-agent-draft';
 import { browseUrl } from '@/lib/pipeline-source-draft';
 import { refineStream } from '@/lib/refine-draft';
-import { gitUrlCredentialProblem, repositoryLocation, type RepoVisibility, type SourceConnectionDto } from '@pipeline-builder/api-core/pipeline-source';
+import { gitUrlCredentialProblem, repositoryLocation, type GitProvider, type RepoVisibility, type SourceConnectionDto } from '@pipeline-builder/api-core/pipeline-source';
 import { lookupGitUrl, usableConnections } from '@/lib/source-options';
 import { useUnmountedRef } from '../useUnmountedRef';
 import type { ConnectionReadProblem, RepoReadMode, StoredTokenChoice } from '@/components/pipeline/RepoReadPrompt';
@@ -21,7 +21,7 @@ import { useGeneratedDraft, type GeneratedDraftResult } from './useGeneratedDraf
 export interface RepoAnalysisData {
   owner: string;
   repo: string;
-  provider: string;
+  provider: GitProvider;
   defaultBranch: string;
   projectType: string;
   languages: Record<string, number>;
@@ -88,7 +88,7 @@ export interface RepoTargetChoice {
 
 /** The stored-token read couldn't run (`details.reason`; `runner_choice_required`: several runners, none named). */
 const REPOSITORY_STORED_TOKEN_UNAVAILABLE = 'REPOSITORY_STORED_TOKEN_UNAVAILABLE';
-/** The read through a connection didn't happen (`details.reason`, `updateCommand`). */
+/** The read through a connection didn't happen (`details.reason`). */
 const REPOSITORY_CONNECTION_READ_FAILED = 'REPOSITORY_CONNECTION_READ_FAILED';
 
 /**
@@ -110,8 +110,8 @@ export function storedTokenOffered(choice: StoredTokenChoice | null | undefined)
 
 /** Error code the from-URL stream answers a private or missing repository with. */
 const REPOSITORY_NOT_ACCESSIBLE = 'REPOSITORY_NOT_ACCESSIBLE';
-/** The Git host's request limit (during the analysis) — also any platform rate limit (before it). */
-const RATE_LIMIT_EXCEEDED = 'RATE_LIMIT_EXCEEDED';
+/** The Git host's limit on repository reads is used up (a token raises it). */
+const REPOSITORY_RATE_LIMITED = 'REPOSITORY_RATE_LIMITED';
 
 /**
  * Why the tab asks how to read the repository: it couldn't be read, the host's
@@ -284,9 +284,6 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
     const arn = (repoRead === 'connection' ? readConnectionArn : choice?.connectionArn.trim()) || undefined;
     setConnectionProblem(null);
     setInspectState(null);
-    // A RATE_LIMIT_EXCEEDED once the analysis has started is the Git host's limit;
-    // before it (no `analyzing` event yet) it is the platform's own, a plain error.
-    let analysisStarted = false;
 
     await generate<GeneratedDraftResult>({
       // Via the Ask agent the repo is analyzed by its propose_pipeline_from_repo
@@ -311,8 +308,7 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
       onError: (event) => {
         // A read through a connection that didn't happen: the question stays, saying why.
         if (event.code === REPOSITORY_CONNECTION_READ_FAILED) {
-          const details = event.details as { updateCommand?: string } | undefined;
-          setConnectionProblem({ message: event.message ?? 'Reading the repository through the connection failed.', ...(details?.updateCommand ? { updateCommand: details.updateCommand } : {}) });
+          setConnectionProblem({ message: event.message ?? 'Reading the repository through the connection failed.' });
           return;
         }
         // Several runners could read with the stored token and none was named: the
@@ -321,7 +317,7 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
           setStoredToken({ available: true, reason: 'runner_choice_required' });
           return;
         }
-        const hostLimit = event.code === RATE_LIMIT_EXCEEDED && analysisStarted;
+        const hostLimit = event.code === REPOSITORY_RATE_LIMITED;
         if (event.code !== REPOSITORY_NOT_ACCESSIBLE && !hostLimit) return;
         const offered = (event.details as { storedToken?: StoredTokenChoice } | undefined)?.storedToken ?? null;
         // The first time it is asked, the stored token is chosen when a runner can read with it
@@ -333,7 +329,6 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
       onEvent: (event) => {
         switch (event.type) {
           case 'analyzing':
-            analysisStarted = true;
             setAnalyzing(true);
             break;
           case 'inspecting':

@@ -20,16 +20,19 @@
  *  2. `inspect_connection_status` reads the build (one of THIS stack's inspect
  *     builds only) and, once it succeeded, that object — at most
  *     {@link INSPECT_MAX_REPLY_BYTES}, checked by api-core's
- *     `parseRepositorySnapshot` — and deletes it: a snapshot is read once.
+ *     `parseRepositorySnapshot`. It is NOT deleted on read: the platform rides out
+ *     a dropped status reply by polling again, and a read-once delete turned a
+ *     lost reply into a failed inspection. The bucket's one-day lifecycle (and
+ *     its runner-only read access) bounds how long it stays.
  *
  * The snapshot is the repository owner's text; the platform fences it in the
  * prompt as untrusted data. Nothing here logs it.
  */
 
-import { BatchGetBuildsCommand, StartBuildCommand } from '@aws-sdk/client-codebuild';
-import { DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { BatchGetBuildsCommand, StartBuildCommand, StopBuildCommand } from '@aws-sdk/client-codebuild';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { INSPECT_MAX_REPLY_BYTES, type RunInspectConnectionClaim } from '@pipeline-builder/api-core/pipeline-runners';
-import { parseRepositorySnapshot, type InspectionStatus, type SourceConnectionProviderType } from '@pipeline-builder/api-core/pipeline-source';
+import { parseRepositorySnapshot, SOURCE_CONNECTION_PROVIDERS, type InspectionStatus } from '@pipeline-builder/api-core/pipeline-source';
 import type { Sender } from './pipeline-tag.js';
 import { checkConnection } from './runner-sources.js';
 
@@ -51,15 +54,7 @@ export interface InspectConnectionDeps {
 
 type StartClaim = Extract<RunInspectConnectionClaim, { kind: 'start' }>;
 type StatusClaim = Extract<RunInspectConnectionClaim, { kind: 'status' }>;
-
-/** The CodeBuild source type each connection provider clones as. */
-const SOURCE_TYPE: Readonly<Record<SourceConnectionProviderType, string>> = {
-  GitHub: 'GITHUB',
-  GitHubEnterpriseServer: 'GITHUB_ENTERPRISE',
-  GitLab: 'GITLAB',
-  GitLabSelfManaged: 'GITLAB_SELF_MANAGED',
-  Bitbucket: 'BITBUCKET',
-};
+type StopClaim = Extract<RunInspectConnectionClaim, { kind: 'stop' }>;
 
 const errName = (err: unknown): string => String((err as { name?: string })?.name ?? '');
 
@@ -84,7 +79,7 @@ export async function startInspection(
   try {
     const out = await deps.codebuild().send(new StartBuildCommand({
       projectName: config.projectName,
-      sourceTypeOverride: SOURCE_TYPE[connection.providerType] as never,
+      sourceTypeOverride: SOURCE_CONNECTION_PROVIDERS[connection.providerType].codebuildSourceType as never,
       sourceLocationOverride: location,
       ...(claim.branch ? { sourceVersion: claim.branch } : {}),
       gitCloneDepthOverride: 1,
@@ -123,7 +118,7 @@ function failedPhase(build: AwsBuild): 'source' | 'build' | 'other' {
   return SOURCE_PHASES.has(failed.phaseType) ? 'source' : 'build';
 }
 
-/** The build's snapshot, read once and deleted; null when it is missing, too large or malformed. */
+/** The build's snapshot (re-readable until its expiry); null when it is missing, too large or malformed. */
 async function readSnapshot(buildId: string, config: InspectConnectionConfig, deps: InspectConnectionDeps): Promise<InspectionStatus | null> {
   const key = resultKey(buildId);
   let text: string | null = null;
@@ -138,9 +133,6 @@ async function readSnapshot(buildId: string, config: InspectConnectionConfig, de
   } catch (err) {
     if (errName(err) === 'NoSuchKey' || errName(err) === 'NotFound') return null;
     throw err;
-  } finally {
-    // Read once: the snapshot never outlives this answer (the bucket's 1-day lifecycle is the backstop).
-    await deps.s3().send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key })).catch(() => undefined);
   }
   if (text === null) return null;
   let json: unknown;
@@ -173,5 +165,28 @@ export async function inspectionStatus(
       return { state: 'timed_out' };
     default:
       return { state: 'failed', failedPhase: failedPhase(build) };
+  }
+}
+
+/**
+ * inspect_connection_stop: end one of this stack's own inspect builds early —
+ * the platform gave up on it (its deadline, a cancelled request, a failure after
+ * the start). `stopped: false` when the build had already finished (CodeBuild
+ * answers InvalidInputException); INSPECT_BUILD_NOT_FOUND for another project's
+ * build or an unknown one. The snapshot, if any, still expires with the bucket.
+ */
+export async function stopInspection(
+  claim: StopClaim,
+  config: InspectConnectionConfig,
+  deps: InspectConnectionDeps,
+): Promise<{ stopped: boolean } | 'INSPECT_BUILD_NOT_FOUND'> {
+  if (!claim.buildId.startsWith(`${config.projectName}:`)) return 'INSPECT_BUILD_NOT_FOUND';
+  try {
+    await deps.codebuild().send(new StopBuildCommand({ id: claim.buildId }));
+    return { stopped: true };
+  } catch (err) {
+    if (errName(err) === 'InvalidInputException') return { stopped: false };
+    if (errName(err) === 'ResourceNotFoundException') return 'INSPECT_BUILD_NOT_FOUND';
+    throw err;
   }
 }

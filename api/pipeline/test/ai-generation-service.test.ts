@@ -590,6 +590,22 @@ describe('ai-generation-service', () => {
         expect(result.validationWarnings?.join('\n')).toMatch(/of 200 available plugins.*8192-token context window/);
       });
 
+      it('PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS sizes the answer reserve (a 32k window keeping 8192)', async () => {
+        process.env.OPENAI_COMPATIBLE_CONTEXT_TOKENS = '32768';
+        process.env.PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS = '8192';
+        try {
+          streamReturning({ project: 'p', organization: 'o', synth: { source: { type: 'github', options: { repo: 'a/b' } }, plugin: { name: 'cdk-synth' } } });
+          const many = Array.from({ length: 1200 }, (_, i) => ({ ...manyPlugins[0]!, name: `plugin-${i}` }));
+
+          await generatePipelineConfig({ ...baseRequest, plugins: many }, LOCAL);
+
+          const system = systemText(mockStreamText.mock.calls[0][0]);
+          expect(system.length + String(mockStreamText.mock.calls[0][0].prompt).length).toBeLessThan((32768 - 8192) * 3.5);
+        } finally {
+          delete process.env.PIPELINE_GENERATE_ANSWER_RESERVE_TOKENS;
+        }
+      });
+
       it('keeps 4096 tokens for the answer in a 16k window (room for a multi-stage pipeline)', async () => {
         process.env.OPENAI_COMPATIBLE_CONTEXT_TOKENS = '16384';
         streamReturning({ project: 'p', organization: 'o', synth: { source: { type: 'github', options: { repo: 'a/b' } }, plugin: { name: 'cdk-synth' } } });

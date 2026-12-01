@@ -1,9 +1,12 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { sendSuccess, sendPaginatedNested, sendEntityNotFound, getParam, parsePaginationParams, requirePermission } from '@pipeline-builder/api-core';
+import {
+  ErrorCode, sendSuccess, sendPaginatedNested, sendEntityNotFound, sendBadRequest, getParam, parsePaginationParams, requirePermission, validateQuery,
+} from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
 import { Router } from 'express';
+import { z } from 'zod';
 import { compliancePolicyService } from '../services/policy-service.js';
 
 /**
@@ -14,16 +17,21 @@ import { compliancePolicyService } from '../services/policy-service.js';
  */
 const requireComplianceRead = requirePermission('compliance:read');
 
+/** The list filters (see read-rules): a repeated `name` or an unknown `isTemplate` 400s. */
+const PolicyListQuerySchema = z.object({
+  name: z.string().max(255).optional(),
+  isTemplate: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+});
+
 export function createReadPolicyRoutes(): Router {
   const router = Router();
 
   // GET / — list policies with pagination and filters
   router.get('/', requireComplianceRead, withRoute(async ({ req, res, ctx, orgId }) => {
     const { limit, offset, sortBy, sortOrder } = parsePaginationParams(req.query);
-    const filter = {
-      name: req.query.name as string | undefined,
-      isTemplate: req.query.isTemplate === 'true' ? true : req.query.isTemplate === 'false' ? false : undefined,
-    };
+    const r = validateQuery(req, PolicyListQuerySchema);
+    if (!r.ok) return sendBadRequest(res, r.error, ErrorCode.VALIDATION_ERROR);
+    const filter = r.value;
 
     const result = await compliancePolicyService.findPaginated(
       filter, orgId, { limit, offset, sortBy: sortBy || 'name', sortOrder: sortOrder || 'asc', includeTotal: true },

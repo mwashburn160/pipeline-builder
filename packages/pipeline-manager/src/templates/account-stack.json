@@ -62,7 +62,7 @@
     "PipelineManagerVersion": {
       "Type": "String",
       "Default": "0.0.0",
-      "Description": "The @pipeline-builder/pipeline-manager version whose runner bundle this stack runs (semver; reported as runnerVersion in every response and checked against the platform's MIN_RUNNER_VERSION). setup-runner always passes its own package version; 0.0.0 marks a hand-deployed stack as outdated."
+      "Description": "The @pipeline-builder/pipeline-manager version whose runner bundle this stack runs (semver; reported as runnerVersion in every response). setup-account always passes its own package version."
     },
     "EnableDeploy": {
       "Type": "String",
@@ -420,7 +420,8 @@
                   "Effect": "Allow",
                   "Action": [
                     "codebuild:StartBuild",
-                    "codebuild:BatchGetBuilds"
+                    "codebuild:BatchGetBuilds",
+                    "codebuild:StopBuild"
                   ],
                   "Resource": {
                     "Fn::Sub": "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/pipeline-builder-inspect-${RunnerId}"
@@ -459,10 +460,7 @@
                 {
                   "Sid": "ReadInspectResults",
                   "Effect": "Allow",
-                  "Action": [
-                    "s3:GetObject",
-                    "s3:DeleteObject"
-                  ],
+                  "Action": "s3:GetObject",
                   "Resource": {
                     "Fn::Sub": "${InspectResultsBucket.Arn}/*"
                   }
@@ -1678,6 +1676,7 @@
                   ]
                 },
                 {
+                  "Sid": "EventPipelineTags",
                   "Effect": "Allow",
                   "Action": "codepipeline:ListTagsForResource",
                   "Resource": {
@@ -1685,6 +1684,7 @@
                   }
                 },
                 {
+                  "Sid": "EventBuildFacts",
                   "Effect": "Allow",
                   "Action": "codebuild:BatchGetBuilds",
                   "Resource": {
@@ -1692,6 +1692,7 @@
                   }
                 },
                 {
+                  "Sid": "EventBuildLogs",
                   "Effect": "Allow",
                   "Action": "logs:FilterLogEvents",
                   "Resource": {
@@ -1702,6 +1703,7 @@
                   "Fn::If": [
                     "DoraOn",
                     {
+                      "Sid": "EventCommitMeta",
                       "Effect": "Allow",
                       "Action": "codecommit:GetCommit",
                       "Resource": {

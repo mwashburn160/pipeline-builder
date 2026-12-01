@@ -8,8 +8,8 @@ import { INV_ORG_NOT_FOUND, INV_UNAUTHORIZED, INV_ADMIN_REQUIRES_ADMIN, INV_ALRE
 import { rolePermissionsFor } from './role-permissions.js';
 import { assignBuiltinAdminRole, assignRoles, ensureBaselineRole, partitionAssignableRoles, recomputeUserOrgRole } from './roles-service.js';
 import { config } from '../config/index.js';
-import { GRANTABLE_ORG_ROLES } from '../constants/member-roles.js';
-import { INVITATION_STATUSES, INVITATION_TYPES, type InvitationStatus } from '../constants/vocabulary.js';
+import { GRANTABLE_ORG_ROLES, type GrantableOrgRole } from '../constants/member-roles.js';
+import { INVITATION_STATUSES, INVITATION_TYPES, type InvitationStatus, type InvitationType } from '../constants/vocabulary.js';
 import { resolveOrgAuthority } from '../helpers/org-authority.js';
 import { isAncestorOrg } from '../helpers/org-hierarchy.js';
 import { toOrgId } from '../helpers/org-id.js';
@@ -56,10 +56,10 @@ interface SendInvitationInput {
    */
   inviterIsAdmin: boolean;
   email: string;
-  role: 'admin' | 'member';
+  role: GrantableOrgRole;
   /** Roles to assign on acceptance, already bounded by the inviter's ceiling. */
   roleIds?: string[];
-  invitationType: 'email' | 'oauth' | 'any';
+  invitationType: InvitationType;
   allowedOAuthProviders?: OAuthProviderName[];
 }
 
@@ -137,7 +137,7 @@ interface AcceptNotice {
  *  invitation's named Roles it granted and dropped. */
 interface AcceptedRoles {
   /** `member` when an ADMIN invitation's inviter no longer holds admin authority. */
-  role: 'admin' | 'member';
+  role: GrantableOrgRole;
   granted: string[];
   dropped: string[];
 }
@@ -282,7 +282,7 @@ class InvitationService {
     // The coarse ADMIN grant takes the same re-check the named Roles do (send
     // time required the inviter to be an admin): an admin invitation whose sender
     // has since been demoted or removed joins the invitee as a member.
-    const memberRole: 'admin' | 'member' = invitation.role === 'admin' && (inviterIsSuperAdmin || inviterNow.isOrgAdmin)
+    const memberRole: GrantableOrgRole = invitation.role === 'admin' && (inviterIsSuperAdmin || inviterNow.isOrgAdmin)
       ? 'admin'
       : 'member';
     if (invitation.role === 'admin' && memberRole === 'member') {

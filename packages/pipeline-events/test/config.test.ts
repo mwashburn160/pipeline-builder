@@ -7,7 +7,7 @@ import { EVENTS_CONFIG_DEFAULTS, loadEventsConfig as loadFromProcessEnv } from '
 const NAMES = [
   'PLATFORM_BASE_URL', 'PLATFORM_SECRET_NAME', 'DORA_ENABLED', 'EVENT_DLQ_ARN', 'REPORTING_FETCH_TIMEOUT_MS',
   'SCM_FETCH_TIMEOUT_MS', 'EVENT_HEALTH_INTERVAL_MS', 'EVENT_DLQ_REDRIVE_INTERVAL_MS', 'EVENT_DLQ_REDRIVE_MAX_AGE_SEC',
-  'EVENT_TAG_CACHE_TTL_MS', 'EVENT_TAG_MISS_CACHE_TTL_MS',
+  'EVENT_TAG_CACHE_TTL_MS', 'EVENT_TAG_MISS_CACHE_TTL_MS', 'LAST_EVENT_PARAMETER', 'EVENT_LAST_STAMP_INTERVAL_MS', 'SCM_COOLDOWN_MS',
 ];
 const saved = Object.fromEntries(NAMES.map((k) => [k, process.env[k]]));
 afterEach(() => {
@@ -28,6 +28,7 @@ describe('loadEventsConfig', () => {
       platformSecretName: undefined,
       doraEnabled: false,
       dlqArn: undefined,
+      lastEventParameter: undefined,
       ...EVENTS_CONFIG_DEFAULTS,
     });
     expect(EVENTS_CONFIG_DEFAULTS).toEqual({
@@ -38,6 +39,8 @@ describe('loadEventsConfig', () => {
       redriveMaxAgeSec: 21_600,
       tagCacheTtlMs: 900_000,
       tagMissCacheTtlMs: 300_000,
+      lastStampIntervalMs: 60_000,
+      scmCooldownMs: 120_000,
     });
   });
 
@@ -54,6 +57,9 @@ describe('loadEventsConfig', () => {
       EVENT_DLQ_REDRIVE_MAX_AGE_SEC: '3600',
       EVENT_TAG_CACHE_TTL_MS: '60000',
       EVENT_TAG_MISS_CACHE_TTL_MS: '10000',
+      LAST_EVENT_PARAMETER: '/pipeline-builder/events-x/last-event',
+      EVENT_LAST_STAMP_INTERVAL_MS: '90000',
+      SCM_COOLDOWN_MS: '300000',
     })).toEqual({
       platformBaseUrl: 'https://platform.example.com',
       platformSecretName: 'pipeline-builder/org-1/platform',
@@ -66,6 +72,9 @@ describe('loadEventsConfig', () => {
       redriveMaxAgeSec: 3600,
       tagCacheTtlMs: 60000,
       tagMissCacheTtlMs: 10000,
+      lastEventParameter: '/pipeline-builder/events-x/last-event',
+      lastStampIntervalMs: 90000,
+      scmCooldownMs: 300000,
     });
   });
 
@@ -102,5 +111,13 @@ describe('loadEventsConfig', () => {
     for (const bad of ['my-dlq', 'arn:aws:sns:us-east-1:123456789012:topic', 'arn:aws:sqs:us-east-1:123:q']) {
       expect(() => loadEventsConfig({ EVENT_DLQ_ARN: bad })).toThrow(/^EVENT_DLQ_ARN must be an SQS queue ARN/);
     }
+  });
+  it('reads LAST_EVENT_PARAMETER and EVENT_LAST_STAMP_INTERVAL_MS, refusing a name that is not an SSM parameter path', () => {
+    expect(loadEventsConfig({ LAST_EVENT_PARAMETER: '/pipeline-builder/events-x/last-event', EVENT_LAST_STAMP_INTERVAL_MS: '30000' }))
+      .toMatchObject({ lastEventParameter: '/pipeline-builder/events-x/last-event', lastStampIntervalMs: 30_000 });
+    for (const bad of ['no-leading-slash', '/has space', '/x'.repeat(600)]) {
+      expect(() => loadEventsConfig({ LAST_EVENT_PARAMETER: bad })).toThrow(/^LAST_EVENT_PARAMETER must be an SSM parameter path/);
+    }
+    expect(() => loadEventsConfig({ EVENT_LAST_STAMP_INTERVAL_MS: '0' })).toThrow(/EVENT_LAST_STAMP_INTERVAL_MS/);
   });
 });

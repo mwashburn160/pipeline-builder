@@ -15,7 +15,7 @@ import {
   DEPLOY_BUILD_STATES, DEPLOY_STAGES, INSPECT_MAX_REPLY_BYTES, RUNNER_DEPLOY_METRICS, EXPECTED_OUTCOMES, isDeployJobResultCode, isRunnerKeyServiceUnavailable, parsePipelinePrefixes, parseRunnerCapabilities,
   RUNNER_DELIVERY_FAILURE_CLASSES, RUNNER_ERROR_CODES,
   type DeployBuildState, type DeployJobResultCode, type DeployStage, type RunnerCapability, type RunnersUnavailableReason,
-  claimRegion, IDENTITY_CAPABILITY, parseRunnerReplyIdentity, parseRunnerReporting, type RunnerReplyIdentity, type RunnerReportingHealth,
+  claimRegion, parseRunnerReplyIdentity, parseRunnerReporting, type RunnerReplyIdentity, type RunnerReportingHealth,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import {
   parseInspectionStartedReply, parseInspectionStatusReply, parseRunnerRepositoryReads, parseRunnerSourcesReply,
@@ -45,7 +45,7 @@ export type ReplyVerdict =
     pipelinePrefixes?: string[];
     buildId?: string;
     buildState?: DeployBuildState;
-    /** What the runner echoed (identity:1); consumed by deliverPush, never returned. */
+    /** What the runner echoed; consumed by deliverPush, never returned. */
     identity?: RunnerReplyIdentity;
     /** An events:1 pong's reporting health. */
     reporting?: RunnerReportingHealth;
@@ -101,7 +101,7 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
   const b = (body && typeof body === 'object' && !Array.isArray(body)) ? body as Record<string, unknown> : {};
   const runnerVersion = str(b.runnerVersion, 32);
   const code = str(b.errorCode, 64);
-  // identity:1 echo: a malformed one makes the reply unusable (never trusted half-way).
+  // The identity echo: a malformed one makes the reply unusable (never trusted half-way).
   const identity = parseRunnerReplyIdentity(b.identity);
   if (identity === null && status < 500 && status !== 429) return { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' };
   const withIdentity = identity ? { identity } : {};
@@ -139,6 +139,7 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
   if (started === null) return { kind: 'fail', code: 'RUNNER_ERROR' };
   const inspection = outcome === 'inspection_status' ? parseInspectionStatusReply(b) : undefined;
   if (inspection === null) return { kind: 'fail', code: 'RUNNER_ERROR' };
+  const reporting = outcome === 'pong' ? parseRunnerReporting(b.reporting) : undefined;
   return {
     kind: 'success',
     outcome: outcome as RunnerOutcome,
@@ -153,7 +154,7 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
     ...(reads ? { reads } : {}),
     ...(started ? { inspectionBuildId: started.buildId } : {}),
     ...(inspection ? { inspection } : {}),
-    ...(outcome === 'pong' && parseRunnerReporting(b.reporting) ? { reporting: parseRunnerReporting(b.reporting) } : {}),
+    ...(reporting ? { reporting } : {}),
     ...withIdentity,
   };
 }
@@ -251,9 +252,9 @@ export async function deliverPush(deps: RunnerDeps, runner: RunnerRow, claims: R
 }
 
 /**
- * The echoed identity (identity:1): the connector id and request id must be
- * this request's — an identity:1 connector's success must carry them — and the
- * AWS account is pinned: recorded from the first reply that names one; a reply
+ * The echoed identity: every verified reply carries one (a success without it
+ * is refused); the connector id, request id and any named region must be this
+ * request's, and the AWS account and home region are pinned: recorded from the first reply; a reply
  * from another account flags the connector (`account_mismatch_id`, unhealthy)
  * and is refused until an admin confirms the new account. The identity is
  * consumed here and never returned. The name is informational.
@@ -262,26 +263,25 @@ async function checkIdentity(deps: RunnerDeps, runner: RunnerRow, requestId: str
   if (verdict.kind !== 'success' && verdict.kind !== 'fail') return verdict;
   const { identity, ...rest } = verdict;
   if (!identity) {
-    return verdict.kind === 'success' && (runner.capabilities ?? []).includes(IDENTITY_CAPABILITY)
-      ? { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' } : rest;
+    // Every verified reply echoes its identity; a refusal without one came from
+    // a runner that could not verify the request (it never echoes then).
+    return verdict.kind === 'success' ? { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' } : rest;
   }
   if (identity.runnerId.toLowerCase() !== runner.id.toLowerCase() || identity.requestId.toLowerCase() !== requestId.toLowerCase()) {
     return { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' };
   }
-  // An action whose claim named a region must have acted there.
-  if (region && identity.region !== undefined && identity.region !== region) return { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' };
-  if (identity.accountId) {
-    const account = identity.accountId;
-    const home = identity.homeRegion ?? runner.awsHomeRegion ?? null;
-    if (!runner.awsAccountId) {
-      await deps.store.updateRunner(runner.id, { awsAccountId: account, awsHomeRegion: home });
-    } else if (account !== runner.awsAccountId || (runner.awsHomeRegion && home && home !== runner.awsHomeRegion)) {
-      // The account and home region are pinned TOGETHER: either changing flags the connector.
-      await deps.store.updateRunner(runner.id, { accountMismatchId: account, homeRegionMismatch: home, health: 'unreachable' });
-      return { kind: 'fail', code: 'RUNNER_ACCOUNT_CHANGED' };
-    } else if (!runner.awsHomeRegion && home) {
-      await deps.store.updateRunner(runner.id, { awsHomeRegion: home });
-    }
+  // An action whose claim named a region must have acted there (the echo is always sent).
+  if (region && identity.region !== region) return { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' };
+  // Every echo names the AWS account and home region the runner runs in.
+  if (!identity.accountId || !identity.homeRegion) return { kind: 'fail', code: 'RUNNER_IDENTITY_MISMATCH' };
+  const account = identity.accountId;
+  const home = identity.homeRegion;
+  if (!runner.awsAccountId) {
+    await deps.store.updateRunner(runner.id, { awsAccountId: account, awsHomeRegion: home });
+  } else if (account !== runner.awsAccountId || home !== runner.awsHomeRegion) {
+    // The account and home region are pinned TOGETHER: either changing flags the connector.
+    await deps.store.updateRunner(runner.id, { accountMismatchId: account, homeRegionMismatch: home, health: 'unreachable' });
+    return { kind: 'fail', code: 'RUNNER_ACCOUNT_CHANGED' };
   }
   return rest;
 }

@@ -156,7 +156,7 @@ async function readPlanOf(
       status: 409,
       message: storedTokenMessage(route.reason),
       code: ErrorCode.REPOSITORY_STORED_TOKEN_UNAVAILABLE,
-      details: { reason: route.reason, ...(route.updateCommand ? { updateCommand: route.updateCommand } : {}) },
+      details: { reason: route.reason },
     };
   }
   return { opts: { githubReader: runnerGitHubReader(deps, route, { orgId: asker.orgId, userId: asker.userId, owner: parsed.owner, repo: parsed.repo }) } };
@@ -184,7 +184,7 @@ async function connectionReadPlan(
       status: 409,
       message: connectionReadMessage(route.reason),
       code: ErrorCode.REPOSITORY_CONNECTION_READ_FAILED,
-      details: { reason: route.reason, ...(route.updateCommand ? { updateCommand: route.updateCommand } : {}) },
+      details: { reason: route.reason },
     };
   }
   // The same branch and directory the analyzer resolves (the default branch when neither names one).
@@ -207,7 +207,7 @@ async function connectionReadPlan(
 async function storedTokenChoice(asker: Asker): Promise<Record<string, unknown>> {
   try {
     const route = await storedTokenRoute(runnerDeps(), asker);
-    return route.available ? { available: true } : { available: false, reason: route.reason, ...(route.updateCommand ? { updateCommand: route.updateCommand } : {}) };
+    return route.available ? { available: true } : { available: false, reason: route.reason };
   } catch {
     return { available: false, reason: 'runner_unreachable' };
   }
@@ -228,7 +228,7 @@ async function analysisFailure(error: unknown, parsed: ParsedGitUrl, repoRead: R
       status: 409,
       message: error.message,
       code: ErrorCode.REPOSITORY_CONNECTION_READ_FAILED,
-      details: { reason: error.reason, ...(error.refusal ? { refusal: error.refusal } : {}), ...(error.updateCommand ? { updateCommand: error.updateCommand } : {}) },
+      details: { reason: error.reason, ...(error.refusal ? { refusal: error.refusal } : {}) },
     };
   }
   if (error instanceof StoredTokenUnavailableError) {
@@ -236,14 +236,16 @@ async function analysisFailure(error: unknown, parsed: ParsedGitUrl, repoRead: R
       status: 409,
       message: error.message,
       code: ErrorCode.REPOSITORY_STORED_TOKEN_UNAVAILABLE,
-      details: { reason: error.reason, ...(error.updateCommand ? { updateCommand: error.updateCommand } : {}) },
+      details: { reason: error.reason },
     };
   }
   if (error instanceof RepositoryMovedError) {
-    return { status: 400, message: error.message, code: ErrorCode.VALIDATION_ERROR };
+    return { status: 400, message: error.message, code: ErrorCode.REPOSITORY_MOVED };
   }
   if (error instanceof RepositoryRateLimitedError) {
-    return { status: 429, message: error.message, code: ErrorCode.RATE_LIMIT_EXCEEDED, ...(await offer()) };
+    const offered = await offer();
+    const details = { ...('details' in offered ? offered.details : {}), ...(error.resetAt ? { resetAt: error.resetAt.toISOString() } : {}) };
+    return { status: 429, message: error.message, code: ErrorCode.REPOSITORY_RATE_LIMITED, ...(Object.keys(details).length ? { details } : {}) };
   }
   if (error instanceof RepositoryNotAccessibleError) {
     return { status: 400, message: error.message, code: ErrorCode.REPOSITORY_NOT_ACCESSIBLE, ...(await offer()) };

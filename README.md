@@ -19,7 +19,7 @@ Pipeline Builder is a **self-hosted platform for standing up and running softwar
 
 The pipelines are one part of that environment, not the whole product. Every pipeline arrives with its controls already attached: signed and scanned plugins, SBOMs and vulnerability gates, per-organization secret encryption, policy-as-code compliance, and a tamper-evident audit trail. Developers reach it from the dashboard, the CLI, the REST API, a CDK construct, or a single AI prompt; platform and security teams set the rules that every one of those paths obeys.
 
-Every pipeline is synthesized as **native AWS CodePipeline + CodeBuild in your own AWS account**. There is no proprietary runner and no lock-in: if you remove Pipeline Builder, your pipelines keep running.
+Every pipeline is synthesized as **native AWS CodePipeline + CodeBuild in your own AWS account**. Builds run on CodeBuild, not on a proprietary build runner, and there is no lock-in: if you remove Pipeline Builder, your pipelines keep running. The optional **account connector** (`pipeline-manager infra setup-account`) is a small stack in your account that lets the platform deploy pipelines there, inspect private repositories and report CodePipeline events — it never runs your builds.
 
 It is multi-tenant from the ground up, which is what makes running many factories practical rather than theoretical. Every pipeline, plugin, secret, quota, log line, and bill belongs to an organization, and organizations can nest teams, bring their own SSO, and see each other only through deliberate, audited sharing.
 
@@ -32,15 +32,15 @@ It is multi-tenant from the ground up, which is what makes running many factorie
 - **Evidence an auditor will accept.** The audit trail is hash-chained and tamper-evident, so you can demonstrate it has not been edited. Each organization's logs are isolated, and delivery metrics use measured lead times rather than estimates.
 - **One installation, many teams.** Organizations nest teams, bring their own SSO, and see each other only through deliberate, audited sharing. Quotas, secrets, billing and logs all stop at the organization boundary.
 - **Five ways in, one set of rules.** The dashboard, AI prompt, CLI, REST API and CDK construct all pass through the same checks, quotas and audit trail — so the convenient path and the governed path are the same path.
-- **AI that proposes, never disposes.** Generate a pipeline from a sentence or a Git URL across 5 providers and 14 models. The assistant reads and suggests; it cannot change anything on its own.
+- **AI that proposes, never disposes.** Generate a pipeline from a sentence or a Git URL across 5 cloud providers and 16 models, or your own self-hosted model. The assistant reads and suggests; it cannot change anything on its own.
 - **Nothing to be locked into.** Pipelines are native AWS CodePipeline and CodeBuild in your own account. Remove Pipeline Builder and they keep running.
 - **Runs where you need it to.** A laptop, a single EC2 host, or EKS — including private, inside-AWS-only installs with no public surface. The same security model on every target.
 
 ## At a Glance
 
-| 118 | 5 | 14 | 18 | 4 | 4 |
+| 118 | 5 | 16 | 18 | 4 | 4 |
 |:---:|:-:|:--:|:--:|:-:|:-:|
-| **Official plugins** in 10 categories | **interfaces** to build pipelines | **AI models** across 5 providers | **compliance operators** | **plugin trust tiers** | **deploy targets**, from laptop to EKS |
+| **Official plugins** in 10 categories | **interfaces** to build pipelines | **AI models** across 5 cloud providers, plus self-hosted | **compliance operators** | **plugin trust tiers** | **deploy targets**, from laptop to EKS |
 
 ## Who it is for
 
@@ -73,7 +73,7 @@ It is multi-tenant from the ground up, which is what makes running many factorie
 | Interface | Best for | What you do |
 |-----------|----------|-------------|
 | **Dashboard** | Application developers | Configure sources and stages visually, then deploy |
-| **AI prompt** | New repositories | Paste a Git URL; the repo is analyzed and stages and plugins are generated for you |
+| **AI prompt** | New repositories | Paste a Git URL; the repo is analyzed and stages and plugins are generated for you. Private repositories are read with a token, the stored GitHub token or a CodeConnections connection |
 | **CLI** | Scripting and CI | `pipeline-manager pipeline create` from any shell |
 | **REST API** | Platform automation | Full CRUD plus AI generation endpoints |
 | **CDK construct** | Infrastructure-as-code teams | Deploy the `PipelineBuilder` construct from any CDK app |
@@ -86,13 +86,14 @@ It is multi-tenant from the ground up, which is what makes running many factorie
 
 | Provider | Models |
 |----------|--------|
-| Anthropic | Claude Sonnet 5, Claude Opus 5, Claude Haiku 4.5 |
+| Anthropic | Claude Sonnet 5.5, Claude Opus 5.5, Claude Fable 5.1, Claude Haiku 4.5 |
 | OpenAI | GPT-5.6 Sol, GPT-5.6 Terra, GPT-5.6 Luna |
 | Google | Gemini 3.7 Flash, Gemini 3.1 Pro |
 | xAI | Grok 4.6, Grok 4.5, Grok 4.3 |
-| Amazon Bedrock | Claude Sonnet 4.5, Amazon Nova Pro, Amazon Nova Lite |
+| Amazon Bedrock | Claude Sonnet 5.5, Claude Opus 5.5, Claude Haiku 4.5, Amazon Nova Pro |
+| Self-hosted (OpenAI-compatible) | Qwen 2.5 32B Instruct on EKS (GPU); Qwen 2.5 1.5B Instruct on EC2, Docker and Minikube — or any model you point it at |
 
-- **Pipeline generation** from a Git URL or natural language. It draws on the plugins your org can actually use and prefers your own, Official, and Verified plugins.
+- **Pipeline generation** from a Git URL or natural language. It draws on the plugins your org can actually use and prefers your own, Official, and Verified plugins. A private repository is read with a token you paste, the stored GitHub token (through your account connector, so it never leaves your account) or a CodeConnections connection; the review then picks the source connection the pipeline deploys with.
 - **Plugin generation** writes a Dockerfile and spec checked against the same lint rules the catalog enforces.
 - **Ask**, an in-app assistant grounded in the docs and your org's data. Its tools can only read or propose. Anything it drafts is created only when you confirm, through your own session.
 
@@ -199,7 +200,7 @@ See [Roles & Permissions](docs/permissions.md) and [Authentication & SSO](docs/a
 
 ### Observe and improve
 
-- **Execution analytics.** CodePipeline and CodeBuild events flow through EventBridge and give success rates, p50/p90/p99 durations, stage failure heatmaps, error categories, and per-org cost attribution. The ingestion Lambda runs in your account and **never forwards your AWS account number or pipeline ARNs**.
+- **Execution analytics.** CodePipeline and CodeBuild events flow through EventBridge and give success rates, p50/p90/p99 durations, stage failure heatmaps, error categories, and per-org cost attribution. The ingestion Lambda runs in your account (part of the account connector) and **never forwards your AWS account number or pipeline ARNs**.
 - **DORA metrics.** Deployment frequency, change failure rate, MTTR fed by an incident webhook for PagerDuty, Datadog, or Alertmanager, and **measured** commit-to-deploy lead time, with performance bands and trends.
 - **Developer portal.** Catalog ownership, a *My Services* view, and a per-pipeline maturity scorecard that grades compliance posture and DORA from A to F.
 - **Per-org logs.** A Loki-backed log explorer in which each org is its own tenant, with masking at ingest and permission-gated export.
@@ -233,6 +234,7 @@ flowchart TB
         REGISTRY["Image Registry"]
         ASK["Ask (AI)"]
         SUPPORT["Quota · Billing · Messages"]
+        OPS["Ops Center"]
     end
 
     CORE["pipeline-core<br/>CDK Synth"]
@@ -241,11 +243,12 @@ flowchart TB
     DASH & CLI & API -->|token| Platform
     DIR --> PLUGIN
     CDK --> CORE
-    Platform --> PIPELINE & PLUGIN & COMPLIANCE & REPORTING & ASK & SUPPORT
+    Platform --> PIPELINE & PLUGIN & COMPLIANCE & REPORTING & ASK & SUPPORT & OPS
     PLUGIN & PIPELINE -->|validate| COMPLIANCE
     PLUGIN -->|build · sign · publish| REGISTRY
     PIPELINE --> CORE
     CORE --> AWS
+    PIPELINE -->|signed requests · account connector| AWS
     AWS -->|pull by digest| REGISTRY
     AWS -->|EventBridge| REPORTING
 
@@ -265,6 +268,8 @@ flowchart TB
 | **Compliance** | Per-org rule enforcement, rule catalog and subscriptions, scans, exemptions |
 | **Reporting** | Execution analytics, DORA metrics, incidents, via EventBridge |
 | **Ask** | Grounded in-app AI assistant (read and propose only) |
+| **Ops Center** | Prometheus / Loki / Alertmanager proxy behind the in-app dashboards and logs, per-org alert rules and destinations, on-call paging, storage and Postgres auto-scaling webhooks |
+| **Account connector** (in your AWS account) | Installed per account with `pipeline-manager infra setup-account`: the runner the platform deploys and inspects through (signed requests, pinned to the account and home region), CodePipeline event reporting, and key renewal |
 | **Quota / Billing / Message** | Resource limits pooled across teams, subscriptions and bundles, announcements, conversations, and attachments |
 
 For end-to-end flows (plugin build, publish, pipeline create, synth, execution), see [Architecture Flow](docs/architecture-flow.md). For the business case, see [Organization Benefits](docs/organization-benefits.md).
@@ -300,7 +305,7 @@ Then open **https://localhost:8443** and sign in as the default local admin, `ad
 
 > The first load uses a **self-signed certificate**. If the page is blank with `ERR_CERT_AUTHORITY_INVALID` errors for JS chunks, trust `deploy/local/docker/certs/nginx-tls.crt` (see [Troubleshooting](deploy/local/docker/README.md#troubleshooting)).
 >
-> **Prerequisites:** Docker only. The local stack pulls prebuilt public images, so no registry login is needed. Node.js >= 24.21 and pnpm >= 10.33 are needed only to build from source or use the CLI.
+> **Prerequisites:** Docker only. The local stack pulls prebuilt public images, so no registry login is needed. Node.js >= 26.13 and pnpm >= 12.14 are needed only to build from source or use the CLI.
 
 ---
 
@@ -320,15 +325,15 @@ Then open **https://localhost:8443** and sign in as the default local admin, `ad
 Building from source (not needed just to *run* the platform):
 
 ```bash
-pnpm install          # Node.js >= 24.21, pnpm >= 10.33
+pnpm install          # Node.js >= 26.13, pnpm >= 12.14
 pnpm build            # compile, test, and lint every package
 ```
 
 | Path | Contains |
 |------|----------|
 | `packages/` | Shared libraries: `api-core`, `api-server`, `ai-core`, `pipeline-data`, `pipeline-core`, `pipeline-events`, `pipeline-manager` (the CLI) |
-| `api/` | Backend services: pipeline, plugin, image-registry, compliance, reporting, ask-agent, quota, billing, message |
-| `platform/` | Identity, organizations, users, audit, and the observability proxy |
+| `api/` | Backend services: pipeline, plugin, image-registry, compliance, reporting, ask-agent, ops-center, quota, billing, message |
+| `platform/` | Identity, organizations, users and audit |
 | `frontend/` | Next.js dashboard and public plugin directory |
 | `deploy/` | Per-target install (`local/docker`, `local/minikube`, `aws/ec2`, `aws/eks`) and the plugin catalog (`deploy/plugins`) |
 | `docs/` | Documentation |
