@@ -956,13 +956,25 @@ log "Phase 6b: Istio ambient mesh ($ISTIO_VERSION)"
 #     tolerations (operator: Exists) already schedule them on every Auto Mode
 #     node; if AWS's guidance pins different CNI conf/bin dirs for the managed
 #     VPC CNI, add --set values.cni.cniConfDir=... / cniBinDir=... here.
-#   - istiod HA: 2 replicas across AZs (pilot.replicaCount=2).
+#   - istiod HA: 2 replicas across AZs. replicaCount alone is NOT enough: the
+#     chart's HPA (autoscaleMin, default 1) owns the count and scaled istiod to
+#     1, which with the min-available=1 PDB below allowed ZERO disruptions and
+#     pinned its node against Auto Mode consolidation. autoscaleMin=2 fixes both.
+#   - Requests sized to measured use (2026-12-01, ~idle mesh): istiod 67Mi,
+#     ztunnel ~13m/39Mi per node, istio-cni ~1m/22Mi. The chart defaults
+#     (istiod 500m/2Gi, ztunnel 200m/512Mi, cni 100m/100Mi) reserved ~2.9 CPU
+#     and ~7Gi across 8 nodes for ~0.1 CPU/0.6Gi of real use. No limits are set,
+#     so a busier mesh bursts above these; raise them if usage grows toward them.
 #   - Node SecurityGroups MUST allow node<->node HBONE :15008 (cross-node mTLS)
 #     plus istiod xDS :15012 / webhook :15017. Auto Mode manages the node SG —
 #     confirm these are permitted (see docs/aws-deployment.md).
 # Auto-installs exactly $ISTIO_VERSION if the host has none or another version.
 ensure_istioctl "$ISTIO_VERSION"
-PB_MESH_ROLLOUT_TIMEOUT=180s pb_install_istio_ambient --set values.pilot.replicaCount=2
+PB_MESH_ROLLOUT_TIMEOUT=180s pb_install_istio_ambient \
+  --set values.pilot.replicaCount=2 --set values.pilot.autoscaleMin=2 \
+  --set values.pilot.resources.requests.cpu=100m --set values.pilot.resources.requests.memory=512Mi \
+  --set values.ztunnel.resources.requests.cpu=50m --set values.ztunnel.resources.requests.memory=128Mi \
+  --set values.cni.resources.requests.cpu=20m --set values.cni.resources.requests.memory=64Mi
 # PodDisruptionBudget so an AZ/node drain never takes istiod to zero.
 kubectl -n istio-system create poddisruptionbudget istiod --selector=app=istiod --min-available=1 --dry-run=client -o yaml | kubectl apply -f - 2>/dev/null || true
 

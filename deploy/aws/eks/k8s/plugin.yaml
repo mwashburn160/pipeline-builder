@@ -55,6 +55,12 @@ spec:
         prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: plugin
+      # Drain, don't abort: SIGTERM makes the worker stop fetching and wait for its
+      # active builds (BullMQ worker.close()), but a pod killed mid-build loses
+      # that work ("stalled more than allowable limit"). The window covers one
+      # DOCKER_BUILD_TIMEOUT_MS (15m) plus push/scan; SHUTDOWN_TIMEOUT_MS (19m)
+      # makes the app exit just before the kubelet's SIGKILL at 20m.
+      terminationGracePeriodSeconds: 1200
       # The plugin pod orchestrates user-supplied Dockerfile builds via the
       # rootless buildkitd sidecar. The plugin doesn't talk to the k8s API, so
       # don't mount a service-account token — keeps the build sandbox from
@@ -297,6 +303,8 @@ spec:
               value: "false"
             - name: PLUGIN_MAX_UPLOAD_MB
               value: "4096"
+            - name: SHUTDOWN_TIMEOUT_MS
+              value: "1140000"
             - name: DOCKER_BUILD_TIMEOUT_MS
               value: "900000"
             # Canonical build-scratch path (single dir now — the durable
@@ -610,7 +618,13 @@ spec:
         # minReplicaCount — silently, and worst during the catalogue load that
         # needs the replicas most. The fallback is the unweighted count over the
         # ladder's sum: coarse, but it scales up rather than stalling.
-        query: clamp_max(max(avg_over_time(sum by (tier) (plugin_queue_jobs{state=~"waiting|prioritized|active"})[2m:15s]) / on(tier) group_left() plugin_build_tier_concurrency) or sum(plugin_queue_jobs{state=~"waiting|prioritized|active"}) / 13, 24)
+        # `max by (tier)` on the gauge is REQUIRED: every replica exports its own
+        # copy of plugin_build_tier_concurrency, so with 2+ pods the bare join is
+        # many-to-many and Prometheus rejects the whole query (HTTP 422) — the `or`
+        # guard never runs, KEDA counts a failure and pins the fallback replicas.
+        # That held the fleet at 2 (no queue scale-up, no idle scale-down) until
+        # 2026-12-01. All replicas publish the same ladder, so max == any one.
+        query: clamp_max(max(avg_over_time(sum by (tier) (plugin_queue_jobs{state=~"waiting|prioritized|active"})[2m:15s]) / on(tier) group_left() max by (tier) (plugin_build_tier_concurrency)) or sum(plugin_queue_jobs{state=~"waiting|prioritized|active"}) / 13, 24)
         threshold: "1"
     # CPU pressure — pod-level avg utilization across plugin + buildkitd
     # sidecar. buildkitd saturates one core during a build pull/push, so
