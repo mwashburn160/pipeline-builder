@@ -283,9 +283,74 @@ export class RepositoryNotAccessibleError extends Error {
   }
 }
 
-/** Throw for a failed repository-metadata read: {@link RepositoryNotAccessibleError} for 401/403/404. */
-export function assertRepoReadable(res: { ok: boolean; status: number; statusText: string }, providerName: string, token: string | undefined): void {
+/**
+ * The provider refused because its request limit is used up — NOT a private
+ * repository. GitHub answers an exhausted limit with a 403 (`x-ratelimit-remaining:
+ * 0`) that would otherwise read as "private or doesn't exist"; every provider may
+ * answer 429. Answered as RATE_LIMIT_EXCEEDED: a token raises the limit.
+ */
+export class RepositoryRateLimitedError extends Error {
+  constructor(readonly providerName: string, readonly resetAt?: Date) {
+    const when = resetAt ? ` It resets at ${resetAt.toISOString().slice(0, 16).replace('T', ' ')} UTC.` : '';
+    super(`${providerName}'s limit on repository reads is used up for now.${when} Add an access token (it raises the limit), or try again later.`);
+    this.name = 'RepositoryRateLimitedError';
+  }
+}
+
+/**
+ * The provider answered the repository's metadata read with a redirect (3xx):
+ * the repository was renamed or moved. Redirects are never followed (the
+ * SSRF-safe fetch refuses them, and a runner returns them as-is), so the person
+ * is told to use the current URL. A redirect on a listing or file read is just
+ * a missing entry.
+ */
+export class RepositoryMovedError extends Error {
+  constructor() {
+    super('This repository was renamed or moved — use its current URL and Generate again.');
+    this.name = 'RepositoryMovedError';
+  }
+}
+
+/** A metadata read whose refused redirect means a moved repository ({@link RepositoryMovedError}); any other failure is rethrown. */
+export async function metadataRead<T>(read: Promise<T>): Promise<T> {
+  try {
+    return await read;
+  } catch (err) {
+    if ((err as { name?: unknown } | null)?.name === 'UpstreamRedirectError') throw new RepositoryMovedError();
+    throw err;
+  }
+}
+
+/** A header's value, whatever its case (undefined when absent). */
+function header(res: { headers?: Record<string, string> }, name: string): string | undefined {
+  const h = res.headers;
+  if (!h) return undefined;
+  const key = Object.keys(h).find((k) => k.toLowerCase() === name);
+  return key === undefined ? undefined : h[key];
+}
+
+/** When a rate-limited answer says the limit resets (GitHub's epoch seconds), if it does. */
+function rateLimitReset(res: { headers?: Record<string, string> }): Date | undefined {
+  const seconds = Number(header(res, 'x-ratelimit-reset'));
+  return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : undefined;
+}
+
+/**
+ * Throw for a failed repository-metadata read: {@link RepositoryMovedError} for
+ * a redirect, {@link RepositoryRateLimitedError} for a used-up request limit
+ * (429, or a 403 with no requests remaining), {@link RepositoryNotAccessibleError}
+ * for any other 401/403/404.
+ */
+export function assertRepoReadable(
+  res: { ok: boolean; status: number; statusText: string; headers?: Record<string, string> },
+  providerName: string,
+  token: string | undefined,
+): void {
   if (res.ok) return;
+  if (res.status >= 300 && res.status < 400) throw new RepositoryMovedError();
+  if (res.status === 429 || (res.status === 403 && header(res, 'x-ratelimit-remaining') === '0')) {
+    throw new RepositoryRateLimitedError(providerName, rateLimitReset(res));
+  }
   if (res.status === 401 || res.status === 403 || res.status === 404) throw new RepositoryNotAccessibleError(!!token);
   throw new Error(`${providerName} API error: ${res.status} ${res.statusText}`);
 }

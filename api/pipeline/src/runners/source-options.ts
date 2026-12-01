@@ -7,7 +7,8 @@
  *
  * Listing (`GET /pipelines[/:pipelineId]/source-options`): the runner is the
  * one named, else (an existing pipeline) the one it last deployed with, else
- * the only usable one, else the caller's last deploy runner. USABLE = eligible
+ * the only usable one, else the caller's last deploy runner (several usable and
+ * none of those: `runner_choice_required`). USABLE = eligible
  * (own, or an ancestor's shared with teams) and — for an ancestor's — its owner
  * shared deploys with teams: listing an account's connections is the first
  * step of deploying into it. The runner must list `sources:1` (an older bundle
@@ -110,7 +111,8 @@ export async function chooseListingRunner(
   if (usable.length > 1) {
     const lastUsed = byId(await deps.store.lastDeployRunnerOf(q.orgId, q.userId));
     if (lastUsed && usable.includes(lastUsed)) return { entry: lastUsed };
-    return { available: false, reason: 'no_runner' };
+    // Several could, and none is the obvious one: the caller has to pick.
+    return { available: false, reason: 'runner_choice_required' };
   }
   // None usable: name the first eligible runner's reason (an update, a share), else no runner at all.
   const first = eligible[0];
@@ -130,8 +132,23 @@ function listingRegion(runner: RunnerRow, asked: string | undefined, fallback: s
   return region;
 }
 
-/** The repository's host and owner as a claim carries them, or a 400. */
+/** Whether `gitUrl` carries credentials (`https://user:token@host/…`); SSH's own `git@` user doesn't count. */
+function carriesCredentials(gitUrl: string): boolean {
+  const s = gitUrl.trim();
+  if (/^git@[^:/]+:/.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'ssh:' ? (u.username !== 'git' || u.password !== '') : (u.username !== '' || u.password !== '');
+  } catch {
+    return false;
+  }
+}
+
+/** The repository's host and owner as a claim carries them, or a 400 (the URL is never echoed). */
 function repositoryOf(gitUrl: string): { host: string; owner: string } {
+  if (carriesCredentials(gitUrl)) {
+    throw new RunnerRouteError('VALIDATION_ERROR', 'gitUrl must not carry credentials: use the repository URL without a user or token.');
+  }
   const loc = repositoryLocation(gitUrl);
   if (!loc || !SOURCE_HOST_PATTERN.test(loc.host) || !SOURCE_OWNER_PATTERN.test(loc.owner)) {
     throw new RunnerRouteError('VALIDATION_ERROR', 'gitUrl must be a repository URL (https://host/owner/repo or git@host:owner/repo).');

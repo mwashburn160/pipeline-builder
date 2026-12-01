@@ -160,7 +160,7 @@ describe('GeneratedConfigReview', () => {
     expect(screen.getByTestId('pipeline-check')).toBeInTheDocument();
     expect(screen.getByText('extra')).toBeInTheDocument();
     // The modal's submit buttons are "Create only" / "Create and deploy" (below the review) — the hint names them.
-    expect(screen.getByText(/Create only/)).toHaveTextContent('Click "Create only" or "Create and deploy" below to submit, or regenerate.');
+    expect(screen.getByText(/Create only/)).toHaveTextContent('Submit with "Create only" below, or pick "Create and deploy" from its menu, or regenerate.');
   });
 
   it('stacks the project and organization fields on a phone', () => {
@@ -232,6 +232,13 @@ describe('GeneratedConfigReview', () => {
     expect(notice).toHaveTextContent('Removed step ruff from Quality');
     fireEvent.click(within(notice).getByRole('button', { name: 'Undo' }));
     expect(onUndoRemoval).toHaveBeenCalled();
+  });
+
+  it('moves focus to Undo when a removal takes the focused Remove button away', () => {
+    const { rerender } = render(<GeneratedConfigReview {...props} generating={false} />);
+    screen.getAllByRole('button', { name: /^Remove step/ })[0]!.focus();
+    rerender(<GeneratedConfigReview {...props} generating={false} removal={{ message: 'Removed step ruff from Quality' }} />);
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
   });
 
   it('describes progress by stage count', () => {

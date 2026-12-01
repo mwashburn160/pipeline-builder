@@ -283,6 +283,9 @@ describe('verifyRunRequest: inspect_repository', () => {
     ['a bad org id', inspectBlock({ orgId: '../other' }), /orgId/],
     ['a bad region', inspectBlock({ region: 'mars' }), /region/],
     ['a bad owner', inspectBlock({ repository: { owner: 'a/b', repo: 'api' } }), /owner/],
+    // The owner is a URL path segment: `..` would climb out of /repos/ on api.github.com.
+    ['a dot-dot owner', inspectBlock({ repository: { owner: '..', repo: 'users' } }), /owner/],
+    ['an owner outside GitHub\'s grammar', inspectBlock({ repository: { owner: 'a.b', repo: 'api' } }), /owner/],
     ['a bad repo', inspectBlock({ repository: { owner: 'a', repo: '..' } }), /repo/],
     ['no reads', inspectBlock({ reads: [] }), /reads/],
     ['too many reads', inspectBlock({ reads: Array.from({ length: 11 }, () => ({ kind: 'repo' })) }), /reads/],

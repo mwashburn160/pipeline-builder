@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { CoreConstants } from '@pipeline-builder/pipeline-core';
-import { assertRepoReadable, buildAnalysis, resolveTarget } from './analysis-core.js';
+import { assertRepoReadable, buildAnalysis, metadataRead, resolveTarget } from './analysis-core.js';
 import type { AnalysisTarget, ParsedGitUrl, RepoAnalysis } from './analysis-core.js';
 import { fetchWithTimeout } from './http.js';
 import { MAX_FILE_RESPONSE_BYTES, readRepoContents, type DirEntry } from './repo-files.js';
@@ -35,13 +35,14 @@ export async function analyzeGitLabRepo(parsed: ParsedGitUrl, target: AnalysisTa
   const projectBase = `${baseUrl}/projects/${projectId}`;
 
   const [repoRes, langRes] = await Promise.all([
-    fetchWithTimeout(projectBase, { headers }),
-    fetchWithTimeout(`${projectBase}/languages`, { headers }),
+    metadataRead(fetchWithTimeout(projectBase, { headers })),
+    // Optional: a failed languages read leaves the shares empty.
+    fetchWithTimeout(`${projectBase}/languages`, { headers }).catch(() => null),
   ]);
   assertRepoReadable(repoRes, 'GitLab', token);
 
   const repoData = repoRes.json<Record<string, unknown>>();
-  const languages = langRes.ok ? langRes.json<Record<string, number>>() : {};
+  const languages = langRes?.ok ? langRes.json<Record<string, number>>() : {};
   const defaultBranch = (repoData.default_branch as string) || 'main';
   const { branch, subdirectory } = resolveTarget(parsed, target, defaultBranch);
   const ref = encodeURIComponent(branch);

@@ -27,7 +27,7 @@ import {
   INSPECT_MAX_READS, INSPECT_REPO_PATTERN, SOURCE_ACTION_CAPABILITY, SOURCE_HOST_PATTERN, SOURCE_ORG_ID_PATTERN, SOURCE_OWNER_PATTERN,
   type DeployJobMode, type RepositoryRead, type RunClaims, type RunDeployClaim, type RunInspectClaim, type RunnerAction, type RunSourcesClaim,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import { CONNECTION_ARN_PATTERN, repositoryReadProblem } from '@pipeline-builder/api-core/pipeline-source';
+import { CONNECTION_ARN_PATTERN, githubOwnerProblem, repositoryReadProblem } from '@pipeline-builder/api-core/pipeline-source';
 
 /** The claims a run request carries — the shared contract's. */
 export type { RunClaims };
@@ -354,7 +354,8 @@ function parseInspectClaim(raw: unknown): RunInspectClaim {
   if (typeof b.region !== 'string' || !AWS_REGION_PATTERN.test(b.region)) throw new SignatureError('malformed inspect region');
   const repo = b.repository as Record<string, unknown> | undefined;
   if (!repo || typeof repo !== 'object' || Array.isArray(repo)) throw new SignatureError('missing inspect repository');
-  if (typeof repo.owner !== 'string' || !SOURCE_OWNER_PATTERN.test(repo.owner)) throw new SignatureError('malformed inspect repository owner');
+  // github.com only: GitHub's own owner grammar, which also keeps `.` / `..` out of the URL path.
+  if (typeof repo.owner !== 'string' || githubOwnerProblem(repo.owner) !== null) throw new SignatureError('malformed inspect repository owner');
   if (typeof repo.repo !== 'string' || !INSPECT_REPO_PATTERN.test(repo.repo) || repo.repo === '.' || repo.repo === '..') {
     throw new SignatureError('malformed inspect repository repo');
   }

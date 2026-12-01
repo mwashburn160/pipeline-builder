@@ -612,7 +612,7 @@ describe('POST /generate/from-url/stream', () => {
     await handler(req, res);
 
     expect(mockSendBadRequest).toHaveBeenCalledWith( res,
-      'Invalid Git URL format. Supported: HTTPS, SSH, git@ formats.',
+      expect.stringContaining('Invalid Git URL'),
     );
     expect(res.write).not.toHaveBeenCalled();
   });
@@ -1714,5 +1714,92 @@ describe('from-URL generation: branch, subdirectory, the repository source and a
     await jsonHandler(mockReq(), mockSseRes());
     const data = mockSendSuccess.mock.calls[0][2] as { props: { synth: { source: unknown } } };
     expect(data.props.synth.source).toEqual({ type: 'codestar', options: { repo: 'test/app', branch: 'develop', trigger: 'AUTO', connectionArn: ARN } });
+  });
+});
+
+describe('from-URL review fixes: a rate limit, and a runner lookup that fails', () => {
+  const streamHandler = getHandler('post', '/generate/from-url/stream');
+  const jsonHandler = getHandler('post', '/generate/from-url');
+  const analyzeHandler = getHandler('post', '/analyze/from-url');
+  const body = (extra: Record<string, unknown> = {}) => ({ gitUrl: 'https://github.com/test/app', provider: 'anthropic', model: 'claude-sonnet-5', ...extra });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParseGitUrl.mockReturnValue(VALID_PARSED_URL);
+    mockBuildEnhancedPrompt.mockReturnValue('prompt');
+    mockStreamPipelineConfig.mockImplementation(() => createMockStreamResult([], MOCK_FINAL_OUTPUT));
+  });
+
+  it('a used-up provider limit is 429 RATE_LIMIT_EXCEEDED — not "private" — offering the stored token, on every from-URL route', async () => {
+    const { RepositoryRateLimitedError } = await import('../src/services/git-analysis/analysis-core.js');
+    mockAnalyzeRepository.mockRejectedValue(new RepositoryRateLimitedError('GitHub'));
+    mockStoredTokenRoute.mockResolvedValue({ available: true, runner: { id: 'r' }, region: 'us-east-1' });
+    mockValidateBody.mockReturnValue({ ok: true, value: body() });
+
+    const res = mockSseRes();
+    await streamHandler(mockReq(), res);
+    expect(parseSseEvents(res.chunks)).toContainEqual({
+      type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: expect.stringContaining('limit'), details: { storedToken: { available: true } },
+    });
+    for (const h of [jsonHandler, analyzeHandler]) {
+      const r = mockSseRes();
+      await h(mockReq(), r);
+      expect(mockSendError).toHaveBeenLastCalledWith(r, 429, expect.stringContaining('limit'), 'RATE_LIMIT_EXCEEDED', { storedToken: { available: true } });
+    }
+  });
+
+  it('a runner lookup that fails unexpectedly is NOT answered as a 409 with its internal message', async () => {
+    mockStoredTokenRoute.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.7:5432'));
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'stored_token' }) });
+    const res = mockSseRes();
+    await jsonHandler(mockReq(), res);
+    expect(mockSendError).not.toHaveBeenCalledWith(res, 409, expect.stringContaining('ECONNREFUSED'), expect.anything(), undefined);
+    expect(mockSendError).not.toHaveBeenCalledWith(res, 409, expect.anything(), 'CONFLICT', undefined);
+    expect(mockAnalyzeRepository).not.toHaveBeenCalled();
+  });
+
+  it('a runner refusal from the lookup (a region it doesn\'t allow) keeps its own status, code and details', async () => {
+    const { RunnerRouteError } = await import('../src/runners/routing.js');
+    mockStoredTokenRoute.mockRejectedValue(new RunnerRouteError('DEPLOY_REGION_NOT_ALLOWED', 'Pipeline runner "a" allows only us-east-1.', { runnerLabel: 'a', regions: ['us-east-1'] }));
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'stored_token', region: 'eu-west-1' }) });
+    const res = mockSseRes();
+    await jsonHandler(mockReq(), res);
+    expect(mockSendError).toHaveBeenCalledWith(res, 409, 'Pipeline runner "a" allows only us-east-1.', 'DEPLOY_REGION_NOT_ALLOWED', { runnerLabel: 'a', regions: ['us-east-1'] });
+  });
+});
+
+describe('from-URL audit rows record the prompt that was built', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParseGitUrl.mockReturnValue(VALID_PARSED_URL);
+    mockAnalyzeRepository.mockResolvedValue(MOCK_ANALYSIS);
+    mockBuildEnhancedPrompt.mockReturnValue('a repository prompt');
+    mockStreamPipelineConfig.mockImplementation(() => createMockStreamResult([], MOCK_FINAL_OUTPUT));
+    mockGeneratePipelineConfig.mockResolvedValue({ props: { project: 'app', organization: 'test', stages: [] }, usage: USAGE, servedBy: { provider: 'anthropic', model: 'm' }, promptVersion: 'v' });
+    mockValidateBody.mockReturnValue({ ok: true, value: { gitUrl: 'https://github.com/test/app', provider: 'anthropic', model: 'claude-sonnet-5' } });
+  });
+
+  it('the stream and JSON from-URL rows carry the repository prompt\'s length, not 0', async () => {
+    await getHandler('post', '/generate/from-url/stream')(mockReq(), mockSseRes());
+    await getHandler('post', '/generate/from-url')(mockReq(), mockSseRes());
+    const rows = mockRecordAudit.mock.calls.map((c) => c[0] as any).filter((r) => r.action === 'pipeline.ai.generate');
+    expect(rows.map((r) => r.details.promptLength)).toEqual(['a repository prompt'.length, 'a repository prompt'.length]);
+  });
+});
+
+describe('a renamed or moved repository', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParseGitUrl.mockReturnValue(VALID_PARSED_URL);
+    mockValidateBody.mockReturnValue({ ok: true, value: { gitUrl: 'https://github.com/test/app', provider: 'anthropic', model: 'claude-sonnet-5' } });
+  });
+
+  it('is a 400 with its own message — no "analysis failed" prefix, no private-repository prompt', async () => {
+    const { RepositoryMovedError } = await import('../src/services/git-analysis/analysis-core.js');
+    mockAnalyzeRepository.mockRejectedValue(new RepositoryMovedError());
+    const res = mockSseRes();
+    await getHandler('post', '/analyze/from-url')(mockReq(), res);
+    expect(mockSendBadRequest).toHaveBeenCalledWith(res, new RepositoryMovedError().message, 'VALIDATION_ERROR');
+    expect(mockStoredTokenRoute).not.toHaveBeenCalled();
   });
 });

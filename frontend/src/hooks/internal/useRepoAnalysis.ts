@@ -11,11 +11,10 @@ import { routesViaAskAgent } from '@/lib/ai-constants';
 import { streamAgentDraft } from '@/lib/ask-agent-draft';
 import { browseUrl } from '@/lib/pipeline-source-draft';
 import { refineStream } from '@/lib/refine-draft';
-import type { RepoVisibility } from '@pipeline-builder/api-core/pipeline-source';
-import { formatJSON } from '@/lib/constants';
+import { gitUrlCredentialProblem, repositoryLocation, type RepoVisibility } from '@pipeline-builder/api-core/pipeline-source';
 import { useUnmountedRef } from '../useUnmountedRef';
 import type { RepoReadMode, StoredTokenChoice } from '@/components/pipeline/RepoReadPrompt';
-import type { AIServedByInfo, AIUsageInfo } from '@/components/ui/AIServedBy';
+import { useGeneratedDraft, type GeneratedDraftResult } from './useGeneratedDraft';
 
 /** Analysis data returned by the backend analyzing event. */
 export interface RepoAnalysisData {
@@ -74,6 +73,8 @@ export interface UseRepoAnalysisOptions {
    * be what spends (or is refused for) the last AI call.
    */
   autoGenerateAllowed?: boolean;
+  /** The create form's "Deploy with" runner and region: a stored-token read goes through them. */
+  deployTarget?: { runnerId: string; region: string } | null;
 }
 
 /** What the review chose for the generated source, re-sent on a regeneration. */
@@ -84,8 +85,21 @@ export interface RepoTargetChoice {
   connectionArn: string;
 }
 
+/** The stored-token read couldn't run (`details.reason`; `runner_choice_required`: several runners, none named). */
+const REPOSITORY_STORED_TOKEN_UNAVAILABLE = 'REPOSITORY_STORED_TOKEN_UNAVAILABLE';
+
+/** Whether the stored token is a choice: a runner can read with it, or several can and one must be named. */
+export function storedTokenOffered(choice: StoredTokenChoice | null | undefined): boolean {
+  return !!choice && (choice.available || choice.reason === 'runner_choice_required');
+}
+
 /** Error code the from-URL stream answers a private or missing repository with. */
 const REPOSITORY_NOT_ACCESSIBLE = 'REPOSITORY_NOT_ACCESSIBLE';
+/** The Git host's request limit (during the analysis) — also any platform rate limit (before it). */
+const RATE_LIMIT_EXCEEDED = 'RATE_LIMIT_EXCEEDED';
+
+/** Why the tab asks how to read the repository: it couldn't be read, or the host's request limit is used up (with the server's reason). */
+export type RepoReadBlock = { kind: 'not_accessible' } | { kind: 'rate_limited'; message: string };
 
 /**
  * Everything behind "generate a pipeline from a Git URL": the form inputs, the
@@ -95,24 +109,22 @@ const REPOSITORY_NOT_ACCESSIBLE = 'REPOSITORY_NOT_ACCESSIBLE';
  * This was thirteen `useState`s inline in `GitUrlTab`, which made the component
  * a 571-line mix of a long-running async protocol and its own markup.
  */
-export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed = true }: UseRepoAnalysisOptions) {
+export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed = true, deployTarget }: UseRepoAnalysisOptions) {
   const [gitUrl, setGitUrl] = useState(initialUrl || '');
+  // The URL the current draft was generated from (what its review reads connections for).
+  const [draftGitUrl, setDraftGitUrl] = useState('');
   const [repoToken, setRepoToken] = useState('');
+  // The Git host a pasted token was typed for: a token never follows the URL to another host.
+  const tokenHostRef = useRef(repositoryLocation(initialUrl ?? '')?.host ?? null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<RepoAnalysisData | null>(null);
-  const [generatedProps, setGeneratedProps] = useState<BuilderProps | null>(null);
-  const [stageCount, setStageCount] = useState(0);
-  const [generatedDescription, setGeneratedDescription] = useState('');
-  const [generatedKeywords, setGeneratedKeywords] = useState('');
   const [checkingPlugins, setCheckingPlugins] = useState(false);
   const [missingPlugins, setMissingPlugins] = useState<MissingPluginProposal | null>(null);
   const [pluginStatus, setPluginStatus] = useState<PluginCreationStatus | null>(null);
-  const [served, setServed] = useState<{ servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string } | null>(null);
-  const [projectOverride, setProjectOverride] = useState('');
-  const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
   // The provider said 401/403/404: the tab asks how to read it (RepoReadPrompt).
   // Kept across retries with another way — cleared by a new URL or a successful read.
-  const [repoNotAccessible, setRepoNotAccessible] = useState(false);
+  const [readBlock, setReadBlock] = useState<RepoReadBlock | null>(null);
+  const repoNotAccessible = readBlock !== null;
   // Whether the org's stored GitHub token could read it (the answer's details), and the person's choice.
   const [storedToken, setStoredToken] = useState<StoredTokenChoice | null>(null);
   const [readMode, setReadMode] = useState<RepoReadMode>('token');
@@ -124,6 +136,8 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
   // the default; when it is not, the local provider is selected instead.
   const ai = useAIProviders(() => api.getAIProviders(), { askAgent: true });
   const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, failed, generate } = useAiStreamGeneration();
+  const draft = useGeneratedDraft(setPreviewJson);
+  const { reset: resetDraft, onPartial, accept } = draft;
 
   // Set on unmount (e.g. the create modal closes or the user switches tab
   // mid-generation) so the async SSE loop stops consuming events + stops
@@ -137,9 +151,14 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
    */
   const changeGitUrl = useCallback((value: string) => {
     setGitUrl(value);
+    const host = repositoryLocation(value)?.host ?? null;
+    if (host) {
+      if (tokenHostRef.current && host !== tokenHostRef.current) setRepoToken('');
+      tokenHostRef.current = host;
+    }
     setError(null);
     setAnalysis(null);
-    setRepoNotAccessible(false);
+    setReadBlock(null);
     setStoredToken(null);
     setReadMode('token');
   }, [setError]);
@@ -149,9 +168,23 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
    * names the branch / directory to read and the trigger / connection the
    * source gets; without it the URL's own branch and directory are read.
    */
+  // A URL carrying credentials is refused before anything is sent (the field says why).
+  const urlProblem = gitUrlCredentialProblem(gitUrl);
+  const viaAgent = routesViaAskAgent(ai.selectedProvider);
+  // The read the person can actually make: a choice no longer offered (the stored
+  // token after it couldn't read, or anything but a pasted token through the Ask
+  // agent) falls back to pasting a token — never a choice the prompt doesn't show.
+  const effectiveReadMode: RepoReadMode = (readMode === 'stored_token' && !storedTokenOffered(storedToken)) || (readMode !== 'token' && viaAgent)
+    ? 'token'
+    : readMode;
+
   const runGenerate = useCallback(async (choice?: RepoTargetChoice) => {
     if (!gitUrl.trim()) {
       setError('Please enter a Git repository URL.');
+      return;
+    }
+    if (urlProblem) {
+      setError(urlProblem);
       return;
     }
     if (!ai.selectedProvider || !ai.selectedModel) {
@@ -161,33 +194,32 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
 
     setAnalyzing(true);
     setAnalysis(null);
-    setGeneratedProps(null);
-    setStageCount(0);
-    setGeneratedDescription('');
-    setGeneratedKeywords('');
+    resetDraft();
     setCheckingPlugins(false);
     setMissingPlugins(null);
     setPluginStatus(null);
-    setServed(null);
-    setProjectOverride('');
-    setValidationWarnings([]);
+    setDraftGitUrl(gitUrl.trim());
     if (!choice) setTarget((t) => ({ ...t, branch: '', subdirectory: '' }));
 
     const keyToUse = ai.customApiKey.trim() || undefined;
     // After REPOSITORY_NOT_ACCESSIBLE the person's choice decides how it is read:
     // the stored token or no read at all (never with a pasted token), or the token they paste.
-    const viaAgent = routesViaAskAgent(ai.selectedProvider);
-    const repoRead = repoNotAccessible && !viaAgent && readMode !== 'token' ? readMode : undefined;
+    const repoRead = repoNotAccessible && effectiveReadMode !== 'token' ? effectiveReadMode : undefined;
     const tokenToUse = repoRead ? undefined : repoToken.trim() || undefined;
+    // A stored-token read goes through the "Deploy with" runner when one is chosen.
+    const via = repoRead === 'stored_token' && deployTarget ? { runnerId: deployTarget.runnerId, region: deployTarget.region } : {};
     const arn = choice?.connectionArn.trim() || undefined;
+    // A RATE_LIMIT_EXCEEDED once the analysis has started is the Git host's limit;
+    // before it (no `analyzing` event yet) it is the platform's own, a plain error.
+    let analysisStarted = false;
 
-    await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string; validationWarnings?: string[] }>({
+    await generate<GeneratedDraftResult>({
       // Via the Ask agent the repo is analyzed by its propose_pipeline_from_repo
       // tool (the adapter re-emits the analysis as `analyzed`); it drafts only.
       // Its tool forwards only the URL, so a chosen branch / directory rides in
       // the browse URL the pipeline service parses back out.
       // Neither path creates plugins: the direct one PROPOSES the missing ones.
-      stream: (signal) => (routesViaAskAgent(ai.selectedProvider)
+      stream: (signal) => (viaAgent
         ? streamAgentDraft('pipeline-from-repo', choice ? browseUrl(gitUrl, choice.branch, choice.subdirectory) : gitUrl.trim(), ai.selectedModel, { repoToken: tokenToUse, signal })
         : api.streamPipelineFromUrl(gitUrl.trim(), ai.selectedProvider, ai.selectedModel, {
           apiKey: keyToUse,
@@ -195,34 +227,31 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
           ...(choice ? { branch: choice.branch.trim() || undefined, subdirectory: choice.subdirectory.trim(), runOnPush: choice.runOnPush } : {}),
           ...(arn ? { connectionArn: arn } : {}),
           ...(repoRead ? { repoRead } : {}),
+          ...via,
           signal,
         })),
       cancelledRef,
-      onPartial: (data) => {
-        const d = data as Record<string, unknown>;
-        if (Array.isArray(d.stages)) setStageCount(d.stages.length);
-      },
-      onDone: (data) => {
-        setGeneratedProps(data.props);
-        setPreviewJson(formatJSON(data.props));
-        setGeneratedDescription(data.description || '');
-        setGeneratedKeywords(Array.isArray(data.keywords) ? data.keywords.join(', ') : '');
-        setProjectOverride(data.props.project || '');
-        setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
-        // The draft id rides with the served info: the tab reports the draft's outcome under it.
-        setServed({ servedBy: data.servedBy, usage: data.usage, ...(data.draftId ? { draftId: data.draftId } : {}) });
-      },
+      onPartial,
+      onDone: (data) => accept(data, 'generate'),
       onError: (event) => {
-        if (event.code !== REPOSITORY_NOT_ACCESSIBLE) return;
+        // Several runners could read with the stored token and none was named: the
+        // choice stays, and says to pick one under "Deploy with".
+        if (event.code === REPOSITORY_STORED_TOKEN_UNAVAILABLE && (event.details as { reason?: string } | undefined)?.reason === 'runner_choice_required') {
+          setStoredToken({ available: true, reason: 'runner_choice_required' });
+          return;
+        }
+        const hostLimit = event.code === RATE_LIMIT_EXCEEDED && analysisStarted;
+        if (event.code !== REPOSITORY_NOT_ACCESSIBLE && !hostLimit) return;
         const offered = (event.details as { storedToken?: StoredTokenChoice } | undefined)?.storedToken ?? null;
         // The first time it is asked, the stored token is chosen when a runner can read with it.
         if (!repoNotAccessible) setReadMode(offered?.available ? 'stored_token' : 'token');
-        setRepoNotAccessible(true);
+        setReadBlock(hostLimit ? { kind: 'rate_limited', message: event.message ?? '' } : { kind: 'not_accessible' });
         setStoredToken(offered);
       },
       onEvent: (event) => {
         switch (event.type) {
           case 'analyzing':
+            analysisStarted = true;
             setAnalyzing(true);
             break;
           case 'analyzed':
@@ -231,7 +260,7 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
               const a = event.data as RepoAnalysisData;
               setAnalysis(a);
               // It was read (or deliberately not): the "how should it be read?" question is answered.
-              setRepoNotAccessible(false);
+              setReadBlock(null);
               // The review starts from what was analyzed.
               setTarget((t) => ({ ...t, branch: a.branch ?? a.defaultBranch ?? '', subdirectory: a.subdirectory ?? '' }));
             }
@@ -247,7 +276,7 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
       },
       onSettled: () => setAnalyzing(false),
     });
-  }, [gitUrl, repoToken, repoNotAccessible, readMode, ai.selectedProvider, ai.selectedModel, ai.customApiKey, generate, setError, setPreviewJson, cancelledRef]);
+  }, [gitUrl, urlProblem, repoToken, repoNotAccessible, effectiveReadMode, viaAgent, deployTarget, ai.selectedProvider, ai.selectedModel, ai.customApiKey, generate, setError, resetDraft, onPartial, accept, cancelledRef]);
 
   /**
    * Refine the draft: the instruction plus the current draft as
@@ -257,21 +286,12 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
   const { selectedProvider, selectedModel, customApiKey } = ai;
   const refine = useCallback(async (instruction: string, current: BuilderProps) => {
     if (!instruction.trim() || !selectedProvider || !selectedModel) return;
-    await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string; validationWarnings?: string[] }>({
+    await generate<GeneratedDraftResult>({
       stream: (signal) => refineStream({ selectedProvider, selectedModel, customApiKey }, instruction.trim(), current, signal),
       cancelledRef,
-      onDone: (data) => {
-        setGeneratedProps(data.props);
-        setPreviewJson(formatJSON(data.props));
-        if (data.description) setGeneratedDescription(data.description);
-        if (Array.isArray(data.keywords)) setGeneratedKeywords(data.keywords.join(', '));
-        if (data.props.project) setProjectOverride(data.props.project);
-        setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
-        // The refined draft is a new draft: its outcome is reported under its own id.
-        setServed({ servedBy: data.servedBy, usage: data.usage, ...(data.draftId ? { draftId: data.draftId } : {}) });
-      },
+      onDone: (data) => accept(data, 'refine'),
     });
-  }, [selectedProvider, selectedModel, customApiKey, generate, cancelledRef, setPreviewJson]);
+  }, [selectedProvider, selectedModel, customApiKey, generate, cancelledRef, accept]);
 
   /**
    * Create the placeholder plugins the user confirmed — only those names, and
@@ -320,22 +340,17 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
 
   return {
     gitUrl, setGitUrl: changeGitUrl,
+    urlProblem,
+    draftGitUrl,
     repoToken, setRepoToken,
     analyzing,
     analysis,
-    generatedProps, setGeneratedProps,
-    stageCount,
-    generatedDescription,
-    generatedKeywords,
+    draft,
     checkingPlugins,
     missingPlugins,
     creatingPlugins,
     confirmMissingPlugins,
     pluginStatus,
-    servedBy: served?.servedBy,
-    usage: served?.usage,
-    draftId: served?.draftId,
-    projectOverride, setProjectOverride,
     ai,
     generating,
     error,
@@ -343,10 +358,9 @@ export function useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed 
     previewJson, setPreviewJson,
     incomplete,
     failed,
-    validationWarnings,
-    repoNotAccessible,
+    readBlock,
     storedToken,
-    readMode, setReadMode,
+    readMode: effectiveReadMode, setReadMode,
     target, updateTarget,
     generate: runGenerate,
     refine,

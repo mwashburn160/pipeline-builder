@@ -131,7 +131,7 @@ export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOut
  * secrets — every bundle from this version on, with or without deploys.
  * `inspect:1`: the bundle speaks inspect_repository and its role may read the
  * org's GitHub token secrets' VALUES (GetSecretValue on
- * `pipeline-builder/<any org>/github-token*`) to read a private repository for
+ * `pipeline-builder/<any org>/github-token[/<owner>]`) to read a private repository for
  * Generate from Git — the token never leaves the account.
  */
 export const RUNNER_CAPABILITIES = ['deploy:1', 'sources:1', 'inspect:1'] as const;
@@ -725,8 +725,16 @@ export const INSPECT_MAX_LISTING_ENTRIES = 1000;
 /** A repository name segment. */
 export const INSPECT_REPO_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
 
-/** Why the source options could not be listed (the picker falls back to pasting an ARN and says why). */
-export const SOURCE_OPTIONS_UNAVAILABLE_REASONS = ['no_runner', 'runner_update_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited'] as const;
+/**
+ * Why the source options could not be listed (the picker falls back to pasting
+ * an ARN and says why) — also why a stored-token read can't run:
+ *  - `no_runner`: no runner can do it;
+ *  - `runner_choice_required`: several can and none was named or is the obvious
+ *    default — choose one (not `no_runner`, which would send someone to set one up);
+ *  - `runner_update_required` / `runner_unreachable` / `team_deploys_not_shared`
+ *    / `rate_limited`: as named.
+ */
+export const SOURCE_OPTIONS_UNAVAILABLE_REASONS = ['no_runner', 'runner_choice_required', 'runner_update_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited'] as const;
 export type SourceOptionsUnavailableReason = (typeof SOURCE_OPTIONS_UNAVAILABLE_REASONS)[number];
 
 // -----------------------------------------------------------------------------

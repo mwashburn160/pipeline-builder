@@ -7,7 +7,7 @@ import { PLUGIN_NAME_PATTERN, PLUGIN_VERSION_PATTERN } from './plugin-spec-schem
 import { apiCoreConfig } from '../config.js';
 import { BUILD_CLASSES, BUILD_SIZES } from '../types/build-catalog.js';
 import { AWS_REGION_PATTERN } from '../types/pipeline-runners.js';
-import { CONNECTION_ARN_MESSAGE, gitBranchProblem, isConnectionArn, subdirectoryProblem } from '../types/pipeline-source.js';
+import { CONNECTION_ARN_MESSAGE, GIT_URL_CREDENTIALS_MESSAGE, gitBranchProblem, gitUrlCredentialProblem, isConnectionArn, subdirectoryProblem } from '../types/pipeline-source.js';
 
 const MAX_PROMPT_LENGTH = apiCoreConfig.limits.maxPromptLength;
 
@@ -156,6 +156,15 @@ const RepositoryReadShape = {
   region: z.string().regex(AWS_REGION_PATTERN, 'region must be an AWS region').optional(),
 };
 
+/**
+ * A repository URL: 1–500 characters and no credentials in it
+ * (`gitUrlCredentialProblem`) — the URL is logged, prompted and stored.
+ */
+const GitUrlSchema = z.string()
+  .min(1, 'A Git repository URL is required')
+  .max(500, 'URL must be 500 characters or fewer')
+  .refine((url) => gitUrlCredentialProblem(url) === null, GIT_URL_CREDENTIALS_MESSAGE);
+
 /** A pasted token IS the read mode: it can't ride along with another one. */
 function oneReadMode(body: { repoToken?: string; repoRead?: RepositoryReadMode }, ctx: z.RefinementCtx): void {
   if (body.repoToken && body.repoRead) {
@@ -171,7 +180,7 @@ function oneReadMode(body: { repoToken?: string; repoRead?: RepositoryReadMode }
  */
 export const AIGenerateFromUrlBodySchema = z.object({
   /** Git repository URL (HTTPS, SSH, or git@ format). */
-  gitUrl: z.string().min(1, 'A Git repository URL is required').max(500, 'URL must be 500 characters or fewer'),
+  gitUrl: GitUrlSchema,
 
   /** AI provider identifier (e.g. "anthropic", "openai", "google"). */
   provider: z.string().min(1, 'A provider is required'),
@@ -204,7 +213,7 @@ export const AIGenerateFromUrlBodySchema = z.object({
  */
 export const AnalyzeFromUrlBodySchema = z.object({
   /** Git repository URL (HTTPS, SSH, or git@ format). */
-  gitUrl: z.string().min(1, 'A Git repository URL is required').max(500, 'URL must be 500 characters or fewer'),
+  gitUrl: GitUrlSchema,
 
   /** Optional authentication token for accessing private repositories. */
   repoToken: z.string().min(1).optional(),

@@ -3,7 +3,7 @@
 
 import type { RepoVisibility } from '@pipeline-builder/api-core/pipeline-source';
 import { CoreConstants } from '@pipeline-builder/pipeline-core';
-import { assertRepoReadable, buildAnalysis, resolveTarget } from './analysis-core.js';
+import { assertRepoReadable, buildAnalysis, metadataRead, resolveTarget } from './analysis-core.js';
 import type { AnalysisTarget, ParsedGitUrl, RepoAnalysis } from './analysis-core.js';
 import { fetchWithTimeout } from './http.js';
 import { encodePath, MAX_FILE_RESPONSE_BYTES, readRepoContents, type DirEntry } from './repo-files.js';
@@ -18,6 +18,8 @@ export interface GitHubResponse {
   ok: boolean;
   status: number;
   statusText: string;
+  /** Response headers (the direct read's; a runner's answer carries none). */
+  headers?: Record<string, string>;
   json<T>(): T;
 }
 
@@ -80,12 +82,13 @@ export async function analyzeGitHubRepo(
   target: AnalysisTarget = {},
   reader: GitHubReader = directGitHubReader(parsed, target.token),
 ): Promise<RepoAnalysis> {
-  const [repoRes, langRes] = await Promise.all([reader.repo(), reader.languages()]);
+  // The languages read is optional: a failed one leaves the shares empty.
+  const [repoRes, langRes] = await Promise.all([metadataRead(reader.repo()), reader.languages().catch(() => null)]);
   assertRepoReadable(repoRes, 'GitHub', reader.authenticated ? 'token' : undefined);
 
   const repoData = repoRes.json<Record<string, unknown>>();
   // BYTES per language; buildAnalysis turns them into percentages.
-  const languages = langRes.ok ? langRes.json<Record<string, number>>() : {};
+  const languages = langRes?.ok ? langRes.json<Record<string, number>>() : {};
   const defaultBranch = (repoData.default_branch as string) || 'main';
   const { branch, subdirectory } = resolveTarget(parsed, target, defaultBranch);
 

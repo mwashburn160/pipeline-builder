@@ -6,7 +6,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { Button } from '@/components/ui/Button';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { AiProviderModelPicker } from '@/components/ui/AiProviderModelPicker';
-import { AIServedBy, type AIServedByInfo, type AIUsageInfo } from '@/components/ui/AIServedBy';
+import { AIServedBy } from '@/components/ui/AIServedBy';
 import { AIQuotaHint } from '@/components/ui/AIQuotaHint';
 import { useAIQuota } from '@/hooks/useAIQuota';
 import { aiKeySource, aiQuotaBlocked } from '@/lib/ai-quota';
@@ -15,7 +15,7 @@ import { useAiStreamGeneration } from '@/hooks/useAiStreamGeneration';
 import api from '@/lib/api';
 import { routesViaAskAgent } from '@/lib/ai-constants';
 import { streamAgentDraft } from '@/lib/ask-agent-draft';
-import { AI_MAX_PROMPT_LENGTH, formatJSON } from '@/lib/constants';
+import { AI_MAX_PROMPT_LENGTH } from '@/lib/constants';
 import { useUnmountedRef } from '@/hooks/useUnmountedRef';
 import { useAiDraftOutcome } from '@/hooks/useAiDraftOutcome';
 import { draftNameOf, GeneratedConfigReview, GenerationProgress, stageProgress, useGeneratedProps } from '@/components/pipeline/GeneratedConfigReview';
@@ -23,6 +23,7 @@ import { useReportDraftName, type PipelineDraftName } from '@/components/pipelin
 import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
 import { IDLE_PIPELINE_CHECK, useReportCheckDraft, type CheckDraft, type PipelineCheckState } from '@/hooks/usePipelineCheck';
 import { refineStream } from '@/lib/refine-draft';
+import { useGeneratedDraft, type GeneratedDraftResult } from '@/hooks/internal/useGeneratedDraft';
 import { draftSource } from '@/lib/pipeline-source-draft';
 import { ConnectionArnField } from '@/components/pipeline/editors/ConnectionArnField';
 
@@ -69,19 +70,17 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
   ({ disabled, onDraftChange, onCheckDraft, check = IDLE_PIPELINE_CHECK, onDirtyChange, onEditJson }, ref) => {
     const uid = useId();
     const [prompt, setPrompt] = useState('');
-    const [generatedProps, setGeneratedProps] = useState<BuilderProps | null>(null);
-    const [stageCount, setStageCount] = useState(0);
-    const [generatedDescription, setGeneratedDescription] = useState('');
-    const [generatedKeywords, setGeneratedKeywords] = useState('');
-    const [projectOverride, setProjectOverride] = useState('');
     const { organization } = usePipelineIdentity();
-    const [servedBy, setServedBy] = useState<{ servedBy?: AIServedByInfo; usage?: AIUsageInfo } | null>(null);
-    const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
     // The review's Source connection, for a codestar draft.
     const [connectionArn, setConnectionArn] = useState('');
 
     const ai = useAIProviders(() => api.getAIProviders(), { askAgent: true });
     const { generating, error, preview: previewJson, setError, setPreview: setPreviewJson, incomplete, failed, generate } = useAiStreamGeneration();
+    const generated = useGeneratedDraft(setPreviewJson);
+    const {
+      generatedProps, setGeneratedProps, stageCount, generatedDescription, generatedKeywords,
+      projectOverride, setProjectOverride, servedBy, usage, validationWarnings,
+    } = generated;
     // Read on open and after each generation — "N AI calls left" before the click.
     const { quota } = useAIQuota(generating);
     const keySource = aiKeySource(ai);
@@ -98,12 +97,7 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     useEffect(() => { onDirtyChange?.(!!generatedProps || generating || !!prompt.trim()); }, [generatedProps, generating, prompt, onDirtyChange]);
     const editJson = () => {
       const current = withOverrides();
-      if (!current) return;
-      onEditJson?.(formatJSON({
-        ...(generatedDescription ? { description: generatedDescription } : {}),
-        ...(generatedKeywords ? { keywords: generatedKeywords.split(',').map((k) => k.trim()).filter(Boolean) } : {}),
-        props: current,
-      }));
+      if (current) onEditJson?.(generated.editJson(current));
     };
     // What became of each generated draft (the AI usage report's acceptance rate).
     const draftOutcome = useAiDraftOutcome();
@@ -147,33 +141,18 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
         return;
       }
 
-      setGeneratedProps(null);
-      setStageCount(0);
-      setGeneratedDescription('');
-      setGeneratedKeywords('');
-      setProjectOverride('');
-      setServedBy(null);
-      setValidationWarnings([]);
+      generated.reset();
 
       const keyToUse = ai.customApiKey.trim() || undefined;
 
-      await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string; validationWarnings?: string[] }>({
+      await generate<GeneratedDraftResult>({
         stream: (signal) => (routesViaAskAgent(ai.selectedProvider)
           ? streamAgentDraft('pipeline', prompt.trim(), ai.selectedModel, { signal })
           : api.streamPipelineFromPrompt(prompt.trim(), ai.selectedProvider, ai.selectedModel, { apiKey: keyToUse, signal })),
         cancelledRef,
-        onPartial: (data) => {
-          const d = data as Record<string, unknown>;
-          if (Array.isArray(d.stages)) setStageCount(d.stages.length);
-        },
+        onPartial: generated.onPartial,
         onDone: (data) => {
-          setGeneratedProps(data.props);
-          setPreviewJson(formatJSON(data.props));
-          setGeneratedDescription(data.description || '');
-          setGeneratedKeywords(Array.isArray(data.keywords) ? data.keywords.join(', ') : '');
-          setProjectOverride(data.props.project || '');
-          setServedBy({ servedBy: data.servedBy, usage: data.usage });
-          setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
+          generated.accept(data, 'generate');
           draftOutcome.offered(routesViaAskAgent(ai.selectedProvider) ? 'agent' : 'pipeline-generate', data.props, data.draftId);
         },
       });
@@ -183,17 +162,11 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     const handleRefine = async (instruction: string) => {
       const current = withOverrides();
       if (!current || !instruction.trim()) return;
-      await generate<{ props: BuilderProps; description?: string; keywords?: string[]; servedBy?: AIServedByInfo; usage?: AIUsageInfo; draftId?: string; validationWarnings?: string[] }>({
+      await generate<GeneratedDraftResult>({
         stream: (signal) => refineStream(ai, instruction.trim(), current, signal),
         cancelledRef,
         onDone: (data) => {
-          setGeneratedProps(data.props);
-          setPreviewJson(formatJSON(data.props));
-          if (data.description) setGeneratedDescription(data.description);
-          if (Array.isArray(data.keywords)) setGeneratedKeywords(data.keywords.join(', '));
-          if (data.props.project) setProjectOverride(data.props.project);
-          setServedBy({ servedBy: data.servedBy, usage: data.usage });
-          setValidationWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
+          generated.accept(data, 'refine');
           // The refined draft is a new draft: the one it replaces is reported
           // discarded and its outcome is reported under its own id.
           draftOutcome.offered(routesViaAskAgent(ai.selectedProvider) ? 'agent' : 'pipeline-generate', data.props, data.draftId);
@@ -288,7 +261,7 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
           onRefine={(instruction) => { void handleRefine(instruction); }}
           regenerateHint="or refine your prompt and regenerate."
         />
-        {generatedProps && <AIServedBy servedBy={servedBy?.servedBy} usage={servedBy?.usage} />}
+        {generatedProps && <AIServedBy servedBy={servedBy} usage={usage} />}
       </div>
     );
   },

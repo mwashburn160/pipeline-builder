@@ -19,7 +19,7 @@
  *     413, and once the reply would pass {@link INSPECT_MAX_REPLY_BYTES} every
  *     further read is 413 too.
  *
- * The token is sent only to api.github.com, with redirects refused; it is never
+ * The token is sent only to api.github.com, and redirects are never followed; it is never
  * returned and never logged. The reads are the repository owner's text: the
  * platform fences them in the prompt as untrusted data.
  */
@@ -72,7 +72,12 @@ async function readCapped(res: Response, cap: number): Promise<string | null> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** The real GitHub GET: redirects refused, a timeout, the body capped. */
+/**
+ * The real GitHub GET: a timeout, the body capped, and redirects NEVER
+ * followed — the token must not reach another URL. A redirect (GitHub answers a
+ * renamed repository with 301) is returned as its own status, a failed read the
+ * analyzer reports, rather than a network error.
+ */
 export const githubGet: GitHubGet = async (url, token) => {
   const res = await fetch(url, {
     headers: {
@@ -81,9 +86,13 @@ export const githubGet: GitHubGet = async (url, token) => {
       'X-GitHub-Api-Version': '2022-11-28',
       'Authorization': `Bearer ${token}`,
     },
-    redirect: 'error',
+    redirect: 'manual',
     signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
   });
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel();
+    return { status: res.status, text: '' };
+  }
   return { status: res.status, text: await readCapped(res, INSPECT_MAX_READ_BYTES) };
 };
 
@@ -135,7 +144,8 @@ export async function inspectRepository(claim: RunInspectClaim, deps: InspectDep
   let total = 0;
   const results = answers.map((a) => {
     if (a.body === undefined) return a;
-    total += JSON.stringify(a.body).length;
+    // Bytes, as the platform measures the reply — a description can be multi-byte.
+    total += Buffer.byteLength(JSON.stringify(a.body));
     return total > INSPECT_MAX_REPLY_BYTES ? { status: 413 } : a;
   });
   return { results };

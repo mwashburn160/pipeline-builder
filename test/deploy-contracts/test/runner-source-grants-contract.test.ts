@@ -12,7 +12,7 @@
  *     token secrets — never UseConnection / PassConnection / a create, update
  *     or delete;
  *   - inspect_repository reads a secret VALUE, and only a GitHub token
- *     secret's (GetSecretValue on `pipeline-builder/<org>/github-token*`) —
+ *     secret's (GetSecretValue on `pipeline-builder/<org>/github-token` (AWS's 6-character suffix) and `…/github-token/<owner>`) —
  *     never another secret, never BatchGetSecretValue;
  *   - the per-resource reads are scoped to the stack's own account and region
  *     (setup-runner widens them to exactly the allowlisted regions);
@@ -68,7 +68,11 @@ describe('runner role: the source picker grants', () => {
       Sid: 'DescribeGitHubTokenSecrets',
       Effect: 'Allow',
       Action: ['secretsmanager:DescribeSecret'],
-      Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*' }],
+      Resource: [
+        { 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token' },
+        { 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token-??????' },
+        { 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token/*' },
+      ],
     });
   });
 
@@ -77,7 +81,11 @@ describe('runner role: the source picker grants', () => {
       Sid: 'ReadGitHubTokenSecrets',
       Effect: 'Allow',
       Action: ['secretsmanager:GetSecretValue'],
-      Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*' }],
+      Resource: [
+        { 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token' },
+        { 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token-??????' },
+        { 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token/*' },
+      ],
     });
     const valueReads = statements.filter((st) => actionsOf(st).some((a) => /GetSecretValue/.test(a)));
     expect(valueReads.map((st) => st.Sid)).toEqual(['ReadGitHubTokenSecrets']);

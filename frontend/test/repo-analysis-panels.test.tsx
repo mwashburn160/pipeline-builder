@@ -14,7 +14,7 @@ import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { AnalysisResultPanel, MissingPluginsPanel, PluginStatusPanel } from '../src/components/pipeline/AnalysisResultPanel';
 import { RepoReadPrompt } from '../src/components/pipeline/RepoReadPrompt';
-import type { RepoAnalysisData, PluginCreationStatus, MissingPluginProposal } from '../src/hooks/internal/useRepoAnalysis';
+import type { RepoAnalysisData, PluginCreationStatus, MissingPluginProposal, RepoReadBlock } from '../src/hooks/internal/useRepoAnalysis';
 import { at } from './helpers/at';
 
 const analysis: RepoAnalysisData = {
@@ -126,10 +126,10 @@ describe('PluginStatusPanel', () => {
 });
 
 describe('RepoReadPrompt', () => {
-  const base = { open: true, storedToken: { available: true }, offerStoredAndSkip: true, mode: 'stored_token' as const, token: '', onModeChange: jest.fn<AnyFn>(), onTokenChange: jest.fn<AnyFn>() };
+  const base = { block: { kind: 'not_accessible' } as RepoReadBlock | null, storedToken: { available: true }, offerStoredAndSkip: true, mode: 'stored_token' as const, token: '', onModeChange: jest.fn<AnyFn>(), onTokenChange: jest.fn<AnyFn>() };
 
   it('shows nothing while the repository was readable and no token is typed', () => {
-    render(<RepoReadPrompt {...base} open={false} />);
+    render(<RepoReadPrompt {...base} block={null} />);
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Personal access token')).not.toBeInTheDocument();
   });
@@ -163,13 +163,41 @@ describe('RepoReadPrompt', () => {
     expect(screen.queryByText(/update the pipeline runner/)).not.toBeInTheDocument();
   });
 
+  it('says why the stored token can\'t read it, for every reason the server gives', () => {
+    const cases: Array<[string, RegExp]> = [
+      ['token_missing', /^No GitHub token is stored for your organization yet/],
+      ['no_runner', /^No pipeline runner can read with the stored GitHub token yet/],
+      ['runner_unreachable', /^The pipeline runner that reads with the stored GitHub token can't be reached right now/],
+      ['team_deploys_not_shared', /^The pipeline runner that holds the stored GitHub token isn't shared with your team/],
+    ];
+    for (const [reason, copy] of cases) {
+      const { unmount } = render(<RepoReadPrompt {...base} mode="token" storedToken={{ available: false, reason }} />);
+      expect(screen.getByTestId('stored-token-unavailable')).toHaveTextContent(copy);
+      unmount();
+    }
+  });
+
+  it('several runners could read with the stored token: the choice stays, and says how to pick one', () => {
+    const { rerender } = render(<RepoReadPrompt {...base} storedToken={{ available: false, reason: 'runner_choice_required' }} />);
+    expect(screen.getByRole('radio', { name: /stored GitHub token/ })).toBeInTheDocument();
+    expect(screen.getByTestId('stored-token-choose-runner')).toHaveTextContent(/choose one under "Deploy with", then Generate again/);
+    rerender(<RepoReadPrompt {...base} storedToken={{ available: false, reason: 'runner_choice_required' }} runnerChosen />);
+    expect(screen.getByTestId('stored-token-choose-runner')).toHaveTextContent(/Generate again to read through the one chosen/);
+  });
+
+  it('a request-limit prompt names the host\'s limit and gives the server\'s reason', () => {
+    render(<RepoReadPrompt {...base} block={{ kind: 'rate_limited', message: 'It resets at 13:00 UTC.' }} />);
+    expect(screen.getByRole('radiogroup', { name: "The Git host's limit on anonymous reads is used up. How should it be read?" })).toBeInTheDocument();
+    expect(screen.getByText('It resets at 13:00 UTC.')).toBeInTheDocument();
+  });
+
   it('through the Ask agent only the pasted token is offered', () => {
     render(<RepoReadPrompt {...base} mode="token" offerStoredAndSkip={false} />);
     expect(screen.getAllByRole('radio')).toHaveLength(1);
   });
 
   it('keeps a typed token visible once the repository becomes readable', () => {
-    render(<RepoReadPrompt {...base} open={false} mode="token" token="ghp_x" />);
+    render(<RepoReadPrompt {...base} block={null} mode="token" token="ghp_x" />);
     expect(screen.getByLabelText('Personal access token')).toHaveValue('ghp_x');
   });
 });

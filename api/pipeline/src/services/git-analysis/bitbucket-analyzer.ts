@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { CoreConstants } from '@pipeline-builder/pipeline-core';
-import { assertRepoReadable, buildAnalysis, resolveTarget } from './analysis-core.js';
+import { assertRepoReadable, buildAnalysis, metadataRead, resolveTarget } from './analysis-core.js';
 import type { AnalysisTarget, ParsedGitUrl, RepoAnalysis } from './analysis-core.js';
 import { fetchWithTimeout } from './http.js';
 import { encodePath, MAX_FILE_RESPONSE_BYTES, readRepoContents, type DirEntry } from './repo-files.js';
@@ -35,7 +35,7 @@ export async function analyzeBitbucketRepo(parsed: ParsedGitUrl, target: Analysi
   const repo = encodeURIComponent(parsed.repo);
   const repoBase = `${baseUrl}/repositories/${owner}/${repo}`;
 
-  const repoRes = await fetchWithTimeout(repoBase, { headers });
+  const repoRes = await metadataRead(fetchWithTimeout(repoBase, { headers }));
   assertRepoReadable(repoRes, 'Bitbucket', token);
 
   const repoData = repoRes.json<Record<string, unknown>>();

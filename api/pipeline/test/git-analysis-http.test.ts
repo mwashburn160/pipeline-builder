@@ -419,3 +419,80 @@ describe('analyzeRepository without inspecting (repoRead: skip)', () => {
     expect(a).toEqual(expect.objectContaining({ inspected: false, visibility: 'unknown', branch: 'main' }));
   });
 });
+
+describe('a provider\'s rate limit is not a private repository', () => {
+  const github = { host: 'github.com', owner: 'acme', repo: 'web', provider: 'github' } as any;
+  const gitlab = { host: 'gitlab.com', owner: 'grp', repo: 'web', provider: 'gitlab' } as any;
+  const bitbucket = { host: 'bitbucket.org', owner: 'acme', repo: 'web', provider: 'bitbucket' } as any;
+
+  it('GitHub: a 403 with no requests left is RATE LIMITED (with its reset time), not "private or doesn\'t exist"', async () => {
+    const { RepositoryRateLimitedError, RepositoryNotAccessibleError } = await import('../src/services/git-analysis/analysis-core.js');
+    mockSafeFetch.mockImplementation(async () => safeRes('', {
+      ok: false, status: 403, statusText: 'Forbidden', headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1767225600' },
+    }));
+    const err = await analyzeGitHubRepo(github).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RepositoryRateLimitedError);
+    expect(err).not.toBeInstanceOf(RepositoryNotAccessibleError);
+    expect((err as Error).message).toContain('GitHub');
+    expect((err as Error).message).toContain('2026-01-01 00:00 UTC');
+    expect((err as Error).message).toContain('access token');
+  });
+
+  it('GitHub: a 403 that still has requests left stays "not accessible"', async () => {
+    const { RepositoryNotAccessibleError } = await import('../src/services/git-analysis/analysis-core.js');
+    mockSafeFetch.mockImplementation(async () => safeRes('', { ok: false, status: 403, statusText: 'Forbidden', headers: { 'x-ratelimit-remaining': '12' } }));
+    expect(await analyzeGitHubRepo(github).catch((e: unknown) => e)).toBeInstanceOf(RepositoryNotAccessibleError);
+  });
+
+  it('a 429 from GitHub, GitLab or Bitbucket is rate limited', async () => {
+    const { RepositoryRateLimitedError } = await import('../src/services/git-analysis/analysis-core.js');
+    mockSafeFetch.mockImplementation(async () => safeRes('', { ok: false, status: 429, statusText: 'Too Many Requests', headers: {} }));
+    for (const run of [() => analyzeGitHubRepo(github), () => analyzeGitLabRepo(gitlab), () => analyzeBitbucketRepo(bitbucket)]) {
+      expect(await run().catch((e: unknown) => e)).toBeInstanceOf(RepositoryRateLimitedError);
+    }
+  });
+});
+
+describe('the languages read is optional', () => {
+  it('a languages request that throws (network, after retries) leaves languages empty — GitHub and GitLab', async () => {
+    mockSafeFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith('/languages')) throw new Error('socket hang up');
+      if (url.includes('/contents/') || url.includes('/repository/tree')) return safeRes('[]');
+      return safeRes(JSON.stringify({ default_branch: 'main' }));
+    });
+    expect((await analyzeGitHubRepo({ host: 'github.com', owner: 'acme', repo: 'web', provider: 'github' } as any)).languages).toEqual({});
+    expect((await analyzeGitLabRepo({ host: 'gitlab.com', owner: 'grp', repo: 'web', provider: 'gitlab' } as any)).languages).toEqual({});
+  });
+});
+
+describe('a renamed or moved repository (a redirect)', () => {
+  const github = { host: 'github.com', owner: 'acme', repo: 'old-name', provider: 'github' } as any;
+  const ok = (body: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: <T>() => body as T });
+  const status = (s: number) => ({ ok: false, status: s, statusText: '', json: <T>() => ({}) as T });
+
+  it('a 3xx on the metadata read (through a runner) is "renamed or moved — use its current URL", not a crash or "private"', async () => {
+    const { RepositoryMovedError } = await import('../src/services/git-analysis/analysis-core.js');
+    const reader = { authenticated: true, repo: async () => status(301), languages: async () => ok({}), contents: async () => ok([]) };
+    const err = await analyzeGitHubRepo(github, {}, reader as any).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RepositoryMovedError);
+    expect((err as Error).message).toContain('renamed or moved');
+  });
+
+  it('a refused redirect on the direct metadata read is the same', async () => {
+    const { RepositoryMovedError } = await import('../src/services/git-analysis/analysis-core.js');
+    mockSafeFetch.mockImplementation(async () => safeRes('', { ok: false, status: 301, statusText: 'Moved Permanently', redirected: true }));
+    expect(await analyzeGitHubRepo(github).catch((e: unknown) => e)).toBeInstanceOf(RepositoryMovedError);
+  });
+
+  it('a 3xx on a listing or file read is treated as missing: the analysis still answers', async () => {
+    const reader = {
+      authenticated: true,
+      repo: async () => ok({ default_branch: 'main' }),
+      languages: async () => ok({}),
+      contents: async (path: string) => (path === '' ? ok([{ name: 'Dockerfile', type: 'file' }]) : status(302)),
+    };
+    const a = await analyzeGitHubRepo(github, {}, reader as any);
+    expect(a.files).toEqual([]);
+    expect(a.detectedFiles).toEqual(['Dockerfile']);
+  });
+});

@@ -104,6 +104,21 @@ describe('parseGitUrl', () => {
     expect(parseGitUrl('https://github.com/onlyone')).toBeNull();
   });
 
+  it('refuses a URL that is not https / http / ssh, or has no host', () => {
+    expect(parseGitUrl('file:///owner/repo')).toBeNull();
+    expect(parseGitUrl('ftp://github.com/owner/repo')).toBeNull();
+    expect(parseGitUrl('javascript://github.com/owner/repo')).toBeNull();
+    expect(parseGitUrl('http://github.com/owner/repo')).toEqual({ host: 'github.com', owner: 'owner', repo: 'repo', provider: 'github' });
+  });
+
+  it('refuses a URL carrying credentials (a token in the userinfo) — only SSH\'s git@ user is allowed', () => {
+    expect(parseGitUrl('https://user:ghp_secret@github.com/owner/repo')).toBeNull();
+    expect(parseGitUrl('https://ghp_secret@github.com/owner/repo')).toBeNull();
+    expect(parseGitUrl('ssh://deploy:pw@github.com/owner/repo.git')).toBeNull();
+    expect(parseGitUrl('ssh://git@github.com/owner/repo.git')).toEqual({ host: 'github.com', owner: 'owner', repo: 'repo', provider: 'github' });
+    expect(parseGitUrl('git@github.com:owner/repo.git')).toEqual({ host: 'github.com', owner: 'owner', repo: 'repo', provider: 'github' });
+  });
+
   it('trims whitespace from input', () => {
     const result = parseGitUrl('  https://github.com/owner/repo  ');
     expect(result).toEqual({ host: 'github.com', owner: 'owner', repo: 'repo', provider: 'github' });

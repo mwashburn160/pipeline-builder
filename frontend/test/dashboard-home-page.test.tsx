@@ -14,6 +14,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { GIT_URL_CREDENTIALS_MESSAGE } from '@pipeline-builder/api-core/pipeline-source';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { mockAuthGuard, pageToast } from './helpers/pageMocks';
 import { apiFn, resetApiMock } from './helpers/apiMock';
@@ -111,6 +112,20 @@ describe('dashboard home — member', () => {
     fireEvent.keyDown(hero, { key: 'Enter' });
     expect(await screen.findByLabelText('Git repository URL')).toHaveValue('https://github.com/acme/web');
     await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalled());
+  });
+
+  it('a hero URL with credentials in it is refused inline: Generate (and Enter) never open the modal with it', async () => {
+    render(<DashboardPage />);
+    const hero = await screen.findByPlaceholderText('https://github.com/owner/repo');
+    fireEvent.change(hero, { target: { value: 'https://me:ghp_secret@github.com/acme/web' } });
+    expect(screen.getByText(GIT_URL_CREDENTIALS_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Generate/ })).toBeDisabled();
+    expect(hero).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.keyDown(hero, { key: 'Enter' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByLabelText('Git repository URL')).not.toBeInTheDocument();
+    fireEvent.change(hero, { target: { value: 'git@github.com:acme/web.git' } });
+    expect(screen.queryByText(/Remove the credentials from the URL/)).not.toBeInTheDocument();
   });
 
   it('"Upload config" opens on the Upload tab and "Create manually" on the Wizard', async () => {

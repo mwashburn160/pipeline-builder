@@ -164,6 +164,12 @@ describe('internal-http error surface', () => {
     expect(err).toMatchObject({ status: 502, code: 'AI_OUTPUT_INVALID', message: 'POST /pipelines/generate -> 502' });
   });
 
+  it('a 400 carries the peer\'s ErrorCode (a private repository is REPOSITORY_NOT_ACCESSIBLE), never its message', async () => {
+    handler = reply({ success: false, message: 'repo o/secret-name is private', code: 'REPOSITORY_NOT_ACCESSIBLE' }, 400);
+    const err = await pipelineClient('Bearer USER').post('/pipelines/generate/from-url', {}, { generation: true }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 400, code: 'REPOSITORY_NOT_ACCESSIBLE', message: 'POST /pipelines/generate/from-url -> 400' });
+  });
+
   it('ignores a 429 code that is not a plain ErrorCode identifier', async () => {
     handler = reply({ code: 'drop table; <script>' }, 429);
     const err = await pipelineClient('Bearer USER').get('/x').catch((e: unknown) => e);

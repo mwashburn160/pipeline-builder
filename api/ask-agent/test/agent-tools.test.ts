@@ -733,6 +733,35 @@ describe('create proposals', () => {
     expect(String(out.error)).not.toContain('502');
   });
 
+  it('a private or missing repository (400 REPOSITORY_NOT_ACCESSIBLE) DECLINES with how to read it, never a bare status', async () => {
+    pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/generate/from-url -> 400', 400, 'REPOSITORY_NOT_ACCESSIBLE'));
+    const out = await call('propose_pipeline_from_repo', { gitUrl: 'https://github.com/o/app' });
+    expect(out).toMatchObject({ kind: 'pipeline', error: expect.stringMatching(/private or doesn't exist.*Private repository token/s) });
+    expect(String(out.error)).not.toContain('400');
+  });
+
+  it.each(['propose_pipeline_from_repo', 'propose_plugin_from_repo'])('%s DECLINES a refused URL (400 VALIDATION_ERROR) saying what URL to give', async (toolName) => {
+    pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/x -> 400', 400, 'VALIDATION_ERROR'));
+    const out = await call(toolName, { gitUrl: 'https://user:tok@github.com/o/app' });
+    expect(out).toMatchObject({ error: expect.stringMatching(/URL wasn't accepted.*without credentials/s) });
+    expect(String(out.error)).not.toContain('400');
+  });
+
+  it('propose_plugin_from_repo DECLINES the same way when the analysis can\'t read the repository', async () => {
+    pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/analyze/from-url -> 400', 400, 'REPOSITORY_NOT_ACCESSIBLE'));
+    const out = await call('propose_plugin_from_repo', { gitUrl: 'https://github.com/o/app' });
+    expect(out).toMatchObject({ kind: 'plugin', error: expect.stringMatching(/private or doesn't exist/) });
+    expect(plugin.post).not.toHaveBeenCalled();
+  });
+
+  it('propose_plugin_from_repo DECLINES a rate-limited analysis (429 RATE_LIMIT_EXCEEDED) with the rate-limit wording, never a bare status', async () => {
+    pipeline.post.mockRejectedValue(new DownstreamError('POST /pipelines/analyze/from-url -> 429', 429, 'RATE_LIMIT_EXCEEDED'));
+    const out = await call('propose_plugin_from_repo', { gitUrl: 'https://github.com/o/app' });
+    expect(out).toMatchObject({ kind: 'plugin', error: expect.stringContaining('rate-limited') });
+    expect(String(out.error)).not.toContain('429');
+    expect(plugin.post).not.toHaveBeenCalled();
+  });
+
   it('a generator failure that is NOT a 429 still surfaces as a tool error', async () => {
     plugin.post.mockRejectedValue(new DownstreamError('POST /plugins/generate -> 502', 502));
     await expect(call('propose_plugin', { prompt: 'x' })).rejects.toThrow('-> 502');

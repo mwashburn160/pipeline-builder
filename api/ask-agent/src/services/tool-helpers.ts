@@ -15,6 +15,8 @@
  *    diff as the commit payload, and off-allowlist fields reported, not dropped.
  */
 
+import { DownstreamError } from './downstream-error.js';
+
 /** Unwrap `sendSuccess`'s `{ data: … }` envelope; tolerate a bare body. */
 export function unwrap<T>(res: unknown): T | undefined {
   if (res && typeof res === 'object' && 'data' in res) {
@@ -60,6 +62,31 @@ export function quotaRefusalMessage(code: string | undefined): string {
  */
 export const AI_OUTPUT_UNUSABLE = 'The AI model\'s answer was not a usable draft: it was cut off, was not valid JSON, or did not match the required format. '
   + 'Choose a larger or more capable model and try again.';
+
+/**
+ * A from-repository tool's peer answered 400 `REPOSITORY_NOT_ACCESSIBLE`: the
+ * repository is private (and no token could read it) or doesn't exist. Says how
+ * to give it access — the Ask panel's own token field, or the create dialog,
+ * which can also read with the org's stored GitHub token.
+ */
+export const REPOSITORY_NOT_READABLE = 'The repository is private or doesn\'t exist, so it couldn\'t be read. '
+  + 'If it\'s private, add an access token under Private repository token in the Ask panel\'s model settings and ask again, '
+  + 'or use Create pipeline → Git URL, which can also read it with your organization\'s stored GitHub token.';
+
+/** A from-repository tool's peer refused the URL itself (400 `VALIDATION_ERROR`). */
+export const REPOSITORY_URL_REFUSED = 'The repository URL wasn\'t accepted. Give the repository\'s https://, ssh:// or git@ URL, without credentials.';
+
+/**
+ * What a from-repository tool tells the user when its peer refused the
+ * REPOSITORY (a private or missing one, or a URL it won't take), or null for
+ * any other failure. Our wording; only the peer's code is read.
+ */
+export function repositoryRefusal(err: unknown): string | null {
+  if (!(err instanceof DownstreamError) || err.status !== 400) return null;
+  if (err.code === 'REPOSITORY_NOT_ACCESSIBLE') return REPOSITORY_NOT_READABLE;
+  if (err.code === 'VALIDATION_ERROR') return REPOSITORY_URL_REFUSED;
+  return null;
+}
 
 /** A plain object, or `{}` — never an array. */
 export function asRecord(v: unknown): Record<string, unknown> {

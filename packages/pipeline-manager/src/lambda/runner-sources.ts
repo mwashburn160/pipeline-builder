@@ -21,7 +21,7 @@
  * DescribeSecret, nothing else. A secret's VALUE is never read. The org whose
  * secrets are described is the one the signed claim names — the stack does not
  * know its org (a runner may serve sub-organizations), and its role may
- * describe only `pipeline-builder/<any org>/github-token*`.
+ * describe only `pipeline-builder/<any org>/github-token[/<owner>]`.
  *
  * Connection ARNs and the account id ARE returned here (and only here): the
  * picker shows them, and a codestar source stores its connection ARN anyway.
@@ -33,7 +33,7 @@ import { DescribeSecretCommand } from '@aws-sdk/client-secrets-manager';
 import type { RunSourcesClaim, SourceCheckRefusal } from '@pipeline-builder/api-core/pipeline-runners';
 import {
   chooseGitHubTokenSecret, connectionArnParts, connectionMatchesRepository, DEFAULT_SECRETS_PATH_PREFIX, MAX_SOURCE_CONNECTIONS,
-  providerForHost, SOURCE_CONNECTION_PROVIDER_TYPES, SOURCE_CONNECTION_STATUSES,
+  providerForHost, secretLookupFromDescribe, SOURCE_CONNECTION_PROVIDER_TYPES, SOURCE_CONNECTION_STATUSES,
   type GitHubTokenSecretDto, type SecretLookup, type SourceConnectionDto, type SourceConnectionProviderType, type SourceConnectionStatus,
 } from '@pipeline-builder/api-core/pipeline-source';
 import type { Sender } from './pipeline-tag.js';
@@ -75,9 +75,7 @@ const isStatus = (v: unknown): v is SourceConnectionStatus => (SOURCE_CONNECTION
 export function describeSecretLookup(deps: Pick<SourcesDeps, 'secrets'>, region: string): (name: string) => Promise<SecretLookup> {
   return async (name) => {
     try {
-      const out = await deps.secrets(region).send(new DescribeSecretCommand({ SecretId: name })) as { LastChangedDate?: Date; DeletedDate?: Date };
-      if (out.DeletedDate) return null;
-      return { lastChangedDate: out.LastChangedDate instanceof Date ? out.LastChangedDate.toISOString() : null };
+      return secretLookupFromDescribe(await deps.secrets(region).send(new DescribeSecretCommand({ SecretId: name })) as { LastChangedDate?: Date; DeletedDate?: Date });
     } catch (err) {
       if (isNotFound(err)) return null;
       throw err;

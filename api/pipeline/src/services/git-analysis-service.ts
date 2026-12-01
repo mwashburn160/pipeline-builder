@@ -19,6 +19,9 @@ const logger = createLogger('git-analysis');
  * - HTTPS: `https://github.com/owner/repo`, `https://gitlab.com/group/repo.git`
  * - SSH: `git@github.com:owner/repo.git`, `git@gitlab.com:group/repo.git`
  * - SSH with protocol: `ssh://git@github.com/owner/repo.git`
+ *
+ * Refused (null): any other scheme, a URL without a host, and a URL carrying
+ * credentials (`https://user:token@…`; SSH's own `git@` user is the only one).
  * - Browse URLs naming a branch and directory (kept as `ref` / `subpath`):
  *   `https://github.com/owner/repo/tree/main/src`, GitLab `…/-/tree/main/src`,
  *   Bitbucket `…/src/main/src`
@@ -42,8 +45,8 @@ export function parseGitUrl(url: string): ParsedGitUrl | null {
   const trimmed = url.trim();
   if (!trimmed) return null;
 
-  // SSH format: git@host:owner/repo.git
-  const sshMatch = trimmed.match(/^git@([^:]+):(.+?)(?:\.git)?$/);
+  // SSH format: git@host:owner/repo.git (a hostname only: no second user, no port).
+  const sshMatch = trimmed.match(/^git@([A-Za-z0-9._-]+):(.+?)(?:\.git)?$/);
   if (sshMatch) {
     const [, host, path] = sshMatch;
     const segments = path.split('/');
@@ -58,8 +61,8 @@ export function parseGitUrl(url: string): ParsedGitUrl | null {
     };
   }
 
-  // SSH with protocol: ssh://git@host/owner/repo.git
-  const sshProtoMatch = trimmed.match(/^ssh:\/\/git@([^/]+)\/(.+?)(?:\.git)?$/);
+  // SSH with protocol: ssh://git@host[:port]/owner/repo.git
+  const sshProtoMatch = trimmed.match(/^ssh:\/\/git@([A-Za-z0-9._-]+)(?::\d{1,5})?\/(.+?)(?:\.git)?$/);
   if (sshProtoMatch) {
     const [, host, path] = sshProtoMatch;
     const segments = path.split('/');
@@ -74,9 +77,13 @@ export function parseGitUrl(url: string): ParsedGitUrl | null {
     };
   }
 
-  // HTTPS format
+  // HTTPS format. Only http(s) with a host; never a URL carrying credentials —
+  // `https://user:token@host/…` would put the token wherever the URL goes (logs,
+  // the prompt, a stored draft), so it is refused outright rather than stripped.
   try {
     const parsed = new URL(trimmed);
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) return null;
+    if (parsed.username || parsed.password) return null;
     const host = parsed.hostname;
     // Remove leading slash, strip .git suffix
     const path = parsed.pathname.replace(/^\//, '').replace(/\.git$/, '');

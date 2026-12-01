@@ -357,3 +357,36 @@ describe('repoNameFromGitUrl (the default project name)', () => {
     expect(repoNameFromGitUrl(url)).toBe(name);
   });
 });
+
+describe('the stored-token read and the "Deploy with" runner', () => {
+  const notAccessible = { type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: 'private', details: { storedToken: { available: true } } };
+  const lastOpts = () => at(apiFn('streamPipelineFromUrl').mock.calls, -1)[3] as Record<string, unknown>;
+  const generateAgain = () => fireEvent.click(screen.getByRole('button', { name: /Generate from URL/ }));
+  const target = { runnerId: '0f1e2d3c-4b5a-4968-8776-655443322110', region: 'us-west-2', label: 'prod · us-west-2', runnerLabel: 'prod' };
+
+  it('a stored-token read is sent through the runner and region chosen under "Deploy with"', async () => {
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream([notAccessible as never]));
+    render(<GitUrlTab initialUrl="https://github.com/acme/web" autoGenerate deployTarget={target} />);
+    expect(await screen.findByRole('radio', { name: /stored GitHub token/ })).toBeChecked();
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+    expect(lastOpts()).toEqual(expect.objectContaining({ repoRead: 'stored_token', runnerId: target.runnerId, region: 'us-west-2' }));
+  });
+
+  it('several runners and none chosen: says so by the stored-token choice, which stays — and Generate again sends the runner once one is chosen', async () => {
+    apiFn('streamPipelineFromUrl')
+      .mockImplementationOnce(() => stream([notAccessible as never]))
+      .mockImplementationOnce(() => stream([{ type: 'error', code: 'REPOSITORY_STORED_TOKEN_UNAVAILABLE', message: 'Several pipeline runners could read with the stored GitHub token', details: { reason: 'runner_choice_required' } } as never]));
+    const view = render(<GitUrlTab initialUrl="https://github.com/acme/web" autoGenerate />);
+    await screen.findByRole('radio', { name: /stored GitHub token/ });
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId('stored-token-choose-runner')).toHaveTextContent(/Several pipeline runners can read it/);
+    expect(screen.getByRole('radio', { name: /stored GitHub token/ })).toBeChecked();
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream([notAccessible as never]));
+    view.rerender(<GitUrlTab initialUrl="https://github.com/acme/web" autoGenerate deployTarget={target} />);
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(3));
+    expect(lastOpts()).toEqual(expect.objectContaining({ repoRead: 'stored_token', runnerId: target.runnerId }));
+  });
+});

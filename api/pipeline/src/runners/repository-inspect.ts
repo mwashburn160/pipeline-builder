@@ -53,6 +53,7 @@ export class StoredTokenUnavailableError extends Error {
 /** What each reason tells the person. */
 const STORED_TOKEN_TEXT: Record<StoredTokenUnavailableReason, string> = {
   no_runner: 'Reading with the stored GitHub token needs a pipeline runner in the AWS account that holds it.',
+  runner_choice_required: 'Several pipeline runners can read it — choose one under "Deploy with".',
   runner_update_required: 'The pipeline runner needs an update before it can read with the stored GitHub token.',
   runner_unreachable: 'The pipeline runner could not be reached to read the repository. Try again, or choose another way to read it.',
   team_deploys_not_shared: 'The pipeline runner\'s owner hasn\'t shared it with your team.',

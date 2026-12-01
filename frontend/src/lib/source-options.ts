@@ -54,6 +54,29 @@ export function defaultSourcePick(options: AvailableSourceOptions, repoHost: str
 
 
 /**
+ * The repository URL as the connection lookup sends it: an http(s) URL without
+ * its userinfo, query and fragment — none of them names the repository, and a
+ * query string lands in access logs. (A URL with credentials never gets here:
+ * `repositoryLocation` refuses it, so the picker sends no lookup at all.)
+ * Anything else (an SSH `git@host:owner/repo` URL) is sent as typed, trimmed.
+ */
+export function lookupGitUrl(gitUrl: string): string {
+  const trimmed = gitUrl.trim();
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return trimmed;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return trimmed;
+  url.username = '';
+  url.password = '';
+  url.search = '';
+  url.hash = '';
+  return url.toString();
+}
+
+/**
  * A connection's own page in the AWS console (where a PENDING handshake is
  * finished), in its account and region. The commercial partition only; any
  * other (or a malformed ARN) gets the connections list.
@@ -86,6 +109,7 @@ export function pastedArnMismatch(arn: string, runnerAccountId: string | null, r
 /** Why the picker can't list connections, as the line above the paste field says it. */
 export const SOURCE_OPTIONS_UNAVAILABLE_COPY: Readonly<Record<SourceOptionsUnavailableReason, string>> = {
   no_runner: 'No pipeline runner can list your connections yet — paste a connection ARN.',
+  runner_choice_required: 'Several pipeline runners can list connections — choose one under "Deploy with", or paste a connection ARN.',
   runner_update_required: 'The pipeline runner needs an update before it can list your connections — paste a connection ARN meanwhile, or update it:',
   runner_unreachable: "The pipeline runner can't be reached right now, so your connections can't be listed — paste a connection ARN.",
   team_deploys_not_shared: "The runner's owner hasn't shared deploys with your team, so its connections can't be listed — paste a connection ARN.",

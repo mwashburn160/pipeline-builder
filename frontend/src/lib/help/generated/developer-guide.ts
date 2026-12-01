@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-guide.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 8a45bc92e1a4826a7a7dd8be13cbd1d0b9ad4d227e0968878e361c8d34225e75
+// SOURCE-SHA256: 9c87e73743ce28dd9d829fb77d6e4854c422620c5a2bc9087edbff584d072e04
 // SPDX-License-Identifier: Apache-2.0
 import { Code2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -126,7 +126,7 @@ export const developerGuideTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins. GitHub, GitLab and Bitbucket repositories are inspected: the analysis reads the root (or a subdirectory) on the chosen branch and a few build files (package.json scripts, buildspec.yml, Dockerfile, CI workflows) — the review lists which. A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone. A public repository goes straight through. When a repository can't be read without credentials (GitHub, GitLab and Bitbucket answer a private repository and a missing one alike), the tab asks \"This repository is private (or doesn't exist). How should it be read?\" and you Generate again with the answer:"
+          "content": "Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins. GitHub, GitLab and Bitbucket repositories are inspected: the analysis reads the root (or a subdirectory) on the chosen branch and a few build files (package.json scripts, buildspec.yml, Dockerfile, CI workflows) — the review lists which. A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone. A URL with credentials in it (https://user:token@host/…) is refused as it is typed — on the dashboard card and in the tab — and is never sent: paste a token when asked instead, or use the stored GitHub token. A public repository goes straight through. When a repository can't be read without credentials (GitHub, GitLab and Bitbucket answer a private repository and a missing one alike), the tab asks \"This repository is private (or doesn't exist). How should it be read?\" — or, when the host's limit on anonymous reads is used up, \"The Git host's limit on anonymous reads is used up. How should it be read?\" with the host's reset time — and you Generate again with the answer:"
         },
         {
           "type": "list",

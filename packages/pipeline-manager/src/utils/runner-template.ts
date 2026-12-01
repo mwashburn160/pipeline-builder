@@ -97,9 +97,19 @@ function deployRoleResources(regions: string[]): Record<string, Array<{ 'Fn::Sub
 }
 
 /**
+ * The GitHub token secrets' ARN leaves: the org default `github-token` — bare,
+ * as a lookup of a secret that doesn't exist is authorized (so it answers "not
+ * found", not "access denied"), and with the 6-character suffix AWS appends to
+ * every secret ARN — and any owner's `github-token/<owner>`. Not
+ * `github-token*`, which also matched unrelated secrets such as
+ * `github-tokens-backup`.
+ */
+const GITHUB_TOKEN_SECRET_LEAVES = ['github-token', 'github-token-??????', 'github-token/*'];
+
+/**
  * The runner role's per-region source statements: its own account's
  * connections and hosts (both service prefixes), and the GitHub token secrets
- * of any org (`pipeline-builder/<org>/github-token[/<owner>]`) — described for
+ * of any org (`pipeline-builder/<org>/github-token[/<owner>]`, nothing else) — described for
  * list_sources / check_source, their value read for inspect_repository. The
  * stack does not know its org; the signed claim names the one looked up.
  */
@@ -107,8 +117,8 @@ export function runnerSourceResources(regions: string[]): Record<string, Array<{
   const arn = (service: string, region: string, rest: string) => ({ 'Fn::Sub': `arn:\${AWS::Partition}:${service}:${region}:\${AWS::AccountId}:${rest}` });
   return {
     ReadSourceConnections: regions.flatMap((r) => ['codeconnections', 'codestar-connections'].flatMap((svc) => [arn(svc, r, 'connection/*'), arn(svc, r, 'host/*')])),
-    DescribeGitHubTokenSecrets: regions.map((r) => arn('secretsmanager', r, 'secret:pipeline-builder/*/github-token*')),
-    ReadGitHubTokenSecrets: regions.map((r) => arn('secretsmanager', r, 'secret:pipeline-builder/*/github-token*')),
+    DescribeGitHubTokenSecrets: regions.flatMap((r) => GITHUB_TOKEN_SECRET_LEAVES.map((leaf) => arn('secretsmanager', r, `secret:pipeline-builder/*/${leaf}`))),
+    ReadGitHubTokenSecrets: regions.flatMap((r) => GITHUB_TOKEN_SECRET_LEAVES.map((leaf) => arn('secretsmanager', r, `secret:pipeline-builder/*/${leaf}`))),
   };
 }
 

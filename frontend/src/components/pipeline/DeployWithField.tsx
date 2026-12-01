@@ -24,7 +24,7 @@
  * once there is one.
  */
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { NoDeployableRunner } from '@/components/pipeline/NoDeployableRunner';
 import { Callout } from '@/components/ui/Callout';
@@ -82,6 +82,7 @@ export function DeployWithField({ draft, onChange, onBlockedReason, disabled = f
   onBlockedReason?: (reason: string | null) => void;
   disabled?: boolean;
 }) {
+  const headingId = useId();
   // The token's own `aal` claim (what the deploys route checks); null until mounted.
   const aal = useSessionAssurance(null);
   const mfaReady = aal === 2;
@@ -182,8 +183,8 @@ export function DeployWithField({ draft, onChange, onBlockedReason, disabled = f
   useEffect(() => { reportBlocked(); }, [blocked]);
 
   return (
-    <section aria-labelledby="deploy-with-heading" className="mt-4 pt-4 border-t border-default space-y-2" data-testid="deploy-with">
-      <h3 id="deploy-with-heading" className="text-sm font-medium text-fg-muted">Deploy with</h3>
+    <section aria-labelledby={headingId} className="mt-4 pt-4 border-t border-default space-y-2" data-testid="deploy-with">
+      <h3 id={headingId} className="text-sm font-medium text-fg-muted">Deploy with</h3>
       {body}
     </section>
   );

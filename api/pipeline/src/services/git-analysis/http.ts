@@ -12,6 +12,14 @@ import { config } from '../../config.js';
  */
 export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
+/** The provider answered with a redirect, which is refused (never followed): a renamed or moved repository, on a metadata read. */
+export class UpstreamRedirectError extends Error {
+  constructor(readonly status: number) {
+    super(`Upstream redirected (refused): ${status}`);
+    this.name = 'UpstreamRedirectError';
+  }
+}
+
 /**
  * SSRF-safe request wrapper for external Git provider APIs: retries transient
  * failures (network errors, timeouts, and 5xx responses) up to
@@ -48,7 +56,7 @@ export async function fetchWithTimeout(
     }
     // Not retryable: a redirect won't resolve itself, and following it would
     // land on a host the SSRF guard never vetted.
-    if (res.redirected) throw new Error(`Upstream redirected (refused): ${res.status}`);
+    if (res.redirected) throw new UpstreamRedirectError(res.status);
     if (res.status >= 500 && attempt < retries) {
       lastErr = new Error(`Upstream ${res.status} ${res.statusText}`);
       continue;

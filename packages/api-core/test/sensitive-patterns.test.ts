@@ -21,6 +21,14 @@ import {
 const REDACTED = '[REDACTED]';
 
 describe('maskLine', () => {
+  it('masks a bare token as the user of an http(s) URL (a pasted gitUrl), keeping an SSH user', () => {
+    const line = maskLine('generate gitUrl=https://deploytoken123@gitlab.example.com/acme/app and http://u@h.example/x');
+    expect(line).not.toContain('deploytoken123');
+    expect(line).toContain('https://[REDACTED]@gitlab.example.com/acme/app');
+    expect(line).toContain('http://[REDACTED]@h.example/x');
+    expect(maskLine('ssh://git@github.com/acme/app.git git@github.com:acme/app.git')).toBe('ssh://git@github.com/acme/app.git git@github.com:acme/app.git');
+  });
+
   it.each([
     ['JWT', 'auth ok for eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abc-DEF_123'],
     ['bearer header', 'upstream call with Authorization: Bearer sk-abc123DEF456ghi'],

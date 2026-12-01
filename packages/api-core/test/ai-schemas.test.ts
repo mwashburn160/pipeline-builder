@@ -157,6 +157,28 @@ describe('from-URL bodies: branch, subdirectory, runOnPush, connectionArn', () =
   });
 });
 
+describe('from-URL bodies: a gitUrl never carries credentials', () => {
+  const base = { provider: 'anthropic', model: 'm' };
+  it.each([
+    'https://user:ghp_secret@github.com/acme/app',
+    'https://ghp_secret@github.com/acme/app',
+    'ssh://user:pw@ghe.example.com/acme/app.git',
+    'deploy:pw@ghe.example.com:acme/app.git',
+  ])('refuses %s, naming the fix and never echoing the credential', (gitUrl) => {
+    for (const result of [AIGenerateFromUrlBodySchema.safeParse({ ...base, gitUrl }), AnalyzeFromUrlBodySchema.safeParse({ gitUrl })]) {
+      expect(result.success).toBe(false);
+      const text = JSON.stringify(result.error?.issues);
+      expect(text).toMatch(/Remove the credentials from the URL/);
+      expect(text).not.toMatch(/ghp_secret|:pw@/);
+    }
+  });
+
+  it.each(['git@github.com:acme/app.git', 'ssh://git@github.com/acme/app.git', 'https://github.com/acme/app'])('accepts %s (an SSH user is not a credential)', (gitUrl) => {
+    expect(AIGenerateFromUrlBodySchema.safeParse({ ...base, gitUrl }).success).toBe(true);
+    expect(AnalyzeFromUrlBodySchema.safeParse({ gitUrl }).success).toBe(true);
+  });
+});
+
 describe('from-URL bodies: how a repository is read (repoRead, runnerId, region)', () => {
   const base = { gitUrl: 'https://github.com/acme/app', provider: 'anthropic', model: 'm' };
   const RUNNER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';

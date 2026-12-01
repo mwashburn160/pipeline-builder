@@ -20,6 +20,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { GIT_URL_CREDENTIALS_MESSAGE } from '@pipeline-builder/api-core/pipeline-source';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AnyFn } from './helpers/mock-fn';
 import { mockAuthGuard } from './helpers/pageMocks';
@@ -150,6 +151,25 @@ describe('the Git URL review', () => {
     })]);
   });
 
+  it('the Source connection follows the repository the draft was generated for, not the URL being edited', async () => {
+    await generate();
+    await waitFor(() => expect(apiFn('getSourceOptions')).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('Git repository URL'), { target: { value: 'https://gitlab.com/other/app' } });
+    await new Promise((r) => setTimeout(r, 600));
+    for (const [q] of apiFn('getSourceOptions').mock.calls as Array<[{ gitUrl: string }]>) expect(q.gitUrl).toBe('https://github.com/acme/web');
+  });
+
+  it('a URL with credentials in it is refused inline, and Generate stays off', async () => {
+    renderModal();
+    const field = await screen.findByLabelText('Git repository URL');
+    fireEvent.change(field, { target: { value: 'https://me:ghp_secret@github.com/acme/web' } });
+    expect(screen.getByText(GIT_URL_CREDENTIALS_MESSAGE)).toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole('button', { name: /Generate from URL/ })).toBeDisabled();
+    expect(apiFn('streamPipelineFromUrl')).not.toHaveBeenCalled();
+  });
+
   it('refuses an unsafe subdirectory inline', async () => {
     await generate();
     fireEvent.change(await screen.findByLabelText('Subdirectory'), { target: { value: '../etc' } });
@@ -265,6 +285,58 @@ describe('a private repository', () => {
     await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(3));
     expect(lastOpts()).toEqual(expect.objectContaining({ repoToken: 'ghp_x' }));
     expect(lastOpts()).not.toHaveProperty('repoRead');
+  });
+
+  it('a stored-token read that fails falls back to pasting a token — never a choice that is no longer offered', async () => {
+    apiFn('streamPipelineFromUrl')
+      .mockImplementationOnce(() => stream(notAccessible({ available: true })))
+      .mockImplementationOnce(() => stream(notAccessible()));
+    renderModal();
+    fireEvent.change(await screen.findByLabelText('Git repository URL'), { target: { value: 'https://github.com/acme/web' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Generate from URL/ })).toBeEnabled());
+    generateAgain();
+    expect(await screen.findByRole('radio', { name: /stored GitHub token/ })).toBeChecked();
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('radio', { name: /stored GitHub token/ })).not.toBeInTheDocument());
+    expect(screen.getByRole('radio', { name: 'Paste a token for this one inspection' })).toBeChecked();
+    expect(screen.getByLabelText('Personal access token')).toBeInTheDocument();
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream(notAccessible()));
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(3));
+    expect(lastOpts()).not.toHaveProperty('repoRead');
+  });
+
+  it('the Git host\'s request limit asks how to read it too — with the server\'s reason, not "private"', async () => {
+    const limited = 'GitHub\'s limit on repository reads is used up for now. It resets at 2026-12-01 13:00 UTC. Add an access token (it raises the limit), or try again later.';
+    await generate([{ type: 'analyzing' }, { type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: limited, details: { storedToken: { available: true } } } as never]);
+    expect(await screen.findByText('The Git host\'s limit on anonymous reads is used up. How should it be read?')).toBeInTheDocument();
+    expect(screen.queryByText(/This repository is private/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(limited).length).toBeGreaterThan(0);
+    expect(screen.getByRole('radio', { name: /stored GitHub token/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Generate without inspecting (less accurate)' })).toBeInTheDocument();
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+    expect(lastOpts()).toEqual(expect.objectContaining({ repoRead: 'stored_token' }));
+  });
+
+  it('a platform rate limit (before any analysis) is just an error — no read prompt', async () => {
+    await generate([{ type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: 'Too many requests' }]);
+    expect(await screen.findByText('Too many requests')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /Paste a token/ })).not.toBeInTheDocument();
+  });
+
+  it('a pasted token never follows the URL to another Git host', async () => {
+    await generate(notAccessible());
+    fireEvent.change(await screen.findByLabelText('Personal access token'), { target: { value: 'ghp_x' } });
+    fireEvent.change(screen.getByLabelText('Git repository URL'), { target: { value: 'https://github.com/acme/other' } });
+    expect(screen.getByLabelText('Personal access token')).toHaveValue('ghp_x');
+    fireEvent.change(screen.getByLabelText('Git repository URL'), { target: { value: 'https://gitlab.com/acme/web' } });
+    expect(screen.queryByLabelText('Personal access token')).not.toBeInTheDocument();
+    apiFn('streamPipelineFromUrl').mockImplementation(() => stream(notAccessible()));
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+    expect(lastOpts().repoToken).toBeUndefined();
   });
 
   it('auto-generate waits when the AI quota is used up', async () => {

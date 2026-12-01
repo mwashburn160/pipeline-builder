@@ -6,12 +6,42 @@ import {
   chooseGitHubTokenSecret,
   connectionArnParts,
   connectionMatchesRepository,
+  gitUrlCredentialProblem,
   repositoryLocation,
+  secretLookupFromDescribe,
 } from '../src/types/pipeline-source.js';
 
 const ARN = 'arn:aws:codeconnections:eu-west-2:123456789012:connection/0a1b2c3d-1111-2222-3333-444455556666';
 
+describe('gitUrlCredentialProblem', () => {
+  it('names credentials in an https or ssh URL, or an scp-style password', () => {
+    for (const url of ['https://u:p@github.com/a/b', 'https://tok@github.com/a/b', 'http://u@gitlab.example.com/a/b', 'ssh://u:p@host/a/b', 'u:p@host:a/b']) {
+      expect(gitUrlCredentialProblem(url)).toMatch(/Remove the credentials from the URL/);
+    }
+  });
+  it('allows a plain URL and an SSH user without a password', () => {
+    for (const url of ['https://github.com/a/b', 'git@github.com:a/b.git', 'ssh://git@github.com/a/b', 'gitlab@ghe.example.com:a/b', 'not a url']) {
+      expect(gitUrlCredentialProblem(url)).toBeNull();
+    }
+  });
+});
+
+describe('secretLookupFromDescribe', () => {
+  it('a described secret is found with its last-changed date; one scheduled for deletion is absent', () => {
+    expect(secretLookupFromDescribe({ LastChangedDate: new Date('2026-11-01T00:00:00Z') })).toEqual({ lastChangedDate: '2026-11-01T00:00:00.000Z' });
+    expect(secretLookupFromDescribe({})).toEqual({ lastChangedDate: null });
+    expect(secretLookupFromDescribe({ DeletedDate: new Date(), LastChangedDate: new Date() })).toBeNull();
+  });
+});
+
 describe('repositoryLocation', () => {
+  it('refuses a URL carrying credentials (never a location built from it)', () => {
+    expect(repositoryLocation('https://user:ghp_x@github.com/acme/app')).toBeNull();
+    expect(repositoryLocation('https://ghp_x@github.com/acme/app')).toBeNull();
+    expect(repositoryLocation('ssh://u:pw@ghe.example.com/acme/app.git')).toBeNull();
+    expect(repositoryLocation('git@github.com:acme/app.git')).toEqual({ host: 'github.com', owner: 'acme', path: 'acme/app' });
+  });
+
   it('reads host, owner and path from https, browse and ssh URLs', () => {
     expect(repositoryLocation('https://github.com/Acme/App.git')).toEqual({ host: 'github.com', owner: 'Acme', path: 'Acme/App' });
     expect(repositoryLocation('https://github.com/acme/app/tree/main/services/api')).toEqual({ host: 'github.com', owner: 'acme', path: 'acme/app' });

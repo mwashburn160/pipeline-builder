@@ -24,7 +24,7 @@
 import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import {
-  githubOwnerProblem, githubTokenStoreCommand, providerForHost, repositoryLocation, type RepoVisibility,
+  githubOwnerProblem, githubTokenStoreCommand, providerForHost, repositoryLocation, type GitProvider, type RepoVisibility,
   type SourceConnectionDto,
 } from '@pipeline-builder/api-core/pipeline-source';
 import { ConnectionArnField } from '@/components/pipeline/editors/ConnectionArnField';
@@ -40,7 +40,7 @@ import { formatError } from '@/lib/constants';
 import { formatDate } from '@/lib/format';
 import type { SourcePick } from '@/lib/pipeline-source-draft';
 import {
-  connectionConsoleUrl, defaultSourcePick, pastedArnMismatch, PROVIDER_LABEL, SOURCE_OPTIONS_UNAVAILABLE_COPY,
+  connectionConsoleUrl, defaultSourcePick, lookupGitUrl, pastedArnMismatch, PROVIDER_LABEL, SOURCE_OPTIONS_UNAVAILABLE_COPY,
   type AvailableSourceOptions, type SourceSummary,
 } from '@/lib/source-options';
 
@@ -48,6 +48,9 @@ import {
 const URL_SETTLE_MS = 400;
 const GITHUB_TOKEN = '__github_token__';
 const PASTE = '__paste__';
+
+/** A hosted provider's name in a sentence (a self-managed host is named by its hostname). */
+const HOSTED_PROVIDER_NAME: Partial<Record<GitProvider, string>> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket' };
 
 /** Why a connection can't be chosen, as its option says it. */
 const STATUS_NOTE: Record<Exclude<SourceConnectionDto['status'], 'AVAILABLE'>, string> = {
@@ -91,7 +94,7 @@ export function SourceConnectionPicker({
   const region = deployTarget?.region;
   const read = useFetch(async (signal) => {
     if (!location) return null;
-    const q = { gitUrl: settledUrl, ...(runnerId ? { runnerId } : {}), ...(region ? { region } : {}) };
+    const q = { gitUrl: lookupGitUrl(settledUrl), ...(runnerId ? { runnerId } : {}), ...(region ? { region } : {}) };
     const res = pipelineId
       ? await api.getPipelineSourceOptions(pipelineId, q, { signal })
       : await api.getSourceOptions(q, { signal });
@@ -113,6 +116,15 @@ export function SourceConnectionPicker({
     if (pick) onChange(pick);
   });
   useEffect(() => { if (options) applyDefault(options); }, [options]);
+
+  // The stored token is a choice only on github.com with a token stored: once the
+  // answer says otherwise (another host, no secret, no listing), a token pick
+  // falls back to choosing — never a github source for a repository it can't read.
+  const tokenUnusable = value.type === 'github'
+    && (!location || (!!answer && !(answer.available && isGitHub && answer.githubToken)));
+  useEffect(() => {
+    if (tokenUnusable) onChange({ type: 'codestar', connectionArn: '' });
+  }, [tokenUnusable, onChange]);
 
   const select = (next: string) => {
     setTouched(true);
@@ -196,7 +208,7 @@ export function SourceConnectionPicker({
   const token = isGitHub ? listing.githubToken : null;
   const owner = location.owner;
   const storeCommand = githubTokenStoreCommand(githubOwnerProblem(owner) === null ? owner : undefined, listing.region);
-  const providerName = isGitHub ? 'GitHub' : providerForHost(location.host) === 'gitlab' ? 'GitLab' : providerForHost(location.host) === 'bitbucket' ? 'Bitbucket' : location.host;
+  const providerName = HOSTED_PROVIDER_NAME[providerForHost(location.host)] ?? location.host;
 
   return (
     <div className="space-y-2" data-testid="source-connection-picker">

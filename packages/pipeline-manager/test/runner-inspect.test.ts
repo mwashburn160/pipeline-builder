@@ -151,10 +151,54 @@ describe('inspect_repository', () => {
     expect((r.body as { results: unknown[] }).results).toEqual([{ status: 413 }, { status: 502 }]);
   });
 
+  it('keeps the whole reply under the platform cap counted in BYTES, not characters', async () => {
+    const { INSPECT_MAX_REPLY_BYTES } = await import('@pipeline-builder/api-core/pipeline-runners');
+    // Ten ~100k-character answers: under the cap counted in characters, over it in
+    // UTF-8 bytes (each carries 5000 three-byte characters).
+    const routes: Record<string, { status: number; body: unknown }> = {};
+    const reads: unknown[] = [];
+    for (let i = 0; i < 10; i++) {
+      routes[`/repos/AcmeCorp/api/contents/f${i}?ref=main`] = { status: 200, body: { name: `f${i}`, type: 'file', encoding: 'base64', content: 'A'.repeat(95_000) + '€'.repeat(5000) } };
+      reads.push({ kind: 'contents', path: `f${i}`, ref: 'main' });
+    }
+    const t = setup({ sm: { [ORG_SECRET]: TOKEN }, gh: github(routes) });
+    const r = await t.send(block(reads));
+    const results = (r.body as { results: Array<{ status: number; body?: unknown }> }).results;
+    const bytes = results.reduce((n, x) => n + (x.body === undefined ? 0 : Buffer.byteLength(JSON.stringify(x.body))), 0);
+    expect(bytes).toBeLessThanOrEqual(INSPECT_MAX_REPLY_BYTES);
+  });
+
   it('never logs the token', async () => {
     const logs: string[] = [];
     const t = setup({ sm: { [ORG_SECRET]: TOKEN }, gh: github({ '/repos/AcmeCorp/api': { status: 200, body: { default_branch: 'main' } } }), logs });
     await t.send(block([{ kind: 'repo' }]));
     expect(logs.join('\n')).not.toContain(TOKEN);
+  });
+});
+
+describe('githubGet (the real transport)', () => {
+  it('answers a redirect (a renamed repository) with its status and never follows it with the token', async () => {
+    const { createServer } = await import('node:http');
+    const hits: Array<{ path: string; auth?: string }> = [];
+    const server = createServer((req, res) => {
+      hits.push({ path: req.url ?? '', auth: req.headers.authorization });
+      if (req.url === '/moved') {
+        res.writeHead(301, { Location: '/elsewhere' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+    try {
+      const { githubGet } = await import('../src/lambda/runner-inspect.js');
+      const got = await githubGet(`http://127.0.0.1:${port}/moved`, TOKEN);
+      expect(got.status).toBe(301);
+      expect(hits.map((h) => h.path)).toEqual(['/moved']);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

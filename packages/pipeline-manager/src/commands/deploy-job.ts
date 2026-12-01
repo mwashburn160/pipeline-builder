@@ -76,7 +76,7 @@ import {
   cdkBootstrapCommand, DEPLOY_JOB_ENV, DEPLOY_JOB_MODES, DEPLOY_JOB_PROTOCOL_VERSION, DEPLOY_RESULT_OK, MIN_CDK_BOOTSTRAP_VERSION, PIPELINE_ID_TAG, deployGrantEncryptionContext,
   type DeployJobMode, type DeployJobResultCode, type DeploySessionDto, type DeployStage,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import { chooseGitHubTokenSecret, githubTokenStoreCommand } from '@pipeline-builder/api-core/pipeline-source';
+import { chooseGitHubTokenSecret, githubTokenStoreCommand, secretLookupFromDescribe } from '@pipeline-builder/api-core/pipeline-source';
 import { CoreConstants, deployedPipelineNames } from '@pipeline-builder/pipeline-core';
 import { Command } from 'commander';
 import { assertShellSafe, shellQuote } from '../config/cli.constants.js';
@@ -569,8 +569,8 @@ export function realDeployJobDeps(platformBaseUrl: string): DeployJobDeps {
     },
     async secretExists(name, region) {
       try {
-        await new SecretsManagerClient({ region }).send(new DescribeSecretCommand({ SecretId: name }));
-        return true;
+        // Scheduled for deletion counts as missing: it can't be read (the runner's rule too).
+        return secretLookupFromDescribe(await new SecretsManagerClient({ region }).send(new DescribeSecretCommand({ SecretId: name }))) !== null;
       } catch (err) {
         if (errName(err) === 'ResourceNotFoundException') return false;
         throw err;

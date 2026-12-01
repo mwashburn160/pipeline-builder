@@ -15,7 +15,7 @@
  * branch and directory back out of it. Free of React and of the api client.
  */
 
-import { GIT_PROVIDERS, providerForHost } from '@pipeline-builder/api-core/pipeline-source';
+import { GIT_PROVIDERS, providerForHost, repositoryLocation } from '@pipeline-builder/api-core/pipeline-source';
 import type { BuilderProps } from '@/types';
 
 /** A draft's source, as the review reads it. */
@@ -73,31 +73,13 @@ export function applySourceOverrides(props: BuilderProps, overrides: SourceOverr
   return { ...props, synth: { ...props.synth, source: { type, options } } };
 }
 
-/** The repository URL without any browse path (`/tree/…`, `/-/tree/…`, `/src/…`) or `.git`, as https. */
-function repositoryUrl(gitUrl: string): { host: string; path: string } | null {
-  const trimmed = gitUrl.trim();
-  const ssh = /^(?:ssh:\/\/)?git@([^:/]+)[:/](.+?)(?:\.git)?\/?$/.exec(trimmed);
-  if (ssh) return { host: ssh[1]!, path: ssh[2]! };
-  try {
-    const url = new URL(trimmed);
-    let path = url.pathname.replace(/^\//, '').replace(/\/$/, '').replace(/\.git$/, '');
-    const browse = providerForHost(url.hostname) === 'bitbucket'
-      ? /^(.+?)\/src\/.*$/.exec(path)
-      : /^(.+?)(?:\/-)?\/(?:tree|blob)\/.*$/.exec(path);
-    if (browse) path = browse[1]!;
-    return { host: url.hostname, path };
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The browse URL naming `branch` (and `subdirectory`) of the repository at
  * `gitUrl` — GitLab `/-/tree/`, Bitbucket `/src/`, else `/tree/`. The URL as
  * typed when there is no branch to name, or it does not parse.
  */
 export function browseUrl(gitUrl: string, branch: string, subdirectory: string): string {
-  const repo = branch.trim() ? repositoryUrl(gitUrl) : null;
+  const repo = branch.trim() ? repositoryLocation(gitUrl) : null;
   if (!repo) return gitUrl.trim();
   const marker = GIT_PROVIDERS[providerForHost(repo.host)].browse;
   // The server reads the ref as the FIRST segment after the marker and decodes

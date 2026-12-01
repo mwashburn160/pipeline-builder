@@ -118,6 +118,16 @@ describe('GET /pipelines/source-options (new pipeline)', () => {
     expect(deps.fetchMock).not.toHaveBeenCalled();
   });
 
+  it('refuses a URL carrying credentials (400) — it would sit in the query string — and never echoes it', async () => {
+    add();
+    for (const gitUrl of ['https://user:ghp_secret@github.com/acme/web', 'https://ghp_secret@github.com/acme/web']) {
+      const r = await listNew({ gitUrl });
+      expect(r.statusCode).toBe(400);
+      expect(JSON.stringify(r.body)).not.toContain('ghp_secret');
+    }
+    expect(deps.fetchMock).not.toHaveBeenCalled();
+  });
+
   it('no usable runner: available false, no_runner (counted)', async () => {
     const r = await listNew({ gitUrl: GIT });
     expect(r.body.data).toEqual({ available: false, reason: 'no_runner' });
@@ -181,10 +191,10 @@ describe('GET /pipelines/source-options (new pipeline)', () => {
     expect((await listNew({ gitUrl: GIT })).body.data.lastUsedConnectionArn).toBe(conn('2').arn);
   });
 
-  it('several usable runners and none named: the caller\'s last deploy runner, else no_runner', async () => {
+  it('several usable runners and none named: the caller\'s last deploy runner, else runner_choice_required (not no_runner)', async () => {
     add();
     const b = add();
-    expect((await listNew({ gitUrl: GIT })).body.data).toEqual({ available: false, reason: 'no_runner' });
+    expect((await listNew({ gitUrl: GIT })).body.data).toEqual({ available: false, reason: 'runner_choice_required' });
     const id = uuid();
     deps.store.requests.set(id, { id, orgId: ORG, pipelineId: PIPE, action: 'deploy', requestedBy: 'user-1', requestedAt: new Date(), status: 'succeeded', runnerId: b.id } as any);
     deps.fetchMock.mockResolvedValue(reply(200, listing([])));

@@ -252,9 +252,11 @@ export interface RepositoryLocation {
 /**
  * The host, owner and path of a repository URL — https (browse paths such as
  * `/tree/…`, `/-/tree/…`, `/src/…` and a `.git` suffix removed) or scp-style
- * ssh (`git@host:owner/repo.git`). Null when it names no `owner/repo`.
+ * ssh (`git@host:owner/repo.git`). Null when it names no `owner/repo`, or
+ * carries credentials ({@link gitUrlCredentialProblem}).
  */
 export function repositoryLocation(gitUrl: string): RepositoryLocation | null {
+  if (gitUrlCredentialProblem(gitUrl) !== null) return null;
   const trimmed = gitUrl.trim();
   let host: string;
   let rawPath: string;
@@ -282,6 +284,33 @@ export function repositoryLocation(gitUrl: string): RepositoryLocation | null {
   const segments = path.split('/').filter(Boolean);
   if (segments.length < 2) return null;
   return { host, owner: segments[0]!, path: segments.join('/') };
+}
+
+/** What to do instead of putting credentials in a repository URL. */
+export const GIT_URL_CREDENTIALS_MESSAGE =
+  'Remove the credentials from the URL — paste a token in the private-repository prompt or use the stored GitHub token instead.';
+
+/**
+ * Why `gitUrl` must not be used as given, or null: it carries credentials — a
+ * user or password in an http(s) URL (`https://user:ghp_…@github.com/…`,
+ * `https://ghp_…@…`), or a password in an ssh one (`ssh://user:pw@…`,
+ * scp-style `user:pw@host:path`). A URL is logged, sent to the model and
+ * stored with the draft, so a token in it would leak; inspection never uses
+ * it anyway. An SSH user alone (`git@github.com:…`, `ssh://git@…`) is the SSH
+ * login, not a credential, and is allowed. Never echoes the URL.
+ */
+export function gitUrlCredentialProblem(gitUrl: string): string | null {
+  const trimmed = gitUrl.trim();
+  const scp = /^([^@\s/]+)@[^:/\s]+:(?!\/\/)/.exec(trimmed);
+  if (scp && !/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return scp[1]!.includes(':') ? GIT_URL_CREDENTIALS_MESSAGE : null;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (url.protocol === 'http:' || url.protocol === 'https:') return url.username || url.password ? GIT_URL_CREDENTIALS_MESSAGE : null;
+  return url.password ? GIT_URL_CREDENTIALS_MESSAGE : null;
 }
 
 /** The partition, region and account of a CodeConnections connection ARN, or null for anything else. */
@@ -320,6 +349,18 @@ export function connectionMatchesRepository(
 
 /** What a secret lookup found: null when there is no such secret. Never the value. */
 export type SecretLookup = { lastChangedDate: string | null } | null;
+
+/**
+ * A DescribeSecret answer as a {@link SecretLookup}: found, with its
+ * last-changed date — or null when the secret is scheduled for deletion, which
+ * can't be read (a pipeline referencing it would fail to deploy). The one rule
+ * for "does this secret exist", shared by the runner and the deploy job so the
+ * secret they choose is the same.
+ */
+export function secretLookupFromDescribe(out: { LastChangedDate?: Date; DeletedDate?: Date }): SecretLookup {
+  if (out.DeletedDate) return null;
+  return { lastChangedDate: out.LastChangedDate instanceof Date ? out.LastChangedDate.toISOString() : null };
+}
 
 /** The GitHub token secret chosen for a source, and whether it exists. */
 export interface GitHubTokenSecretChoice {

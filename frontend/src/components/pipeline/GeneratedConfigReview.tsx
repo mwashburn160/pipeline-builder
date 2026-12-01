@@ -181,6 +181,13 @@ function PluginReviewSection({ props, onPluginChange, onRemoveStep, onRemoveStag
   disabled?: boolean;
 }) {
   const [expanded, setExpanded] = useState(true);
+  // The Remove button just pressed is gone with its step: keyboard focus moves to
+  // Undo rather than falling to the page (one move per removal, keyed by its message).
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const removalMessage = removal?.message ?? null;
+  useEffect(() => {
+    if (removalMessage) undoRef.current?.focus();
+  }, [removalMessage]);
   const synth = asGeneratedSynth(props.synth);
   const stages = asGeneratedStages(props.stages);
 
@@ -203,7 +210,7 @@ function PluginReviewSection({ props, onPluginChange, onRemoveStep, onRemoveStag
         {removal && (
           <div className="flex items-center justify-between gap-3 rounded-lg bg-info-bg border border-info-border px-3 py-2">
             <span className="text-sm text-info-strong">{removal.message}</span>
-            <Button variant="secondary" size="sm" onClick={onUndoRemoval} disabled={disabled}>Undo</Button>
+            <Button ref={undoRef} variant="secondary" size="sm" onClick={onUndoRemoval} disabled={disabled}>Undo</Button>
           </div>
         )}
       </div>
@@ -460,7 +467,7 @@ export function GeneratedConfigReview({
           </pre>
           {!generating && (
             <p className="mt-2 text-xs text-fg-muted">
-              Review the configuration above. Click &quot;Create only&quot; or &quot;Create and deploy&quot; below to submit, {regenerateHint}
+              Review the configuration above. Submit with &quot;Create only&quot; below, or pick &quot;Create and deploy&quot; from its menu, {regenerateHint}
             </p>
           )}
         </div>

@@ -28,7 +28,7 @@ import { ASK_MAX_TURN_GENERATIONS } from '../model.js';
 import { ASK_PROVENANCE, declined, type DeclinedProposal, type ProposalKind } from '../proposals.js';
 import type { AgentToolDeps } from '../tool-deps.js';
 import { ResourceId } from '../tool-deps.js';
-import { AI_OUTPUT_UNUSABLE, AI_QUOTA_EXHAUSTED, asRecord, quotaRefusalMessage, unwrap } from '../tool-helpers.js';
+import { AI_OUTPUT_UNUSABLE, AI_QUOTA_EXHAUSTED, asRecord, quotaRefusalMessage, repositoryRefusal, unwrap } from '../tool-helpers.js';
 
 /** Shape the model drafts for a reusable pipeline template. */
 const TemplateSchema = z.object({
@@ -81,7 +81,9 @@ export function createTools(deps: AgentToolDeps): ToolSet {
    * generation timeout, and turns a peer's 429 into the same declined draft an
    * in-process quota denial produces — rather than a bare "-> 429" the model
    * would read back to the user. A peer's 502 `AI_OUTPUT_INVALID` (the model's
-   * answer was unusable) declines the same way, saying what to do about it.
+   * answer was unusable) declines the same way, saying what to do about it, and
+   * for a `repository` generation so does a 400 refusing the repository
+   * (`repositoryRefusal`: private or missing, or a URL it won't take).
    */
   const delegate = async (
     kind: ProposalKind,
@@ -89,6 +91,7 @@ export function createTools(deps: AgentToolDeps): ToolSet {
     client: ServiceClient,
     path: string,
     body: Record<string, unknown>,
+    opts: { repository?: boolean } = {},
   ): Promise<{ data: Generated } | { declined: DeclinedProposal }> => {
     try {
       const data = unwrap<Generated>(await client.post(path, body, { generation: true })) ?? {};
@@ -97,6 +100,8 @@ export function createTools(deps: AgentToolDeps): ToolSet {
     } catch (err) {
       if (err instanceof DownstreamError && err.status === 429) return { declined: declined(kind, quotaRefusalMessage(err.code)) };
       if (err instanceof DownstreamError && err.status === 502 && err.code === 'AI_OUTPUT_INVALID') return { declined: declined(kind, AI_OUTPUT_UNUSABLE) };
+      const refusal = opts.repository ? repositoryRefusal(err) : null;
+      if (refusal) return { declined: declined(kind, refusal) };
       throw err;
     }
   };
@@ -192,7 +197,7 @@ export function createTools(deps: AgentToolDeps): ToolSet {
         const body = generationBody({ gitUrl });
         // Private-repo token comes from the request, never from the model.
         if (defaults.repoToken) body.repoToken = defaults.repoToken;
-        const generated = await delegate('pipeline', 'propose_pipeline_from_repo', pipeline, '/pipelines/generate/from-url', body);
+        const generated = await delegate('pipeline', 'propose_pipeline_from_repo', pipeline, '/pipelines/generate/from-url', body, { repository: true });
         if ('declined' in generated) return generated.declined;
         const { data } = generated;
         return {
@@ -249,7 +254,16 @@ export function createTools(deps: AgentToolDeps): ToolSet {
         const analyzeBody: Record<string, unknown> = { gitUrl };
         // Private-repo token comes from the request, never from the model.
         if (defaults.repoToken) analyzeBody.repoToken = defaults.repoToken;
-        const analyzed = unwrap<Generated>(await pipeline.post('/pipelines/analyze/from-url', analyzeBody)) ?? {};
+        let analyzed: Generated;
+        try {
+          analyzed = unwrap<Generated>(await pipeline.post('/pipelines/analyze/from-url', analyzeBody)) ?? {};
+        } catch (err) {
+          // Refused like a delegated generation: a limit by its own wording, the repository by ours.
+          if (err instanceof DownstreamError && err.status === 429) return declined('plugin', quotaRefusalMessage(err.code));
+          const refusal = repositoryRefusal(err);
+          if (refusal) return declined('plugin', refusal);
+          throw err;
+        }
         const analysis = analyzed.analysis;
         if (!analysis) {
           return declined('plugin', 'The repository could not be analyzed, so no plugin was drafted.');

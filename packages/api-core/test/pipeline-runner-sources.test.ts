@@ -53,7 +53,7 @@ describe('the source actions', () => {
       'SOURCE_REGION_NOT_ALLOWED', 'SOURCE_CONNECTION_NOT_FOUND', 'SOURCE_CONNECTION_NOT_AVAILABLE',
       'SOURCE_CONNECTION_WRONG_ACCOUNT', 'SOURCE_CONNECTION_WRONG_REGION', 'SOURCE_CONNECTION_WRONG_PROVIDER', 'GITHUB_TOKEN_MISSING',
     ]);
-    expect(SOURCE_OPTIONS_UNAVAILABLE_REASONS).toEqual(['no_runner', 'runner_update_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited']);
+    expect(SOURCE_OPTIONS_UNAVAILABLE_REASONS).toEqual(['no_runner', 'runner_choice_required', 'runner_update_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited']);
   });
 });
 

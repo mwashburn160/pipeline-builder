@@ -23,10 +23,9 @@ import { routesViaAskAgent } from '@/lib/ai-constants';
 import { PipelineNamesModal, repoNameFromGitUrl } from '@/components/pipeline/PipelineNamesModal';
 import { usePipelineIdentity } from '@/hooks/usePipelineIdentity';
 import { IDLE_PIPELINE_CHECK, useReportCheckDraft, type CheckDraft, type PipelineCheckState } from '@/hooks/usePipelineCheck';
-import { gitBranchProblem, subdirectoryProblem } from '@pipeline-builder/api-core/pipeline-source';
+import { gitBranchProblem, repositoryLocation, subdirectoryProblem } from '@pipeline-builder/api-core/pipeline-source';
 import { FormField } from '@/components/ui/FormField';
 import { Switch } from '@/components/ui/Switch';
-import { formatJSON } from '@/lib/constants';
 import { asGeneratedStages, asGeneratedSynth, type BuilderProps } from '@/types';
 
 /** Methods exposed to the parent modal via ref. */
@@ -96,21 +95,22 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       namesAnswer.current = null;
     }, []);
     const {
-      gitUrl, setGitUrl,
+      gitUrl, setGitUrl, urlProblem, draftGitUrl,
       repoToken, setRepoToken,
       analyzing, analysis,
-      generatedProps, setGeneratedProps,
-      stageCount, generatedDescription, generatedKeywords,
+      draft: generated,
       checkingPlugins, missingPlugins, creatingPlugins, confirmMissingPlugins, pluginStatus,
-      servedBy, usage, draftId,
-      projectOverride, setProjectOverride,
       ai, generating, error, setError,
       previewJson, setPreviewJson,
-      incomplete, failed, validationWarnings, repoNotAccessible, storedToken, readMode, setReadMode,
+      incomplete, failed, readBlock, storedToken, readMode, setReadMode,
       target, updateTarget,
       generate: runGenerate,
       refine,
-    } = useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed });
+    } = useRepoAnalysis({ initialUrl, autoGenerate, autoGenerateAllowed, deployTarget });
+    const {
+      generatedProps, setGeneratedProps, stageCount, generatedDescription, generatedKeywords,
+      projectOverride, setProjectOverride, servedBy, usage, draftId, validationWarnings,
+    } = generated;
     // Read on open and after each generation — "N AI calls left" before the click.
     const { quota, loaded: quotaLoaded } = useAIQuota(generating);
     const keySource = aiKeySource(ai);
@@ -119,7 +119,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
     const gateOpen = quotaLoaded && !quotaBlocked;
     useEffect(() => { setAutoGenerateAllowed(gateOpen); }, [gateOpen]);
     const handleGenerate = () => { void runGenerate(); };
-    const canGenerate = !disabled && !generating && !ai.aiDisabled && !quotaBlocked && !!gitUrl.trim();
+    const canGenerate = !disabled && !generating && !ai.aiDisabled && !quotaBlocked && !!gitUrl.trim() && !urlProblem;
 
     // How the source reads the repository: the review's connection (target.connectionArn,
     // also sent to a regeneration) or the org's stored GitHub token.
@@ -129,6 +129,15 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       setReadsWithToken(pick.type === 'github');
       updateTarget({ connectionArn: pick.type === 'codestar' ? pick.connectionArn : '' });
     };
+    // The repository the draft was generated for: a draft of ANOTHER repository
+    // starts its source choice over (a connection or token chosen for the last one
+    // says nothing about this one), and the picker remounts with nothing touched.
+    const draftLocation = repositoryLocation(draftGitUrl);
+    const draftRepoKey = draftLocation ? `${draftLocation.host}/${draftLocation.path}` : '';
+    useEffect(() => {
+      setReadsWithToken(false);
+      updateTarget({ connectionArn: '' });
+    }, [draftRepoKey, updateTarget]);
     const { onPluginChange, onRemoveStep, onRemoveStage, removal, undoRemoval, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
       sourceOverrides: { source: sourcePick, branch: target.branch, runOnPush: target.runOnPush },
@@ -155,12 +164,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
     const regenerateWithTarget = () => { void runGenerate(target); };
     const editJson = () => {
       const current = withOverrides();
-      if (!current) return;
-      onEditJson?.(formatJSON({
-        ...(generatedDescription ? { description: generatedDescription } : {}),
-        ...(generatedKeywords ? { keywords: generatedKeywords.split(',').map((k) => k.trim()).filter(Boolean) } : {}),
-        props: current,
-      }));
+      if (current) onEditJson?.(generated.editJson(current));
     };
 
     // What became of each generated draft (the AI usage report's acceptance
@@ -201,7 +205,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
         const named = await new Promise<string | null>((resolve) => {
           namesAnswer.current?.(null);
           namesAnswer.current = resolve;
-          setNamesPrompt({ initialProject: analysis?.repo || repoNameFromGitUrl(gitUrl) });
+          setNamesPrompt({ initialProject: analysis?.repo || repoNameFromGitUrl(draftGitUrl || gitUrl) });
         });
         if (!named) return null;
         // Show what it was created with in the review's field too.
@@ -221,11 +225,17 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
 
     return (
       <div className="space-y-4">
-        {/* Git URL Input */}
-        <div>
-          <label className="label" htmlFor={`${uid}-git-repository-url`}>Git repository URL</label>
+        <FormField
+          label="Git repository URL"
+          error={urlProblem ?? undefined}
+          hint={(
+            <>
+              GitHub, GitLab and Bitbucket repositories are inspected (a <code>/tree/&lt;branch&gt;/&lt;dir&gt;</code> URL picks the branch and directory).
+              A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone, and deploying it needs an AWS CodeConnections connection for that host (GitHub Enterprise Server or GitLab self-managed).
+            </>
+          )}
+        >
           <Input
-            id={`${uid}-git-repository-url`}
             type="text"
             value={gitUrl}
             onChange={(e) => setGitUrl(e.target.value)}
@@ -233,14 +243,11 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
             className="text-sm"
             disabled={disabled || generating}
           />
-          <p className="text-xs text-fg-subtle mt-1">
-            GitHub, GitLab and Bitbucket repositories are inspected (a <code>/tree/&lt;branch&gt;/&lt;dir&gt;</code> URL picks the branch and directory).
-            A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone, and deploying it needs an AWS CodeConnections connection for that host (GitHub Enterprise Server or GitLab self-managed).
-          </p>
-        </div>
+        </FormField>
 
         <RepoReadPrompt
-          open={repoNotAccessible}
+          block={readBlock}
+          runnerChosen={!!deployTarget}
           storedToken={storedToken}
           offerStoredAndSkip={!routesViaAskAgent(ai.selectedProvider)}
           mode={readMode}
@@ -308,7 +315,8 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           onUndoRemoval={undoRemoval}
           sourceConnection={(
             <SourceConnectionPicker
-              gitUrl={gitUrl}
+              key={draftRepoKey}
+              gitUrl={draftGitUrl}
               deployTarget={deployTarget}
               value={sourcePick}
               onChange={pickSource}

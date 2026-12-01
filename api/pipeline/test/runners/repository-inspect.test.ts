@@ -87,3 +87,33 @@ describe('runnerGitHubReader', () => {
     expect((err as StoredTokenUnavailableError).reason).toBe('runner_unreachable');
   });
 });
+
+describe('runnerGitHubReader: replies that do not line up, and redirects', () => {
+  const route = () => ({ runner: add(), region: 'us-east-1' });
+  const ctx = { orgId: ORG, userId: 'user-1', owner: 'AcmeCorp', repo: 'api' };
+
+  it('a reply with fewer (or more) results than reads is unusable: every read fails runner_unreachable — no result is assigned to the wrong read', async () => {
+    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'repository_reads', runnerVersion: '9.9.9', results: [{ status: 200, body: { default_branch: 'main' } }] }));
+    const reader = runnerGitHubReader(deps, route(), ctx);
+    const settled = await Promise.allSettled([reader.repo(), reader.languages()]);
+    expect(settled.map((s) => s.status)).toEqual(['rejected', 'rejected']);
+    for (const s of settled) expect((s as PromiseRejectedResult).reason).toEqual(expect.objectContaining({ name: 'StoredTokenUnavailableError', reason: 'runner_unreachable' }));
+  });
+
+  it('a 3xx answer (a renamed repository) reaches the analyzer as that status, not ok', async () => {
+    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'repository_reads', runnerVersion: '9.9.9', results: [{ status: 301, body: null }] }));
+    const res = await runnerGitHubReader(deps, route(), ctx).repo();
+    expect({ ok: res.ok, status: res.status }).toEqual({ ok: false, status: 301 });
+  });
+});
+
+describe('storedTokenRoute with several runners', () => {
+  it('several usable runners and none named or used before: runner_choice_required, with its own message', async () => {
+    const { storedTokenMessage } = await import('../../src/runners/repository-inspect.js');
+    add();
+    add();
+    expect(await storedTokenRoute(deps, q())).toEqual({ available: false, reason: 'runner_choice_required' });
+    expect(storedTokenMessage('runner_choice_required')).toContain('choose');
+    expect(storedTokenMessage('no_runner')).not.toContain('several');
+  });
+});

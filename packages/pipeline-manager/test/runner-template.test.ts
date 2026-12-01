@@ -15,6 +15,9 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { describe, it, expect } from '@jest/globals';
 
+/** The token secrets' ARN leaves: the org default (AWS's 6-character suffix) and any owner's. Nothing else, e.g. `github-tokens-backup`. */
+const GITHUB_TOKEN_LEAVES = ['github-token', 'github-token-??????', 'github-token/*'];
+
 const {
   buildRunnerTemplate, CDK_BOOTSTRAP_ROLE_KINDS, DEFAULT_CDK_QUALIFIER, DEFAULT_WAF_RATE_LIMIT, pipelineActionResources, runnerStackParameters,
   RUNNER_DEPLOY_BUILD_ACTIONS, RUNNER_PIPELINE_ACTIONS, RUNNER_SOURCE_LIST_ACTIONS, RUNNER_SOURCE_READ_ACTIONS, runnerFunctionName, DEPLOY_RESULT_FILE,
@@ -202,13 +205,13 @@ describe('buildRunnerTemplate IAM: the source actions (list_sources / check_sour
   it('describes only the GitHub token secrets, any org, in the allowlisted regions — never a value', () => {
     const st = statement(buildRunnerTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-'] }), 'DescribeGitHubTokenSecrets');
     expect(actionsOf(st)).toEqual(['secretsmanager:DescribeSecret']);
-    expect(subs(st)).toEqual(['us-east-1', 'eu-west-2'].map((r) => `arn:\${AWS::Partition}:secretsmanager:${r}:\${AWS::AccountId}:secret:pipeline-builder/*/github-token*`));
+    expect(subs(st)).toEqual(['us-east-1', 'eu-west-2'].flatMap((r) => GITHUB_TOKEN_LEAVES.map((leaf) => `arn:\${AWS::Partition}:secretsmanager:${r}:\${AWS::AccountId}:secret:pipeline-builder/*/${leaf}`)));
   });
 
   it('reads the VALUE of only the GitHub token secrets, any org, in the allowlisted regions (inspect_repository)', () => {
     const st = statement(buildRunnerTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-'] }), 'ReadGitHubTokenSecrets');
     expect(actionsOf(st)).toEqual(['secretsmanager:GetSecretValue']);
-    expect(subs(st)).toEqual(['us-east-1', 'eu-west-2'].map((r) => `arn:\${AWS::Partition}:secretsmanager:${r}:\${AWS::AccountId}:secret:pipeline-builder/*/github-token*`));
+    expect(subs(st)).toEqual(['us-east-1', 'eu-west-2'].flatMap((r) => GITHUB_TOKEN_LEAVES.map((leaf) => `arn:\${AWS::Partition}:secretsmanager:${r}:\${AWS::AccountId}:secret:pipeline-builder/*/${leaf}`)));
   });
 
   it('grants exactly the CodeConnections commands runner-sources.ts sends', () => {
@@ -220,9 +223,9 @@ describe('buildRunnerTemplate IAM: the source actions (list_sources / check_sour
 
   it('the base template alone (one region) grants the same, in its own region', () => {
     const sts = policyStatements(base());
-    expect(subs(sts.find((st: Json) => st.Sid === 'DescribeGitHubTokenSecrets'))).toEqual(['arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*']);
+    expect(subs(sts.find((st: Json) => st.Sid === 'DescribeGitHubTokenSecrets'))).toEqual(GITHUB_TOKEN_LEAVES.map((leaf) => `arn:\${AWS::Partition}:secretsmanager:\${AWS::Region}:\${AWS::AccountId}:secret:pipeline-builder/*/${leaf}`));
     expect(subs(sts.find((st: Json) => st.Sid === 'ReadSourceConnections'))).toHaveLength(4);
-    expect(subs(sts.find((st: Json) => st.Sid === 'ReadGitHubTokenSecrets'))).toEqual(['arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*']);
+    expect(subs(sts.find((st: Json) => st.Sid === 'ReadGitHubTokenSecrets'))).toEqual(GITHUB_TOKEN_LEAVES.map((leaf) => `arn:\${AWS::Partition}:secretsmanager:\${AWS::Region}:\${AWS::AccountId}:secret:pipeline-builder/*/${leaf}`));
   });
 });
 

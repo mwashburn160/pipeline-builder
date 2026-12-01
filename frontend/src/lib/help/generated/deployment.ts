@@ -1,6 +1,6 @@
 // GENERATED FROM docs/aws-deployment.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: bb28bd70613cbbd40cec249422fe48fbff27f7c3b218d6cc1c353e430824b297
+// SOURCE-SHA256: 72fcfb23393dcc2398b586af5411e2107cc31c49dafed338277a144c326fb93a
 // SPDX-License-Identifier: Apache-2.0
 import { Server } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -2428,7 +2428,7 @@ export const deploymentTopic: HelpTopic = {
             ],
             [
               "Execution role",
-              "tag:GetResources; codepipeline:StartPipelineExecution, StopPipelineExecution, GetPipelineExecution, ListTagsForResource (exactly the calls the handler makes) on arn:<partition>:codepipeline:<region>:<account>:<prefix>, one ARN per allowlisted region and prefix. For the Source connection picker (sources:1): codeconnections: / codestar-connections: ListConnections and ListHosts (AWS allows no resource scoping for a List), GetConnection and GetHost on the account's connections and hosts in the allowlisted regions, and secretsmanager:DescribeSecret on pipeline-builder//github-token. For Generate from Git on a private repository (inspect:1): secretsmanager:GetSecretValue on the same pipeline-builder//github-token* secrets only — the runner reads the token, sends it only to api.github.com and never returns or logs it. With deploys on, the deploy project's CodeBuild calls. CloudWatch Logs. Nothing else. A runner set up before a capability existed gets it (and its grants) by re-running setup-runner."
+              "tag:GetResources; codepipeline:StartPipelineExecution, StopPipelineExecution, GetPipelineExecution, ListTagsForResource (exactly the calls the handler makes) on arn:<partition>:codepipeline:<region>:<account>:<prefix>, one ARN per allowlisted region and prefix. For the Source connection picker (sources:1): codeconnections: / codestar-connections: ListConnections and ListHosts (AWS allows no resource scoping for a List), GetConnection and GetHost on the account's connections and hosts in the allowlisted regions, and secretsmanager:DescribeSecret on the GitHub token secrets only — pipeline-builder//github-token (bare, and with AWS's 6-character suffix -??????) and pipeline-builder//github-token/. For Generate from Git on a private repository (inspect:1): secretsmanager:GetSecretValue on those same secrets only — the runner reads the token, sends it only to api.github.com and never returns or logs it. With deploys on, the deploy project's CodeBuild calls. CloudWatch Logs. Nothing else. A runner set up before a capability existed gets it (and its grants) by re-running setup-runner."
             ],
             [
               "Allowlist",

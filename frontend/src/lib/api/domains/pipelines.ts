@@ -51,6 +51,9 @@ interface FromUrlStreamOptions {
    * Never with `repoToken`.
    */
   repoRead?: 'stored_token' | 'skip';
+  /** The runner (and region) a stored-token read goes through — the create form's "Deploy with" choice; absent: the server picks. */
+  runnerId?: string;
+  region?: string;
   /** Aborts the stream (see `streamRequest`). */
   signal?: AbortSignal;
 }
@@ -852,7 +855,7 @@ export function pipelinesApi(core: ApiCore) {
      * lacks, PROPOSED — the stream creates nothing; see {@link createMissingPlugins}.
      */
     streamPipelineFromUrl: async function*(gitUrl: string, provider: string, model: string, opts: FromUrlStreamOptions = {}) {
-      const { apiKey, repoToken, branch, subdirectory, runOnPush, connectionArn, repoRead, signal } = opts;
+      const { apiKey, repoToken, branch, subdirectory, runOnPush, connectionArn, repoRead, runnerId, region, signal } = opts;
       yield* core.streamRequest('/api/pipelines/generate/from-url/stream', {
         gitUrl, provider, model,
         ...(apiKey ? { apiKey } : {}),
@@ -863,6 +866,8 @@ export function pipelinesApi(core: ApiCore) {
         ...(runOnPush !== undefined ? { runOnPush } : {}),
         ...(connectionArn ? { connectionArn } : {}),
         ...(repoRead ? { repoRead } : {}),
+        ...(runnerId ? { runnerId } : {}),
+        ...(region ? { region } : {}),
       }, { signal });
     },
 

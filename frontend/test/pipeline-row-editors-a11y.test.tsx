@@ -81,7 +81,7 @@ describe('row editors name every control', () => {
   });
 
   it('RepoReadPrompt token', () => {
-    const { container } = render(<RepoReadPrompt open storedToken={null} offerStoredAndSkip mode="token" token="" onModeChange={noop} onTokenChange={noop} />);
+    const { container } = render(<RepoReadPrompt block={{ kind: 'not_accessible' }} storedToken={null} offerStoredAndSkip mode="token" token="" onModeChange={noop} onTokenChange={noop} />);
     const token = container.querySelector('input[type="password"]');
     expect(token).toHaveAccessibleName('Personal access token');
   });

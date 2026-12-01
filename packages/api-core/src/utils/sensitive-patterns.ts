@@ -137,6 +137,15 @@ export const SENSITIVE_VALUE_PATTERNS: readonly SensitiveValuePattern[] = [
     replacement: `$1${REDACTED}@`,
   },
   {
+    // `https://<token>@host` — a bare token as an http(s) URL's user (a pasted
+    // repository URL). http(s) only: an SSH user (`ssh://git@…`) is a login, not
+    // a credential, and stays readable. Runs after `url_credentials`.
+    name: 'http_url_userinfo',
+    js: /(https?:\/\/)[^:@/\s]+@/gi,
+    re2: '(?i)(https?://)[^:@/\\s]+@',
+    replacement: `$1${REDACTED}@`,
+  },
+  {
     // `?token=…` / `&api_key=…` in a URL. Keeps the parameter name visible.
     name: 'url_secret_param',
     js: /([?&](?:access[_-]?token|api[_-]?key|apikey|auth|password|secret|sig|signature|token)=)[^&\s"'<>]+/gi,

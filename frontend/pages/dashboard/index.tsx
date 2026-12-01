@@ -28,6 +28,7 @@ import { dismissKey, isFreshAccount, shouldShowOnboarding, visitedPluginsKey } f
 import { pipelineSaveToasts } from '@/lib/pipeline-security';
 import { revealStyle } from '@/components/ui/RevealOnView';
 import { usableRunnerCount } from '@/lib/pipeline-runners';
+import { gitUrlCredentialProblem } from '@pipeline-builder/api-core/pipeline-source';
 
 import type { CreatePipelineTab } from '@/components/pipeline/CreatePipelineModal';
 
@@ -234,8 +235,10 @@ export default function DashboardPage() {
   const canCreatePipeline = can('pipelines:write');
   const createBlockedReason = canCreatePipeline ? undefined : (isReadOnly ? READ_ONLY_REASON : 'Requires pipelines:write');
 
+  // A URL with credentials in it never leaves this field (the dialog would carry it).
+  const gitUrlProblem = gitUrlCredentialProblem(gitUrl);
   const handleGenerateFromUrl = () => {
-    if (!canCreatePipeline || !gitUrl.trim()) return;
+    if (!canCreatePipeline || !gitUrl.trim() || gitUrlProblem) return;
     setModalTab('ai');
     setModalGitUrl(gitUrl.trim());
     setCreateError(null);
@@ -316,16 +319,19 @@ export default function DashboardPage() {
                     onKeyDown={(e) => { if (e.key === 'Enter') handleGenerateFromUrl(); }}
                     placeholder="https://github.com/owner/repo"
                     aria-label="Repository URL"
+                    aria-invalid={gitUrlProblem ? true : undefined}
+                    aria-describedby={gitUrlProblem ? 'dashboard-git-url-problem' : undefined}
                     className="pl-9"
                     disabled={!canCreatePipeline}
                     title={createBlockedReason}
                   />
                 </div>
-                <Button onClick={handleGenerateFromUrl} disabled={!canCreatePipeline || !gitUrl.trim()} title={createBlockedReason}>
+                <Button onClick={handleGenerateFromUrl} disabled={!canCreatePipeline || !gitUrl.trim() || !!gitUrlProblem} title={createBlockedReason}>
                   Generate
                   <ArrowRight className="w-4 h-4 ml-1.5" />
                 </Button>
               </div>
+              {gitUrlProblem && <p id="dashboard-git-url-problem" role="alert" className="form-error mt-1">{gitUrlProblem}</p>}
               <div className="mt-2 flex items-center gap-3 text-xs text-fg-muted">
                 <button onClick={() => openModalTab('upload')} disabled={!canCreatePipeline} title={createBlockedReason} className="action-link-muted underline disabled:no-underline disabled:opacity-50 disabled:cursor-not-allowed">
                   <Upload className="w-3 h-3 inline mr-0.5" /> Upload config

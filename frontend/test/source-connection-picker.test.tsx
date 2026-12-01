@@ -123,6 +123,35 @@ describe('SourceConnectionPicker', () => {
     expect(screen.getByText(/its GitLab authorization covers — make sure it covers grp/)).toBeInTheDocument();
   });
 
+  it('a token-less GitHub pick that the repository can\'t use (off github.com, or no token stored) falls back to choosing', async () => {
+    api.getSourceOptions.mockResolvedValue(available({ connections: [{ ...conn('g'), providerType: 'GitLab' }, { ...conn('h'), providerType: 'GitLab' }] }));
+    render(<Harness gitUrl="https://gitlab.com/grp/web" initial={{ type: 'github' }} />);
+    await screen.findByRole('combobox', { name: /Source connection/ });
+    await waitFor(() => expect(valueOf()).toEqual({ type: 'codestar', connectionArn: '' }));
+  });
+
+  it('a GitHub-token pick with no token stored falls back to choosing', async () => {
+    api.getSourceOptions.mockResolvedValue(available({ connections: [conn('a'), conn('b')] }));
+    render(<Harness initial={{ type: 'github' }} />);
+    await screen.findByRole('combobox', { name: /Source connection/ });
+    await waitFor(() => expect(valueOf()).toEqual({ type: 'codestar', connectionArn: '' }));
+  });
+
+  it('never sends a URL with credentials in it: no lookup at all, the paste field', async () => {
+    api.getSourceOptions.mockResolvedValue(available({ connections: [conn('a')] }));
+    render(<Harness gitUrl="https://someone:ghp_secret@github.com/acme/web.git" />);
+    expect(await screen.findByLabelText(/Source connection/)).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 500));
+    expect(api.getSourceOptions).not.toHaveBeenCalled();
+  });
+
+  it('sends the lookup without the URL\'s query string or fragment', async () => {
+    api.getSourceOptions.mockResolvedValue(available({ connections: [conn('a')] }));
+    render(<Harness gitUrl="https://github.com/acme/web.git?ref=x#readme" />);
+    await screen.findByRole('combobox', { name: /Source connection/ });
+    expect((api.getSourceOptions.mock.calls[0]![0] as { gitUrl: string }).gitUrl).toBe('https://github.com/acme/web.git');
+  });
+
   it('"Paste a connection ARN…" shows the field and warns when the ARN is in another account', async () => {
     api.getSourceOptions.mockResolvedValue(available({ connections: [conn('a'), conn('b')] }));
     render(<Harness />);
