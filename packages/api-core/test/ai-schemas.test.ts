@@ -156,3 +156,22 @@ describe('from-URL bodies: branch, subdirectory, runOnPush, connectionArn', () =
     expect(AnalyzeFromUrlBodySchema.safeParse({ gitUrl: base.gitUrl, subdirectory: '/abs' }).success).toBe(false);
   });
 });
+
+describe('from-URL bodies: how a repository is read (repoRead, runnerId, region)', () => {
+  const base = { gitUrl: 'https://github.com/acme/app', provider: 'anthropic', model: 'm' };
+  const RUNNER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+  it('accepts the stored token through a named runner and region, or skipping the read', () => {
+    expect(AIGenerateFromUrlBodySchema.parse({ ...base, repoRead: 'stored_token', runnerId: RUNNER, region: 'eu-west-2' }))
+      .toEqual(expect.objectContaining({ repoRead: 'stored_token', runnerId: RUNNER, region: 'eu-west-2' }));
+    expect(AIGenerateFromUrlBodySchema.parse({ ...base, repoRead: 'skip' })).toEqual(expect.objectContaining({ repoRead: 'skip' }));
+    expect(AnalyzeFromUrlBodySchema.parse({ gitUrl: base.gitUrl, repoRead: 'skip' })).toEqual(expect.objectContaining({ repoRead: 'skip' }));
+  });
+
+  it('refuses another read mode, a malformed runner or region, and a pasted token with another mode', () => {
+    expect(AIGenerateFromUrlBodySchema.safeParse({ ...base, repoRead: 'anonymous' }).success).toBe(false);
+    expect(AIGenerateFromUrlBodySchema.safeParse({ ...base, repoRead: 'stored_token', runnerId: 'r1' }).success).toBe(false);
+    expect(AIGenerateFromUrlBodySchema.safeParse({ ...base, repoRead: 'stored_token', region: 'Mars' }).success).toBe(false);
+    expect(AIGenerateFromUrlBodySchema.safeParse({ ...base, repoRead: 'skip', repoToken: 'ghp_x' }).success).toBe(false);
+  });
+});

@@ -30,6 +30,8 @@ jest.unstable_mockModule('@pipeline-builder/pipeline-core', () => stubModule('@p
 const { fetchWithTimeout, MAX_RESPONSE_BYTES } = await import('../src/services/git-analysis/http.js');
 const { analyzeGitHubRepo } = await import('../src/services/git-analysis/github-analyzer.js');
 const { analyzeBitbucketRepo } = await import('../src/services/git-analysis/bitbucket-analyzer.js');
+const { analyzeGitLabRepo } = await import('../src/services/git-analysis/gitlab-analyzer.js');
+const { analyzeRepository, buildEnhancedPrompt } = await import('../src/services/git-analysis-service.js');
 
 /** Minimal SafeFetchResponse double. */
 function safeRes(body: string, over: Record<string, unknown> = {}) {
@@ -336,5 +338,84 @@ describe('analyzers read the chosen branch and directory, and their build files'
     const paths = filesToRead({ subdirectory: 'app', dirEntries: files(all), rootEntries: files(all), workflowEntries: files(['a.yml', 'b.yaml', 'c.yml', 'd.yml']) });
     expect(paths.length).toBe(MAX_FILES);
     expect(filesToRead({ subdirectory: '', dirEntries: [], rootEntries: [], workflowEntries: files(['a.yml', 'b.yaml', 'c.yml', 'd.yml']) }).length).toBe(MAX_WORKFLOWS);
+  });
+});
+
+describe('repository visibility, from the metadata read the analyzers already make', () => {
+  const gh = { host: 'github.com', owner: 'acme', repo: 'web', provider: 'github' } as any;
+  const bb = { host: 'bitbucket.org', owner: 'acme', repo: 'svc', provider: 'bitbucket' } as any;
+  const gl = { host: 'gitlab.com', owner: 'acme', repo: 'svc', provider: 'gitlab' } as any;
+  const metaThen = (meta: unknown) => mockSafeFetch.mockImplementation(async (url: string) =>
+    (/\/(repos\/acme\/web|projects\/acme%2Fsvc|repositories\/acme\/svc)$/.test(url)
+      ? safeRes(JSON.stringify(meta))
+      // A listing: Bitbucket wraps it in `values`, GitHub and GitLab answer an array.
+      : safeRes(url.includes('/src/') ? '{"values":[]}' : '[]')));
+
+  it.each([
+    [{ private: true }, 'private'],
+    [{ private: false, visibility: 'internal' }, 'private'],
+    [{ private: false, visibility: 'public' }, 'public'],
+    [{}, 'unknown'],
+  ])('GitHub %j → %s', async (meta, expected) => {
+    metaThen(meta);
+    expect((await analyzeGitHubRepo(gh)).visibility).toBe(expected);
+  });
+
+  it.each([
+    [{ visibility: 'private' }, 'private'],
+    [{ visibility: 'internal' }, 'private'],
+    [{ visibility: 'public' }, 'public'],
+    [{}, 'unknown'],
+  ])('GitLab %j → %s', async (meta, expected) => {
+    metaThen(meta);
+    expect((await analyzeGitLabRepo(gl)).visibility).toBe(expected);
+  });
+
+  it.each([
+    [{ is_private: true }, 'private'],
+    [{ is_private: false }, 'public'],
+    [{}, 'unknown'],
+  ])('Bitbucket %j → %s', async (meta, expected) => {
+    metaThen(meta);
+    expect((await analyzeBitbucketRepo(bb)).visibility).toBe(expected);
+  });
+});
+
+describe('analyzeGitHubRepo through an injected reader (the runner path)', () => {
+  const parsed = { host: 'github.com', owner: 'acme', repo: 'web', provider: 'github' } as any;
+  const ok = (body: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: <T>() => body as T });
+
+  it('reads everything through the reader — no direct GitHub call — and reports a private repository', async () => {
+    const reads: string[] = [];
+    const reader = {
+      authenticated: false,
+      repo: async () => { reads.push('repo'); return ok({ default_branch: 'main', private: true }); },
+      languages: async () => { reads.push('languages'); return ok({ Python: 10 }); },
+      contents: async (path: string, ref: string) => {
+        reads.push(`contents:${path}@${ref}`);
+        return path === '' ? ok([{ name: 'Dockerfile', type: 'file' }]) : ok({ type: 'file', encoding: 'base64', content: Buffer.from('FROM python').toString('base64') });
+      },
+    };
+    const a = await analyzeGitHubRepo(parsed, {}, reader);
+    expect(mockSafeFetch).not.toHaveBeenCalled();
+    expect(reads).toEqual(['repo', 'languages', 'contents:@main', 'contents:Dockerfile@main']);
+    expect(a).toEqual(expect.objectContaining({ visibility: 'private', hasDockerfile: true, files: [{ path: 'Dockerfile', content: 'FROM python' }] }));
+  });
+});
+
+describe('analyzeRepository without inspecting (repoRead: skip)', () => {
+  it('answers from the URL alone — no provider call — keeping the provider, branch and directory', async () => {
+    const parsed = { host: 'github.com', owner: 'acme', repo: 'web', provider: 'github', ref: 'dev', subpath: 'svc' } as any;
+    const a = await analyzeRepository(parsed, {}, { skip: true });
+    expect(mockSafeFetch).not.toHaveBeenCalled();
+    expect(a).toEqual(expect.objectContaining({
+      provider: 'github', owner: 'acme', repo: 'web', branch: 'dev', subdirectory: 'svc', inspected: false, visibility: 'unknown', files: [],
+    }));
+    expect(buildEnhancedPrompt(a)).toContain('The repository was not inspected: only its URL is known.');
+  });
+
+  it('a self-hosted URL is the same not-inspected answer, its visibility unknown', async () => {
+    const a = await analyzeRepository({ host: 'git.acme.io', owner: 't', repo: 'p', provider: 'unknown' } as any);
+    expect(a).toEqual(expect.objectContaining({ inspected: false, visibility: 'unknown', branch: 'main' }));
   });
 });

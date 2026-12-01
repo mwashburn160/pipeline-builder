@@ -45,6 +45,12 @@ interface FromUrlStreamOptions {
   runOnPush?: boolean;
   /** A CodeConnections connection ARN already chosen. */
   connectionArn?: string;
+  /**
+   * How a repository that can't be read anonymously is read: the org's stored
+   * GitHub token through a pipeline runner, or not at all (from the URL alone).
+   * Never with `repoToken`.
+   */
+  repoRead?: 'stored_token' | 'skip';
   /** Aborts the stream (see `streamRequest`). */
   signal?: AbortSignal;
 }
@@ -846,7 +852,7 @@ export function pipelinesApi(core: ApiCore) {
      * lacks, PROPOSED — the stream creates nothing; see {@link createMissingPlugins}.
      */
     streamPipelineFromUrl: async function*(gitUrl: string, provider: string, model: string, opts: FromUrlStreamOptions = {}) {
-      const { apiKey, repoToken, branch, subdirectory, runOnPush, connectionArn, signal } = opts;
+      const { apiKey, repoToken, branch, subdirectory, runOnPush, connectionArn, repoRead, signal } = opts;
       yield* core.streamRequest('/api/pipelines/generate/from-url/stream', {
         gitUrl, provider, model,
         ...(apiKey ? { apiKey } : {}),
@@ -856,6 +862,7 @@ export function pipelinesApi(core: ApiCore) {
         ...(subdirectory !== undefined ? { subdirectory } : {}),
         ...(runOnPush !== undefined ? { runOnPush } : {}),
         ...(connectionArn ? { connectionArn } : {}),
+        ...(repoRead ? { repoRead } : {}),
       }, { signal });
     },
 

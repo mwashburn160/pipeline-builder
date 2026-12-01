@@ -12,11 +12,11 @@
 
 import { errorMessage } from '@pipeline-builder/api-core';
 import {
-  DEPLOY_BUILD_STATES, DEPLOY_STAGES, RUNNER_DEPLOY_METRICS, EXPECTED_OUTCOMES, isDeployJobResultCode, isRunnerKeyServiceUnavailable, parsePipelinePrefixes, parseRunnerCapabilities,
+  DEPLOY_BUILD_STATES, DEPLOY_STAGES, INSPECT_MAX_REPLY_BYTES, RUNNER_DEPLOY_METRICS, EXPECTED_OUTCOMES, isDeployJobResultCode, isRunnerKeyServiceUnavailable, parsePipelinePrefixes, parseRunnerCapabilities,
   RUNNER_DELIVERY_FAILURE_CLASSES, RUNNER_ERROR_CODES,
   type DeployBuildState, type DeployJobResultCode, type DeployStage, type RunnerCapability, type RunnersUnavailableReason,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import { parseRunnerSourcesReply, type RunnerSourcesReply } from '@pipeline-builder/api-core/pipeline-source';
+import { parseRunnerRepositoryReads, parseRunnerSourcesReply, type RepositoryReadResult, type RunnerSourcesReply } from '@pipeline-builder/api-core/pipeline-source';
 import type { RunnerDeps } from './deps.js';
 import type { RunRequestClaimsInput, RunRequestSigner } from './signing.js';
 import type { RunnerRow } from './store.js';
@@ -45,6 +45,8 @@ export type ReplyVerdict =
     resultCode?: DeployJobResultCode | null;
     /** `sources` (list_sources): the listing, parsed and kept to what can be trusted. */
     sources?: RunnerSourcesReply;
+    /** `repository_reads` (inspect_repository): one status (and body) per read, bodies checked by the reader. */
+    reads?: RepositoryReadResult[];
   }
   /**
    * Try again later. `transport` failures count against the runner's health;
@@ -60,6 +62,13 @@ export type ReplyVerdict =
    * its `reason` (the operator pause, or the key service unreachable).
    */
   | { kind: 'fail'; code: string; runnerVersion?: string; reason?: RunnersUnavailableReason };
+
+/**
+ * A runner reply's size cap: a status or a listing fits easily in 64 KiB; an
+ * inspect_repository reply carries file contents, up to the runner's own
+ * {@link INSPECT_MAX_REPLY_BYTES} cap plus this envelope.
+ */
+const REPLY_ENVELOPE_BYTES = 64 * 1024;
 
 const OUTCOMES = new Set<string>(RUNNER_OUTCOMES);
 const REPLY_ERRORS = new Set<string>(RUNNER_REPLY_ERRORS);
@@ -104,6 +113,8 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
   // A listing that does not parse is as unusable as a malformed deploy answer.
   const sources = outcome === 'sources' ? parseRunnerSourcesReply(b) : undefined;
   if (sources === null) return { kind: 'fail', code: 'RUNNER_ERROR' };
+  const reads = outcome === 'repository_reads' ? parseRunnerRepositoryReads(b) : undefined;
+  if (reads === null) return { kind: 'fail', code: 'RUNNER_ERROR' };
   return {
     kind: 'success',
     outcome: outcome as RunnerOutcome,
@@ -115,6 +126,7 @@ export function interpretReply(status: number, body: unknown): ReplyVerdict {
     ...(outcome === 'pong' ? { capabilities: parseRunnerCapabilities(b.capabilities), pipelinePrefixes: parsePipelinePrefixes(b.pipelinePrefixes) } : {}),
     ...deploy,
     ...(sources ? { sources } : {}),
+    ...(reads ? { reads } : {}),
   };
 }
 
@@ -188,7 +200,7 @@ export async function deliverPush(deps: RunnerDeps, runner: RunnerRow, claims: R
       headers: { 'content-type': 'application/jwt', 'accept': 'application/json' },
       body: jws,
       timeoutMs: DELIVERY_TIMEOUT_MS,
-      maxResponseBytes: 64 * 1024,
+      maxResponseBytes: claims.action === 'inspect_repository' ? INSPECT_MAX_REPLY_BYTES + REPLY_ENVELOPE_BYTES : REPLY_ENVELOPE_BYTES,
     });
     if (res.redirected) {
       verdict = { kind: 'fail', code: 'RUNNER_ERROR' };

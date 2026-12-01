@@ -1,6 +1,6 @@
 // GENERATED FROM docs/aws-deployment.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: bb16e14947dd7e252afb09879427c1dfe1949cc2888d95f615b36b1f7022c0bf
+// SOURCE-SHA256: 04ce2a5fda22ac6c5a9bb3380adaef025c8f37051c3141c34c8d8abaf66710f5
 // SPDX-License-Identifier: Apache-2.0
 import { Server } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -2428,7 +2428,7 @@ export const deploymentTopic: HelpTopic = {
             ],
             [
               "Execution role",
-              "tag:GetResources; codepipeline:StartPipelineExecution, StopPipelineExecution, GetPipelineExecution, ListTagsForResource (exactly the calls the handler makes) on arn:<partition>:codepipeline:<region>:<account>:<prefix>*, one ARN per allowlisted region and prefix; CloudWatch Logs. Nothing else."
+              "tag:GetResources; codepipeline:StartPipelineExecution, StopPipelineExecution, GetPipelineExecution, ListTagsForResource (exactly the calls the handler makes) on arn:<partition>:codepipeline:<region>:<account>:<prefix>, one ARN per allowlisted region and prefix. For the Source connection picker (sources:1): codeconnections: / codestar-connections: ListConnections and ListHosts (AWS allows no resource scoping for a List), GetConnection and GetHost on the account's connections and hosts in the allowlisted regions, and secretsmanager:DescribeSecret on pipeline-builder//github-token. For Generate from Git on a private repository (inspect:1): secretsmanager:GetSecretValue on the same pipeline-builder//github-token* secrets only — the runner reads the token, sends it only to api.github.com and never returns or logs it. With deploys on, the deploy project's CodeBuild calls. CloudWatch Logs. Nothing else. A runner set up before a capability existed gets it (and its grants) by re-running setup-runner."
             ],
             [
               "Allowlist",

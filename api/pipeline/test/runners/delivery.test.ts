@@ -228,3 +228,28 @@ describe('interpretReply: the sources reply', () => {
     expect(v).not.toHaveProperty('sources');
   });
 });
+
+describe('interpretReply: the repository_reads reply (inspect_repository)', () => {
+  it('carries one status (and body) per read', () => {
+    const v = interpretReply(200, { outcome: 'repository_reads', runnerVersion: '9.9.9', results: [{ status: 200, body: { default_branch: 'main' } }, { status: 404 }] });
+    expect(v).toMatchObject({ kind: 'success', outcome: 'repository_reads' });
+    expect(v.kind === 'success' && v.reads).toEqual([{ status: 200, body: { default_branch: 'main' } }, { status: 404 }]);
+  });
+
+  it('a repository_reads outcome without usable results is RUNNER_ERROR', () => {
+    expect(interpretReply(200, { outcome: 'repository_reads', results: [{ status: 'x' }] })).toEqual({ kind: 'fail', code: 'RUNNER_ERROR' });
+  });
+});
+
+describe('deliverPush: the reply cap', () => {
+  it('lets an inspect_repository reply be as large as INSPECT_MAX_REPLY_BYTES (plus its envelope); every other action stays at 64 KiB', async () => {
+    const deps = testDeps();
+    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'repository_reads', results: [] }));
+    const inspect = { orgId: 'o', region: 'eu-west-2', repository: { owner: 'a', repo: 'b' }, reads: [{ kind: 'repo' as const }] };
+    await deliverPush(deps, runnerRow(), { runnerId: 'r-1', requestId: 'q-1', action: 'inspect_repository', inspect, requestedBy: 'u' });
+    expect(deps.fetchMock.mock.calls[0]![1].maxResponseBytes).toBe(1024 * 1024 + 64 * 1024);
+    deps.fetchMock.mockResolvedValue(reply(200, { outcome: 'started', executionId: 'e' }));
+    await deliverPush(deps, runnerRow(), { runnerId: 'r-1', requestId: 'q-2', action: 'start', pipelineId: 'p', requestedBy: 'u' });
+    expect(deps.fetchMock.mock.calls[1]![1].maxResponseBytes).toBe(64 * 1024);
+  });
+});

@@ -285,6 +285,10 @@ export enum ErrorCode {
   /** The Git provider answered 401/403/404 for a repository: it is private
    *  (no token, or one that cannot read it) or does not exist. */
   REPOSITORY_NOT_ACCESSIBLE = 'REPOSITORY_NOT_ACCESSIBLE',
+  /** Generate from Git was asked to read a repository with the org's stored
+   *  GitHub token, and no pipeline runner can (none usable, one that needs an
+   *  update, or one that can't be reached) or no token is stored — `details.reason`. */
+  REPOSITORY_STORED_TOKEN_UNAVAILABLE = 'REPOSITORY_STORED_TOKEN_UNAVAILABLE',
   /** Plugin security fixes are turned off on this deployment by its operator
    *  (`PLUGIN_REMEDIATION_ENABLED=false`). */
   PLUGIN_REMEDIATION_DISABLED = 'PLUGIN_REMEDIATION_DISABLED',
@@ -439,6 +443,7 @@ export const ErrorCodeStatus: Record<ErrorCode, number> = {
   [ErrorCode.PIPELINE_ALREADY_EXISTS]: 409,
   [ErrorCode.PIPELINE_SOURCE_INVALID]: 400,
   [ErrorCode.REPOSITORY_NOT_ACCESSIBLE]: 400,
+  [ErrorCode.REPOSITORY_STORED_TOKEN_UNAVAILABLE]: 409,
   [ErrorCode.PLUGIN_REMEDIATION_DISABLED]: 503,
   [ErrorCode.PLUGIN_NAME_LOCKED]: 409,
   [ErrorCode.IMAGE_SCAN_UNAVAILABLE]: 422,

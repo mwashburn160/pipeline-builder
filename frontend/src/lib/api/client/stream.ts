@@ -23,6 +23,8 @@ export interface StreamEvent {
   status?: number;
   /** On an `error` event: the provider's own `Retry-After`, in seconds, when it sent one. */
   retryAfterSeconds?: number;
+  /** On an `error` event: what the failure carries beside its code (e.g. REPOSITORY_NOT_ACCESSIBLE's `storedToken`). */
+  details?: unknown;
   /** On an agent `proposal` event: the single-use id the draft's outcome is reported under. */
   draftId?: string;
 }

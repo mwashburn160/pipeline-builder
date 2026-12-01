@@ -108,6 +108,15 @@ describe('createRunRequestSigner', () => {
     expect(claimsOf(signer.sign({ runnerId: 'r', requestId: 'q', action: 'start', pipelineId: 'p', requestedBy: 'u' }))).not.toHaveProperty('sources');
   });
 
+  it('signs the inspect block of inspect_repository, and no pipelineId', () => {
+    const signer = createRunRequestSigner(current, undefined, () => NOW);
+    const inspect = { orgId: 'org-1', region: 'eu-west-2', repository: { owner: 'acme', repo: 'api' }, reads: [{ kind: 'repo' as const }] };
+    const c = claimsOf(signer.sign({ runnerId: 'r', requestId: 'q', action: 'inspect_repository', inspect, requestedBy: 'u' }));
+    expect(c.inspect).toEqual(inspect);
+    expect(c).not.toHaveProperty('pipelineId');
+    expect(claimsOf(signer.sign({ runnerId: 'r', requestId: 'q', action: 'start', pipelineId: 'p', requestedBy: 'u' }))).not.toHaveProperty('inspect');
+  });
+
   it('publishes both keys during a rotation (current first); a token from the previous key still verifies', () => {
     const before = createRunRequestSigner(previous, undefined, () => NOW);
     const old = before.sign({ runnerId: 'r', requestId: 'q', action: 'ping', requestedBy: 'u' });

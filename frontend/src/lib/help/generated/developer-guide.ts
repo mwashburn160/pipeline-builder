@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-guide.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 37146dd875de263e2ffc49493c9f64aef69ace867d6571c19a624b8a08dcd834
+// SOURCE-SHA256: 6979f85ffed9566df6b89d7c3e2b30c948509c745963e0d8bace06e13aa769df
 // SPDX-License-Identifier: Apache-2.0
 import { Code2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -126,7 +126,19 @@ export const developerGuideTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins. GitHub, GitLab and Bitbucket repositories are inspected: the analysis reads the root (or a subdirectory) on the chosen branch and a few build files (package.json scripts, buildspec.yml, Dockerfile, CI workflows) — the review lists which. A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone. A private repository needs an access token: when the repository can't be read, a token field appears and says so — add the token and Generate again."
+          "content": "Paste a Git repository URL. Pipeline Builder analyzes the repo (language, framework, test tools, Dockerfiles) and generates a complete pipeline definition with appropriate plugins. GitHub, GitLab and Bitbucket repositories are inspected: the analysis reads the root (or a subdirectory) on the chosen branch and a few build files (package.json scripts, buildspec.yml, Dockerfile, CI workflows) — the review lists which. A self-hosted URL is accepted but not inspected: the pipeline is generated from the URL alone. A public repository goes straight through. When a repository can't be read without credentials (GitHub, GitLab and Bitbucket answer a private repository and a missing one alike), the tab asks \"This repository is private (or doesn't exist). How should it be read?\" and you Generate again with the answer:"
+        },
+        {
+          "type": "list",
+          "items": [
+            "Use the stored GitHub token (read in your AWS account) — github.com only, offered when a pipeline runner with inspect:1 can read with it: the runner reads the repository with the token stored by pipeline-manager infra store-github-token (the owner's secret when it exists, else the organization's) inside its own account, and the token never reaches the platform. A runner that needs an update shows the command that updates it (pipeline-manager infra setup-runner);",
+            "Paste a token for this one inspection — used for this read only: never stored, never used to deploy;",
+            "Generate without inspecting (less accurate) — from the URL alone; the review says Not inspected — generated from the URL alone; check the plugins."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Through the Ask agent only the pasted token is offered. The analysis card shows Private repository when the host says it is (GitHub private / visibility, GitLab visibility, Bitbucket is_private; GitHub's and GitLab's internal count as private)."
         },
         {
           "type": "text",
@@ -143,7 +155,7 @@ export const developerGuideTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "The choice is made for you, in order: the stored token when a secret exists for this repository's owner; the connection your organization last used for this provider; the token when no connection is usable; the only usable connection when there is no token to weigh it against. With a connection and an organization token both available, nothing is chosen. When the runner can't list (none set up, it needs pipeline-manager infra setup-runner to update, it can't be reached, its deploys aren't shared with your team, or too many lookups), the field is the paste field and says why. The pipeline service refuses a codestar source without a valid connection (400 PIPELINE_SOURCE_INVALID). The same picker edits a stored pipeline's CodeStar connection; the Wizard and templates keep the plain ARN field."
+          "content": "The choice is made for you, in order: the stored token when a secret exists for this repository's owner; the connection your organization last used for this provider; the token when no connection is usable; the only usable connection when there is no token to weigh it against. With a connection and an organization token both available, nothing is chosen — except for a private repository, where the one usable connection is chosen over the organization token (an organization-wide token is the likeliest to lack access to it). Choosing the stored token for a private repository says that the stored token must be able to read it: the token pasted for inspection isn't stored or used to deploy. When the runner can't list (none set up, it needs pipeline-manager infra setup-runner to update, it can't be reached, its deploys aren't shared with your team, or too many lookups), the field is the paste field and says why. The pipeline service refuses a codestar source without a valid connection (400 PIPELINE_SOURCE_INVALID). The same picker edits a stored pipeline's CodeStar connection; the Wizard and templates keep the plain ARN field."
         },
         {
           "type": "list",

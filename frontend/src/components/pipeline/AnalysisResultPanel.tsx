@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useState } from 'react';
-import { Globe, Code, Package, Plug, CheckCircle, AlertCircle, Loader } from 'lucide-react';
+import { Globe, Code, Lock, Package, Plug, CheckCircle, AlertCircle, Loader } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import type { RepoAnalysisData, MissingPluginProposal, PluginCreationStatus } from '@/hooks/internal/useRepoAnalysis';
@@ -59,6 +59,7 @@ export function AnalysisResultPanel({ analysis }: { analysis: RepoAnalysisData }
       }
     >
       <div className="flex flex-wrap gap-2">
+        {analysis.visibility === 'private' && <Chip tone="orange"><Lock className="w-3 h-3" />Private repository</Chip>}
         {analysis.projectType !== 'unknown' && (
           <Chip tone="info"><Code className="w-3 h-3" />{analysis.projectType}</Chip>
         )}
@@ -74,7 +75,7 @@ export function AnalysisResultPanel({ analysis }: { analysis: RepoAnalysisData }
       </div>
       {analysis.description && <p className="text-xs text-fg-muted mt-2">{analysis.description}</p>}
       {analysis.inspected === false && (
-        <p className="text-xs text-warning-strong mt-2">This host is not inspected: the pipeline was generated from the URL alone. Check its build steps before creating.</p>
+        <p className="text-xs text-warning-strong mt-2">Not inspected — generated from the URL alone; check the plugins.</p>
       )}
       {(analysis.filesRead?.length ?? 0) > 0 && (
         <p className="text-xs text-fg-subtle mt-2">Read: {analysis.filesRead.join(', ')}</p>

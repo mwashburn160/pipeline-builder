@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { GitProvider } from '@pipeline-builder/api-core';
+import type { RepoVisibility } from '@pipeline-builder/api-core/pipeline-source';
 
 // Types
 
@@ -59,8 +60,10 @@ export interface RepoAnalysis {
   branch: string;
   /** The directory the analysis read ('' = the repository root). */
   subdirectory: string;
-  /** False when the host is not a supported provider: answered from the URL alone. */
+  /** False when the repository wasn't read (a self-hosted host, or `repoRead: 'skip'`): answered from the URL alone. */
   inspected: boolean;
+  /** Public, private, or unknown (see {@link RepoVisibility}). */
+  visibility: RepoVisibility;
   /** The CI/build files whose contents were read, summarized and capped. */
   files: RepoFile[];
   /** Repository description. */
@@ -236,6 +239,7 @@ export function buildAnalysis(
     detectedFiles: string[];
     files: RepoFile[];
     inspected?: boolean;
+    visibility?: RepoVisibility;
   },
 ): RepoAnalysis {
   const languages = languageShares(raw.languages);
@@ -248,6 +252,7 @@ export function buildAnalysis(
     branch: raw.branch,
     subdirectory: raw.subdirectory,
     inspected: raw.inspected ?? true,
+    visibility: raw.visibility ?? 'unknown',
     files: raw.files,
     description: raw.description,
     topics: raw.topics,

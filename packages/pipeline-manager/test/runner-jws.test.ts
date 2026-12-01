@@ -262,6 +262,43 @@ describe('verifyRunRequest: the source actions', () => {
   });
 });
 
+const inspectBlock = (over: Record<string, unknown> = {}) => ({
+  orgId: 'org-1',
+  region: 'eu-west-2',
+  repository: { owner: 'AcmeCorp', repo: 'api' },
+  reads: [{ kind: 'repo' }, { kind: 'languages' }, { kind: 'contents', path: '', ref: 'main' }],
+  ...over,
+});
+
+describe('verifyRunRequest: inspect_repository', () => {
+  it('returns the validated block, no pipelineId needed', async () => {
+    const { verify } = setup();
+    const c = await verify(signJws(key, claims({ action: 'inspect_repository', pipelineId: undefined, inspect: inspectBlock() })));
+    expect(c.inspect).toEqual(inspectBlock());
+    expect(c).not.toHaveProperty('sources');
+  });
+
+  it.each([
+    ['no block', undefined, /missing inspect claim/],
+    ['a bad org id', inspectBlock({ orgId: '../other' }), /orgId/],
+    ['a bad region', inspectBlock({ region: 'mars' }), /region/],
+    ['a bad owner', inspectBlock({ repository: { owner: 'a/b', repo: 'api' } }), /owner/],
+    ['a bad repo', inspectBlock({ repository: { owner: 'a', repo: '..' } }), /repo/],
+    ['no reads', inspectBlock({ reads: [] }), /reads/],
+    ['too many reads', inspectBlock({ reads: Array.from({ length: 11 }, () => ({ kind: 'repo' })) }), /reads/],
+    ['a path that leaves the repository', inspectBlock({ reads: [{ kind: 'contents', path: '../../orgs', ref: 'main' }] }), /read/],
+    ['an unknown read', inspectBlock({ reads: [{ kind: 'commits' }] }), /read/],
+  ])('with %s is refused', async (_n, block, reason) => {
+    const { verify } = setup();
+    await rejects(verify(signJws(key, claims({ action: 'inspect_repository', inspect: block }))), reason);
+  });
+
+  it('refuses an inspect block on any other action', async () => {
+    const { verify } = setup();
+    await rejects(verify(signJws(key, claims({ action: 'list_sources', sources: sourcesBlock(), inspect: inspectBlock() }))), /unexpected inspect claim/);
+  });
+});
+
 describe('JwksCache', () => {
   it('refuses an unknown kid without refetching within a minute, then refetches after', async () => {
     const keys = [key.jwk];

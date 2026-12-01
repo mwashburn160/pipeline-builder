@@ -65,11 +65,13 @@ import { KMSClient } from '@aws-sdk/client-kms';
 import { GetResourcesCommand, ResourceGroupsTaggingAPIClient } from '@aws-sdk/client-resource-groups-tagging-api';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import {
-  DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath, SOURCE_ACTION_CAPABILITY, SOURCES_CAPABILITY,
+  DEPLOY_ACTION_CAPABILITY, DEPLOY_CAPABILITY, INSPECT_CAPABILITY, PIPELINE_ID_TAG, RUNNER_ERRORS, runnerJwksPath, SOURCE_ACTION_CAPABILITY, SOURCES_CAPABILITY,
   type DeployBuildState, type DeployJobResultCode, type DeployStage, type RunnerCapability, type RunnerOutcome, type RunnerReplyErrorCode,
 } from '@pipeline-builder/api-core/pipeline-runners';
+import type { RepositoryReadResult } from '@pipeline-builder/api-core/pipeline-source';
 import { readPipelineIdTag, type Sender } from './pipeline-tag.js';
 import { deployConfigFromEnv, runDeployAction, type DeployConfig } from './runner-deploy.js';
+import { githubGet, inspectRepository, type GitHubGet } from './runner-inspect.js';
 import {
   JwksCache, JwksUnavailableError, ReplayCache, SignatureError, verifyRunRequest,
   type FetchFn, type RunClaims,
@@ -105,6 +107,8 @@ export interface OutcomeDetails {
   connections?: SourcesDetails['connections'];
   githubToken?: SourcesDetails['githubToken'];
   truncated?: SourcesDetails['truncated'];
+  /** inspect_repository: one `{ status, body? }` per read, in order (runner-inspect.ts). */
+  results?: RepositoryReadResult[];
 }
 
 export interface RunnerResult {
@@ -142,8 +146,13 @@ export interface RunnerDeps {
   kms: () => Sender;
   /** A region's CodeConnections (list_sources / check_source). */
   codeconnections: (region: string) => Sender;
-  /** A region's Secrets Manager — DescribeSecret only (list_sources / check_source). */
+  /**
+   * A region's Secrets Manager — DescribeSecret (list_sources / check_source)
+   * and GetSecretValue of the chosen GitHub token secret (inspect_repository).
+   */
   secrets: (region: string) => Sender;
+  /** One authenticated GET to api.github.com (inspect_repository; runner-inspect.ts). */
+  github: GitHubGet;
   log: (level: 'INFO' | 'WARN' | 'ERROR', msg: string, data?: Record<string, unknown>) => void;
 }
 
@@ -208,6 +217,7 @@ export function defaultDeps(): RunnerDeps {
       if (!sm.has(region)) sm.set(region, new SecretsManagerClient({ region }));
       return sm.get(region)!;
     },
+    github: githubGet,
     log: defaultLog,
   };
 }
@@ -459,16 +469,25 @@ export function createRunner(config: RunnerConfig, deps: RunnerDeps): Runner {
     return refusal ? fail(refusal) : ok('source_ok');
   }
 
+  /** inspect_repository: no pipeline lookup; an allowlisted region only (runner-inspect.ts). */
+  async function inspectAction(claims: RunClaims): Promise<RunnerResult> {
+    const inspect = claims.inspect!;
+    if (!config.allowedRegions.includes(inspect.region)) return fail('SOURCE_REGION_NOT_ALLOWED');
+    const answer = await inspectRepository(inspect, deps);
+    return answer === 'GITHUB_TOKEN_MISSING' ? fail(answer) : ok('repository_reads', { results: answer.results });
+  }
+
   async function act(claims: RunClaims, account: AccountContext | undefined): Promise<RunnerResult> {
     if (claims.action === 'ping') {
       return ok('pong', {
         regions: [...config.allowedRegions],
-        capabilities: config.deploy.enabled ? [DEPLOY_CAPABILITY, SOURCES_CAPABILITY] : [SOURCES_CAPABILITY],
+        capabilities: config.deploy.enabled ? [DEPLOY_CAPABILITY, SOURCES_CAPABILITY, INSPECT_CAPABILITY] : [SOURCES_CAPABILITY, INSPECT_CAPABILITY],
         pipelinePrefixes: [...config.allowedPrefixes],
       });
     }
     if (Object.hasOwn(DEPLOY_ACTION_CAPABILITY, claims.action)) return deployAction(claims);
     if (Object.hasOwn(SOURCE_ACTION_CAPABILITY, claims.action)) return sourceAction(claims, account);
+    if (claims.action === 'inspect_repository') return inspectAction(claims);
 
     const found = await findPipeline(config, deps, account, claims.pipelineId!, claims.hint);
     if (claims.action === 'probe') {

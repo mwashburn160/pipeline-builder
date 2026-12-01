@@ -69,6 +69,7 @@ export async function analyzeBitbucketRepo(parsed: ParsedGitUrl, target: Analysi
   if (language) languages[language] = 100;
 
   return buildAnalysis(parsed, {
+    visibility: repoData.is_private === true ? 'private' : repoData.is_private === false ? 'public' : 'unknown',
     defaultBranch,
     branch,
     subdirectory,

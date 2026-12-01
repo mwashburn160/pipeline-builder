@@ -66,7 +66,12 @@ export async function analyzeGitLabRepo(parsed: ParsedGitUrl, target: AnalysisTa
   };
   const { detectedFiles, files } = await readRepoContents({ branch, defaultBranch, subdirectory, list, read });
 
+  const visibility = repoData.visibility === 'private' || repoData.visibility === 'internal'
+    ? 'private'
+    : repoData.visibility === 'public' ? 'public' : 'unknown';
+
   return buildAnalysis(parsed, {
+    visibility,
     defaultBranch,
     branch,
     subdirectory,

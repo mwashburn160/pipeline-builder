@@ -42,11 +42,12 @@ const URL = 'https://github.com/acme/web';
 /** The picker with its value held, like the review holds it. */
 function Harness({ initial = { type: 'codestar', connectionArn: '' } as SourcePick, onPick = jest.fn<AnyFn>(), onSummary, ...rest }: {
   initial?: SourcePick; onPick?: AnyFn; onSummary?: AnyFn; gitUrl?: string; pipelineId?: string; deployTarget?: { runnerId: string; region: string } | null;
+  repoVisibility?: 'public' | 'private' | 'unknown';
 }) {
   const [value, setValue] = useState<SourcePick>(initial);
   return (
     <>
-      <SourceConnectionPicker gitUrl={rest.gitUrl ?? URL} pipelineId={rest.pipelineId} deployTarget={rest.deployTarget}
+      <SourceConnectionPicker gitUrl={rest.gitUrl ?? URL} pipelineId={rest.pipelineId} deployTarget={rest.deployTarget} repoVisibility={rest.repoVisibility}
         value={value} onChange={(p) => { setValue(p); onPick(p); }} onSummaryChange={onSummary} />
       <output data-testid="value">{JSON.stringify(value)}</output>
     </>
@@ -60,6 +61,18 @@ beforeEach(() => {
 });
 
 describe('SourceConnectionPicker', () => {
+  it('a private repository: prefers its one connection over the org token, and the token choice says it must read a private repository', async () => {
+    api.getSourceOptions.mockResolvedValue(available({ connections: [conn('a')], githubToken: orgToken }));
+    render(<Harness repoVisibility="private" />);
+    await waitFor(() => expect(valueOf()).toEqual({ type: 'codestar', connectionArn: arn('a') }));
+    expect(screen.queryByTestId('private-token-note')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: /Source connection/ }), { target: { value: '__github_token__' } });
+    expect(valueOf()).toEqual({ type: 'github' });
+    expect(screen.getByTestId('private-token-note')).toHaveTextContent(
+      "The stored token must be able to read this private repository — the token pasted for inspection isn't stored or used to deploy.",
+    );
+  });
+
   it('lists the connections, a pending or errored one disabled, a pending one linked to its console page', async () => {
     api.getSourceOptions.mockResolvedValue(available({ connections: [conn('a'), conn('b'), conn('p', 'PENDING'), conn('e', 'ERROR')] }));
     render(<Harness deployTarget={{ runnerId: 'r1', region: 'us-east-1' }} />);

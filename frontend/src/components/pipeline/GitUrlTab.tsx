@@ -7,7 +7,7 @@ import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { AiProviderModelPicker } from '@/components/ui/AiProviderModelPicker';
 import { useRepoAnalysis } from '@/hooks/internal/useRepoAnalysis';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
-import { PrivateRepoFields } from '@/components/pipeline/PrivateRepoFields';
+import { RepoReadPrompt } from '@/components/pipeline/RepoReadPrompt';
 import { AnalysisResultPanel, MissingPluginsPanel, PluginStatusPanel } from '@/components/pipeline/AnalysisResultPanel';
 import { AIServedBy } from '@/components/ui/AIServedBy';
 import { AIQuotaHint } from '@/components/ui/AIQuotaHint';
@@ -106,7 +106,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       projectOverride, setProjectOverride,
       ai, generating, error, setError,
       previewJson, setPreviewJson,
-      incomplete, failed, validationWarnings, repoNotAccessible,
+      incomplete, failed, validationWarnings, repoNotAccessible, storedToken, readMode, setReadMode,
       target, updateTarget,
       generate: runGenerate,
       refine,
@@ -239,11 +239,15 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           </p>
         </div>
 
-        <PrivateRepoFields
-          value={repoToken}
-          onChange={setRepoToken}
+        <RepoReadPrompt
+          open={repoNotAccessible}
+          storedToken={storedToken}
+          offerStoredAndSkip={!routesViaAskAgent(ai.selectedProvider)}
+          mode={readMode}
+          onModeChange={setReadMode}
+          token={repoToken}
+          onTokenChange={setRepoToken}
           disabled={disabled || generating}
-          needsToken={repoNotAccessible ? 'Add a token that can read the repository, then Generate again.' : null}
         />
 
         <AiProviderModelPicker ai={ai} disabled={disabled || generating} />
@@ -308,6 +312,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
               deployTarget={deployTarget}
               value={sourcePick}
               onChange={pickSource}
+              repoVisibility={analysis?.visibility}
               onSummaryChange={onSourceSummaryChange}
               disabled={disabled || generating}
             />

@@ -83,6 +83,8 @@ export const RUNNER_ACTIONS = [
   'start', 'stop', 'probe', 'ping', 'status', 'deploy', 'deploy_status', 'deploy_cancel', 'undeploy',
   // The account's source connections (the create review's picker) and the pre-deploy source check.
   'list_sources', 'check_source',
+  // Reading a private GitHub repository for Generate from Git with the stored token, inside the account.
+  'inspect_repository',
 ] as const;
 export type RunnerAction = (typeof RUNNER_ACTIONS)[number];
 
@@ -95,6 +97,7 @@ export const RUNNER_OUTCOMES = [
   'started', 'stopped', 'match', 'no_match', 'pong', 'status',
   'deploying', 'deploy_status', 'deploy_cancelled', 'undeploying',
   'sources', 'source_ok',
+  'repository_reads',
 ] as const;
 export type RunnerOutcome = (typeof RUNNER_OUTCOMES)[number];
 
@@ -111,6 +114,7 @@ export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOut
   undeploy: ['undeploying'],
   list_sources: ['sources'],
   check_source: ['source_ok'],
+  inspect_repository: ['repository_reads'],
 };
 
 // -----------------------------------------------------------------------------
@@ -125,12 +129,17 @@ export const EXPECTED_OUTCOMES: Readonly<Record<RunnerAction, readonly RunnerOut
  * `sources:1`: the bundle speaks list_sources and check_source and its role may
  * list the account's CodeConnections connections and describe its GitHub token
  * secrets — every bundle from this version on, with or without deploys.
+ * `inspect:1`: the bundle speaks inspect_repository and its role may read the
+ * org's GitHub token secrets' VALUES (GetSecretValue on
+ * `pipeline-builder/<any org>/github-token*`) to read a private repository for
+ * Generate from Git — the token never leaves the account.
  */
-export const RUNNER_CAPABILITIES = ['deploy:1', 'sources:1'] as const;
+export const RUNNER_CAPABILITIES = ['deploy:1', 'sources:1', 'inspect:1'] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 
 export const DEPLOY_CAPABILITY = 'deploy:1' as const satisfies RunnerCapability;
 export const SOURCES_CAPABILITY = 'sources:1' as const satisfies RunnerCapability;
+export const INSPECT_CAPABILITY = 'inspect:1' as const satisfies RunnerCapability;
 
 /**
  * The capability each gated action needs. The platform checks it BEFORE
@@ -150,8 +159,13 @@ export const SOURCE_ACTION_CAPABILITY = {
   check_source: SOURCES_CAPABILITY,
 } as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
 
+/** The repository-inspection action's capability. */
+export const INSPECT_ACTION_CAPABILITY = {
+  inspect_repository: INSPECT_CAPABILITY,
+} as const satisfies Partial<Record<RunnerAction, RunnerCapability>>;
+
 /** Every gated action's capability. */
-const ACTION_CAPABILITY: Partial<Record<RunnerAction, RunnerCapability>> = { ...DEPLOY_ACTION_CAPABILITY, ...SOURCE_ACTION_CAPABILITY };
+const ACTION_CAPABILITY: Partial<Record<RunnerAction, RunnerCapability>> = { ...DEPLOY_ACTION_CAPABILITY, ...SOURCE_ACTION_CAPABILITY, ...INSPECT_ACTION_CAPABILITY };
 
 /** Whether a runner reporting `capabilities` may be sent `action`. */
 export function runnerSupportsAction(capabilities: readonly string[], action: RunnerAction): boolean {
@@ -594,6 +608,8 @@ export interface RunClaims {
   buildId?: string;
   /** list_sources and check_source only. */
   sources?: RunSourcesClaim;
+  /** inspect_repository only. */
+  inspect?: RunInspectClaim;
   requestedBy: string;
 }
 
@@ -665,6 +681,49 @@ export const SOURCE_CHECK_REFUSALS = [
   'SOURCE_CONNECTION_WRONG_ACCOUNT', 'SOURCE_CONNECTION_WRONG_REGION', 'SOURCE_CONNECTION_WRONG_PROVIDER', 'GITHUB_TOKEN_MISSING',
 ] as const satisfies readonly RunnerErrorCode[];
 export type SourceCheckRefusal = (typeof SOURCE_CHECK_REFUSALS)[number];
+
+// -----------------------------------------------------------------------------
+// Repository inspection with the stored GitHub token (inspect_repository)
+// -----------------------------------------------------------------------------
+
+/**
+ * One GitHub API read the platform's repository analyzer asks for. The runner
+ * builds the URL itself (`https://api.github.com/repos/<owner>/<repo>`, its
+ * `/languages`, or `/contents/<path>?ref=<ref>`) — never from a string the
+ * claim carries — and answers with only the fields the analyzer reads.
+ */
+export type RepositoryRead =
+  | { kind: 'repo' }
+  | { kind: 'languages' }
+  | { kind: 'contents'; path: string; ref: string };
+
+/**
+ * The `inspect` claim block (action `inspect_repository`): read a github.com
+ * repository with the org's stored GitHub token (the owner's secret when it
+ * exists, else the org default — the deploy job's own rule), in an allowed
+ * region. The token is read inside the account and is never returned or logged.
+ */
+export interface RunInspectClaim {
+  /** The org asking (whose `<prefix>/<orgId>/github-token[/<owner>]` secret is read). */
+  orgId: string;
+  /** The region whose Secrets Manager holds the token (one of the runner's allowed regions). */
+  region: string;
+  /** The github.com repository. */
+  repository: { owner: string; repo: string };
+  /** At most {@link INSPECT_MAX_READS}, answered in order. */
+  reads: RepositoryRead[];
+}
+
+/** Most reads one inspect_repository carries (the analyzer batches its reads per round). */
+export const INSPECT_MAX_READS = 10;
+/** Cap on ONE GitHub response the runner reads (bytes) — the analyzer's own per-file cap; larger answers 413. */
+export const INSPECT_MAX_READ_BYTES = 128 * 1024;
+/** Cap on the whole repository_reads reply (bytes); reads past it answer 413. */
+export const INSPECT_MAX_REPLY_BYTES = 1024 * 1024;
+/** Most entries of one directory listing the runner returns. */
+export const INSPECT_MAX_LISTING_ENTRIES = 1000;
+/** A repository name segment. */
+export const INSPECT_REPO_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
 
 /** Why the source options could not be listed (the picker falls back to pasting an ARN and says why). */
 export const SOURCE_OPTIONS_UNAVAILABLE_REASONS = ['no_runner', 'runner_update_required', 'runner_unreachable', 'team_deploys_not_shared', 'rate_limited'] as const;

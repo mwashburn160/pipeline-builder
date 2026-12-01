@@ -24,7 +24,7 @@
 import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import {
-  githubOwnerProblem, githubTokenStoreCommand, providerForHost, repositoryLocation,
+  githubOwnerProblem, githubTokenStoreCommand, providerForHost, repositoryLocation, type RepoVisibility,
   type SourceConnectionDto,
 } from '@pipeline-builder/api-core/pipeline-source';
 import { ConnectionArnField } from '@/components/pipeline/editors/ConnectionArnField';
@@ -69,6 +69,8 @@ export interface SourceConnectionPickerProps {
   disabled?: boolean;
   /** Validation error from the caller (e.g. the edit form's own check), shown on the paste field. */
   error?: string;
+  /** The analysis's visibility: a private repository prefers a connection, and the token choice says what it must read. */
+  repoVisibility?: RepoVisibility;
 }
 
 /** The select's value for the current pick. */
@@ -80,7 +82,7 @@ function selectValueOf(value: SourcePick, options: AvailableSourceOptions | null
 }
 
 export function SourceConnectionPicker({
-  gitUrl, pipelineId, deployTarget, value, onChange, onSummaryChange, disabled = false, error,
+  gitUrl, pipelineId, deployTarget, value, onChange, onSummaryChange, disabled = false, error, repoVisibility = 'unknown',
 }: SourceConnectionPickerProps) {
   const uid = useId();
   const settledUrl = useDebounce(gitUrl.trim(), URL_SETTLE_MS);
@@ -107,7 +109,7 @@ export function SourceConnectionPicker({
   // The choice made for the person, once per listing, while nothing is chosen.
   const applyDefault = useEffectEvent((listing: AvailableSourceOptions) => {
     if (touched || value.type !== 'codestar' || value.connectionArn) return;
-    const pick = defaultSourcePick(listing, location?.host ?? '');
+    const pick = defaultSourcePick(listing, location?.host ?? '', repoVisibility);
     if (pick) onChange(pick);
   });
   useEffect(() => { if (options) applyDefault(options); }, [options]);
@@ -229,6 +231,12 @@ export function SourceConnectionPicker({
         <p className="text-xs text-fg-muted" data-testid="github-token-choice">
           Reads the repository with <code className="break-all">{token.secretName}</code>
           {token.lastChangedDate ? `, last changed ${formatDate(token.lastChangedDate)}` : ''}. The deploy picks the owner&apos;s secret when it exists, else the organization&apos;s.
+        </p>
+      )}
+
+      {value.type === 'github' && repoVisibility === 'private' && (
+        <p className="text-xs text-warning-strong" data-testid="private-token-note">
+          The stored token must be able to read this private repository — the token pasted for inspection isn&apos;t stored or used to deploy.
         </p>
       )}
 

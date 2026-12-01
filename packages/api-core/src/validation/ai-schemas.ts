@@ -6,6 +6,7 @@ import { VisibilitySchema } from './common-schemas.js';
 import { PLUGIN_NAME_PATTERN, PLUGIN_VERSION_PATTERN } from './plugin-spec-schema.js';
 import { apiCoreConfig } from '../config.js';
 import { BUILD_CLASSES, BUILD_SIZES } from '../types/build-catalog.js';
+import { AWS_REGION_PATTERN } from '../types/pipeline-runners.js';
 import { CONNECTION_ARN_MESSAGE, gitBranchProblem, isConnectionArn, subdirectoryProblem } from '../types/pipeline-source.js';
 
 const MAX_PROMPT_LENGTH = apiCoreConfig.limits.maxPromptLength;
@@ -137,6 +138,31 @@ const RepositoryTargetShape = {
   subdirectory: SubdirectorySchema.optional(),
 };
 
+/** How the repository is read: anonymously (absent), with `repoToken`, with the stored token, or not at all. */
+export const REPOSITORY_READ_MODES = ['stored_token', 'skip'] as const;
+export type RepositoryReadMode = (typeof REPOSITORY_READ_MODES)[number];
+
+/**
+ * How a from-URL request reads a repository that can't be read anonymously:
+ *  - `stored_token` — the org's stored GitHub token, read inside the target AWS
+ *    account by a pipeline runner (`inspect_repository`); `runnerId` / `region`
+ *    pick it like the Source connection picker (else the usable runner);
+ *  - `skip` — don't read it: generate from the URL alone.
+ * Absent: anonymously, or with `repoToken` when one is sent.
+ */
+const RepositoryReadShape = {
+  repoRead: z.enum(REPOSITORY_READ_MODES).optional(),
+  runnerId: z.string().uuid('runnerId must be a runner id').optional(),
+  region: z.string().regex(AWS_REGION_PATTERN, 'region must be an AWS region').optional(),
+};
+
+/** A pasted token IS the read mode: it can't ride along with another one. */
+function oneReadMode(body: { repoToken?: string; repoRead?: RepositoryReadMode }, ctx: z.RefinementCtx): void {
+  if (body.repoToken && body.repoRead) {
+    ctx.addIssue({ code: 'custom', path: ['repoRead'], message: 'Send either repoToken or repoRead, not both.' });
+  }
+}
+
 // AI Generate From URL Request
 
 /**
@@ -160,13 +186,14 @@ export const AIGenerateFromUrlBodySchema = z.object({
   repoToken: z.string().min(1).optional(),
 
   ...RepositoryTargetShape,
+  ...RepositoryReadShape,
 
   /** Start a run on every push to the branch (the source's trigger AUTO); default true. */
   runOnPush: z.boolean().optional(),
 
   /** The AWS CodeConnections connection the generated source uses, when already chosen. */
   connectionArn: z.string().refine(isConnectionArn, CONNECTION_ARN_MESSAGE).optional(),
-});
+}).superRefine(oneReadMode);
 
 // Repository Analysis Request
 
@@ -183,4 +210,5 @@ export const AnalyzeFromUrlBodySchema = z.object({
   repoToken: z.string().min(1).optional(),
 
   ...RepositoryTargetShape,
-});
+  ...RepositoryReadShape,
+}).superRefine(oneReadMode);

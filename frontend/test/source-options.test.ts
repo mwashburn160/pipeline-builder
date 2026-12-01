@@ -53,6 +53,24 @@ describe('defaultSourcePick', () => {
     expect(defaultSourcePick(options(), 'github.com')).toBeNull();
   });
 
+  describe('a private repository', () => {
+    it('prefers the one usable connection over the ORG token (an org-wide token is the likeliest to lack access)', () => {
+      expect(defaultSourcePick(options({ connections: [conn('a')], githubToken: orgToken }), 'github.com', 'private'))
+        .toEqual({ type: 'codestar', connectionArn: arn('a') });
+    });
+
+    it('still takes the token stored for THIS owner, and the last-used connection before anything else', () => {
+      expect(defaultSourcePick(options({ connections: [conn('a')], githubToken: ownerToken }), 'github.com', 'private')).toEqual({ type: 'github' });
+      expect(defaultSourcePick(options({ connections: [conn('a'), conn('b')], lastUsedConnectionArn: arn('b'), githubToken: orgToken }), 'github.com', 'private'))
+        .toEqual({ type: 'codestar', connectionArn: arn('b') });
+    });
+
+    it('falls back to the org token only when no connection is usable, and chooses nothing among several', () => {
+      expect(defaultSourcePick(options({ connections: [conn('p', 'PENDING')], githubToken: orgToken }), 'github.com', 'private')).toEqual({ type: 'github' });
+      expect(defaultSourcePick(options({ connections: [conn('a'), conn('b')], githubToken: orgToken }), 'github.com', 'private')).toBeNull();
+    });
+  });
+
   it('never offers the token off github.com', () => {
     expect(defaultSourcePick(options({ githubToken: ownerToken }), 'gitlab.com')).toBeNull();
     expect(defaultSourcePick(options({ connections: [conn('a')], githubToken: ownerToken }), 'gitlab.com')).toEqual({ type: 'codestar', connectionArn: arn('a') });

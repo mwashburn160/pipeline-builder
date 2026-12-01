@@ -233,10 +233,37 @@ describe('a run that does not finish', () => {
 });
 
 describe('a private repository', () => {
-  it('opens the token field and says why', async () => {
-    await generate([{ type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: 'This repository is private or doesn\'t exist — add an access token and Generate again.' }]);
-    expect(await screen.findByText(/add an access token and Generate again/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Personal access token')).toBeInTheDocument();
+  const notAccessible = (storedToken?: Record<string, unknown>) => [{
+    type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: 'This repository is private or doesn\'t exist — add an access token and Generate again.',
+    ...(storedToken ? { details: { storedToken } } : {}),
+  }];
+  const generateAgain = () => fireEvent.click(screen.getByRole('button', { name: /Generate from URL/ }));
+  const lastOpts = () => at(apiFn('streamPipelineFromUrl').mock.calls, -1)[3] as Record<string, unknown>;
+
+  it('asks how to read it, the stored token first when a runner can read with it, and generates with that choice', async () => {
+    await generate(notAccessible({ available: true }));
+    const stored = await screen.findByRole('radio', { name: 'Use the stored GitHub token (read in your AWS account)' });
+    expect(stored).toBeChecked();
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+    expect(lastOpts()).toEqual(expect.objectContaining({ repoRead: 'stored_token' }));
+    expect(lastOpts().repoToken).toBeUndefined();
+  });
+
+  it('generates without inspecting, or with a pasted token — and the choice stays while it retries', async () => {
+    await generate(notAccessible());
+    expect(screen.queryByRole('radio', { name: /stored GitHub token/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole('radio', { name: 'Paste a token for this one inspection' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Generate without inspecting (less accurate)' }));
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(2));
+    expect(lastOpts()).toEqual(expect.objectContaining({ repoRead: 'skip' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Paste a token for this one inspection' }));
+    fireEvent.change(screen.getByLabelText('Personal access token'), { target: { value: 'ghp_x' } });
+    generateAgain();
+    await waitFor(() => expect(apiFn('streamPipelineFromUrl')).toHaveBeenCalledTimes(3));
+    expect(lastOpts()).toEqual(expect.objectContaining({ repoToken: 'ghp_x' }));
+    expect(lastOpts()).not.toHaveProperty('repoRead');
   });
 
   it('auto-generate waits when the AI quota is used up', async () => {

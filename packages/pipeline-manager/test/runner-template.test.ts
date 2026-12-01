@@ -70,11 +70,11 @@ describe('runner-stack.json', () => {
     const tpl = base();
     const types = Object.values<Json>(tpl.Resources).map((r) => r.Type);
     expect(types).not.toContain('AWS::Events::Rule');
-    // The runner itself holds and reads no secret: only the deploy job's role reads
-    // one (the registry pull credential). The runner may DESCRIBE the GitHub token
-    // secrets (the source picker), nothing more.
+    // The runner holds no secret of its own: the deploy job's role reads the
+    // registry pull credential. The runner may DESCRIBE the GitHub token secrets
+    // (the source picker) and read their VALUE (inspect_repository), nothing more.
     const runnerSecretActions = [...JSON.stringify(tpl.Resources.RunnerRole).matchAll(/"(secretsmanager:[A-Za-z]+)"/g)].map((m) => m[1]);
-    expect(runnerSecretActions).toEqual(['secretsmanager:DescribeSecret']);
+    expect(runnerSecretActions).toEqual(['secretsmanager:DescribeSecret', 'secretsmanager:GetSecretValue']);
     expect(JSON.stringify(tpl.Resources.RunnerFunction)).not.toMatch(/KeySecretName|"Mode"/);
     expect(rawBase).not.toMatch(/KeySecretName|ScheduleExpression|"Mode"/);
     expect(Object.keys(tpl.Parameters)).not.toContain('Mode');
@@ -205,6 +205,12 @@ describe('buildRunnerTemplate IAM: the source actions (list_sources / check_sour
     expect(subs(st)).toEqual(['us-east-1', 'eu-west-2'].map((r) => `arn:\${AWS::Partition}:secretsmanager:${r}:\${AWS::AccountId}:secret:pipeline-builder/*/github-token*`));
   });
 
+  it('reads the VALUE of only the GitHub token secrets, any org, in the allowlisted regions (inspect_repository)', () => {
+    const st = statement(buildRunnerTemplate({ regions: ['us-east-1', 'eu-west-2'], prefixes: ['acme-'] }), 'ReadGitHubTokenSecrets');
+    expect(actionsOf(st)).toEqual(['secretsmanager:GetSecretValue']);
+    expect(subs(st)).toEqual(['us-east-1', 'eu-west-2'].map((r) => `arn:\${AWS::Partition}:secretsmanager:${r}:\${AWS::AccountId}:secret:pipeline-builder/*/github-token*`));
+  });
+
   it('grants exactly the CodeConnections commands runner-sources.ts sends', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'lambda', 'runner-sources.ts'), 'utf-8');
     const used = [...new Set([...src.matchAll(/new (\w+)Command\(/g)].map((m) => m[1]!))].filter((n) => n !== 'DescribeSecret').sort();
@@ -216,6 +222,7 @@ describe('buildRunnerTemplate IAM: the source actions (list_sources / check_sour
     const sts = policyStatements(base());
     expect(subs(sts.find((st: Json) => st.Sid === 'DescribeGitHubTokenSecrets'))).toEqual(['arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*']);
     expect(subs(sts.find((st: Json) => st.Sid === 'ReadSourceConnections'))).toHaveLength(4);
+    expect(subs(sts.find((st: Json) => st.Sid === 'ReadGitHubTokenSecrets'))).toEqual(['arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*']);
   });
 });
 
@@ -495,11 +502,11 @@ describe('runner-stack.json: deploys (opt-in)', () => {
 
   it('the runner role gets only StartBuild / BatchGetBuilds / StopBuild / ListBuildsForProject on its own deploy project, and only with UseDeploy', () => {
     const tpl = deployTpl();
-    const always = ['FindPipelineByTag', 'PipelineActions', 'ListSourceConnections', 'ReadSourceConnections', 'DescribeGitHubTokenSecrets'];
+    const always = ['FindPipelineByTag', 'PipelineActions', 'ListSourceConnections', 'ReadSourceConnections', 'DescribeGitHubTokenSecrets', 'ReadGitHubTokenSecrets'];
     expect(runnerStatementsWhen(tpl, false).map((s) => s.Sid)).toEqual(always);
     const on = runnerStatementsWhen(tpl, true);
     expect(on.map((s) => s.Sid)).toEqual([...always, 'DeployBuild']);
-    expect(on[5]).toEqual({
+    expect(on[6]).toEqual({
       Sid: 'DeployBuild',
       Effect: 'Allow',
       Action: [...RUNNER_DEPLOY_BUILD_ACTIONS],
@@ -507,11 +514,13 @@ describe('runner-stack.json: deploys (opt-in)', () => {
     });
     expect(RUNNER_DEPLOY_BUILD_ACTIONS).toEqual(['codebuild:StartBuild', 'codebuild:BatchGetBuilds', 'codebuild:StopBuild', 'codebuild:ListBuildsForProject']);
     // The runner never passes a role, never touches IAM or CloudFormation, and of
-    // Secrets Manager only DESCRIBES the GitHub token secrets (never a value).
+    // Secrets Manager only describes and reads the GitHub token secrets.
     for (const st of on) {
       for (const a of actionsOf(st)) {
         expect(a).not.toMatch(/^(iam|cloudformation|kms):/);
-        if (a.startsWith('secretsmanager:')) expect([st.Sid, a]).toEqual(['DescribeGitHubTokenSecrets', 'secretsmanager:DescribeSecret']);
+        if (a.startsWith('secretsmanager:')) {
+          expect([['DescribeGitHubTokenSecrets', 'secretsmanager:DescribeSecret'], ['ReadGitHubTokenSecrets', 'secretsmanager:GetSecretValue']]).toContainEqual([st.Sid, a]);
+        }
       }
     }
   });

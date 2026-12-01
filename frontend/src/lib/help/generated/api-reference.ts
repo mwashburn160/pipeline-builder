@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 62b44eae51dc3b179e7724c7c4afa23055d76eec5b8f3173068cf3b368ae1f6b
+// SOURCE-SHA256: 77955285216c64665204ff2505a959338b9e17ad96781181cb162dc3e388b898
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -294,12 +294,12 @@ export const apiReferenceTopic: HelpTopic = {
             [
               "POST",
               "/pipelines/analyze/from-url",
-              "Repository analysis ONLY ({ gitUrl, repoToken?, branch?, subdirectory? } → { analysis }): no model call, no aiCalls slot, persists nothing (pipelines:write + ai_generation). Used by the Ask agent's propose_plugin_from_repo"
+              "Repository analysis ONLY ({ gitUrl, repoToken?, repoRead?, runnerId?, region?, branch?, subdirectory? } → { analysis }, read modes as for the stream): no model call, no aiCalls slot, persists nothing (pipelines:write + ai_generation). Used by the Ask agent's propose_plugin_from_repo"
             ],
             [
               "POST",
               "/pipelines/generate/from-url/stream",
-              "Analyze Git URL + stream pipeline (consumes aiCalls quota); ends with a missing-plugins PROPOSAL — nothing is created by the stream. Body { gitUrl, provider, model, apiKey?, repoToken?, branch?, subdirectory?, runOnPush?, connectionArn? }: the branch is branch, else the URL's /tree/<branch> (GitLab /-/tree/, Bitbucket /src/), else the default branch; the directory is subdirectory ('' = root), else the URL's. The analysis reads that directory's listing and a bounded set of build files (package.json scripts, buildspec.yml, Dockerfile, .gitlab-ci.yml, bitbucket-pipelines.yml, up to 3 .github/workflows/*.yml; at most 8 files, each response capped at 128 KiB and summarized to 6,000 characters), fenced in the prompt as untrusted data and never logged. The analyzed event adds branch, subdirectory, inspected (false for a self-hosted host, answered from the URL alone) and filesRead (paths only). The final props' synth.source is always set by the service to { type: 'codestar', options: { repo, branch, trigger: runOnPush === false ? 'NONE' : 'AUTO', connectionArn? } }. A private or missing repository is the error event with code REPOSITORY_NOT_ACCESSIBLE"
+              "Analyze Git URL + stream pipeline (consumes aiCalls quota); ends with a missing-plugins PROPOSAL — nothing is created by the stream. Body { gitUrl, provider, model, apiKey?, repoToken?, branch?, subdirectory?, runOnPush?, connectionArn? }: the branch is branch, else the URL's /tree/<branch> (GitLab /-/tree/, Bitbucket /src/), else the default branch; the directory is subdirectory ('' = root), else the URL's. The analysis reads that directory's listing and a bounded set of build files (package.json scripts, buildspec.yml, Dockerfile, .gitlab-ci.yml, bitbucket-pipelines.yml, up to 3 .github/workflows/*.yml; at most 8 files, each response capped at 128 KiB and summarized to 6,000 characters), fenced in the prompt as untrusted data and never logged. The analyzed event adds branch, subdirectory, inspected (false for a self-hosted host or repoRead: 'skip', answered from the URL alone), visibility (public / private / unknown, from the host's own flag) and filesRead (paths only). repoRead says how a repository that can't be read anonymously is read: stored_token — the org's stored GitHub token, read inside the target AWS account by a pipeline runner (inspect_repository, capability inspect:1; github.com only; runnerId / region pick it, else the usable runner and its first region) — or skip (from the URL alone); never together with repoToken. The final props' synth.source is always set by the service to { type: 'codestar', options: { repo, branch, trigger: runOnPush === false ? 'NONE' : 'AUTO', connectionArn? } }. A private or missing repository is the error event with code REPOSITORY_NOT_ACCESSIBLE (on github.com read without repoRead, details.storedToken says whether the stored token could read it: { available: true } or { available: false, reason, updateCommand? }); a stored-token read that can't run is REPOSITORY_STORED_TOKEN_UNAVAILABLE (409 before the stream starts, else the error event) with details.reason"
             ],
             [
               "POST",

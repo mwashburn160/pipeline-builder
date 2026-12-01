@@ -271,6 +271,18 @@
                   ]
                 },
                 {
+                  "Sid": "ReadGitHubTokenSecrets",
+                  "Effect": "Allow",
+                  "Action": [
+                    "secretsmanager:GetSecretValue"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*"
+                    }
+                  ]
+                },
+                {
                   "Fn::If": [
                     "UseDeploy",
                     {

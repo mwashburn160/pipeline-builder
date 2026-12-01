@@ -9,8 +9,11 @@
  * the whole blast radius of a runner, so this pins EVERY action it holds:
  *   - the source actions (list_sources / check_source) only READ: List/Get on
  *     CodeConnections connections and hosts, and DescribeSecret on the GitHub
- *     token secrets — never a secret value, never UseConnection / PassConnection
- *     / a create, update or delete;
+ *     token secrets — never UseConnection / PassConnection / a create, update
+ *     or delete;
+ *   - inspect_repository reads a secret VALUE, and only a GitHub token
+ *     secret's (GetSecretValue on `pipeline-builder/<org>/github-token*`) —
+ *     never another secret, never BatchGetSecretValue;
  *   - the per-resource reads are scoped to the stack's own account and region
  *     (setup-runner widens them to exactly the allowlisted regions);
  *   - nothing else crept onto the role.
@@ -37,7 +40,7 @@ describe('runner role: the source picker grants', () => {
       'codeconnections:GetConnection', 'codeconnections:GetHost', 'codeconnections:ListConnections', 'codeconnections:ListHosts',
       'codepipeline:GetPipelineExecution', 'codepipeline:ListTagsForResource', 'codepipeline:StartPipelineExecution', 'codepipeline:StopPipelineExecution',
       'codestar-connections:GetConnection', 'codestar-connections:GetHost', 'codestar-connections:ListConnections', 'codestar-connections:ListHosts',
-      'secretsmanager:DescribeSecret',
+      'secretsmanager:DescribeSecret', 'secretsmanager:GetSecretValue',
       'tag:GetResources',
     ]);
   });
@@ -60,13 +63,24 @@ describe('runner role: the source picker grants', () => {
     expect(bySid('ListSourceConnections').Resource).toBe('*');
   });
 
-  it('describes only the GitHub token secrets and never reads a secret value', () => {
+  it('describes only the GitHub token secrets', () => {
     expect(bySid('DescribeGitHubTokenSecrets')).toEqual({
       Sid: 'DescribeGitHubTokenSecrets',
       Effect: 'Allow',
       Action: ['secretsmanager:DescribeSecret'],
       Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*' }],
     });
-    expect(JSON.stringify(template.Resources.RunnerRole)).not.toMatch(/GetSecretValue|BatchGetSecretValue/);
+  });
+
+  it('reads the value of the GitHub token secrets only (inspect_repository), and no other secret', () => {
+    expect(bySid('ReadGitHubTokenSecrets')).toEqual({
+      Sid: 'ReadGitHubTokenSecrets',
+      Effect: 'Allow',
+      Action: ['secretsmanager:GetSecretValue'],
+      Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:pipeline-builder/*/github-token*' }],
+    });
+    const valueReads = statements.filter((st) => actionsOf(st).some((a) => /GetSecretValue/.test(a)));
+    expect(valueReads.map((st) => st.Sid)).toEqual(['ReadGitHubTokenSecrets']);
+    expect(JSON.stringify(template.Resources.RunnerRole)).not.toMatch(/BatchGetSecretValue/);
   });
 });

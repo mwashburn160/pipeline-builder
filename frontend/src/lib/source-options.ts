@@ -10,7 +10,7 @@
 
 import {
   CONNECTIONS_CONSOLE_URL, connectionArnParts,
-  type SourceConnectionDto, type SourceConnectionProviderType, type SourceOptionsDto,
+  type RepoVisibility, type SourceConnectionDto, type SourceConnectionProviderType, type SourceOptionsDto,
 } from '@pipeline-builder/api-core/pipeline-source';
 import type { SourceOptionsUnavailableReason } from '@pipeline-builder/api-core/pipeline-runners';
 import type { SourcePick } from '@/lib/pipeline-source-draft';
@@ -35,17 +35,23 @@ export function usableConnections(options: AvailableSourceOptions): SourceConnec
  * With a connection AND an org token, nothing is chosen: AWS cannot say whether
  * the connection's GitHub App covers the owner, so guessing could pick one that
  * can't read the repository.
+ *
+ * A PRIVATE repository (`visibility`) changes step 4: the one usable connection
+ * is chosen even beside an org token — an org-wide token is the likeliest to
+ * lack access to a private repository, a connection someone set up for it the
+ * likeliest to have it.
  */
-export function defaultSourcePick(options: AvailableSourceOptions, repoHost: string): SourcePick | null {
+export function defaultSourcePick(options: AvailableSourceOptions, repoHost: string, visibility: RepoVisibility = 'unknown'): SourcePick | null {
   const token = repoHost === 'github.com' ? options.githubToken : null;
   const usable = usableConnections(options);
   if (token?.scope === 'owner') return { type: 'github' };
   const lastUsed = usable.find((c) => c.arn === options.lastUsedConnectionArn);
   if (lastUsed) return { type: 'codestar', connectionArn: lastUsed.arn };
   if (token && usable.length === 0) return { type: 'github' };
-  if (!token && usable.length === 1) return { type: 'codestar', connectionArn: usable[0]!.arn };
+  if ((!token || visibility === 'private') && usable.length === 1) return { type: 'codestar', connectionArn: usable[0]!.arn };
   return null;
 }
+
 
 /**
  * A connection's own page in the AWS console (where a PENDING handshake is

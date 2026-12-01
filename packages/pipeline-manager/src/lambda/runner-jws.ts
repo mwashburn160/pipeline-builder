@@ -24,10 +24,10 @@ import { createPublicKey, verify as cryptoVerify, type KeyObject } from 'node:cr
 import {
   AWS_REGION_PATTERN, DEPLOY_GRANT_PATTERN, DEPLOY_IMAGE_DIGEST_PATTERN, DEPLOY_JOB_IMAGE_REPOSITORY, DEPLOY_JOB_MODES,
   RUN_REQUEST_ALG, RUN_REQUEST_CLOCK_SKEW_SECONDS, RUN_REQUEST_ISS, RUN_REQUEST_MAX_LIFETIME_SECONDS, RUN_REQUEST_TYP, RUNNER_ACTIONS,
-  SOURCE_ACTION_CAPABILITY, SOURCE_HOST_PATTERN, SOURCE_ORG_ID_PATTERN, SOURCE_OWNER_PATTERN,
-  type DeployJobMode, type RunClaims, type RunDeployClaim, type RunnerAction, type RunSourcesClaim,
+  INSPECT_MAX_READS, INSPECT_REPO_PATTERN, SOURCE_ACTION_CAPABILITY, SOURCE_HOST_PATTERN, SOURCE_ORG_ID_PATTERN, SOURCE_OWNER_PATTERN,
+  type DeployJobMode, type RepositoryRead, type RunClaims, type RunDeployClaim, type RunInspectClaim, type RunnerAction, type RunSourcesClaim,
 } from '@pipeline-builder/api-core/pipeline-runners';
-import { CONNECTION_ARN_PATTERN } from '@pipeline-builder/api-core/pipeline-source';
+import { CONNECTION_ARN_PATTERN, repositoryReadProblem } from '@pipeline-builder/api-core/pipeline-source';
 
 /** The claims a run request carries — the shared contract's. */
 export type { RunClaims };
@@ -221,8 +221,9 @@ export async function verifyRunRequest(
   if (c.aud !== opts.runnerId) throw new SignatureError('wrong aud');
 
   const isSourceAction = Object.hasOwn(SOURCE_ACTION_CAPABILITY, action);
-  // A ping and the source actions are about the runner and its account, not one pipeline.
-  if (action !== 'ping' && !isSourceAction && !isNonEmptyString(c.pipelineId)) throw new SignatureError('missing pipelineId');
+  const isInspect = action === 'inspect_repository';
+  // A ping, the source actions and an inspection are about the runner's account, not one pipeline.
+  if (action !== 'ping' && !isSourceAction && !isInspect && !isNonEmptyString(c.pipelineId)) throw new SignatureError('missing pipelineId');
   if ((action === 'stop' || action === 'status') && !isNonEmptyString(c.executionId)) throw new SignatureError('missing executionId');
   let hint: RunClaims['hint'];
   if (c.hint !== undefined && c.hint !== null) {
@@ -243,6 +244,8 @@ export async function verifyRunRequest(
   const deploy = takesBlock ? parseDeployClaim(c.deploy, action) : undefined;
   if (!isSourceAction && c.sources !== undefined) throw new SignatureError('unexpected sources claim');
   const sources = isSourceAction ? parseSourcesClaim(c.sources, action === 'check_source') : undefined;
+  if (!isInspect && c.inspect !== undefined) throw new SignatureError('unexpected inspect claim');
+  const inspect = isInspect ? parseInspectClaim(c.inspect) : undefined;
   if (takesBuild) {
     if (!isNonEmptyString(c.deployRequestId) || c.deployRequestId.length > 128) throw new SignatureError('missing deployRequestId');
     if (typeof c.buildId !== 'string' || !BUILD_ID_PATTERN.test(c.buildId)) throw new SignatureError('malformed buildId');
@@ -261,6 +264,7 @@ export async function verifyRunRequest(
     ...(deploy ? { deploy } : {}),
     ...(takesBuild ? { deployRequestId: c.deployRequestId as string, buildId: c.buildId as string } : {}),
     ...(sources ? { sources } : {}),
+    ...(inspect ? { inspect } : {}),
     requestedBy: c.requestedBy,
   };
 }
@@ -335,6 +339,32 @@ function parseSourcesClaim(raw: unknown, isCheck: boolean): RunSourcesClaim {
   if (src.type !== 'codestar') throw new SignatureError('unknown source type to check');
   if (typeof src.connectionArn !== 'string' || !CONNECTION_ARN_PATTERN.test(src.connectionArn)) throw new SignatureError('malformed source connectionArn');
   return { ...claim, source: { type: 'codestar', connectionArn: src.connectionArn } };
+}
+
+/**
+ * The `inspect` claim block of inspect_repository, every field checked: the org
+ * id names a secret path segment; the owner and repo become URL path segments
+ * of `api.github.com/repos/…`; each read is one of the three the analyzer makes,
+ * with a path that can't leave the repository (api-core `repositoryReadProblem`).
+ */
+function parseInspectClaim(raw: unknown): RunInspectClaim {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new SignatureError('missing inspect claim');
+  const b = raw as Record<string, unknown>;
+  if (typeof b.orgId !== 'string' || !SOURCE_ORG_ID_PATTERN.test(b.orgId)) throw new SignatureError('malformed inspect orgId');
+  if (typeof b.region !== 'string' || !AWS_REGION_PATTERN.test(b.region)) throw new SignatureError('malformed inspect region');
+  const repo = b.repository as Record<string, unknown> | undefined;
+  if (!repo || typeof repo !== 'object' || Array.isArray(repo)) throw new SignatureError('missing inspect repository');
+  if (typeof repo.owner !== 'string' || !SOURCE_OWNER_PATTERN.test(repo.owner)) throw new SignatureError('malformed inspect repository owner');
+  if (typeof repo.repo !== 'string' || !INSPECT_REPO_PATTERN.test(repo.repo) || repo.repo === '.' || repo.repo === '..') {
+    throw new SignatureError('malformed inspect repository repo');
+  }
+  if (!Array.isArray(b.reads) || b.reads.length === 0 || b.reads.length > INSPECT_MAX_READS) throw new SignatureError('malformed inspect reads');
+  const reads: RepositoryRead[] = b.reads.map((r) => {
+    const problem = repositoryReadProblem(r);
+    if (problem) throw new SignatureError(`malformed inspect read: ${problem}`);
+    return { ...(r as RepositoryRead) };
+  });
+  return { orgId: b.orgId, region: b.region, repository: { owner: repo.owner, repo: repo.repo }, reads };
 }
 
 /** A remembered request: its final result once known. */

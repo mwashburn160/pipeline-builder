@@ -14,7 +14,7 @@
  */
 
 import type { KeyObject } from 'node:crypto';
-import { RUN_REQUEST_ISS, RUN_REQUEST_TTL_MS, RUN_REQUEST_TYP, RUNNER_KEY_CACHE_MS, type RunClaims, type RunDeployClaim, type RunnerAction, type RunSourcesClaim } from '@pipeline-builder/api-core/pipeline-runners';
+import { RUN_REQUEST_ISS, RUN_REQUEST_TTL_MS, RUN_REQUEST_TYP, RUNNER_KEY_CACHE_MS, type RunClaims, type RunDeployClaim, type RunnerAction, type RunInspectClaim, type RunSourcesClaim } from '@pipeline-builder/api-core/pipeline-runners';
 import { ed25519Jwk, signEdDsaJws, type Ed25519Jwk } from './jws.js';
 
 /** The signed request's fixed protocol fields. */
@@ -38,6 +38,8 @@ export interface RunRequestClaimsInput {
   buildId?: string;
   /** list_sources / check_source: the asking org, the region and the repository (and, to check, the source). */
   sources?: RunSourcesClaim;
+  /** inspect_repository: the asking org, the region, the github.com repository and the reads. */
+  inspect?: RunInspectClaim;
   requestedBy: string;
   /** The request's own expiry: the token never outlives it. */
   expiresAt?: Date;
@@ -77,6 +79,7 @@ export function createRunRequestSigner(current: KeyObject, previous: KeyObject |
         ...(input.deployRequestId ? { deployRequestId: input.deployRequestId } : {}),
         ...(input.buildId ? { buildId: input.buildId } : {}),
         ...(input.sources ? { sources: input.sources } : {}),
+        ...(input.inspect ? { inspect: input.inspect } : {}),
         requestedBy: input.requestedBy,
       };
       return signEdDsaJws({ typ: RUN_REQUEST_TYP, kid: currentJwk.kid }, claims, current);

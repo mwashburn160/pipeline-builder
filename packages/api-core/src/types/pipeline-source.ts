@@ -19,9 +19,16 @@
  * list_sources / check_source share: matching a connection to a repository
  * host, the GitHub token secret rule (the deploy job's and the runner's), the
  * runner's `sources` reply parser and the picker's {@link SourceOptionsDto}.
+ *
+ * And inspect_repository's: which GitHub reads a claim may ask for
+ * ({@link repositoryReadProblem}) and what a runner's answer to each may hold
+ * ({@link parseRunnerRepositoryReads}, {@link parseRepositoryReadBody}).
  */
 
-import { AWS_REGION_PATTERN, type SourceOptionsUnavailableReason } from './pipeline-runners.js';
+import {
+  AWS_REGION_PATTERN, INSPECT_MAX_LISTING_ENTRIES, INSPECT_MAX_READS,
+  type RepositoryRead, type SourceOptionsUnavailableReason,
+} from './pipeline-runners.js';
 
 /**
  * An AWS CodeConnections connection ARN: the current `codeconnections` service
@@ -489,3 +496,112 @@ export type SourceOptionsDto =
   }
   | { available: false; reason: SourceOptionsUnavailableReason; updateCommand?: string };
 
+
+/**
+ * Whether a repository is public, from its host's own flag (GitHub `private` /
+ * `visibility`, GitLab `visibility`, Bitbucket `is_private`; GitHub's and
+ * GitLab's `internal` count as private). `unknown` when the host said nothing
+ * or the repository wasn't read. The from-URL analysis's `visibility`.
+ */
+export type RepoVisibility = 'public' | 'private' | 'unknown';
+
+// -----------------------------------------------------------------------------
+// inspect_repository: the reads a claim may carry, and what an answer may hold
+// -----------------------------------------------------------------------------
+
+/** Longest repository path one contents read names. */
+const MAX_READ_PATH = 500;
+/** A repository path segment: no control characters, `?`, `#` or `\`. */
+const READ_SEGMENT_PATTERN = /^[^\u0000-\u001f\u007f?#\\]{1,255}$/;
+/** A ref a contents read names: no whitespace, control characters, `?` or `#`. */
+const READ_REF_PATTERN = /^[^\s\u0000-\u001f\u007f?#]{1,255}$/;
+
+/**
+ * Why `raw` is not a read an inspect_repository claim may carry, or null: the
+ * repository's metadata, its languages, or one path's contents on one ref —
+ * a path inside the repository ('' = its root), never `.`, `..` or an empty
+ * segment, so it can't step outside `/repos/<owner>/<repo>/contents/`.
+ */
+export function repositoryReadProblem(raw: unknown): string | null {
+  if (!isRecord(raw)) return 'not a read';
+  if (raw.kind === 'repo' || raw.kind === 'languages') return Object.keys(raw).length === 1 ? null : 'unexpected fields';
+  if (raw.kind !== 'contents') return 'unknown read';
+  const { path, ref } = raw;
+  if (typeof ref !== 'string' || !READ_REF_PATTERN.test(ref) || ref.includes('..')) return 'malformed ref';
+  if (typeof path !== 'string' || path.length > MAX_READ_PATH) return 'malformed path';
+  if (path === '') return null;
+  const segments = path.split('/');
+  if (segments.some((seg) => seg === '.' || seg === '..' || !READ_SEGMENT_PATTERN.test(seg))) return 'malformed path';
+  return null;
+}
+
+/** One read's answer: GitHub's status, and for a 2xx the projected body. */
+export interface RepositoryReadResult {
+  status: number;
+  body?: unknown;
+}
+
+/**
+ * A runner's `repository_reads` reply: one `{ status, body? }` per read, in
+ * order — null unless every entry has an HTTP status. Bodies are checked per
+ * read by {@link parseRepositoryReadBody} where the read is known.
+ */
+export function parseRunnerRepositoryReads(raw: unknown): RepositoryReadResult[] | null {
+  if (!isRecord(raw) || !Array.isArray(raw.results) || raw.results.length > INSPECT_MAX_READS) return null;
+  const out: RepositoryReadResult[] = [];
+  for (const r of raw.results) {
+    if (!isRecord(r) || typeof r.status !== 'number' || !Number.isInteger(r.status) || r.status < 100 || r.status > 599) return null;
+    out.push(r.body === undefined ? { status: r.status } : { status: r.status, body: r.body });
+  }
+  return out;
+}
+
+const MAX_TEXT = 2_000;
+const MAX_TOPICS = 50;
+const MAX_LANGUAGES = 100;
+/** A base64 file body of {@link INSPECT_MAX_READ_BYTES}-sized response, with room for its line breaks. */
+const MAX_BASE64_CHARS = 200_000;
+
+const optionalString = (v: unknown, max: number): v is string | undefined | null => v === undefined || v === null || (typeof v === 'string' && v.length <= max);
+
+/**
+ * What one read's answer may hold — exactly the fields the GitHub analyzer
+ * reads — or null when it holds anything else (treated as a failed read):
+ *  - repo: `default_branch`, `description`, `topics`, `private`, `visibility`;
+ *  - languages: language → bytes;
+ *  - contents: a listing as `{ name, type }` (files and directories only, at
+ *    most {@link INSPECT_MAX_LISTING_ENTRIES}), or one base64 file.
+ */
+export function parseRepositoryReadBody(read: RepositoryRead, body: unknown): unknown {
+  if (read.kind === 'repo') {
+    if (!isRecord(body)) return null;
+    const { default_branch: branch, description, topics, private: isPrivate, visibility } = body;
+    if (!optionalString(branch, 255) || !optionalString(description, MAX_TEXT)) return null;
+    if (isPrivate !== undefined && typeof isPrivate !== 'boolean') return null;
+    if (visibility !== undefined && visibility !== 'public' && visibility !== 'private' && visibility !== 'internal') return null;
+    if (topics !== undefined && (!Array.isArray(topics) || topics.length > MAX_TOPICS || topics.some((t) => typeof t !== 'string' || t.length > 100))) return null;
+    return {
+      ...(typeof branch === 'string' ? { default_branch: branch } : {}),
+      ...(typeof description === 'string' ? { description } : {}),
+      ...(Array.isArray(topics) ? { topics } : {}),
+      ...(typeof isPrivate === 'boolean' ? { private: isPrivate } : {}),
+      ...(typeof visibility === 'string' ? { visibility } : {}),
+    };
+  }
+  if (read.kind === 'languages') {
+    if (!isRecord(body)) return null;
+    const entries = Object.entries(body);
+    if (entries.length > MAX_LANGUAGES || entries.some(([k, v]) => k.length > 100 || typeof v !== 'number' || !Number.isFinite(v))) return null;
+    return Object.fromEntries(entries);
+  }
+  if (Array.isArray(body)) {
+    if (body.length > INSPECT_MAX_LISTING_ENTRIES) return null;
+    return body
+      .filter((e): e is { name: string; type: 'file' | 'dir' } => isRecord(e) && typeof e.name === 'string' && e.name.length <= 255 && (e.type === 'file' || e.type === 'dir'))
+      .map((e) => ({ name: e.name, type: e.type }));
+  }
+  if (!isRecord(body)) return null;
+  const { name, type, encoding, content } = body;
+  if (typeof name !== 'string' || name.length > 255 || type !== 'file' || encoding !== 'base64' || typeof content !== 'string' || content.length > MAX_BASE64_CHARS) return null;
+  return { name, type, encoding, content };
+}

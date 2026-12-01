@@ -99,14 +99,16 @@ function deployRoleResources(regions: string[]): Record<string, Array<{ 'Fn::Sub
 /**
  * The runner role's per-region source statements: its own account's
  * connections and hosts (both service prefixes), and the GitHub token secrets
- * of any org (`pipeline-builder/<org>/github-token[/<owner>]`) — the stack does
- * not know its org; the signed claim names the one looked up.
+ * of any org (`pipeline-builder/<org>/github-token[/<owner>]`) — described for
+ * list_sources / check_source, their value read for inspect_repository. The
+ * stack does not know its org; the signed claim names the one looked up.
  */
 export function runnerSourceResources(regions: string[]): Record<string, Array<{ 'Fn::Sub': string }>> {
   const arn = (service: string, region: string, rest: string) => ({ 'Fn::Sub': `arn:\${AWS::Partition}:${service}:${region}:\${AWS::AccountId}:${rest}` });
   return {
     ReadSourceConnections: regions.flatMap((r) => ['codeconnections', 'codestar-connections'].flatMap((svc) => [arn(svc, r, 'connection/*'), arn(svc, r, 'host/*')])),
     DescribeGitHubTokenSecrets: regions.map((r) => arn('secretsmanager', r, 'secret:pipeline-builder/*/github-token*')),
+    ReadGitHubTokenSecrets: regions.map((r) => arn('secretsmanager', r, 'secret:pipeline-builder/*/github-token*')),
   };
 }
 

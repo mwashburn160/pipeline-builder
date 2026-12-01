@@ -72,7 +72,7 @@ const isProviderType = (v: unknown): v is SourceConnectionProviderType => (SOURC
 const isStatus = (v: unknown): v is SourceConnectionStatus => (SOURCE_CONNECTION_STATUSES as readonly unknown[]).includes(v);
 
 /** A token secret looked up by name (DescribeSecret: metadata only); null when absent or scheduled for deletion. */
-function describeSecret(deps: SourcesDeps, region: string): (name: string) => Promise<SecretLookup> {
+export function describeSecretLookup(deps: Pick<SourcesDeps, 'secrets'>, region: string): (name: string) => Promise<SecretLookup> {
   return async (name) => {
     try {
       const out = await deps.secrets(region).send(new DescribeSecretCommand({ SecretId: name })) as { LastChangedDate?: Date; DeletedDate?: Date };
@@ -91,7 +91,7 @@ async function githubTokenFor(claim: RunSourcesClaim, deps: SourcesDeps): Promis
   if (!repository || providerForHost(repository.host) !== 'github') return null;
   const choice = await chooseGitHubTokenSecret(
     { orgId: claim.orgId, owner: repository.owner, prefix: DEFAULT_SECRETS_PATH_PREFIX },
-    describeSecret(deps, claim.region),
+    describeSecretLookup(deps, claim.region),
   );
   return choice.found ? { secretName: choice.secret, scope: choice.scope, lastChangedDate: choice.found.lastChangedDate } : null;
 }

@@ -69,24 +69,30 @@ export interface SourceOptionsQuery {
 type Unavailable = Extract<SourceOptionsDto, { available: false }>;
 
 /** The update command for a runner: one that keeps deploys on when it has them. */
-function updateCommandFor(runner: RunnerRow): string {
+export function updateCommandFor(runner: RunnerRow): string {
   return (runner.capabilities ?? []).includes(DEPLOY_CAPABILITY) ? DEPLOY_SETUP_COMMAND : SOURCES_SETUP_COMMAND;
 }
 
-/** Why a runner can't list sources for the org (null: it can). */
-function listingBlocker(deps: RunnerDeps, entry: EligibleRunner): Unavailable | null {
+/** The account-level reads a runner is chosen for: the source listing, or a repository inspection with the stored token. */
+export type AccountReadAction = 'list_sources' | 'inspect_repository';
+
+/** Why a runner can't do `action` for the org (null: it can). */
+export function listingBlocker(deps: RunnerDeps, entry: EligibleRunner, action: AccountReadAction = 'list_sources'): Unavailable | null {
   const { runner } = entry;
   if (entry.depth > 0 && !runner.shareDeploysWithTeams) return { available: false, reason: 'team_deploys_not_shared' };
-  if (!runnerSupportsAction(runner.capabilities ?? [], 'list_sources') || updateGraceExpired(runner, deps.now())) {
+  if (!runnerSupportsAction(runner.capabilities ?? [], action) || updateGraceExpired(runner, deps.now())) {
     return { available: false, reason: 'runner_update_required', updateCommand: updateCommandFor(runner) };
   }
   if (runner.health !== 'healthy' || !runner.functionUrl) return { available: false, reason: 'runner_unreachable' };
   return null;
 }
 
-/** The runner (and its default region) a listing goes through, or why there is none. */
-async function chooseListingRunner(
-  deps: RunnerDeps, q: SourceOptionsQuery,
+/** Who asks, and which runner / region they named (an existing pipeline: its last deploy's are the defaults). */
+export type RunnerChoiceQuery = Pick<SourceOptionsQuery, 'orgId' | 'parentOrgId' | 'userId' | 'runnerId' | 'pipelineId'>;
+
+/** The runner (and its default region) an account-level read goes through, or why there is none. */
+export async function chooseListingRunner(
+  deps: RunnerDeps, q: RunnerChoiceQuery, action: AccountReadAction = 'list_sources',
 ): Promise<{ entry: EligibleRunner; region?: string } | Unavailable> {
   const eligible = await eligibleRunners(deps, q.orgId, q.parentOrgId);
   const byId = (id: string | null | undefined) => (id ? eligible.find((e) => e.runner.id.toLowerCase() === id.toLowerCase()) : undefined);
@@ -99,7 +105,7 @@ async function chooseListingRunner(
     const used = byId(last?.runnerId);
     if (last && used) return { entry: used, region: (await deps.store.getDeploy(last.id))?.region ?? undefined };
   }
-  const usable = eligible.filter((e) => listingBlocker(deps, e) === null);
+  const usable = eligible.filter((e) => listingBlocker(deps, e, action) === null);
   if (usable.length === 1) return { entry: usable[0]! };
   if (usable.length > 1) {
     const lastUsed = byId(await deps.store.lastDeployRunnerOf(q.orgId, q.userId));
@@ -108,7 +114,7 @@ async function chooseListingRunner(
   }
   // None usable: name the first eligible runner's reason (an update, a share), else no runner at all.
   const first = eligible[0];
-  return first ? (listingBlocker(deps, first) ?? { available: false, reason: 'no_runner' }) : { available: false, reason: 'no_runner' };
+  return first ? (listingBlocker(deps, first, action) ?? { available: false, reason: 'no_runner' }) : { available: false, reason: 'no_runner' };
 }
 
 /** The listing's region: the one asked for, else the default, else the runner's only one. */

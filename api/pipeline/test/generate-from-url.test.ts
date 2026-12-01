@@ -14,6 +14,7 @@ const mockStreamPipelineConfig = jest.fn<AnyFn>();
 const mockGetAvailableProviders = jest.fn<AnyFn>();
 const mockValidateBody = jest.fn<AnyFn>();
 const mockSendBadRequest = jest.fn<AnyFn>();
+const mockSendError = jest.fn<AnyFn>();
 const mockSendInternalError = jest.fn<AnyFn>();
 const mockSendSuccess = jest.fn<AnyFn>();
 const mockSendQuotaReserveDenied = jest.fn<AnyFn>();
@@ -67,6 +68,9 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   }),
   sendBadRequest: mockSendBadRequest.mockImplementation((res: any, msg: string) => {
     res.status(400).json({ success: false, statusCode: 400, message: msg });
+  }),
+  sendError: mockSendError.mockImplementation((res: any, status: number, msg: string, code?: string, details?: unknown) => {
+    res.status(status).json({ success: false, statusCode: status, message: msg, code, details });
   }),
   sendInternalError: mockSendInternalError.mockImplementation((res: any, msg: string, details?: any) => {
     res.status(500).json({ success: false, statusCode: 500, message: msg, ...details });
@@ -252,6 +256,25 @@ jest.unstable_mockModule('../src/services/ai-generation-service.js', () => ({
   AIEmptyOutputError,
   PIPELINE_PROMPT_VERSION: 'pipeline-generate@test',
 }));
+
+/** The stored-token read through a pipeline runner (runners/repository-inspect.ts). */
+class StoredTokenUnavailableError extends Error {
+  constructor(readonly reason: string, readonly updateCommand?: string) {
+    super(`stored token unavailable: ${reason}`);
+    this.name = 'StoredTokenUnavailableError';
+  }
+}
+const mockStoredTokenRoute = jest.fn<AnyFn>(async () => ({ available: false, reason: 'no_runner' }));
+const STORED_READER = { authenticated: true, repo: jest.fn(), languages: jest.fn(), contents: jest.fn() };
+const mockRunnerGitHubReader = jest.fn<AnyFn>(() => STORED_READER);
+jest.unstable_mockModule('../src/runners/repository-inspect.js', () => ({
+  storedTokenRoute: (...a: unknown[]) => mockStoredTokenRoute(...a),
+  runnerGitHubReader: (...a: unknown[]) => mockRunnerGitHubReader(...a),
+  storedTokenMessage: (reason: string) => `stored token unavailable: ${reason}`,
+  StoredTokenUnavailableError,
+}));
+const RUNNER_DEPS = { fake: 'runner-deps' };
+jest.unstable_mockModule('../src/runners/deps.js', () => ({ runnerDeps: () => RUNNER_DEPS }));
 
 // Imports  after mocks
 
@@ -535,7 +558,7 @@ describe('POST /generate/from-url/stream', () => {
 
     // Verify service calls
     expect(mockParseGitUrl).toHaveBeenCalledWith('https://github.com/test/app');
-    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, {});
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, {}, {});
     expect(mockBuildEnhancedPrompt).toHaveBeenCalledWith(MOCK_ANALYSIS);
     expect(mockResolveOrgModelSelection).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'test-org', provider: 'anthropic', model: 'claude-sonnet-5' }));
     expect(mockStreamPipelineConfig).toHaveBeenCalledWith(
@@ -955,7 +978,7 @@ describe('POST /generate/from-url/stream', () => {
     const res = mockSseRes();
     await handler(req, res);
 
-    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 'ghp_secret123' });
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 'ghp_secret123' }, {});
   });
 
   // apiKey passed to streamPipelineConfig
@@ -1304,7 +1327,7 @@ describe('POST /generate/from-url (JSON)', () => {
     const res = mockSseRes();
     await handler(mockReq({ body: {} }), res);
 
-    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 'ghp_secret' });
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 'ghp_secret' }, {});
     expect(mockGeneratePipelineConfig).toHaveBeenCalledWith(
       expect.objectContaining({ prompt: 'Generated prompt for test/app', orgId: 'test-org' }),
       expect.objectContaining({ selection: SELECTION }),
@@ -1469,7 +1492,7 @@ describe('POST /analyze/from-url (analysis only)', () => {
   it('returns the analysis summary — no model resolved, no aiCalls reserved, nothing generated', async () => {
     const res = mockSseRes();
     await handler(mockReq({ body: {} }), res);
-    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 'ghp_secret' });
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 'ghp_secret' }, {});
     expect(mockResolveOrgModelSelection).not.toHaveBeenCalled();
     expect(mockReserveQuota).not.toHaveBeenCalled();
     expect(mockGeneratePipelineConfig).not.toHaveBeenCalled();
@@ -1559,7 +1582,7 @@ describe('from-URL generation: branch, subdirectory, the repository source and a
   it('analyzes the requested branch and subdirectory', async () => {
     mockValidateBody.mockReturnValue({ ok: true, value: body({ branch: 'develop', subdirectory: 'services/api', repoToken: 't' }) });
     await streamHandler(mockReq(), mockSseRes());
-    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 't', branch: 'develop', subdirectory: 'services/api' });
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, { token: 't', branch: 'develop', subdirectory: 'services/api' }, {});
   });
 
   it('the done props carry the repository\'s codestar source on the analyzed branch, run on push by default', async () => {
@@ -1585,18 +1608,95 @@ describe('from-URL generation: branch, subdirectory, the repository source and a
     expect(JSON.stringify(analyzed)).not.toContain('scripts');
   });
 
-  it('answers a private / missing repository with REPOSITORY_NOT_ACCESSIBLE (stream and JSON), refunding the slot', async () => {
+  it('answers a private / missing repository with REPOSITORY_NOT_ACCESSIBLE (stream and JSON), saying whether the stored token can read it', async () => {
     const { RepositoryNotAccessibleError } = await import('../src/services/git-analysis/analysis-core.js');
     mockValidateBody.mockReturnValue({ ok: true, value: body() });
     mockAnalyzeRepository.mockRejectedValue(new RepositoryNotAccessibleError(false));
+    mockStoredTokenRoute.mockResolvedValue({ available: true, runner: { id: 'r' }, region: 'us-east-1' });
     const res = mockSseRes();
     await streamHandler(mockReq(), res);
-    expect(parseSseEvents(res.chunks)).toContainEqual({ type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: expect.stringContaining('private or doesn') });
+    expect(parseSseEvents(res.chunks)).toContainEqual({
+      type: 'error', code: 'REPOSITORY_NOT_ACCESSIBLE', message: expect.stringContaining('private or doesn'), details: { storedToken: { available: true } },
+    });
 
+    mockStoredTokenRoute.mockResolvedValue({ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner' });
     const jsonRes = mockSseRes();
     await jsonHandler(mockReq(), jsonRes);
-    expect(mockSendBadRequest).toHaveBeenCalledWith(jsonRes, expect.stringContaining('private or doesn'), 'REPOSITORY_NOT_ACCESSIBLE');
+    expect(mockSendError).toHaveBeenCalledWith(jsonRes, 400, expect.stringContaining('private or doesn'), 'REPOSITORY_NOT_ACCESSIBLE', {
+      storedToken: { available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner' },
+    });
     expect(mockGeneratePipelineConfig).not.toHaveBeenCalled();
+  });
+
+  it('a private repository on another host than github.com offers no stored-token read', async () => {
+    const { RepositoryNotAccessibleError } = await import('../src/services/git-analysis/analysis-core.js');
+    mockParseGitUrl.mockReturnValue({ ...VALID_PARSED_URL, host: 'gitlab.com', provider: 'gitlab' });
+    mockValidateBody.mockReturnValue({ ok: true, value: body() });
+    mockAnalyzeRepository.mockRejectedValue(new RepositoryNotAccessibleError(false));
+    const jsonRes = mockSseRes();
+    await jsonHandler(mockReq(), jsonRes);
+    expect(mockSendError).toHaveBeenCalledWith(jsonRes, 400, expect.any(String), 'REPOSITORY_NOT_ACCESSIBLE', undefined);
+    expect(mockStoredTokenRoute).not.toHaveBeenCalled();
+  });
+
+  it('repoRead skip generates from the URL alone', async () => {
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'skip' }) });
+    await streamHandler(mockReq(), mockSseRes());
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, {}, { skip: true });
+  });
+
+  it('repoRead stored_token reads through the chosen runner with the GitHub reader', async () => {
+    const RUNNER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const route = { available: true, runner: { id: RUNNER }, region: 'eu-west-2' };
+    mockStoredTokenRoute.mockResolvedValue(route);
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'stored_token', runnerId: RUNNER, region: 'eu-west-2' }) });
+    await streamHandler(mockReq({ user: { parentOrganizationId: 'parent-1' } }), mockSseRes());
+    expect(mockStoredTokenRoute).toHaveBeenCalledWith(RUNNER_DEPS, { orgId: 'test-org', parentOrgId: 'parent-1', userId: 'test-user', runnerId: RUNNER, region: 'eu-west-2' });
+    expect(mockRunnerGitHubReader).toHaveBeenCalledWith(RUNNER_DEPS, route, { orgId: 'test-org', userId: 'test-user', owner: 'test', repo: 'app' });
+    expect(mockAnalyzeRepository).toHaveBeenCalledWith(VALID_PARSED_URL, {}, { githubReader: STORED_READER });
+  });
+
+  it('repoRead stored_token with no runner able to read answers 409 REPOSITORY_STORED_TOKEN_UNAVAILABLE before reserving anything', async () => {
+    mockStoredTokenRoute.mockResolvedValue({ available: false, reason: 'no_runner' });
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'stored_token' }) });
+    for (const h of [streamHandler, jsonHandler]) {
+      const res = mockSseRes();
+      await h(mockReq(), res);
+      expect(mockSendError).toHaveBeenLastCalledWith(res, 409, 'stored token unavailable: no_runner', 'REPOSITORY_STORED_TOKEN_UNAVAILABLE', { reason: 'no_runner' });
+    }
+    expect(mockReserveQuota).not.toHaveBeenCalled();
+    expect(mockAnalyzeRepository).not.toHaveBeenCalled();
+  });
+
+  it('repoRead stored_token on another host than github.com is a 400', async () => {
+    mockParseGitUrl.mockReturnValue({ ...VALID_PARSED_URL, host: 'gitlab.com', provider: 'gitlab' });
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'stored_token' }) });
+    const res = mockSseRes();
+    await jsonHandler(mockReq(), res);
+    expect(mockSendBadRequest).toHaveBeenCalledWith(res, expect.stringContaining('github.com'), 'VALIDATION_ERROR');
+    expect(mockStoredTokenRoute).not.toHaveBeenCalled();
+  });
+
+  it('a stored-token read the runner can\'t finish (no token stored) is REPOSITORY_STORED_TOKEN_UNAVAILABLE on the stream and in JSON', async () => {
+    mockStoredTokenRoute.mockResolvedValue({ available: true, runner: { id: 'r' }, region: 'us-east-1' });
+    mockAnalyzeRepository.mockRejectedValue(new StoredTokenUnavailableError('token_missing'));
+    mockValidateBody.mockReturnValue({ ok: true, value: body({ repoRead: 'stored_token' }) });
+    const res = mockSseRes();
+    await streamHandler(mockReq(), res);
+    expect(parseSseEvents(res.chunks)).toContainEqual({
+      type: 'error', code: 'REPOSITORY_STORED_TOKEN_UNAVAILABLE', message: 'stored token unavailable: token_missing', details: { reason: 'token_missing' },
+    });
+    const jsonRes = mockSseRes();
+    await jsonHandler(mockReq(), jsonRes);
+    expect(mockSendError).toHaveBeenCalledWith(jsonRes, 409, 'stored token unavailable: token_missing', 'REPOSITORY_STORED_TOKEN_UNAVAILABLE', { reason: 'token_missing' });
+  });
+
+  it('the analyzed event reports the repository\'s visibility', async () => {
+    mockAnalyzeRepository.mockResolvedValue({ ...ANALYZED, visibility: 'private' });
+    mockValidateBody.mockReturnValue({ ok: true, value: body() });
+    const res = mockSseRes();
+    await streamHandler(mockReq(), res);
+    expect((parseSseEvents(res.chunks).find((e: any) => e.type === 'analyzed') as any).data.visibility).toBe('private');
   });
 
   it('400s a browse URL whose branch is not a safe branch name, before reserving anything', async () => {

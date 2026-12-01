@@ -1,6 +1,6 @@
 // GENERATED FROM docs/deploy-operations.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 9fbc2d75063bbcbb0cd0273c3ab21d6f9bdf388526b6251d76974c5d732f50fb
+// SOURCE-SHA256: f47e4b92adb45a62c6896ec26cc35ff6846c162df6d570ef9112ab37adce1130
 // SPDX-License-Identifier: Apache-2.0
 import { Wrench } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1611,6 +1611,7 @@ export const deployOperationsTopic: HelpTopic = {
             "RunnerDeployGrantReuse is the one that matters. A grant is single-use and only its hash is stored, so a second exchange means the KMS-wrapped grant was decrypted and replayed by something other than the job, or the job ran twice. The durable record is the pipeline.deploy.grant_reuse audit event (pipeline id, request id, runner id). Response: secret rotation → deploy grants and sessions.",
             "RunnerDeployPlatformFailures: failures of the other classes (account_setup, definition, aws_permission, cloudformation, image, timeout, cancelled) are the customer's to fix and are shown to them with next steps, so they are counted in pipeline_runner_deploy_failures_total{class} but not alerted on.",
             "RunnerDeployStuck: the leader-locked sweep step polls each deploying build every RUNNER_DEPLOY_STATUS_POLL_SECONDS and cancels it past its deadline. A deploy overdue for 10 minutes means that step is not running (no sweep leader, the runner unreachable, or signing failing — check RunnerUnreachable, RunnerSignatureInvalid and the pipeline service's logs).",
+            "Reading a private repository with the stored GitHub token (Generate from Git, inspect_repository): an answer of REPOSITORY_STORED_TOKEN_UNAVAILABLE names why — no runner, a runner without inspect:1 (re-run pipeline-manager infra setup-runner, which also grants secretsmanager:GetSecretValue on pipeline-builder//github-token), a runner that can't be reached, or no token stored in the runner's region (pipeline-manager infra store-github-token --region <region> [--owner <owner>]). The runner logs each inspection without the token; the pipeline service's runner-repository-inspect logs name the failing runner.",
             "SourceOptionsRunnerUnreachable: the Source connection picker lists an account's CodeConnections connections through the runner (a signed list_sources). Failing listings mean the runner can't be reached or answers with something that doesn't parse. Check its health on the Pipeline runners page, the pipeline service's runner-source-options logs and the runner Lambda's logs in its account. Deploys are unaffected: the deploy pre-check doesn't block when the runner can't be reached."
           ]
         },

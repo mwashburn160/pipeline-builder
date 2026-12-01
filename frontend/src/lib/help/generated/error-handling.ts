@@ -1,6 +1,6 @@
 // GENERATED FROM docs/error-handling.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: f0f3a04ee9bb1841fa70c0ab4f16a5e283eb7057c8c7660317f0c0bff073a8f7
+// SOURCE-SHA256: 0a8d97ee045af35987cbd8e4cd5e0dc230c82478dcf95b4c0055b528e8d3c9d0
 // SPDX-License-Identifier: Apache-2.0
 import { TriangleAlert } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -218,7 +218,12 @@ export const errorHandlingTopic: HelpTopic = {
             [
               "REPOSITORY_NOT_ACCESSIBLE",
               "400",
-              "A from-URL generation or analysis (/pipelines/generate/from-url[/stream], /pipelines/analyze/from-url) where the Git provider answered 401, 403 or 404 for the repository: it is private (no token, or a token that cannot read it) or does not exist. On the stream it is the error event's code"
+              "A from-URL generation or analysis (/pipelines/generate/from-url[/stream], /pipelines/analyze/from-url) where the Git provider answered 401, 403 or 404 for the repository: it is private (no token, or a token that cannot read it) or does not exist. On the stream it is the error event's code. On github.com, read without repoRead, details.storedToken says whether the org's stored GitHub token could read it through a pipeline runner ({ available: true }, or { available: false, reason, updateCommand? })"
+            ],
+            [
+              "REPOSITORY_STORED_TOKEN_UNAVAILABLE",
+              "409",
+              "A from-URL generation or analysis asked to read with the org's stored GitHub token (repoRead: 'stored_token') that can't: details.reason is no_runner, runner_update_required (with details.updateCommand), runner_unreachable, team_deploys_not_shared (no pipeline runner can read with it), or token_missing (no github-token secret for the owner or the org in the runner's region). Before the stream starts it is the HTTP answer, after it the error event's code"
             ],
             [
               "ORG_SLUG_IMMUTABLE",

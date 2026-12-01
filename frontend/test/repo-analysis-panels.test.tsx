@@ -13,12 +13,12 @@ import { describe, it, expect, jest } from '@jest/globals';
 import type { AnyFn } from './helpers/mock-fn';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { AnalysisResultPanel, MissingPluginsPanel, PluginStatusPanel } from '../src/components/pipeline/AnalysisResultPanel';
-import { PrivateRepoFields } from '../src/components/pipeline/PrivateRepoFields';
+import { RepoReadPrompt } from '../src/components/pipeline/RepoReadPrompt';
 import type { RepoAnalysisData, PluginCreationStatus, MissingPluginProposal } from '../src/hooks/internal/useRepoAnalysis';
 import { at } from './helpers/at';
 
 const analysis: RepoAnalysisData = {
-  owner: 'acme', repo: 'widgets', provider: 'github', defaultBranch: 'main', branch: 'main', subdirectory: '', inspected: true, filesRead: [],
+  owner: 'acme', repo: 'widgets', provider: 'github', defaultBranch: 'main', branch: 'main', subdirectory: '', inspected: true, visibility: 'public', filesRead: [],
   projectType: 'node', languages: { TypeScript: 82, CSS: 10, HTML: 8 },
   frameworks: ['next'], packageManager: 'pnpm',
   hasDockerfile: true, hasCdkJson: false, description: 'A thing.',
@@ -46,6 +46,18 @@ describe('AnalysisResultPanel', () => {
   it('hides the "unknown" sentinels rather than showing them as chips', () => {
     render(<AnalysisResultPanel analysis={{ ...analysis, projectType: 'unknown', packageManager: 'unknown' }} />);
     expect(screen.queryByText('unknown')).not.toBeInTheDocument();
+  });
+
+  it('badges a private repository, and nothing for a public one', () => {
+    const { rerender } = render(<AnalysisResultPanel analysis={analysis} />);
+    expect(screen.queryByText('Private repository')).not.toBeInTheDocument();
+    rerender(<AnalysisResultPanel analysis={{ ...analysis, visibility: 'private' }} />);
+    expect(screen.getByText('Private repository')).toBeInTheDocument();
+  });
+
+  it('labels a draft generated without reading the repository', () => {
+    render(<AnalysisResultPanel analysis={{ ...analysis, inspected: false, visibility: 'unknown' }} />);
+    expect(screen.getByText('Not inspected — generated from the URL alone; check the plugins.')).toBeInTheDocument();
   });
 });
 
@@ -113,23 +125,51 @@ describe('PluginStatusPanel', () => {
   });
 });
 
-describe('PrivateRepoFields', () => {
-  it('shows nothing until the repository could not be read — no upfront toggle', () => {
-    render(<PrivateRepoFields value="" onChange={jest.fn<AnyFn>()} />);
-    expect(screen.queryByRole('button', { name: /private repository/i })).not.toBeInTheDocument();
-    expect(screen.queryByPlaceholderText(/personal access token/i)).not.toBeInTheDocument();
+describe('RepoReadPrompt', () => {
+  const base = { open: true, storedToken: { available: true }, offerStoredAndSkip: true, mode: 'stored_token' as const, token: '', onModeChange: jest.fn<AnyFn>(), onTokenChange: jest.fn<AnyFn>() };
+
+  it('shows nothing while the repository was readable and no token is typed', () => {
+    render(<RepoReadPrompt {...base} open={false} />);
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Personal access token')).not.toBeInTheDocument();
   });
 
-  it('asks for a token, with the reason, when the repository could not be read', () => {
-    const onChange = jest.fn<AnyFn>();
-    render(<PrivateRepoFields value="" onChange={onChange} needsToken="Add a token that can read the repository." />);
-    expect(screen.getByText('Add a token that can read the repository.')).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText(/personal access token/i), { target: { value: 'ghp_x' } });
-    expect(onChange).toHaveBeenCalledWith('ghp_x');
+  it('asks how to read it: the stored token, a pasted token, or not at all', () => {
+    const onModeChange = jest.fn<AnyFn>();
+    render(<RepoReadPrompt {...base} onModeChange={onModeChange} />);
+    expect(screen.getByRole('radiogroup', { name: "This repository is private (or doesn't exist). How should it be read?" })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Use the stored GitHub token (read in your AWS account)' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Generate without inspecting (less accurate)' }));
+    expect(onModeChange).toHaveBeenCalledWith('skip');
+    fireEvent.click(screen.getByRole('radio', { name: 'Paste a token for this one inspection' }));
+    expect(onModeChange).toHaveBeenCalledWith('token');
+    // The token field is the pasted-token choice's own.
+    expect(screen.queryByLabelText('Personal access token')).not.toBeInTheDocument();
   });
 
-  it('keeps a typed token visible after the repository becomes readable', () => {
-    render(<PrivateRepoFields value="ghp_x" onChange={jest.fn<AnyFn>()} />);
-    expect(screen.getByPlaceholderText(/personal access token/i)).toHaveValue('ghp_x');
+  it('the pasted-token choice shows the field and reports what is typed', () => {
+    const onTokenChange = jest.fn<AnyFn>();
+    render(<RepoReadPrompt {...base} mode="token" onTokenChange={onTokenChange} />);
+    fireEvent.change(screen.getByLabelText('Personal access token'), { target: { value: 'ghp_x' } });
+    expect(onTokenChange).toHaveBeenCalledWith('ghp_x');
+  });
+
+  it('without a runner that can read it, offers no stored-token choice — and says how to get it when the runner needs an update', () => {
+    const { rerender } = render(<RepoReadPrompt {...base} mode="token" storedToken={{ available: false, reason: 'runner_update_required', updateCommand: 'pipeline-manager infra setup-runner' }} />);
+    expect(screen.queryByRole('radio', { name: /stored GitHub token/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/update the pipeline runner/)).toHaveTextContent('pipeline-manager infra setup-runner');
+    rerender(<RepoReadPrompt {...base} mode="token" storedToken={null} />);
+    expect(screen.queryByRole('radio', { name: /stored GitHub token/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/update the pipeline runner/)).not.toBeInTheDocument();
+  });
+
+  it('through the Ask agent only the pasted token is offered', () => {
+    render(<RepoReadPrompt {...base} mode="token" offerStoredAndSkip={false} />);
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
+  });
+
+  it('keeps a typed token visible once the repository becomes readable', () => {
+    render(<RepoReadPrompt {...base} open={false} mode="token" token="ghp_x" />);
+    expect(screen.getByLabelText('Personal access token')).toHaveValue('ghp_x');
   });
 });

@@ -21,7 +21,7 @@ import VarsEditor from '@/components/pipeline/editors/VarsEditor';
 import MetadataEditor from '@/components/pipeline/editors/MetadataEditor';
 import NetworkConfigEditor from '@/components/pipeline/editors/NetworkConfigEditor';
 import ArtifactKeyCombobox from '@/components/pipeline/editors/ArtifactKeyCombobox';
-import { PrivateRepoFields } from '@/components/pipeline/PrivateRepoFields';
+import { RepoReadPrompt } from '@/components/pipeline/RepoReadPrompt';
 import { JsonPreviewPanel } from '@/components/pipeline/JsonPreviewPanel';
 import { SourceConnectionPicker } from '@/components/pipeline/SourceConnectionPicker';
 import { FormField } from '@/components/ui/FormField';
@@ -80,8 +80,8 @@ describe('row editors name every control', () => {
     expect(screen.getByLabelText('Input artifact 1 key')).toHaveAttribute('type', 'text');
   });
 
-  it('PrivateRepoFields token', () => {
-    const { container } = render(<PrivateRepoFields value="" onChange={noop} needsToken="Add a token." />);
+  it('RepoReadPrompt token', () => {
+    const { container } = render(<RepoReadPrompt open storedToken={null} offerStoredAndSkip mode="token" token="" onModeChange={noop} onTokenChange={noop} />);
     const token = container.querySelector('input[type="password"]');
     expect(token).toHaveAccessibleName('Personal access token');
   });

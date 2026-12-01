@@ -215,6 +215,7 @@ describe('inferFrameworks', () => {
 
 describe('buildEnhancedPrompt', () => {
   const baseAnalysis: RepoAnalysis = {
+    visibility: 'public',
     owner: 'facebook',
     repo: 'react',
     host: 'github.com',
@@ -335,6 +336,7 @@ describe('parseGitUrl keeps the browse URL\'s branch and directory', () => {
 
 describe('buildEnhancedPrompt — branch, directory, file contents and the source', () => {
   const analysis: RepoAnalysis = {
+    visibility: 'public',
     owner: 'acme',
     repo: 'app',
     host: 'github.com',

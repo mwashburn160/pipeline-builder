@@ -5,7 +5,7 @@ import { asPromptData, asPromptDataBlock } from '@pipeline-builder/ai-core';
 import { createLogger, providerForHost, type GitProvider } from '@pipeline-builder/api-core';
 import { resolveTarget, type AnalysisTarget, type ParsedGitUrl, type RepoAnalysis } from './git-analysis/analysis-core.js';
 import { analyzeBitbucketRepo } from './git-analysis/bitbucket-analyzer.js';
-import { analyzeGitHubRepo } from './git-analysis/github-analyzer.js';
+import { analyzeGitHubRepo, type GitHubReader } from './git-analysis/github-analyzer.js';
 import { analyzeGitLabRepo } from './git-analysis/gitlab-analyzer.js';
 
 const logger = createLogger('git-analysis');
@@ -26,7 +26,7 @@ const logger = createLogger('git-analysis');
  * PROVIDER — which decides whether the repository is actually inspected — comes
  * from the `GIT_PROVIDERS` host match (`providerForHost`): `github.com`, `gitlab.com`, `bitbucket.org`
  * and nothing else. Any other host parses fine but resolves to `unknown`, and
- * {@link analyzeRepository} then answers from the URL alone (`analyzeUnknownRepo`,
+ * {@link analyzeRepository} then answers from the URL alone (`urlOnlyAnalysis`,
  * no API call) — so a self-hosted `https://git.company.com/team/project` is
  * ACCEPTED but NOT inspected. That is also what keeps this safe to call on a
  * request-supplied URL: the host parsed here never becomes a host we fetch, as
@@ -118,12 +118,14 @@ export function parseGitUrl(url: string): ParsedGitUrl | null {
 }
 
 /**
- * Perform a minimal analysis for unknown Git providers (no API calls).
+ * The analysis of a repository that is not read (no API calls): a self-hosted
+ * host, or a generation asked not to inspect it (`repoRead: 'skip'`). The
+ * branch and directory still come from the request or the URL.
  *
  * @param parsed - Parsed Git URL
  * @returns Minimal repository analysis
  */
-function analyzeUnknownRepo(parsed: ParsedGitUrl, target: AnalysisTarget): RepoAnalysis {
+function urlOnlyAnalysis(parsed: ParsedGitUrl, target: AnalysisTarget): RepoAnalysis {
   const { branch, subdirectory } = resolveTarget(parsed, target, 'main');
   return {
     owner: parsed.owner,
@@ -134,6 +136,7 @@ function analyzeUnknownRepo(parsed: ParsedGitUrl, target: AnalysisTarget): RepoA
     branch,
     subdirectory,
     inspected: false,
+    visibility: 'unknown',
     files: [],
     description: '',
     topics: [],
@@ -149,18 +152,29 @@ function analyzeUnknownRepo(parsed: ParsedGitUrl, target: AnalysisTarget): RepoA
 
 // Main Entry Point
 
+/** How a repository is read: not at all (`skip`), or a GitHub repository through another reader (the runner's). */
+export interface AnalysisReadOptions {
+  skip?: boolean;
+  githubReader?: GitHubReader;
+}
+
 /**
  * Analyze a repository by dispatching to the appropriate provider analyzer.
  *
  * @param parsed - Parsed Git URL
  * @param target - Token (private repos), branch and subdirectory to read
+ * @param opts - `skip`: answer from the URL alone; `githubReader`: read a GitHub repository through it
  * @returns Repository analysis
  * @throws RepositoryNotAccessibleError when the provider answers 401/403/404 for the repository
  */
-export async function analyzeRepository(parsed: ParsedGitUrl, target: AnalysisTarget = {}): Promise<RepoAnalysis> {
-  logger.info('Analyzing repository', { host: parsed.host, owner: parsed.owner, repo: parsed.repo, provider: parsed.provider });
+export async function analyzeRepository(parsed: ParsedGitUrl, target: AnalysisTarget = {}, opts: AnalysisReadOptions = {}): Promise<RepoAnalysis> {
+  logger.info('Analyzing repository', { host: parsed.host, owner: parsed.owner, repo: parsed.repo, provider: parsed.provider, skip: !!opts.skip });
 
-  const analysis = await ANALYZERS[parsed.provider](parsed, target);
+  const analysis = opts.skip
+    ? urlOnlyAnalysis(parsed, target)
+    : parsed.provider === 'github' && opts.githubReader
+      ? await analyzeGitHubRepo(parsed, target, opts.githubReader)
+      : await ANALYZERS[parsed.provider](parsed, target);
   // Counts only — never the contents, which are the repository owner's text.
   logger.info('Repository analyzed', { provider: parsed.provider, filesRead: analysis.files.length, subdirectory: analysis.subdirectory !== '' });
   return analysis;
@@ -171,7 +185,7 @@ const ANALYZERS: Readonly<Record<GitProvider, (p: ParsedGitUrl, t: AnalysisTarge
   github: analyzeGitHubRepo,
   gitlab: analyzeGitLabRepo,
   bitbucket: analyzeBitbucketRepo,
-  unknown: (p, t) => Promise.resolve(analyzeUnknownRepo(p, t)),
+  unknown: (p, t) => Promise.resolve(urlOnlyAnalysis(p, t)),
 };
 
 // Enhanced Prompt Builder
@@ -210,7 +224,7 @@ export function buildEnhancedPrompt(analysis: RepoAnalysis, opts: { maxChars?: n
   lines.push('');
 
   if (!analysis.inspected) {
-    lines.push('The repository is on a host that is not inspected: only its URL is known. Infer the build from the repository name and choose conservative, generic build steps.');
+    lines.push('The repository was not inspected: only its URL is known. Infer the build from the repository name and choose conservative, generic build steps.');
   }
 
   if (analysis.subdirectory) {

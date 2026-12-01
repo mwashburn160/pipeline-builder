@@ -75,6 +75,7 @@ function setup(opts: { config?: Partial<RunnerConfig>; cc?: Responder; sm?: Resp
     kms: () => fakeSender(() => { throw new Error('no deploy here'); }, aws),
     codeconnections: (region) => fakeSender(opts.cc ?? connections([]), aws, region),
     secrets: (region) => fakeSender(opts.sm ?? secrets({}), aws, region),
+    github: async () => { throw new Error('no GitHub read for a source action'); },
     log: () => {},
   });
   const account = accountFromFunctionArn(FN_ARN)!;
@@ -91,12 +92,12 @@ const conn = (id: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe('ping', () => {
-  it('reports sources:1 without deploys, and beside deploy:1 with them', async () => {
+  it('reports sources:1 and inspect:1 without deploys, and beside deploy:1 with them', async () => {
     const without = await setup().ping();
-    expect((without.body as { capabilities: string[] }).capabilities).toEqual(['sources:1']);
+    expect((without.body as { capabilities: string[] }).capabilities).toEqual(['sources:1', 'inspect:1']);
     const deploy = { enabled: true, projectName: 'p', registryPullHost: 'r.example', registryCredentialSecret: 's', grantKeyArn: 'arn:aws:kms:eu-west-2:123456789012:key/k' };
     const withDeploy = await setup({ config: { deploy: deploy as unknown as RunnerConfig['deploy'] } }).ping();
-    expect((withDeploy.body as { capabilities: string[] }).capabilities).toEqual(['deploy:1', 'sources:1']);
+    expect((withDeploy.body as { capabilities: string[] }).capabilities).toEqual(['deploy:1', 'sources:1', 'inspect:1']);
   });
 });
 
