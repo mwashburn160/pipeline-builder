@@ -53,7 +53,7 @@ describe('infrastructure config loaders', () => {
       dlqBackoffBaseMs: 300_000,
       dlqMaxSize: 20,
     });
-    expect(loadDatabaseConfig().postgres).toMatchObject({ host: 'postgres', port: 5_432, database: 'pipeline_builder' });
+    expect(loadDatabaseConfig().postgres).toMatchObject({ host: 'pgbouncer', port: 6432, database: 'pipeline_builder' });
     expect(loadObservabilityConfig().tracing).toEqual({ enabled: false, endpoint: 'http://localhost:4318/v1/traces' });
     expect(loadDockerConfig()).toMatchObject({ timeoutMs: 900_000, buildkitAddr: 'unix:///run/buildkit/buildkitd.sock' });
     const aws = loadAWSConfig();

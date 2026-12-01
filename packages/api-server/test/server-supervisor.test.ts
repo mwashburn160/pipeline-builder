@@ -36,7 +36,7 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
 let dbUp = true;
 const closeConnection = jest.fn(async () => undefined);
 jest.unstable_mockModule('@pipeline-builder/pipeline-core', () => stubModule('@pipeline-builder/pipeline-core', {
-  Config: { get: () => ({ port: 0, platformUrl: 'http://platform' }), getAny: () => ({ serviceName: 'test' }), validateAuth: () => undefined },
+  Config: { get: () => ({ port: 0, platformUrl: 'http://platform' }), getAny: () => ({ serviceName: 'test' }) },
   CoreConstants: new Proxy({}, { get: () => 60_000 }),
 }));
 jest.unstable_mockModule('@pipeline-builder/pipeline-data', () => stubModule('@pipeline-builder/pipeline-data', {

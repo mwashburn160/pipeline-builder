@@ -62,6 +62,17 @@ describe('key renewal', () => {
   });
 });
 
+describe('the connector Lambdas run on Graviton', () => {
+  it('runner, events and renewal are arm64 in the rendered template (Function URL and API Gateway entry points)', () => {
+    for (const apiGateway of [false, true]) {
+      const r: Json = buildAccountTemplate({ regions: ['us-east-1', 'eu-west-1'], prefixes: ['acme-'], apiGateway }).Resources;
+      const fns = Object.entries(r).filter(([, v]: [string, Json]) => v.Type === 'AWS::Lambda::Function');
+      expect(fns.map(([k]) => k).sort()).toEqual(['EventsFunction', 'RenewFunction', 'RunnerFunction']);
+      for (const [k, v] of fns as Array<[string, Json]>) expect([k, v.Properties.Architectures]).toEqual([k, ['arm64']]);
+    }
+  });
+});
+
 describe('every role takes the permissions boundary', () => {
   it('in the account stack and the forwarder', () => {
     for (const tpl of [buildAccountTemplate({ regions: ['us-east-1'], prefixes: ['acme-'] }), buildForwarderTemplate(['acme-'])] as Json[]) {

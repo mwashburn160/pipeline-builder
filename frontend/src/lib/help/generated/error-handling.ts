@@ -1,6 +1,6 @@
 // GENERATED FROM docs/error-handling.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 20d65b712921a1fd63e51f7884fec292b2ae850b869306e97848560a4cb26b5f
+// SOURCE-SHA256: 0d207314c5eb137b763e322b9e19f84125de34dce4b4791448fb28860998f52c
 // SPDX-License-Identifier: Apache-2.0
 import { TriangleAlert } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -47,7 +47,7 @@ export const errorHandlingTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "This is for anyone writing service or route code in this repo. If you are instead consuming the API and want to know what a given code means, the plugin ecosystem codes table below and Plugin Installing are the reference you want."
+          "content": "This is for anyone writing service or route code in this repo. If you are instead consuming the API and want to know what a given code means, the code tables below — pipeline naming, pipeline source and repository, AI generation, plugin ecosystem, authentication, general, template, submission, plugin security fix and billing — and Plugin Installing are the reference you want."
         }
       ]
     },
@@ -211,6 +211,31 @@ export const errorHandlingTopic: HelpTopic = {
               "A create (without ?upsert=true) into a slot that already holds a pipeline. The message is written for a person (open that pipeline, or use another project name); details.pipelineId, details.pipelineName, details.normalized ({ project, organization }). POST /pipelines/validate reports the same as a name-stage warning carrying details.code and details.pipelineId"
             ],
             [
+              "ORG_SLUG_IMMUTABLE",
+              "400",
+              "An organization update tried to change its slug, which is set once at creation"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pipeline-source-and-repository-codes",
+      "title": "Pipeline source and repository codes",
+      "blocks": [
+        {
+          "type": "text",
+          "content": "Why a pipeline's source can't deploy, and why Generate from Git couldn't read a repository."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "code",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
               "PIPELINE_SOURCE_INVALID",
               "400",
               "A create, update or bulk write whose props.synth.source cannot deploy: missing, an unknown type, missing the option its type needs (repo, bucketName, repositoryName), an unknown trigger, or a codestar source without a valid AWS CodeConnections connectionArn (arn:aws:codeconnections:<region>:<account>:connection/<id>, or the legacy codestar-connections form). details.field names the path. POST /pipelines/validate reports it as a source-stage problem next to the other problems"
@@ -239,11 +264,6 @@ export const errorHandlingTopic: HelpTopic = {
               "REPOSITORY_CONNECTION_READ_FAILED",
               "409",
               "A from-URL generation or analysis asked to read the repository through a CodeConnections connection (repoRead: 'connection') and it didn't happen: details.reason is no_runner, runner_choice_required, runner_unreachable, team_deploys_not_shared, connection_unusable (the runner refused the connection — details.refusal names how: SOURCE_CONNECTION_NOT_FOUND, _NOT_AVAILABLE, _WRONG_ACCOUNT, _WRONG_REGION, _WRONG_PROVIDER), region_unsupported (the connection isn't in the runner stack's own region), busy (the inspect project is at its build limit), clone_failed (the connection couldn't clone it — its app isn't installed on the owner, or the branch isn't there), inspection_failed or timed_out. Before the stream starts it is the HTTP answer, after it the error event's code"
-            ],
-            [
-              "ORG_SLUG_IMMUTABLE",
-              "400",
-              "An organization update tried to change its slug, which is set once at creation"
             ]
           ]
         }
@@ -600,6 +620,11 @@ export const errorHandlingTopic: HelpTopic = {
               "TOOLCHAIN_GUARD_PAIR_INCOMPLETE, TOOLCHAIN_GUARD_UNSCANNED, TOOLCHAIN_GUARD_VULN_FLOOR, TOOLCHAIN_GUARD_METADATA, TOOLCHAIN_GUARD_CANARY_GATE",
               "409",
               "System org: one code per guard on setting the platform default — the release is not a complete live pair, a half is not scanned, it is over the PLUGIN_VULN_MAX_FINDINGS floor, the bootstrap carries no complete toolchain metadata, or the canary gate did not pass"
+            ],
+            [
+              "BOOTSTRAP_IMAGE_UNRESOLVED",
+              "500",
+              "The CLI could not resolve the bootstrap image, and there is no fallback image: the platform is unreachable, no default is set, a pin was deleted, a signature check failed, or a pipeline deploy --local-spec ran without --toolchain-file. pipeline synth stops"
             ]
           ]
         },
@@ -643,6 +668,290 @@ export const errorHandlingTopic: HelpTopic = {
         {
           "type": "text",
           "content": "Pipeline create and update report the install codes per step in a single 400: every qualified plugin reference (one with publisher) that isn't installed, is blocked by policy or can't resolve is listed with its reason. See Plugin Installing."
+        }
+      ]
+    },
+    {
+      "id": "authentication-and-session-codes",
+      "title": "Authentication and session codes",
+      "blocks": [
+        {
+          "type": "text",
+          "content": "The four TOKEN_* codes are the only 401s a client answers with a token refresh and a retry. Every other 401 and 403 below needs something else from the person, so a client must not sign them out or loop on a refresh."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "code",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "TOKEN_MISSING, TOKEN_INVALID, TOKEN_EXPIRED, TOKEN_REVOKED",
+              "401",
+              "The request's access token is absent, malformed or forged, expired, or revoked. Refresh the session and retry"
+            ],
+            [
+              "UNAUTHORIZED",
+              "401",
+              "The request isn't authenticated in a way the route accepts"
+            ],
+            [
+              "INVALID_CREDENTIALS",
+              "401",
+              "A credential the request presented was refused: a wrong password, or a passkey or second-factor sign-in that didn't verify. Deliberately never says which part was wrong"
+            ],
+            [
+              "MFA_REQUIRED",
+              "401",
+              "The session isn't MFA-grade for this route. Send the person to sign in again with a second factor — a refresh can never raise the session's assurance"
+            ],
+            [
+              "REAUTH_REQUIRED",
+              "401",
+              "The session is MFA-grade, but its sign-in is older than the route allows. The person must sign in again, not merely refresh"
+            ],
+            [
+              "STEP_UP_REQUIRED",
+              "401",
+              "A step-up-gated route was called without an X-Step-Up-Token"
+            ],
+            [
+              "STEP_UP_INVALID",
+              "401",
+              "The step-up token failed verification (forged, expired or the wrong shape)"
+            ],
+            [
+              "STEP_UP_MISMATCH",
+              "401",
+              "The step-up token was issued to a different user than the session's"
+            ],
+            [
+              "STEP_UP_REPLAY",
+              "401",
+              "The step-up token was already used; each one is single-use"
+            ],
+            [
+              "STEP_UP_METHOD_REQUIRED",
+              "401",
+              "The step-up was earned with a factor this route doesn't accept. details.methods lists the ones it does"
+            ],
+            [
+              "STEP_UP_NOT_AVAILABLE",
+              "403",
+              "An organization service account reached a step-up-gated route. There's no person behind it to re-verify, so it can never pass"
+            ],
+            [
+              "HUMAN_SESSION_REQUIRED",
+              "403",
+              "A machine credential (a service principal, an org service account or an exchanged access key) reached a route that needs a person"
+            ],
+            [
+              "MFA_ENROLLMENT_REQUIRED",
+              "403",
+              "A bootstrap admin who still has to enrol a second factor reached a route outside enrolment, sign-out and setup"
+            ],
+            [
+              "IMPERSONATION_READ_ONLY",
+              "403",
+              "A read-only impersonation session tried to change something (anything but GET, HEAD or OPTIONS)"
+            ],
+            [
+              "ORG_MISMATCH",
+              "403",
+              "A service call for one organization tried to act on another organization's resource (for example a plugin token asking to sign or discard another org's image). The attempt is recorded on the authz.denied audit trail"
+            ],
+            [
+              "ORG_NOT_FOUND",
+              "404",
+              "The organization the request names doesn't exist"
+            ],
+            [
+              "USER_NOT_REGISTERED",
+              "404",
+              "\"Add member\" named an email with no account. Send an invitation instead"
+            ],
+            [
+              "CLIENT_UPGRADE_REQUIRED",
+              "426",
+              "The pipeline-manager CLI is older than the platform's PIPELINE_MANAGER_MIN_VERSION. Run pipeline-manager --upgrade"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "general-codes",
+      "title": "General codes",
+      "blocks": [
+        {
+          "type": "table",
+          "headers": [
+            "code",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "MISSING_REQUIRED_FIELD",
+              "400",
+              "A required field is absent from the request body"
+            ],
+            [
+              "DUPLICATE_ENTRY",
+              "409",
+              "The write would create a record that already exists"
+            ],
+            [
+              "PAYLOAD_TOO_LARGE",
+              "413",
+              "The request body is larger than the route accepts"
+            ],
+            [
+              "COMPLIANCE_VIOLATION",
+              "403",
+              "A pipeline or plugin write broke one of your organization's blocking compliance rules. See Compliance"
+            ],
+            [
+              "COMPLIANCE_SERVICE_UNAVAILABLE",
+              "503",
+              "A pipeline create, update or deploy couldn't reach the compliance service to check the write, so it was refused rather than let through unchecked"
+            ],
+            [
+              "DATABASE_ERROR",
+              "500",
+              "A database operation failed. The message never carries the SQL or its values"
+            ],
+            [
+              "NOT_IMPLEMENTED",
+              "501",
+              "The configured provider has no such capability"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "template-codes",
+      "title": "Template codes",
+      "blocks": [
+        {
+          "type": "text",
+          "content": "Synth-time template errors, raised when a pipeline config or plugin spec with {{ … }} templates is uploaded or synthesized: TEMPLATE_PARSE_ERROR, TEMPLATE_UNKNOWN_PATH, TEMPLATE_CYCLE, TEMPLATE_TYPE_MISMATCH, TEMPLATE_SECRETS_RESERVED, TEMPLATE_CONTRACT_VIOLATION, TEMPLATE_SIZE_EXCEEDED and TEMPLATE_VALIDATION_FAILED, all 400. Each is explained in Template Syntax → Error catalog."
+        }
+      ]
+    },
+    {
+      "id": "anonymous-submission-codes",
+      "title": "Anonymous submission codes",
+      "blocks": [
+        {
+          "type": "table",
+          "headers": [
+            "code",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "PROOF_OF_WORK_INVALID",
+              "400",
+              "An anonymous plugin submission's proof-of-work answer is missing, malformed, expired, too easy, wrong, or was already used"
+            ],
+            [
+              "SUBMISSION_LIMIT",
+              "429",
+              "The anonymous submitter (per verified email, or per client IP) has reached the rolling 24-hour submission cap"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plugin-security-fix-codes",
+      "title": "Plugin security fix codes",
+      "blocks": [
+        {
+          "type": "table",
+          "headers": [
+            "code",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "REMEDIATION_STAGE_CONFLICT",
+              "409",
+              "Approve, reject or retry on a remediation that isn't in a stage that allows it. details.stage says where it is"
+            ],
+            [
+              "PLUGIN_REMEDIATION_MODE_OFF",
+              "409",
+              "Approve or retry of a plugin remediation while your organization's plugin security fixes mode is off, so nothing would run"
+            ],
+            [
+              "PIPELINE_REMEDIATION_OFF",
+              "409",
+              "A remediation proposal was applied while plugin security fixes are off for the pipeline (its effective setting — pipeline, team, root — is off)"
+            ],
+            [
+              "PIPELINE_REMEDIATION_APPLY_NOT_ALLOWED",
+              "403",
+              "A pipeline chose apply for plugin security fixes, but its root organization doesn't allow pipelines to apply and its default isn't apply"
+            ],
+            [
+              "PLUGIN_REMEDIATION_DISABLED",
+              "503",
+              "The operator turned plugin security fixes off for this deployment (PLUGIN_REMEDIATION_ENABLED=false)"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "billing-codes",
+      "title": "Billing codes",
+      "blocks": [
+        {
+          "type": "table",
+          "headers": [
+            "code",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "PAYMENT_METHOD_REQUIRED",
+              "402",
+              "The change needs a payment method on file"
+            ],
+            [
+              "PLAN_OVER_CAP",
+              "409",
+              "A plan change would put the account over the new plan's limits. Remove members, support contacts or resources first; details.overages lists them"
+            ],
+            [
+              "ADDON_OVER_CAP",
+              "409",
+              "Removing or shrinking an add-on would put the account over its limits; details.overages lists them"
+            ],
+            [
+              "DISCOUNT_CEILING_EXCEEDED",
+              "400",
+              "A discount's value is above the configured ceiling"
+            ],
+            [
+              "DISCOUNT_NOT_FOUND",
+              "404",
+              "The discount code is invalid or unknown"
+            ],
+            [
+              "DISCOUNT_INACTIVE",
+              "409",
+              "A token was requested for an inactive discount"
+            ]
+          ]
         }
       ]
     },

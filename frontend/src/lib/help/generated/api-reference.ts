@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 2a9ff0416b30cd4aed547727a84d8e50d1b7ac6b66e417afb69b67714187fc86
+// SOURCE-SHA256: c7ba798b6642cd0cb7154635d5dbed40b831610987b56b28918eb61eeba44258
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -4029,6 +4029,3918 @@ export const apiReferenceTopic: HelpTopic = {
               "pipelines:read or plugins:read or templates:read; feature ai_generation",
               "apiCalls",
               "ask.query"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Compliance Service — every route"
+        },
+        {
+          "type": "text",
+          "content": "53 routes, from frontend/src/generated/route-table/compliance.json."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Method",
+            "Endpoint",
+            "Requires",
+            "Meters",
+            "Audit action"
+          ],
+          "rows": [
+            [
+              "GET",
+              "/compliance/audit",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/compliance/exemptions",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/exemptions",
+              "compliance:read",
+              "apiCalls",
+              "compliance.exemption.request"
+            ],
+            [
+              "DELETE",
+              "/compliance/exemptions/:id",
+              "compliance:write",
+              "apiCalls",
+              "compliance.exemption.revoke"
+            ],
+            [
+              "PUT",
+              "/compliance/exemptions/:id/expiry",
+              "compliance:write",
+              "apiCalls",
+              "compliance.exemption.approve"
+            ],
+            [
+              "PUT",
+              "/compliance/exemptions/:id/review",
+              "compliance:write",
+              "apiCalls",
+              "compliance.exemption.approve, compliance.exemption.reject"
+            ],
+            [
+              "POST",
+              "/compliance/exemptions/bulk",
+              "compliance:read",
+              "apiCalls",
+              "compliance.exemption.request"
+            ],
+            [
+              "GET",
+              "/compliance/notification-preferences",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/compliance/notification-preferences",
+              "compliance:write",
+              "apiCalls",
+              "compliance.notification-preference.update"
+            ],
+            [
+              "GET",
+              "/compliance/policies",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/policies",
+              "compliance:write",
+              "apiCalls",
+              "compliance.policy.create"
+            ],
+            [
+              "DELETE",
+              "/compliance/policies/:id",
+              "compliance:write",
+              "apiCalls",
+              "compliance.policy.delete"
+            ],
+            [
+              "GET",
+              "/compliance/policies/:id",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/compliance/policies/:id",
+              "compliance:write",
+              "apiCalls",
+              "compliance.policy.update"
+            ],
+            [
+              "POST",
+              "/compliance/policies/:id/purge",
+              "compliance:write; step-up",
+              "apiCalls",
+              "compliance.policy.purge"
+            ],
+            [
+              "POST",
+              "/compliance/policies/:id/restore",
+              "compliance:write; step-up",
+              "apiCalls",
+              "compliance.policy.restore"
+            ],
+            [
+              "GET",
+              "/compliance/policies/deleted",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/compliance/published-rules",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/compliance/rules",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/rules",
+              "compliance:write",
+              "apiCalls",
+              "compliance.rule.create"
+            ],
+            [
+              "DELETE",
+              "/compliance/rules/:id",
+              "compliance:write",
+              "apiCalls",
+              "compliance.rule.delete"
+            ],
+            [
+              "GET",
+              "/compliance/rules/:id",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/compliance/rules/:id",
+              "compliance:write",
+              "apiCalls",
+              "compliance.rule.update"
+            ],
+            [
+              "GET",
+              "/compliance/rules/:id/history",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/rules/:id/purge",
+              "compliance:write; step-up",
+              "apiCalls",
+              "compliance.rule.purge"
+            ],
+            [
+              "POST",
+              "/compliance/rules/:id/restore",
+              "compliance:write; step-up",
+              "apiCalls",
+              "compliance.rule.restore"
+            ],
+            [
+              "GET",
+              "/compliance/rules/deleted",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/compliance/scan-schedules",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/scan-schedules",
+              "compliance:write",
+              "apiCalls",
+              "compliance.scan-schedule.create"
+            ],
+            [
+              "DELETE",
+              "/compliance/scan-schedules/:id",
+              "compliance:write",
+              "apiCalls",
+              "compliance.scan-schedule.delete"
+            ],
+            [
+              "PUT",
+              "/compliance/scan-schedules/:id",
+              "compliance:write",
+              "apiCalls",
+              "compliance.scan-schedule.update"
+            ],
+            [
+              "PATCH",
+              "/compliance/scan-schedules/:id/active",
+              "compliance:write",
+              "apiCalls",
+              "compliance.scan-schedule.update"
+            ],
+            [
+              "GET",
+              "/compliance/scans",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/scans",
+              "compliance:write",
+              "apiCalls",
+              "compliance.scan.create"
+            ],
+            [
+              "GET",
+              "/compliance/scans/:id",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/scans/:id/cancel",
+              "compliance:write",
+              "apiCalls",
+              "compliance.scan.cancel"
+            ],
+            [
+              "GET",
+              "/compliance/subscriptions",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/subscriptions",
+              "compliance:read",
+              "apiCalls",
+              "compliance.rule.toggle"
+            ],
+            [
+              "DELETE",
+              "/compliance/subscriptions/:ruleId",
+              "compliance:write",
+              "apiCalls",
+              "compliance.rule.toggle"
+            ],
+            [
+              "PATCH",
+              "/compliance/subscriptions/:ruleId",
+              "compliance:read",
+              "apiCalls",
+              "compliance.rule.toggle"
+            ],
+            [
+              "DELETE",
+              "/compliance/subscriptions/:ruleId/pin",
+              "compliance:write",
+              "apiCalls",
+              "compliance.rule.toggle"
+            ],
+            [
+              "POST",
+              "/compliance/subscriptions/:ruleId/pin",
+              "compliance:write",
+              "apiCalls",
+              "compliance.rule.toggle"
+            ],
+            [
+              "POST",
+              "/compliance/subscriptions/bulk",
+              "compliance:read",
+              "apiCalls",
+              "compliance.rule.toggle"
+            ],
+            [
+              "POST",
+              "/compliance/subscriptions/clone",
+              "compliance:write",
+              "apiCalls",
+              "compliance.rule.create"
+            ],
+            [
+              "GET",
+              "/compliance/subscriptions/enforced",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/subscriptions/preview",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/subscriptions/preview/impact",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/compliance/templates",
+              "compliance:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/templates/apply",
+              "compliance:write",
+              "apiCalls",
+              "compliance.template.apply"
+            ],
+            [
+              "POST",
+              "/compliance/validate/pipeline",
+              "compliance:read (service accounts too)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/validate/pipeline/dry-run",
+              "compliance:read (service accounts too)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/validate/plugin",
+              "compliance:read (service accounts too)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/compliance/validate/plugin/dry-run",
+              "compliance:read (service accounts too)",
+              "apiCalls",
+              "—"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Quota Service — every route"
+        },
+        {
+          "type": "text",
+          "content": "12 routes, from frontend/src/generated/route-table/quota.json."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Method",
+            "Endpoint",
+            "Requires",
+            "Meters",
+            "Audit action"
+          ],
+          "rows": [
+            [
+              "GET",
+              "/quotas",
+              "quotas:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/quotas/:orgId",
+              "quotas:read (service accounts too)",
+              "—",
+              "—"
+            ],
+            [
+              "PUT",
+              "/quotas/:orgId",
+              "system org; quotas:manage; MFA session (aal2)",
+              "—",
+              "quota.limit.update"
+            ],
+            [
+              "GET",
+              "/quotas/:orgId/:quotaType",
+              "quotas:read (service accounts too)",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/quotas/:orgId/ai-usage",
+              "quotas:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/quotas/:orgId/at-risk",
+              "quotas:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/quotas/:orgId/notice-settings",
+              "quotas:read",
+              "—",
+              "—"
+            ],
+            [
+              "PUT",
+              "/quotas/:orgId/notice-settings",
+              "billing:manage",
+              "—",
+              "quota.notice_settings.update"
+            ],
+            [
+              "POST",
+              "/quotas/:orgId/reset",
+              "system org; quotas:manage; MFA session (aal2); step-up",
+              "—",
+              "quota.reset"
+            ],
+            [
+              "GET",
+              "/quotas/:orgId/usage",
+              "quotas:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/quotas/all",
+              "system org; orgs:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/quotas/at-risk",
+              "system org; orgs:read; MFA session (aal2)",
+              "—",
+              "—"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Message Service — every route"
+        },
+        {
+          "type": "text",
+          "content": "45 routes, from frontend/src/generated/route-table/message.json."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Method",
+            "Endpoint",
+            "Requires",
+            "Meters",
+            "Audit action"
+          ],
+          "rows": [
+            [
+              "GET",
+              "/messages",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages",
+              "messages:write",
+              "apiCalls",
+              "message.announcement.create"
+            ],
+            [
+              "DELETE",
+              "/messages/:id",
+              "messages:write",
+              "apiCalls",
+              "message.delete"
+            ],
+            [
+              "GET",
+              "/messages/:id",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/messages/:id",
+              "messages:write",
+              "apiCalls",
+              "message.update"
+            ],
+            [
+              "GET",
+              "/messages/:id/attachments",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/:id/purge",
+              "messages:write; step-up",
+              "apiCalls",
+              "message.purge"
+            ],
+            [
+              "PUT",
+              "/messages/:id/read",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/:id/reply",
+              "messages:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/:id/restore",
+              "messages:write; step-up",
+              "apiCalls",
+              "message.restore"
+            ],
+            [
+              "GET",
+              "/messages/:id/thread",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/messages/:id/thread/read",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/messages/announcements",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/attachments",
+              "messages:write",
+              "apiCalls",
+              "message.attachment.upload"
+            ],
+            [
+              "GET",
+              "/messages/attachments/:id",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/messages/conversations",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/delete",
+              "messages:write",
+              "apiCalls",
+              "message.delete"
+            ],
+            [
+              "GET",
+              "/messages/deleted",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/hide",
+              "messages:read",
+              "apiCalls",
+              "message.hide"
+            ],
+            [
+              "GET",
+              "/messages/notifications",
+              "no bearer token",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/notifications/ticket",
+              "messages:read",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/read",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/messages/recipients/orgs",
+              "messages:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/support",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/messages/support/:id/assign",
+              "system org; support_cases:write; MFA session (aal2)",
+              "apiCalls",
+              "support.case.assign"
+            ],
+            [
+              "GET",
+              "/messages/support/:id/notes",
+              "system org; support_cases:write; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/support/:id/notes",
+              "system org; support_cases:write; MFA session (aal2)",
+              "apiCalls",
+              "support.case.note"
+            ],
+            [
+              "DELETE",
+              "/messages/support/:id/notes/:noteId",
+              "system org; support_cases:write; MFA session (aal2)",
+              "apiCalls",
+              "support.case.note"
+            ],
+            [
+              "POST",
+              "/messages/support/:id/reply",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/messages/support/:id/satisfaction",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/messages/support/:id/severity",
+              "system org; support_cases:write; MFA session (aal2)",
+              "apiCalls",
+              "support.case.severity"
+            ],
+            [
+              "PATCH",
+              "/messages/support/:id/status",
+              "messages:read",
+              "apiCalls",
+              "support.case.status"
+            ],
+            [
+              "PATCH",
+              "/messages/support/:id/transfer",
+              "messages:read",
+              "apiCalls",
+              "support.case.transfer"
+            ],
+            [
+              "POST",
+              "/messages/support/attachments",
+              "messages:read",
+              "apiCalls",
+              "message.attachment.upload"
+            ],
+            [
+              "PATCH",
+              "/messages/support/bulk",
+              "system org; support_cases:write; MFA session (aal2)",
+              "apiCalls",
+              "support.case.assign"
+            ],
+            [
+              "GET",
+              "/messages/support/canned",
+              "system org; support_content:write; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/support/canned",
+              "system org; support_content:write; MFA session (aal2)",
+              "apiCalls",
+              "support.canned.write"
+            ],
+            [
+              "DELETE",
+              "/messages/support/canned/:id",
+              "system org; support_content:write; MFA session (aal2)",
+              "apiCalls",
+              "support.canned.write"
+            ],
+            [
+              "PATCH",
+              "/messages/support/canned/:id",
+              "system org; support_content:write; MFA session (aal2)",
+              "apiCalls",
+              "support.canned.write"
+            ],
+            [
+              "GET",
+              "/messages/support/cases",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/messages/support/cases/export",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/messages/support/contacts",
+              "messages:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/messages/support/queue",
+              "system org; support_cases:write; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/messages/unhide",
+              "messages:read",
+              "apiCalls",
+              "message.unhide"
+            ],
+            [
+              "GET",
+              "/messages/unread/count",
+              "messages:read",
+              "—",
+              "—"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Platform Service (organizations, access, accounts and sessions) — every route"
+        },
+        {
+          "type": "text",
+          "content": "222 routes, from frontend/src/generated/route-table/platform.json."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Method",
+            "Endpoint",
+            "Requires",
+            "Meters",
+            "Audit action"
+          ],
+          "rows": [
+            [
+              "GET",
+              "/admin/cascade",
+              "system org; platform:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/admin/cascade/:id/redrive",
+              "system org; orgs:manage; MFA session (aal2); step-up",
+              "—",
+              "admin.cascade.redrive"
+            ],
+            [
+              "GET",
+              "/admin/console-check",
+              "system org; decided per request; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/admin/console-session",
+              "system org; decided per request; MFA session (aal2)",
+              "—",
+              "admin.console.session"
+            ],
+            [
+              "POST",
+              "/admin/impersonate/:userId",
+              "decided per request; MFA session (aal2); step-up",
+              "—",
+              "admin.impersonate.request, admin.impersonate.start"
+            ],
+            [
+              "POST",
+              "/admin/impersonate/:userId/breakglass",
+              "decided per request; MFA session (aal2); step-up",
+              "—",
+              "admin.impersonate.breakglass, admin.impersonate.start"
+            ],
+            [
+              "GET",
+              "/admin/impersonate/requests",
+              "decided per request",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/admin/impersonate/requests/:id/decide",
+              "decided per request",
+              "—",
+              "admin.impersonate.approve, admin.impersonate.deny"
+            ],
+            [
+              "POST",
+              "/admin/impersonate/requests/:id/redeem",
+              "decided per request; MFA session (aal2); step-up",
+              "—",
+              "admin.impersonate.start"
+            ],
+            [
+              "POST",
+              "/admin/impersonate/requests/:id/revoke",
+              "decided per request",
+              "—",
+              "admin.impersonate.revoke"
+            ],
+            [
+              "GET",
+              "/admin/org-idp",
+              "org_idp:write",
+              "—",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/admin/org-idp/:orgId",
+              "org_idp:write; MFA session (aal2); step-up",
+              "—",
+              "admin.org-idp.delete"
+            ],
+            [
+              "GET",
+              "/admin/org-idp/:orgId",
+              "org_idp:write",
+              "—",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/admin/org-idp/:orgId",
+              "org_idp:write; MFA session (aal2); step-up",
+              "—",
+              "admin.org-idp.upsert"
+            ],
+            [
+              "PUT",
+              "/admin/org-idp/:orgId",
+              "org_idp:write; MFA session (aal2); step-up",
+              "—",
+              "admin.org-idp.upsert"
+            ],
+            [
+              "GET",
+              "/admin/orgs/:orgId/k8s-namespace.yaml",
+              "system org; platform:read; MFA session (aal2); step-up",
+              "—",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/admin/orgs/:orgId/kms-config",
+              "org_kms:write; MFA session (aal2); step-up",
+              "—",
+              "admin.org.kms-config.delete"
+            ],
+            [
+              "GET",
+              "/admin/orgs/:orgId/kms-config",
+              "org_kms:write",
+              "—",
+              "—"
+            ],
+            [
+              "PUT",
+              "/admin/orgs/:orgId/kms-config",
+              "org_kms:write; MFA session (aal2); step-up",
+              "—",
+              "admin.org.kms-config.upsert"
+            ],
+            [
+              "POST",
+              "/admin/orgs/:orgId/kms-config/runner-keys/reencrypt",
+              "org_kms:write; MFA session (aal2); step-up",
+              "—",
+              "admin.org.kms-config.runner-keys.reencrypt"
+            ],
+            [
+              "POST",
+              "/admin/orgs/:orgId/kms-config/test",
+              "org_kms:write",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/admin/summary",
+              "system org; platform:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/admin/users/:id/grants",
+              "superadmin; MFA session (aal2); step-up",
+              "—",
+              "admin.superadmin.revoke"
+            ],
+            [
+              "POST",
+              "/admin/users/:id/grants",
+              "superadmin; MFA session (aal2); step-up",
+              "—",
+              "admin.superadmin.grant"
+            ],
+            [
+              "POST",
+              "/admin/users/:id/mfa-reset",
+              "superadmin; MFA session (aal2); step-up",
+              "—",
+              "auth.mfa.direct_reset"
+            ],
+            [
+              "GET",
+              "/audit",
+              "audit:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/audit/verify",
+              "audit:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/device/approve",
+              "step-up",
+              "—",
+              "device.authorize.approve"
+            ],
+            [
+              "GET",
+              "/auth/device/authorize",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/device/code",
+              "no bearer token",
+              "—",
+              "device.authorize.start"
+            ],
+            [
+              "POST",
+              "/auth/device/deny",
+              "signed in",
+              "—",
+              "device.authorize.deny"
+            ],
+            [
+              "POST",
+              "/auth/device/token",
+              "no bearer token",
+              "—",
+              "device.authorize.expire"
+            ],
+            [
+              "POST",
+              "/auth/key/revoke",
+              "no bearer token",
+              "—",
+              "org.service-account.key.revoke, org.service-account.key.rotate.failed"
+            ],
+            [
+              "POST",
+              "/auth/key/rotate",
+              "no bearer token",
+              "—",
+              "org.service-account.key.rotate, org.service-account.key.rotate.failed"
+            ],
+            [
+              "POST",
+              "/auth/login",
+              "no bearer token",
+              "—",
+              "user.login, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/logout",
+              "signed in",
+              "—",
+              "user.logout"
+            ],
+            [
+              "POST",
+              "/auth/mark-email-verified",
+              "signed in",
+              "—",
+              "user.email.verified"
+            ],
+            [
+              "POST",
+              "/auth/mfa/verify",
+              "no bearer token",
+              "—",
+              "user.login, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/oauth/:provider/callback",
+              "no bearer token",
+              "—",
+              "user.login, user.login.failed"
+            ],
+            [
+              "GET",
+              "/auth/oauth/:provider/url",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/auth/oauth/providers",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/onboarding/complete",
+              "signed in",
+              "—",
+              "user.onboarding.complete"
+            ],
+            [
+              "GET",
+              "/auth/onboarding/domain-orgs",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/onboarding/join",
+              "signed in",
+              "—",
+              "org.join.auto, org.join.request"
+            ],
+            [
+              "DELETE",
+              "/auth/onboarding/join/:orgId",
+              "signed in",
+              "—",
+              "org.join.withdraw"
+            ],
+            [
+              "POST",
+              "/auth/password/change-required",
+              "no bearer token",
+              "—",
+              "user.password.change, user.login"
+            ],
+            [
+              "POST",
+              "/auth/password/reset",
+              "no bearer token",
+              "—",
+              "user.password.reset"
+            ],
+            [
+              "POST",
+              "/auth/password/reset-request",
+              "no bearer token",
+              "—",
+              "user.password.reset.request"
+            ],
+            [
+              "GET",
+              "/auth/recovery-codes",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/recovery-codes",
+              "step-up",
+              "—",
+              "user.mfa.recovery_regenerate"
+            ],
+            [
+              "POST",
+              "/auth/refresh",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/register",
+              "no bearer token",
+              "—",
+              "user.register"
+            ],
+            [
+              "POST",
+              "/auth/send-verification",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/auth/sso/:orgId/authorize",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/sso/:orgId/callback",
+              "no bearer token",
+              "—",
+              "user.login, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/sso/:orgId/saml/acs",
+              "no bearer token",
+              "—",
+              "sso.saml.refused, sso.jit.provision, sso.jit.role.change, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/sso/:orgId/saml/complete",
+              "no bearer token",
+              "—",
+              "user.login"
+            ],
+            [
+              "GET",
+              "/auth/sso/:orgId/saml/metadata",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/auth/sso/:orgId/saml/slo",
+              "no bearer token",
+              "—",
+              "sso.saml.logout"
+            ],
+            [
+              "POST",
+              "/auth/sso/:orgId/saml/slo",
+              "no bearer token",
+              "—",
+              "sso.saml.logout"
+            ],
+            [
+              "POST",
+              "/auth/sso/discover",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/sso/logout",
+              "signed in",
+              "—",
+              "sso.saml.logout"
+            ],
+            [
+              "POST",
+              "/auth/sso/start",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/step-up",
+              "signed in",
+              "—",
+              "user.step-up, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/step-up/reauth",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/step-up/reauth/callback",
+              "signed in",
+              "—",
+              "user.step-up, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/step-up/totp",
+              "signed in",
+              "—",
+              "user.step-up, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/step-up/webauthn/options",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/step-up/webauthn/verify",
+              "signed in",
+              "—",
+              "user.step-up, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/switch-org",
+              "signed in",
+              "—",
+              "org.switch"
+            ],
+            [
+              "POST",
+              "/auth/token/exchange",
+              "no bearer token",
+              "—",
+              "user.key.exchange, user.key.exchange.failed"
+            ],
+            [
+              "DELETE",
+              "/auth/totp",
+              "step-up",
+              "—",
+              "user.totp.disable"
+            ],
+            [
+              "POST",
+              "/auth/totp/activate",
+              "signed in",
+              "—",
+              "user.totp.enrol, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/totp/enrol",
+              "step-up",
+              "—",
+              "user.totp.enrol"
+            ],
+            [
+              "GET",
+              "/auth/totp/status",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/verify-email",
+              "no bearer token",
+              "—",
+              "user.email.verified"
+            ],
+            [
+              "GET",
+              "/auth/webauthn/credentials",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/auth/webauthn/credentials/:id",
+              "step-up",
+              "—",
+              "user.passkey.remove"
+            ],
+            [
+              "PATCH",
+              "/auth/webauthn/credentials/:id",
+              "signed in",
+              "—",
+              "user.passkey.rename"
+            ],
+            [
+              "POST",
+              "/auth/webauthn/login/options",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/webauthn/login/verify",
+              "no bearer token",
+              "—",
+              "user.login, user.login.failed"
+            ],
+            [
+              "POST",
+              "/auth/webauthn/register/options",
+              "step-up",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/auth/webauthn/register/verify",
+              "signed in",
+              "—",
+              "user.passkey.register"
+            ],
+            [
+              "GET",
+              "/config",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/invitation",
+              "invitations:manage",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/invitation/:invitationId",
+              "invitations:manage",
+              "apiCalls",
+              "invitation.revoke"
+            ],
+            [
+              "POST",
+              "/invitation/:invitationId/resend",
+              "invitations:manage",
+              "apiCalls",
+              "invitation.resend"
+            ],
+            [
+              "GET",
+              "/invitation/:token",
+              "no bearer token",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/invitation/accept",
+              "signed in",
+              "apiCalls",
+              "invitation.accept"
+            ],
+            [
+              "POST",
+              "/invitation/accept-oauth",
+              "no bearer token",
+              "apiCalls",
+              "invitation.accept"
+            ],
+            [
+              "POST",
+              "/invitation/send",
+              "invitations:manage",
+              "apiCalls",
+              "invitation.send"
+            ],
+            [
+              "GET",
+              "/organization",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization",
+              "org_settings:write",
+              "apiCalls",
+              "org.create"
+            ],
+            [
+              "DELETE",
+              "/organization/:id",
+              "system org; orgs:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "org.soft_delete"
+            ],
+            [
+              "GET",
+              "/organization/:id",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/organization/:id",
+              "system org; orgs:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "org.update"
+            ],
+            [
+              "GET",
+              "/organization/:id/authenticator-policy",
+              "org_settings:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/authenticator-policy",
+              "org_settings:write; step-up",
+              "apiCalls",
+              "org.authenticator_policy.update"
+            ],
+            [
+              "GET",
+              "/organization/:id/descendants",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/organization/:id/domains",
+              "org_settings:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/domains",
+              "org_settings:write",
+              "apiCalls",
+              "org.domain.add"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/domains/:domainId",
+              "org_settings:write",
+              "apiCalls",
+              "org.domain.delete"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/domains/:domainId",
+              "org_settings:write",
+              "apiCalls",
+              "org.domain.mode"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/domains/:domainId/team-sharing",
+              "org_settings:write; step-up",
+              "apiCalls",
+              "org.domain.share"
+            ],
+            [
+              "POST",
+              "/organization/:id/domains/:domainId/verify",
+              "org_settings:write",
+              "apiCalls",
+              "org.domain.verify"
+            ],
+            [
+              "GET",
+              "/organization/:id/export",
+              "org_settings:write; step-up",
+              "apiCalls",
+              "admin.org.export"
+            ],
+            [
+              "GET",
+              "/organization/:id/feature-entitlements",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/identity",
+              "org_settings:write",
+              "apiCalls",
+              "org.update"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/idp",
+              "org_idp:write; MFA session (aal2); step-up",
+              "apiCalls",
+              "admin.org-idp.delete"
+            ],
+            [
+              "GET",
+              "/organization/:id/idp",
+              "org_idp:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/idp",
+              "org_idp:write; MFA session (aal2); step-up",
+              "apiCalls",
+              "admin.org-idp.upsert"
+            ],
+            [
+              "PUT",
+              "/organization/:id/idp",
+              "org_idp:write; MFA session (aal2); step-up",
+              "apiCalls",
+              "admin.org-idp.upsert"
+            ],
+            [
+              "GET",
+              "/organization/:id/idp/group-mappings",
+              "roles:manage",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/idp/group-mappings",
+              "roles:manage",
+              "apiCalls",
+              "org.idp.mapping.upsert"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/idp/group-mappings/:mappingId",
+              "roles:manage",
+              "apiCalls",
+              "org.idp.mapping.delete"
+            ],
+            [
+              "PUT",
+              "/organization/:id/idp/group-mappings/:mappingId",
+              "roles:manage",
+              "apiCalls",
+              "org.idp.mapping.upsert"
+            ],
+            [
+              "POST",
+              "/organization/:id/idp/metadata/import",
+              "org_idp:write",
+              "apiCalls",
+              "org.idp.metadata.import"
+            ],
+            [
+              "GET",
+              "/organization/:id/idp/sp-info",
+              "org_idp:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/idp/test",
+              "org_idp:write",
+              "apiCalls",
+              "sso.test"
+            ],
+            [
+              "POST",
+              "/organization/:id/idp/test/complete",
+              "org_idp:write",
+              "apiCalls",
+              "sso.test"
+            ],
+            [
+              "GET",
+              "/organization/:id/impersonation-policy",
+              "org_impersonation:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/impersonation-policy",
+              "org_impersonation:write; step-up",
+              "apiCalls",
+              "org.impersonation_policy.update"
+            ],
+            [
+              "GET",
+              "/organization/:id/join-requests",
+              "org_settings:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/join-requests/:reqId",
+              "org_settings:write",
+              "apiCalls",
+              "org.join.reset"
+            ],
+            [
+              "POST",
+              "/organization/:id/join-requests/:reqId/:decision",
+              "org_settings:write",
+              "apiCalls",
+              "org.join.approve, org.join.deny"
+            ],
+            [
+              "GET",
+              "/organization/:id/member/:memberId/teams",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/organization/:id/members",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/members",
+              "members:manage",
+              "apiCalls",
+              "org.member.add"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/members/:userId",
+              "members:manage",
+              "apiCalls",
+              "org.member.remove"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/members/:userId/activate",
+              "members:manage",
+              "apiCalls",
+              "org.member.activate"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/members/:userId/deactivate",
+              "members:manage",
+              "apiCalls",
+              "org.member.deactivate"
+            ],
+            [
+              "GET",
+              "/organization/:id/members/:userId/exists",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/members/bulk-add",
+              "members:manage",
+              "apiCalls",
+              "org.member.add"
+            ],
+            [
+              "GET",
+              "/organization/:id/mfa-policy",
+              "org_settings:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/mfa-policy",
+              "org_settings:write; step-up",
+              "apiCalls",
+              "org.mfa_policy.update"
+            ],
+            [
+              "GET",
+              "/organization/:id/mfa-resets",
+              "members:manage",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/mfa-resets",
+              "members:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "auth.mfa.reset_requested"
+            ],
+            [
+              "POST",
+              "/organization/:id/mfa-resets/:requestId/approve",
+              "members:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "auth.mfa.reset_approved"
+            ],
+            [
+              "POST",
+              "/organization/:id/mfa-resets/:requestId/deny",
+              "members:manage",
+              "apiCalls",
+              "auth.mfa.reset_denied"
+            ],
+            [
+              "POST",
+              "/organization/:id/move",
+              "system org; orgs:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "admin.org.move"
+            ],
+            [
+              "GET",
+              "/organization/:id/parent",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/organization/:id/password-policy",
+              "org_settings:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/password-policy",
+              "org_settings:write; step-up",
+              "apiCalls",
+              "org.password_policy.update"
+            ],
+            [
+              "GET",
+              "/organization/:id/pipeline-organization",
+              "service principal",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/restore",
+              "org_settings:write; step-up",
+              "apiCalls",
+              "org.restore"
+            ],
+            [
+              "GET",
+              "/organization/:id/roles",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/roles",
+              "roles:manage",
+              "apiCalls",
+              "org.role.create"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/roles/:roleId",
+              "roles:manage",
+              "apiCalls",
+              "org.role.delete"
+            ],
+            [
+              "PUT",
+              "/organization/:id/roles/:roleId",
+              "roles:manage",
+              "apiCalls",
+              "org.role.update"
+            ],
+            [
+              "POST",
+              "/organization/:id/roles/:roleId/members",
+              "roles:manage",
+              "apiCalls",
+              "org.role.member.add"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/roles/:roleId/members/:userId",
+              "roles:manage",
+              "apiCalls",
+              "org.role.member.remove"
+            ],
+            [
+              "PUT",
+              "/organization/:id/seat-limit",
+              "signed in",
+              "apiCalls",
+              "admin.org.seatLimit.update"
+            ],
+            [
+              "GET",
+              "/organization/:id/seat-usage",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/organization/:id/service-accounts",
+              "service_accounts:manage",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/service-accounts",
+              "service_accounts:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "org.service-account.create"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/service-accounts/:accountId",
+              "service_accounts:manage; step-up",
+              "apiCalls",
+              "org.service-account.delete"
+            ],
+            [
+              "GET",
+              "/organization/:id/service-accounts/:accountId",
+              "service_accounts:manage",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/service-accounts/:accountId",
+              "service_accounts:manage; step-up",
+              "apiCalls",
+              "org.service-account.update"
+            ],
+            [
+              "POST",
+              "/organization/:id/service-accounts/:accountId/keys",
+              "service_accounts:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "org.service-account.key.create"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/service-accounts/:accountId/keys/:keyId",
+              "service_accounts:manage",
+              "apiCalls",
+              "org.service-account.key.revoke"
+            ],
+            [
+              "POST",
+              "/organization/:id/service-accounts/provision-key",
+              "service_accounts:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "org.service-account.create, org.service-account.key.create, org.service-account.key.revoke"
+            ],
+            [
+              "GET",
+              "/organization/:id/session-policy",
+              "org_settings:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/session-policy",
+              "org_settings:write; step-up",
+              "apiCalls",
+              "org.session_policy.update"
+            ],
+            [
+              "GET",
+              "/organization/:id/setup-guide",
+              "org_settings:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/setup-guide",
+              "org_settings:write",
+              "apiCalls",
+              "org.setup_guide.update"
+            ],
+            [
+              "GET",
+              "/organization/:id/support-contacts",
+              "org_settings:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/organization/:id/support-contacts",
+              "org_settings:write",
+              "apiCalls",
+              "support.contact.designate"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/support-contacts/:userId",
+              "org_settings:write",
+              "apiCalls",
+              "support.contact.revoke"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/support-contacts/:userId",
+              "org_settings:write",
+              "apiCalls",
+              "support.contact.upgrade, support.contact.downgrade"
+            ],
+            [
+              "GET",
+              "/organization/:id/support-usage",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/organization/:id/teams",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/organization/:id/teams/:teamId",
+              "org_settings:write; step-up",
+              "apiCalls",
+              "org.team.delete"
+            ],
+            [
+              "GET",
+              "/organization/:id/teams/deleted",
+              "org_settings:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/tier",
+              "system org; orgs:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "admin.org.tier.update"
+            ],
+            [
+              "PATCH",
+              "/organization/:id/transfer-owner",
+              "org_settings:write; MFA session (aal2); step-up",
+              "apiCalls",
+              "org.ownership.transfer"
+            ],
+            [
+              "GET",
+              "/organization/ai-config",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/organization/ai-config",
+              "org_settings:write; step-up",
+              "apiCalls",
+              "admin.org.ai-config.update"
+            ],
+            [
+              "POST",
+              "/organization/names",
+              "service principal",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/organizations",
+              "system org; orgs:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/scim/v2/Groups",
+              "scope scim",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/scim/v2/Groups",
+              "scope scim",
+              "—",
+              "org.scim.group.create, org.scim.refused"
+            ],
+            [
+              "DELETE",
+              "/scim/v2/Groups/:id",
+              "scope scim",
+              "—",
+              "org.scim.group.delete, org.scim.refused"
+            ],
+            [
+              "GET",
+              "/scim/v2/Groups/:id",
+              "scope scim",
+              "—",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/scim/v2/Groups/:id",
+              "scope scim",
+              "—",
+              "org.scim.group.update, org.scim.group.members, org.scim.refused"
+            ],
+            [
+              "PUT",
+              "/scim/v2/Groups/:id",
+              "scope scim",
+              "—",
+              "org.scim.group.update, org.scim.group.members, org.scim.refused"
+            ],
+            [
+              "GET",
+              "/scim/v2/ResourceTypes",
+              "scope scim",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/scim/v2/Schemas",
+              "scope scim",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/scim/v2/ServiceProviderConfig",
+              "scope scim",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/scim/v2/Users",
+              "scope scim",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/scim/v2/Users",
+              "scope scim",
+              "—",
+              "org.scim.user.create, org.scim.refused"
+            ],
+            [
+              "DELETE",
+              "/scim/v2/Users/:id",
+              "scope scim",
+              "—",
+              "org.scim.user.delete, org.scim.refused"
+            ],
+            [
+              "GET",
+              "/scim/v2/Users/:id",
+              "scope scim",
+              "—",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/scim/v2/Users/:id",
+              "scope scim",
+              "—",
+              "org.scim.user.update, org.scim.user.activate, org.scim.user.deactivate, org.scim.refused"
+            ],
+            [
+              "PUT",
+              "/scim/v2/Users/:id",
+              "scope scim",
+              "—",
+              "org.scim.user.update, org.scim.user.deactivate, org.scim.refused"
+            ],
+            [
+              "DELETE",
+              "/user/account",
+              "step-up",
+              "apiCalls",
+              "user.delete, org.soft_delete"
+            ],
+            [
+              "GET",
+              "/user/account/deletion",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/user/change-password",
+              "step-up",
+              "apiCalls",
+              "user.password.change"
+            ],
+            [
+              "GET",
+              "/user/export",
+              "step-up",
+              "apiCalls",
+              "user.export"
+            ],
+            [
+              "POST",
+              "/user/generate-token",
+              "step-up when it opens a new machine credential",
+              "apiCalls",
+              "user.token.create"
+            ],
+            [
+              "GET",
+              "/user/keys",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/user/keys",
+              "step-up",
+              "apiCalls",
+              "user.key.create"
+            ],
+            [
+              "DELETE",
+              "/user/keys/:id",
+              "signed in",
+              "apiCalls",
+              "user.key.revoke"
+            ],
+            [
+              "DELETE",
+              "/user/mfa-prompt",
+              "signed in",
+              "apiCalls",
+              "user.mfa.prompt_restored"
+            ],
+            [
+              "POST",
+              "/user/mfa-prompt/decline",
+              "signed in",
+              "apiCalls",
+              "user.mfa.prompt_declined"
+            ],
+            [
+              "POST",
+              "/user/mfa-prompt/snooze",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/user/organizations",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/user/password-policy",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/user/preferences",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/user/preferences",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/user/profile",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "PATCH",
+              "/user/profile",
+              "step-up when it changes the sign-in email",
+              "apiCalls",
+              "user.profile.update"
+            ],
+            [
+              "GET",
+              "/user/sessions",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/user/sessions/:id",
+              "step-up",
+              "apiCalls",
+              "user.session.revoke"
+            ],
+            [
+              "GET",
+              "/user/tokens",
+              "signed in",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/user/tokens/revoke-all",
+              "step-up",
+              "apiCalls",
+              "user.tokens.revoke-all"
+            ],
+            [
+              "GET",
+              "/users",
+              "members:manage",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/users",
+              "members:manage; MFA session (aal2) + step-up (totp or webauthn) when it creates a platform super-admin",
+              "apiCalls",
+              "admin.user.create"
+            ],
+            [
+              "DELETE",
+              "/users/:id",
+              "members:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "admin.user.delete"
+            ],
+            [
+              "GET",
+              "/users/:id",
+              "members:manage",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/users/:id",
+              "members:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "admin.user.update"
+            ],
+            [
+              "PUT",
+              "/users/:id/features",
+              "members:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "admin.user.features.update"
+            ],
+            [
+              "POST",
+              "/users/bulk-delete",
+              "members:manage; MFA session (aal2); step-up",
+              "apiCalls",
+              "admin.user.delete"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Billing Service — every route"
+        },
+        {
+          "type": "text",
+          "content": "72 routes, from frontend/src/generated/route-table/billing.json."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Method",
+            "Endpoint",
+            "Requires",
+            "Meters",
+            "Audit action"
+          ],
+          "rows": [
+            [
+              "GET",
+              "/billing/admin/campaigns",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/admin/campaigns",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.campaign.create"
+            ],
+            [
+              "GET",
+              "/billing/admin/campaigns/:id",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "PUT",
+              "/billing/admin/campaigns/:id",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.campaign.update"
+            ],
+            [
+              "POST",
+              "/billing/admin/campaigns/:id/end",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.campaign.end"
+            ],
+            [
+              "GET",
+              "/billing/admin/discounts",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/admin/discounts",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.discount.generate"
+            ],
+            [
+              "DELETE",
+              "/billing/admin/discounts/:id",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.discount.revoke"
+            ],
+            [
+              "GET",
+              "/billing/admin/discounts/:id",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "PUT",
+              "/billing/admin/discounts/:id",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.discount.revoke"
+            ],
+            [
+              "POST",
+              "/billing/admin/discounts/:id/apply",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.discount.apply"
+            ],
+            [
+              "POST",
+              "/billing/admin/discounts/:id/preview",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/admin/discounts/:id/token",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.discount.issue"
+            ],
+            [
+              "GET",
+              "/billing/admin/events",
+              "system org; subscriptions:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/admin/offers",
+              "system org; subscriptions:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/admin/offers/exclusions",
+              "system org; subscriptions:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/billing/admin/offers/exclusions/:orgId",
+              "system org; subscriptions:manage; MFA session (aal2)",
+              "—",
+              "billing.offer.exclusion.cleared"
+            ],
+            [
+              "PUT",
+              "/billing/admin/offers/exclusions/:orgId",
+              "system org; subscriptions:manage; MFA session (aal2)",
+              "—",
+              "billing.offer.exclusion.set"
+            ],
+            [
+              "POST",
+              "/billing/admin/offers/trigger/:orgId",
+              "system org; subscriptions:manage; MFA session (aal2)",
+              "—",
+              "billing.offer.trigger"
+            ],
+            [
+              "POST",
+              "/billing/admin/offers/withdraw",
+              "system org; subscriptions:manage; MFA session (aal2)",
+              "—",
+              "billing.offer.withdrawn"
+            ],
+            [
+              "POST",
+              "/billing/admin/orgs/:orgId/support-incidents",
+              "system org; support_cases:write; MFA session (aal2); step-up",
+              "—",
+              "billing.support-incident.grant"
+            ],
+            [
+              "GET",
+              "/billing/admin/promotions",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/admin/promotions",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.promotion.create"
+            ],
+            [
+              "DELETE",
+              "/billing/admin/promotions/:id",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.promotion.revoke"
+            ],
+            [
+              "GET",
+              "/billing/admin/promotions/:id",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "PUT",
+              "/billing/admin/promotions/:id",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.promotion.update"
+            ],
+            [
+              "POST",
+              "/billing/admin/promotions/:id/activate",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.promotion.activate"
+            ],
+            [
+              "POST",
+              "/billing/admin/promotions/:id/grant",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "billing.promotion.grant"
+            ],
+            [
+              "POST",
+              "/billing/admin/promotions/:id/preview",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/admin/promotions/:id/spend",
+              "system org; billing:operate; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/admin/subscriptions",
+              "system org; subscriptions:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "PUT",
+              "/billing/admin/subscriptions/:id",
+              "system org; subscriptions:manage; MFA session (aal2); step-up",
+              "—",
+              "billing.tier.override, billing.addon.prune"
+            ],
+            [
+              "PUT",
+              "/billing/admin/subscriptions/:id/support-floor",
+              "system org; subscriptions:manage; MFA session (aal2); step-up",
+              "—",
+              "billing.support-floor.override"
+            ],
+            [
+              "GET",
+              "/billing/admin/summary",
+              "system org; subscriptions:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/bundles",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/charges",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/config",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/crossover",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/events",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/invoices",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/marketplace/claim",
+              "billing:manage",
+              "—",
+              "billing.subscription.create"
+            ],
+            [
+              "GET",
+              "/billing/marketplace/entitlements",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/marketplace/resolve",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/marketplace/sns",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/offers",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/offers/:id/decline",
+              "billing:manage",
+              "—",
+              "billing.offer.declined"
+            ],
+            [
+              "POST",
+              "/billing/offers/:id/dismiss",
+              "billing:manage",
+              "—",
+              "billing.offer.dismissed"
+            ],
+            [
+              "GET",
+              "/billing/plan-preview",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/plans",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/plans/:planId",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/portal",
+              "billing:manage",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/stripe/webhook",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/subscriptions",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/subscriptions",
+              "billing:manage",
+              "—",
+              "billing.subscription.create"
+            ],
+            [
+              "PUT",
+              "/billing/subscriptions/:id",
+              "billing:manage",
+              "—",
+              "billing.subscription.update, billing.addon.prune"
+            ],
+            [
+              "POST",
+              "/billing/subscriptions/:id/addons",
+              "billing:manage",
+              "—",
+              "billing.addon.add, billing.combo.expired"
+            ],
+            [
+              "DELETE",
+              "/billing/subscriptions/:id/addons/:bundleId",
+              "billing:manage",
+              "—",
+              "billing.addon.remove, billing.combo.expired"
+            ],
+            [
+              "POST",
+              "/billing/subscriptions/:id/addons/basket",
+              "billing:manage",
+              "—",
+              "billing.addon.add, billing.combo.expired"
+            ],
+            [
+              "POST",
+              "/billing/subscriptions/:id/addons/preview",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/subscriptions/:id/cancel",
+              "billing:manage; step-up",
+              "—",
+              "billing.subscription.cancel"
+            ],
+            [
+              "POST",
+              "/billing/subscriptions/:id/discounts",
+              "billing:manage",
+              "—",
+              "billing.discount.apply"
+            ],
+            [
+              "DELETE",
+              "/billing/subscriptions/:id/discounts/:discountId",
+              "billing:manage",
+              "—",
+              "billing.discount.remove"
+            ],
+            [
+              "POST",
+              "/billing/subscriptions/:id/discounts/preview",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/subscriptions/:id/reactivate",
+              "billing:manage",
+              "—",
+              "billing.subscription.reactivate"
+            ],
+            [
+              "DELETE",
+              "/billing/subscriptions/by-org/:orgId",
+              "system org; subscriptions:manage; MFA session (aal2); step-up",
+              "—",
+              "billing.subscription.delete"
+            ],
+            [
+              "GET",
+              "/billing/subscriptions/by-org/:orgId/billable",
+              "system org; subscriptions:read; MFA session (aal2)",
+              "—",
+              "—"
+            ],
+            [
+              "POST",
+              "/billing/subscriptions/checkout",
+              "billing:manage",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/summary",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/summary/allocation",
+              "billing:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/summary/usage-by-team",
+              "billing:read; feature team_usage_analytics",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/support-incidents",
+              "messages:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/billing/usage",
+              "billing:read",
+              "—",
+              "—"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Image Registry Service — every route"
+        },
+        {
+          "type": "text",
+          "content": "10 routes, from frontend/src/generated/route-table/image-registry.json."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Method",
+            "Endpoint",
+            "Requires",
+            "Meters",
+            "Audit action"
+          ],
+          "rows": [
+            [
+              "POST",
+              "/api/admin/gc",
+              "registry:purge; MFA session (aal2)",
+              "apiCalls",
+              "registry.gc"
+            ],
+            [
+              "GET",
+              "/api/admin/storage/:prefix",
+              "system org; registry:read; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/api/images",
+              "system org; registry:read; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/api/images/:name",
+              "registry:purge; MFA session (aal2)",
+              "apiCalls",
+              "registry.image.delete"
+            ],
+            [
+              "GET",
+              "/api/images/:name/blobs/:digest",
+              "system org; registry:read; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/api/images/:name/manifests/:reference",
+              "registry:purge; MFA session (aal2)",
+              "apiCalls",
+              "registry.image.delete"
+            ],
+            [
+              "GET",
+              "/api/images/:name/manifests/:reference",
+              "system org; registry:read; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/api/images/:name/tags",
+              "system org; registry:read; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/api/images/copy",
+              "system org; registry:read + registry:write; MFA session (aal2)",
+              "apiCalls",
+              "registry.image.copy"
+            ],
+            [
+              "GET",
+              "/token",
+              "no bearer token",
+              "—",
+              "—"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Ops Center Service — every route"
+        },
+        {
+          "type": "text",
+          "content": "46 routes, from frontend/src/generated/route-table/ops-center.json."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Method",
+            "Endpoint",
+            "Requires",
+            "Meters",
+            "Audit action"
+          ],
+          "rows": [
+            [
+              "GET",
+              "/dashboards",
+              "dashboards:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/dashboards",
+              "dashboards:write",
+              "apiCalls",
+              "dashboard.create"
+            ],
+            [
+              "DELETE",
+              "/dashboards/:id",
+              "signed in",
+              "apiCalls",
+              "dashboard.delete"
+            ],
+            [
+              "GET",
+              "/dashboards/:id",
+              "dashboards:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/dashboards/:id",
+              "signed in",
+              "apiCalls",
+              "dashboard.update"
+            ],
+            [
+              "POST",
+              "/dashboards/:id/clone",
+              "dashboards:write",
+              "apiCalls",
+              "dashboard.clone"
+            ],
+            [
+              "POST",
+              "/dashboards/:id/purge",
+              "step-up",
+              "apiCalls",
+              "dashboard.purge"
+            ],
+            [
+              "POST",
+              "/dashboards/:id/restore",
+              "step-up",
+              "apiCalls",
+              "dashboard.restore"
+            ],
+            [
+              "GET",
+              "/dashboards/deleted",
+              "dashboards:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/alert-destinations",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/observability/alert-destinations",
+              "observability:write",
+              "apiCalls",
+              "alert.destination.create"
+            ],
+            [
+              "DELETE",
+              "/observability/alert-destinations/:id",
+              "observability:write",
+              "apiCalls",
+              "alert.destination.delete"
+            ],
+            [
+              "PUT",
+              "/observability/alert-destinations/:id",
+              "observability:write",
+              "apiCalls",
+              "alert.destination.update"
+            ],
+            [
+              "POST",
+              "/observability/alert-destinations/:id/purge",
+              "observability:write; step-up",
+              "apiCalls",
+              "alert.destination.purge"
+            ],
+            [
+              "POST",
+              "/observability/alert-destinations/:id/restore",
+              "observability:write; step-up",
+              "apiCalls",
+              "alert.destination.restore"
+            ],
+            [
+              "POST",
+              "/observability/alert-destinations/:id/test",
+              "observability:write",
+              "apiCalls",
+              "alert.destination.test"
+            ],
+            [
+              "GET",
+              "/observability/alert-destinations/all",
+              "system org; platform:read; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/alert-destinations/deleted",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/alert-rules",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/observability/alert-rules",
+              "observability:write",
+              "apiCalls",
+              "alert.rule.create"
+            ],
+            [
+              "DELETE",
+              "/observability/alert-rules/:id",
+              "observability:write",
+              "apiCalls",
+              "alert.rule.delete"
+            ],
+            [
+              "PUT",
+              "/observability/alert-rules/:id",
+              "observability:write",
+              "apiCalls",
+              "alert.rule.update"
+            ],
+            [
+              "POST",
+              "/observability/alert-rules/:id/purge",
+              "observability:write; step-up",
+              "apiCalls",
+              "alert.rule.purge"
+            ],
+            [
+              "POST",
+              "/observability/alert-rules/:id/restore",
+              "observability:write; step-up",
+              "apiCalls",
+              "alert.rule.restore"
+            ],
+            [
+              "GET",
+              "/observability/alert-rules/deleted",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/alert-rules/materialized.yml",
+              "system org; platform:read; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/observability/alert-webhook",
+              "no bearer token",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/alerts",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/catalog",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/observability/client-vitals",
+              "signed in",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/logs",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/logs/context",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/logs/export",
+              "logs:export",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/logs/raw",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/logs/volume",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/observability/node-disk-autoexpand",
+              "no bearer token",
+              "apiCalls",
+              "observability.node_disk.autoexpand"
+            ],
+            [
+              "POST",
+              "/observability/oncall-ack",
+              "no bearer token",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/oncall-status",
+              "system org; oncall:manage; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/observability/oncall-test",
+              "system org; oncall:manage; MFA session (aal2)",
+              "apiCalls",
+              "support.oncall.test"
+            ],
+            [
+              "POST",
+              "/observability/oncall-webhook",
+              "no bearer token",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/observability/postgres-rung",
+              "no bearer token",
+              "apiCalls",
+              "observability.postgres.rung"
+            ],
+            [
+              "POST",
+              "/observability/pvc-autoexpand",
+              "no bearer token",
+              "apiCalls",
+              "observability.pvc.autoexpand"
+            ],
+            [
+              "POST",
+              "/observability/query/batch",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/observability/silences",
+              "observability:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/observability/silences",
+              "observability:write",
+              "apiCalls",
+              "observability.silence.create"
+            ],
+            [
+              "DELETE",
+              "/observability/silences/:id",
+              "observability:write",
+              "apiCalls",
+              "observability.silence.delete"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Reporting Service — every route"
+        },
+        {
+          "type": "text",
+          "content": "76 routes, from frontend/src/generated/route-table/reporting.json."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Method",
+            "Endpoint",
+            "Requires",
+            "Meters",
+            "Audit action"
+          ],
+          "rows": [
+            [
+              "POST",
+              "/public/report-recipients/unsubscribe",
+              "no bearer token",
+              "—",
+              "reporting.report.recipient.unsubscribed"
+            ],
+            [
+              "POST",
+              "/public/report-recipients/verify",
+              "no bearer token",
+              "—",
+              "reporting.report.recipient.verified"
+            ],
+            [
+              "GET",
+              "/public/reports/:token",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/public/reports/:token/pdf",
+              "no bearer token",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/benchmark/teams",
+              "reports:read; reports:rollup; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/delivery/calendar",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/delivery/runners",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/deployments/:executionId/outcome",
+              "pipelines:write; feature advanced_reporting",
+              "apiCalls",
+              "reporting.deployment.outcome"
+            ],
+            [
+              "POST",
+              "/reports/events",
+              "scope reporting:ingest",
+              "apiCalls",
+              "reporting.ingest.batch, reporting.ingest.rejected"
+            ],
+            [
+              "GET",
+              "/reports/events/last-deploy-commit",
+              "scope reporting:ingest",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/action-failures",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/build-health",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/count",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/dora",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/dora/trend",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/duration",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/environments",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/error-patterns",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/errors",
+              "system org; reports:read; orgs:read; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/flaky-stages",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/flaky-stages/trend",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/list",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/stage-bottlenecks",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/stage-failures",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/stream",
+              "no bearer token",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/execution/stream/ticket",
+              "reports:read",
+              "—",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/execution/success-rate",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/flow/approvals",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/flow/queue",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/flow/queue/trend",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/incidents",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/incidents",
+              "scope reporting:ingest",
+              "apiCalls",
+              "reporting.incident.record, reporting.ingest.batch"
+            ],
+            [
+              "POST",
+              "/reports/incidents/alertmanager",
+              "scope reporting:ingest",
+              "apiCalls",
+              "reporting.incident.record, reporting.ingest.batch"
+            ],
+            [
+              "POST",
+              "/reports/incidents/test",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/ingest-health",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/ingest-health",
+              "scope reporting:ingest",
+              "apiCalls",
+              "reporting.ingest.batch"
+            ],
+            [
+              "GET",
+              "/reports/insights",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/plugins/build-duration",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/plugins/build-failures",
+              "system org; reports:read; orgs:read; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/plugins/build-success-rate",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/plugins/distribution",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/plugins/runtime-duration",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/plugins/runtime-success-rate",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/plugins/summary",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/plugins/versions",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/retention",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/security/compliance-trend",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/security/vulnerabilities",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/settings/incidents",
+              "reports:read; feature advanced_reporting",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/reports/settings/incidents",
+              "reports:read; org_settings:write; feature advanced_reporting",
+              "apiCalls",
+              "reporting.settings.update"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder-preview",
+              "reports:read",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder-preview",
+              "reports:write",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder/definitions",
+              "reports:read; feature stakeholder_reports",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder/definitions",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.definition.create"
+            ],
+            [
+              "DELETE",
+              "/reports/stakeholder/definitions/:id",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.definition.delete"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder/definitions/:id",
+              "reports:read; feature stakeholder_reports",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/reports/stakeholder/definitions/:id",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.definition.update"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder/definitions/:id/runs",
+              "reports:read; feature stakeholder_reports",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder/definitions/:id/runs",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.run.compose"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder/definitions/:id/transfer",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.ownership.transfer"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder/delivery-status",
+              "reports:read; feature stakeholder_reports",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "DELETE",
+              "/reports/stakeholder/links/:id",
+              "reports:publish; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.link.revoked"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder/policy",
+              "reports:read; feature stakeholder_reports",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "PUT",
+              "/reports/stakeholder/policy",
+              "org_settings:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.policy.update, reporting.report.link.revoked"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder/recipients",
+              "reports:read; feature stakeholder_reports",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder/recipients",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.recipient.added"
+            ],
+            [
+              "DELETE",
+              "/reports/stakeholder/recipients/:id",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.recipient.removed"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder/recipients/:id/resend",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.recipient.resend"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder/runs/:id",
+              "reports:read; feature stakeholder_reports",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder/runs/:id/links",
+              "reports:read; feature stakeholder_reports",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder/runs/:id/links",
+              "reports:publish; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.link.created"
+            ],
+            [
+              "PUT",
+              "/reports/stakeholder/runs/:id/notes",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.run.notes"
+            ],
+            [
+              "GET",
+              "/reports/stakeholder/runs/:id/pdf",
+              "reports:read; feature stakeholder_reports",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder/runs/:id/publish",
+              "reports:publish; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.published, reporting.report.republished"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder/runs/:id/redeliver",
+              "reports:publish; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.redelivered"
+            ],
+            [
+              "POST",
+              "/reports/stakeholder/runs/:id/summary",
+              "reports:write; feature stakeholder_reports",
+              "apiCalls",
+              "reporting.report.run.summary"
             ]
           ]
         }

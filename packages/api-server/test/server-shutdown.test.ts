@@ -19,7 +19,7 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   retryForever: async (fn: () => Promise<void>) => fn(),
 }));
 jest.unstable_mockModule('@pipeline-builder/pipeline-core', () => stubModule('@pipeline-builder/pipeline-core', {
-  Config: { get: () => ({ port: 0, platformUrl: 'http://platform' }), getAny: () => ({ serviceName: 'test' }), validateAuth: () => undefined },
+  Config: { get: () => ({ port: 0, platformUrl: 'http://platform' }), getAny: () => ({ serviceName: 'test' }) },
   // Numeric tunables read at module load by transitively imported modules.
   CoreConstants: new Proxy({}, { get: () => 60_000 }),
 }));

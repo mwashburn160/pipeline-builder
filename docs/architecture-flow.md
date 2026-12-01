@@ -338,6 +338,14 @@ named in `PIPELINE_PROPS_FILE` (readable by the current user only, removed when
 `cdk` returns), never as an environment variable's value: Linux refuses to start
 a process with any one variable over 128 KiB.
 
+**Deploying from the dashboard** runs the same synthesis inside the target account. The pipeline
+service sends a signed deploy request to the account's **account connector** (installed with
+`pipeline-manager infra setup-account --deploy`); its runner Lambda verifies the signature and starts
+the connector's CodeBuild deploy project, which runs `pipeline-manager pipeline deploy-job` in the
+pipeline's `cdk-synth` image: the same plugin lookup, synth and `cdk deploy`, with credentials that
+never leave the account. Every reply echoes the connector id, the request id, the AWS account and the
+home region, and the platform refuses one that doesn't match the connector it signed for.
+
 ### Generated CloudFormation Resources
 
 ```mermaid
@@ -392,6 +400,12 @@ sequenceDiagram
     CP->>CP: Pipeline Complete
 ```
 
+The execution's state changes leave CodePipeline as EventBridge events. In the account connector's
+reporting part, a rule filtered to the connector's allowlisted pipeline prefixes sends them to an
+encrypted SQS queue (with a dead-letter queue); the events Lambda looks up the pipeline's
+`pb.pipeline-id` tag and posts the execution, stage and action facts to reporting with the org's
+`reporting:ingest` key. Other regions' events reach the home region through a forwarder stack.
+
 ### How Plugin Images Are Used at Runtime
 
 ```mermaid
@@ -424,7 +438,8 @@ flowchart LR
 | **Image Registry** | Registry bearer-token minting, image management/GC | `api/image-registry/src/` |
 | **pipeline-core** | CDK constructs, plugin lookup | `packages/pipeline-core/src/pipeline/` |
 | **pipeline-data** | DB schemas (Drizzle ORM) | `packages/pipeline-data/src/database/` |
-| **pipeline-manager** | CLI for cdk synth/deploy | `packages/pipeline-manager/` |
+| **pipeline-manager** | CLI for cdk synth/deploy; also the account connector's stack templates and its runner, events and key-renewal Lambdas | `packages/pipeline-manager/` |
+| **Account connector** | One stack per AWS account and org: the runner the platform deploys, runs and inspects through, EventBridge reporting, key renewal | `packages/pipeline-manager/src/templates/account-stack.json` |
 | **buildkitd sidecar** | Rootless BuildKit daemon for plugin builds | K8s native sidecar / ECS sidecar / compose service |
 | **Registry** | Docker image storage | Docker Registry v2 |
 

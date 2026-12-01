@@ -174,8 +174,6 @@ export async function startServer(
   } = options;
   const port = options.port ?? serverConfig.port;
 
-  // Validate auth configuration at server startup (not during CDK synthesis)
-  Config.validateAuth();
   // Refuse to start on an environment variable a reader could not honour as
   // written (malformed, out of range, not an allowed value). The readers fall
   // back and record the problem; every config module has been evaluated by the

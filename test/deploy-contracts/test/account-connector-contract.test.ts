@@ -84,6 +84,12 @@ describe('account-stack.json renders in every combination', () => {
     expect(present.has('EventsFunction')).toBe(params.EnableReporting === 'true');
     expect(present.has('DeployProject')).toBe(params.EnableRunner === 'true' && params.EnableDeploy === 'true');
     expect(present.has('RenewFunction')).toBe(params.RenewSecretNames !== '');
+    // Every Lambda the combination creates runs on Graviton (arm64): the handlers
+    // are pure-JS bundles, and arm64 is the cheaper Lambda compute.
+    for (const name of present) {
+      const r = tpl.Resources[name];
+      if (r.Type === 'AWS::Lambda::Function') expect([name, r.Properties.Architectures]).toEqual([name, ['arm64']]);
+    }
   });
 });
 

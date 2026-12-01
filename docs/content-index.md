@@ -45,6 +45,7 @@ Nothing here is configured — this page is a lookup surface. The maintenance ru
 
 - **Access control / visibility (private vs org vs public)** — [Permissions](permissions.md#the-model), [CDK: IAM Roles](cdk-usage.md#iam-roles)
 - **Access key (`pb_pat_…`, the CLI/automation credential)** — [Onboarding: Create an access key](onboarding.md#step-4--create-an-access-key), [Authentication: Access keys](authentication.md#access-keys-opaque-verified-by-exchange), [Pipeline Manager: auth](pipeline-manager.md#auth--infrastructure)
+- **Account connector (`setup-account` / `remove-account`, runner + reporting + key renewal per AWS account)** — [AWS: Cross-account pipeline runner](aws-deployment.md#cross-account-pipeline-runner), [AWS: Set up the account connector](aws-deployment.md#3-set-up-the-account-connector-reporting), [Onboarding: Install a pipeline runner](onboarding.md#step-6b--install-a-pipeline-runner-before-your-first-run), [CLI: Run pipelines through a runner](pipeline-manager.md#run-pipelines-through-a-runner)
 - **Admin consoles (pgAdmin, Mongo Express, Grafana, Kiali, RustFS)** — [Env vars: Admin consoles](environment-variables.md#admin-consoles-infrastructure), [Deploy Operations: Operator consoles](deploy-operations.md#operator-consoles-all-five)
 - **AI pipeline generation (prompt → pipeline)** — [Developer Guide: AI Prompt](developer-guide.md#2-ai-prompt), [API: AI Generation](api-reference.md#ai-generation), [AI Plugins](plugins/ai.md)
 - **Ambient mesh** — see **Service mesh** → [Service Mesh](service-mesh.md#why-ambient-not-sidecars)
@@ -80,6 +81,7 @@ Nothing here is configured — this page is a lookup surface. The maintenance ru
 - **CLI (pipeline-manager)** — [Pipeline Manager (CLI)](pipeline-manager.md), [Command reference](pipeline-manager.md#command-reference)
 - **CodeBuild step configuration** — [Metadata Keys: CodeBuild Step](metadata-keys.md#codebuild-step-configuration)
 - **CodeCommit source** — [CDK: CodeCommit](cdk-usage.md#codecommit)
+- **CodeConnections inspection (read a private repository through a connection, via CodeBuild)** — [Developer Guide: AI Prompt](developer-guide.md#2-ai-prompt), [Repository codes](error-handling.md#pipeline-source-and-repository-codes)
 - **CodePipeline configuration** — [Metadata Keys: CodePipeline](metadata-keys.md#codepipeline-configuration)
 - **CodeStar connection (GitHub/Bitbucket/GitLab)** — [CDK: CodeStar Connection](cdk-usage.md#codestar-connection-github-bitbucket-gitlab)
 - **Compliance / policy-as-code / rules** — [Compliance Service](compliance.md), [Rule Schema](compliance.md#rule-schema), [Enforcement](compliance.md#enforcement)
@@ -110,7 +112,7 @@ Nothing here is configured — this page is a lookup surface. The maintenance ru
 - **Egress (external, allow-any)** — [Service Mesh: External egress](service-mesh.md#external-egress)
 - **Email / SES (sending, bounces, sandbox)** — [Notifications: Platform outbound email](notifications.md#platform-outbound-email), [SES on the AWS targets](notifications.md#ses-on-the-aws-targets), [AWS Deployment: Email (SES)](aws-deployment.md#email-ses), [Env vars: Email](environment-variables.md#email)
 - **`EMAIL_ENABLED` is off (invitations, verification, submissions silently do nothing)** — [Notifications: Symptoms](notifications.md#symptoms)
-- **Event reporting / `setup-account` (EventBridge → SQS → Lambda)** — [Onboarding: Set up event reporting](onboarding.md#step-6--set-up-event-reporting-aws-targets), [AWS: EventBridge Reporting](aws-deployment.md#3-set-up-the-account-connector-reporting)
+- **Event reporting / `setup-account` (EventBridge → SQS → Lambda, regional forwarders, reporting health)** — [Onboarding: Set up event reporting](onboarding.md#step-6--set-up-event-reporting-aws-targets), [AWS: EventBridge Reporting](aws-deployment.md#3-set-up-the-account-connector-reporting)
 - **Encryption (per-team secret, KMS)** — [Metadata Keys: Encryption](metadata-keys.md#encryption), [Env vars: Multi-team secret encryption](environment-variables.md#multi-team-secret-encryption)
 - **Environment variables (full reference)** — [Environment Variables](environment-variables.md)
 - **Error handling / typed errors / error catalog** — [Error Handling Convention](error-handling.md), [Template error catalog](templates.md#error-catalog)
@@ -125,6 +127,7 @@ Nothing here is configured — this page is a lookup surface. The maintenance ru
 
 ## G
 
+- **Generate from Git (Git URL → pipeline, source connection, private repositories)** — [Developer Guide: AI Prompt](developer-guide.md#2-ai-prompt), [AI generation codes](error-handling.md#ai-generation-codes)
 - **GitHub source / token** — [CDK: GitHub](cdk-usage.md#github), [Samples: GitHub source token](samples.md#2-create-the-github-source-token)
 - **Golden-path templates (reusable starters)** — [Developer Portal: Golden-path templates](developer-portal.md#golden-path-templates), [Templates: Golden pipeline templates](templates.md#golden-pipeline-templates)
 - **Grafana (operator dashboards)** — [Deploy Operations: Operator consoles](deploy-operations.md#operator-consoles-all-five), [Provisioned dashboards](deploy-operations.md#provisioned-dashboards), [Platform health](deploy-operations.md#the-platform-health-dashboard), [Product health](deploy-operations.md#the-product-health-dashboard)
@@ -188,11 +191,13 @@ Nothing here is configured — this page is a lookup surface. The maintenance ru
 - **Permissions / RBAC / roles** — [Roles & Permissions](permissions.md), [Permission catalog](permissions.md#permission-catalog)
 - **Permission contract (route → permission table)** — [Permission Contract](permission-contract.md), [Review rule](permission-contract.md#review-rule), [Testing: The permission contract](testing.md#the-permission-contract)
 - **Pipeline creation (5 ways)** — [Developer Guide: Five Ways](developer-guide.md#five-ways-to-create-a-pipeline), [Docs: Creating Pipelines](README.md#creating-pipelines)
+- **Pipeline runner** — see *Account connector*; [AWS: Linking pipelines to runners](aws-deployment.md#linking-pipelines-to-runners), [Runner metrics and alerts](aws-deployment.md#runner-metrics-and-alerts)
 - **Plugins (catalog, categories, structure)** — [Plugin Catalog](plugins/README.md), [Categories](plugins/README.md#categories), by type: [AI](plugins/ai.md) · [Artifact](plugins/artifact.md) · [Deploy](plugins/deploy.md) · [Infrastructure](plugins/infrastructure.md) · [Language](plugins/language.md) · [Monitoring](plugins/monitoring.md) · [Notification](plugins/notification.md) · [Quality](plugins/quality.md) · [Security](plugins/security.md) · [Testing](plugins/testing.md)
 - **Plugin ecosystem — publishing (publishers, listings, publish requests, trust tiers, Verified)** — [Plugin Publishing](plugin-publishing.md), [Plugins: Publishing to the ecosystem](plugins/README.md#publishing-to-the-ecosystem), [Architecture: Publishing](architecture-flow.md#flow-1b-publishing-to-the-plugin-ecosystem), [Runbook: Ecosystem moderation](runbooks/ecosystem-moderation.md)
 - **Plugin installs / consumption policy / trust tiers / version policies** — [Installing Plugins](plugin-installing.md), [Installs](plugin-installing.md#installs), [Consumption policy](plugin-installing.md#consumption-policy), [Trust tiers](plugin-installing.md#trust-tiers), [Resolution order](plugin-installing.md#resolution-order)
 - **Plugin contract (requiredMetadata / requiredVars / metadataTypes)** — [Templates: Plugin contract](templates.md#plugin-contract-declare-your-requirements)
 - **Policies (compliance)** — [Compliance: Policies](compliance.md#policies)
+- **Private repositories (stored GitHub token, pasted token, CodeConnections, generate without inspecting)** — [Developer Guide: AI Prompt](developer-guide.md#2-ai-prompt), [`REPOSITORY_*` codes](error-handling.md#pipeline-source-and-repository-codes)
 - **Provenance (SLSA, BuildKit `mode=min`)** — [Plugins: Supply Chain](plugins/README.md#supply-chain-sbom-signature-provenance)
 - **Postgres failover / promoting the standby / primary is gone** — [Runbook: Postgres Failover](runbooks/postgres-failover.md), [Deploy Operations: What the data tier actually is](deploy-operations.md#what-the-data-tier-actually-is), [RPO and RTO](deploy-operations.md#rpo-and-rto). Promotion is MANUAL and there is a streaming standby on every target — do not restore from the nightly dump first.
 - **Postgres scaling / read replicas / replication lag / replication slots** — [Runbook: Postgres Scaling](runbooks/postgres-scaling.md), [Env vars: PG_READ_REPLICA_MIN / MAX](environment-variables.md)
@@ -213,6 +218,7 @@ Nothing here is configured — this page is a lookup surface. The maintenance ru
 - **Reporting (execution & plugin reports)** — [AWS Deployment: Report API](aws-deployment.md#report-api-endpoints), [API: Reporting Endpoints](api-reference.md#reporting-endpoints)
 - **Roles — RBAC (org permissions)** — [Roles & Permissions](permissions.md); **Roles — IAM (AWS)** — [CDK: IAM Roles](cdk-usage.md#iam-roles)
 - **Rule schema (operators, computed fields)** — [Compliance: Rule Schema](compliance.md#rule-schema)
+- **Runner signing keys (per org, Ed25519)** — [Secret rotation: Runner signing keys](runbooks/secret-rotation.md#runner-signing-keys-per-org-ed25519)
 
 ## S
 
@@ -232,6 +238,7 @@ Nothing here is configured — this page is a lookup surface. The maintenance ru
 - **Service mesh (Istio ambient, mTLS, AuthZ)** — [Service Mesh](service-mesh.md), also [AWS](aws-deployment.md#service-mesh-istio-ambient) / [Ops](deploy-operations.md#service-mesh-istio-ambient)
 - **Service token (`store-token`, JWT in Secrets Manager)** — [Onboarding: Store the service-account keys](onboarding.md#step-5--store-the-service-account-keys-aws-targets), [AWS: Store Service Credentials](aws-deployment.md#2-store-service-credentials)
 - **Session invalidation (token revocation)** — [Permissions: Session invalidation](permissions.md#session-invalidation)
+- **Source connection (picker in the create review: connection, stored GitHub token or pasted ARN)** — [Developer Guide: AI Prompt](developer-guide.md#2-ai-prompt), [CDK: CodeStar Connection](cdk-usage.md#codestar-connection-github-bitbucket-gitlab)
 - **SSE / Server-Sent Events** — [Env vars: Server-Sent Events](environment-variables.md#server-sent-events)
 - **SSO (single sign-on)** — see **OAuth** / **OIDC** / **SAML 2.0** / **SCIM** → [Authentication & SSO](authentication.md)
 - **Stages and steps** — [CDK: Stages and Steps](cdk-usage.md#stages-and-steps)

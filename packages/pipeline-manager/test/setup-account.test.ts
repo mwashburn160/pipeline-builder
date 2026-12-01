@@ -82,6 +82,8 @@ function fakeDeps(opts: {
   testResult?: Record<string, unknown>;
   names?: string[];
   deleteError?: unknown;
+  keyDeleteError?: unknown;
+  storedKey?: { keyId: string; serviceAccountId: string } | null;
   confirm?: boolean;
   /** The account's enabled regions (EC2 DescribeRegions), or the error reading them. */
   enabledRegions?: string[] | Error;
@@ -119,6 +121,8 @@ function fakeDeps(opts: {
       },
       async post(url, data, headers) {
         rec(`POST ${url}`, { data, headers });
+        // Like the real platform: a key may retire a SIBLING, never itself.
+        if (url === '/api/auth/key/revoke') throw refused(400, { message: 'A key cannot revoke itself', code: 'SELF_REVOKE_REFUSED' });
         if (url.endsWith('/test')) return { data: opts.testResult ?? { ok: true, outcome: 'pong' } } as any;
         if (url.endsWith('/signing-key')) return { data: { ...NO_KEY, active: keySummary('kid-generated-abcdef') } } as any;
         return { data: { runner: { id: 'run-1', orgId: 'org-1', label: (data as any).label, status: 'pending' } } } as any;
@@ -130,6 +134,10 @@ function fakeDeps(opts: {
       },
       async delete(url, headers) {
         rec(`DELETE ${url}`, { headers });
+        if (url.includes('/service-accounts/')) {
+          if (opts.keyDeleteError) throw opts.keyDeleteError;
+          return {} as any;
+        }
         if (opts.deleteError) throw opts.deleteError;
         return {} as any;
       },
@@ -144,7 +152,10 @@ function fakeDeps(opts: {
     async forwarderRegions(name, regions) { rec('forwarderRegions', { name, regions }); return (opts.forwarders ?? []).filter((r) => regions.includes(r)); },
     async accountId() { return '111111111111'; },
     async bootstrapBucket(region) { rec('bootstrapBucket', region); return opts.bucket === null ? undefined : (opts.bucket ?? 'cdk-hnb659fds-assets-111111111111-us-east-1'); },
-    async revokeStoredKey(name, region) { rec('revokeStoredKey', { name, region }); return true; },
+    async readStoredKey(name, region) {
+      rec('readStoredKey', { name, region });
+      return opts.storedKey === null ? undefined : (opts.storedKey ?? { keyId: 'key-9', serviceAccountId: 'sa-9' });
+    },
     // Recorded in `detail` only: the flows' call order below stays about the platform and the stacks.
     async enabledRegions(region) {
       (detail.enabledRegions ??= []).push(region);
@@ -348,12 +359,43 @@ describe('remove-account', () => {
   it('revokes the connector (step-up) FIRST, then the reporting key, then the forwarders and the home stack; lists what is kept', async () => {
     const f = fakeDeps(mine);
     const r = await removeAccountFlow(basePlan(), f.deps);
-    const order = f.calls.filter((c) => /^(DELETE|revokeStoredKey|deleteStack)/.test(c));
-    expect(order).toEqual(['DELETE /api/pipelines/runners/run-1', 'revokeStoredKey', 'deleteStack', 'deleteStack']);
+    const order = f.calls.filter((c) => /^(DELETE|deleteStack)/.test(c));
+    expect(order).toEqual([
+      'DELETE /api/pipelines/runners/run-1', 'DELETE /api/organization/org-1/service-accounts/sa-9/keys/key-9', 'deleteStack', 'deleteStack',
+    ]);
     expect(f.detail.deleteStack).toEqual([
       { name: 'pipeline-builder-forwarder-run-1', region: 'eu-west-2' }, { name: 'pipeline-builder-runner-run-1', region: 'us-east-1' },
     ]);
     expect(r).toMatchObject({ action: 'removed', runnerId: 'run-1', name: 'Prod', retained: [...RETAINED_RESOURCES] });
+  });
+
+  it('revokes the stored reporting key through the org\'s key route with the operator\'s session — a key cannot revoke itself', async () => {
+    const f = fakeDeps(mine);
+    await removeAccountFlow(basePlan(), f.deps);
+    expect(f.calls).not.toContain('POST /api/auth/key/revoke');
+    expect(f.detail.readStoredKey).toEqual([{ name: 'pipeline-builder/org-1/reporting-ingest', region: 'us-east-1' }]);
+    // The org route needs no step-up (revoking only removes access): one step-up, for the connector.
+    expect(f.calls.filter((c) => c === 'stepUp')).toHaveLength(1);
+  });
+
+  it('a stored key the platform no longer has (404) is warned about, and the stacks are still removed', async () => {
+    const f = fakeDeps({ ...mine, keyDeleteError: refused(404, { message: 'gone', code: 'NOT_FOUND' }) });
+    await removeAccountFlow(basePlan(), f.deps);
+    expect(f.warnings.join('\n')).toMatch(/already revoked/);
+    expect(f.calls.filter((c) => c === 'deleteStack')).toHaveLength(2);
+  });
+
+  it('any other refusal of the key revoke stops before a stack is deleted', async () => {
+    const f = fakeDeps({ ...mine, keyDeleteError: refused(403, { message: 'nope', code: 'FORBIDDEN' }) });
+    await expect(removeAccountFlow(basePlan(), f.deps)).rejects.toThrow();
+    expect(f.calls).not.toContain('deleteStack');
+  });
+
+  it('a secret without the key\'s ids is warned about, not revoked', async () => {
+    const f = fakeDeps({ ...mine, storedKey: null });
+    await removeAccountFlow(basePlan(), f.deps);
+    expect(f.calls.some((c) => c.includes('/service-accounts/'))).toBe(false);
+    expect(f.warnings.join('\n')).toMatch(/held no key to revoke/);
   });
 
   it('never deletes the stack of a connector the platform still has (any refusal but its own NOT_FOUND)', async () => {

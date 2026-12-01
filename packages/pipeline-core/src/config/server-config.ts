@@ -3,7 +3,7 @@
 
 import { createLogger, envBool, envInt, envStr, serviceEndpoint, type InternalService } from '@pipeline-builder/api-core';
 import { CoreConstants } from './app-config.js';
-import type { ServerConfig, AuthConfig, RateLimitConfig } from './config-types.js';
+import type { ServerConfig, RateLimitConfig } from './config-types.js';
 
 const log = createLogger('server-config');
 
@@ -84,29 +84,6 @@ function parseCorsOrigins(raw: string, platformUrl: string): string[] {
 }
 
 /**
- * Load authentication configuration from environment variables.
- *
- * Environment variables:
- * - `JWT_EXPIRES_IN` — JWT lifetime in seconds (default: `7200` = 2 hours)
- * - `BCRYPT_SALT_ROUNDS` — bcrypt salt rounds for password hashing (default: `12`)
- * - `REFRESH_TOKEN_EXPIRES_IN` — Refresh token lifetime in seconds (default: `2592000` = 30 days)
- *
- * @returns Authentication configuration with safe defaults (empty strings when env vars are unset).
- * Call {@link validateAuthConfig} at server startup to enforce required secrets.
- */
-export function loadAuthConfig(): AuthConfig {
-  return {
-    jwt: {
-      expiresIn: envInt('JWT_EXPIRES_IN', 7_200),
-      saltRounds: envInt('BCRYPT_SALT_ROUNDS', 12),
-    },
-    refreshToken: {
-      expiresIn: envInt('REFRESH_TOKEN_EXPIRES_IN', 2_592_000),
-    },
-  };
-}
-
-/**
  * Load rate limiting configuration from environment variables.
  *
  * Environment variables:
@@ -157,39 +134,3 @@ export function validateServerConfig(config: ServerConfig): void {
   }
 }
 
-/**
- * Validate authentication configuration (token lifetimes).
- * Call this at server startup, not during CDK synthesis.
- *
- * No SECRET is validated any more: there is none left. User tokens are ES256
- * signed by platform (whose signing key is validated at platform's boot, where
- * it is loaded) and internal service tokens are ES256 signed per service,
- * whose key and bundle `createApp` requires at startup.
- *
- * @param config - Auth configuration to validate
- * @throws {Error} If token lifetimes are out of range
- */
-export function validateAuthConfig(config: AuthConfig): void {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-
-  // Check JWT expiration times
-  if (config.jwt.expiresIn > 86400) {
-    errors.push('JWT expiration must not exceed 24 hours (86400 seconds)');
-  } else if (config.jwt.expiresIn > 7200) {
-    warnings.push('JWT expiration time is greater than 2 hours - shorter expiration recommended');
-  }
-
-  // Display warnings
-  if (warnings.length > 0) {
-    log.warn('Auth configuration warnings:');
-    warnings.forEach(warning => log.warn(`  - ${warning}`));
-  }
-
-  // Throw errors
-  if (errors.length > 0) {
-    throw new Error(
-      `Auth configuration validation failed:\n${errors.map(e => `  - ${e}`).join('\n')}`,
-    );
-  }
-}

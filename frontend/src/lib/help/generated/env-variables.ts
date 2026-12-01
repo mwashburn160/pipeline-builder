@@ -1,6 +1,6 @@
 // GENERATED FROM docs/environment-variables.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 4efb207cd98a01afde5ef5cba46e329124224cf37d8fcdee219f64280af32dfc
+// SOURCE-SHA256: cd2d1b039ca7572c445e57d27b0d2c4ede25ecb67bc19e91552be9de89bde75f
 // SPDX-License-Identifier: Apache-2.0
 import { FileCode } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -232,12 +232,12 @@ export const envVariablesTopic: HelpTopic = {
             [
               "JWT_EXPIRES_IN",
               "900",
-              "Access-token TTL in seconds (15 min) at the platform auth issuer — deliberately short so privilege changes take effect quickly (paired with tokenVersion revocation). Per-tier overrides take precedence. (The generic pipeline-core server scaffold falls back to 7200 where it isn't the token issuer.)"
+              "Access-token TTL in seconds (15 min) at the platform auth issuer — deliberately short so privilege changes take effect quickly (paired with tokenVersion revocation). Per-tier overrides take precedence. Platform is the only service that reads it (it alone signs user tokens). 60–86400; outside that range refuses startup."
             ],
             [
               "JWT_EXPIRES_IN_DEVELOPER",
               "(inherits JWT_EXPIRES_IN)",
-              "Developer-tier access-token TTL override"
+              "Developer-tier access-token TTL override. Every tier override is 60–86400 when set; outside that range refuses startup"
             ],
             [
               "JWT_EXPIRES_IN_PRO",
@@ -1214,13 +1214,13 @@ export const envVariablesTopic: HelpTopic = {
             ],
             [
               "DB_HOST",
-              "postgres",
-              "Host for services"
+              "pgbouncer",
+              "Postgres host every service connects to. Clients always go through the pooler — only pgbouncer itself talks to postgres:5432 — so the default matches every shipped target."
             ],
             [
               "DB_PORT",
-              "5432",
-              "Port"
+              "6432",
+              "Its port (pgbouncer's). DB_READ_PORT falls back to it."
             ],
             [
               "DB_USER",
@@ -1532,11 +1532,6 @@ export const envVariablesTopic: HelpTopic = {
               "Registry port (1–65535; anything else refuses startup)"
             ],
             [
-              "IMAGE_REGISTRY_USER",
-              "admin",
-              "Registry username"
-            ],
-            [
               "IMAGE_REGISTRY_TOKEN",
               "—",
               "Registry password/token"
@@ -1679,7 +1674,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "IMAGE_REGISTRY_HTTP",
               "true",
-              "Plugin builds talk to the in-cluster registry over plain HTTP. Set false only if the registry is exposed via a TLS-terminating proxy with a publicly trusted cert. Not a boolean refuses startup."
+              "Plugin builds and the image-registry service talk to the in-cluster registry over plain HTTP. Set false only if the registry is exposed via a TLS-terminating proxy with a publicly trusted cert. Not a boolean refuses startup."
             ],
             [
               "IMAGE_REGISTRY_TOKEN_REALM",
@@ -1916,7 +1911,7 @@ export const envVariablesTopic: HelpTopic = {
             ],
             [
               "PLUGIN_GRYPE_DB_CACHE_LIMIT_BYTES",
-              "unset",
+              "unset (0, no limit published)",
               "The grype-db volume's size limit, in bytes. Published as plugin_vuln_db_cache_limit_bytes next to the measured plugin_vuln_db_cache_bytes, so the PluginVulnDbCacheNearLimit alert can fire before the kubelet evicts the pod. Keep equal to the emptyDir sizeLimit (eks, ec2 and minikube set 12 Gi). Unset = no limit gauge, so the alert stays silent"
             ],
             [
@@ -2465,23 +2460,33 @@ export const envVariablesTopic: HelpTopic = {
           "rows": [
             [
               "QUOTA_DEFAULT_PLUGINS",
-              "100",
+              "developer-tier value (10)",
               "Fallback-read plugin cap (see note)"
             ],
             [
               "QUOTA_DEFAULT_PIPELINES",
-              "10",
+              "developer-tier value (2)",
               "Fallback-read pipeline cap (see note)"
             ],
             [
               "QUOTA_DEFAULT_API_CALLS",
-              "-1",
-              "Fallback-read API-call cap, -1 = unlimited (see note)"
+              "developer-tier value (25000)",
+              "Fallback-read API-call cap (see note)"
+            ],
+            [
+              "QUOTA_DEFAULT_AUTOMATION_CALLS",
+              "developer-tier value (30000)",
+              "Fallback-read automation-call cap — requests made with service-account or personal access keys (see note)"
             ],
             [
               "QUOTA_DEFAULT_AI_CALLS",
-              "100",
+              "developer-tier value (20)",
               "Fallback-read AI-call cap, sized smaller than apiCalls because each call has external $ cost (see note)"
+            ],
+            [
+              "QUOTA_DEFAULT_CPU_CREDITS",
+              "developer-tier value (4500)",
+              "Fallback-read build-compute cap in vCPU-minutes per month (see note)"
             ],
             [
               "QUOTA_RESET_DAYS",
@@ -3049,6 +3054,11 @@ export const envVariablesTopic: HelpTopic = {
               "How many submission zips may be extracted at once (1–64) — bounds the disk/CPU an anonymous flood can claim"
             ],
             [
+              "S3_BUCKET (plugin service)",
+              "plugins",
+              "Object-storage bucket every plugin build context is stored in. The message service reads the same variable for its attachment bucket (default message-attachments), so set it per service"
+            ],
+            [
               "PLUGIN_QUARANTINE_BUCKET",
               "plugin-quarantine",
               "Object-storage bucket submission zips wait in (submissions/<id>.zip). Created by the bootstrap Job with a 30-day expiry; the plugin service's own bucket-scoped object-store user (PLUGIN_S3_*) is granted it"
@@ -3395,7 +3405,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "S3_BUCKET",
               "message-attachments",
-              "Bucket for attachment blobs (auto-created on first upload)."
+              "Bucket for attachment blobs (auto-created on first upload). The plugin service reads the same variable for its build-context bucket (default plugins)."
             ],
             [
               "S3_REGION",
@@ -5723,7 +5733,7 @@ export const envVariablesTopic: HelpTopic = {
             ],
             [
               "IMAGE_REGISTRY_INSECURE",
-              "true",
+              "false in code; every shipped target sets true",
               "Lets buildkit and crane talk to the in-cluster image registry over plain HTTP, paired with the documented IMAGE_REGISTRY_HTTP. A non-boolean value refuses startup"
             ],
             [
@@ -6168,12 +6178,12 @@ export const envVariablesTopic: HelpTopic = {
             ],
             [
               "BILLING_ENTITLEMENT_DRIFT_INTERVAL_MS",
-              "900000",
+              "86400000 (1 day)",
               "Interval of the billing service's own entitlement-drift sweep"
             ],
             [
               "BILLING_ENTITLEMENT_DRIFT_MAX_PER_TICK",
-              "200",
+              "100",
               "Subscriptions examined per entitlement-drift tick"
             ],
             [

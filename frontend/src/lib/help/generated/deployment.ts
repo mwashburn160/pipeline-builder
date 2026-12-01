@@ -1,6 +1,6 @@
 // GENERATED FROM docs/aws-deployment.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: ef0f9de120944a10f572cfad25388df5385efcebeec5263e9b3e5bb5a9b41b64
+// SOURCE-SHA256: 15754fe88fc0f02fb113f11f19ffd4db743e9033d98432a6410822973fc5807a
 // SPDX-License-Identifier: Apache-2.0
 import { Server } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -251,7 +251,7 @@ export const deploymentTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Post-install steps. After deploy + health, infra provision registers the admin (non-interactive with --admin-email/--admin-password, which set PLATFORM_IDENTIFIER/PLATFORM_PASSWORD) and runs opt-in loads — each also pulls its folder into the sparse clone: --with-plugins (build + load plugins; adds deploy/plugins), --with-compliance (deploy/compliance), --with-samples (deploy/samples), or --with-all. Also --build-bootstrap (build-plugin-images.sh --only pipeline-bootstrap), --with-smoke-test (read-only API check), --with-events (EC2/EKS event ingestion — a five-step bundle: four infra store-token runs writing the platform, registry:push, pipeline_registry:write and reporting:ingest service-account keys to Secrets Manager at the pipeline-builder/{orgId}/… pattern, then infra setup-account deploying the EventBridge → SQS → Lambda that reads the ingest key; all pull AWS creds from the standard env / ~/.aws chain, and need PLATFORM_PASSWORD for the step-up each key write requires), and repeatable --post-step \"<cmd>\". The default is register-only (minimal clone); the loads are deterministic + idempotent, so re-running with more options just layers them on. On the AWS targets these loads run deploy-side by default (so infra provision doesn't prompt for them locally) — EC2 on first boot, EKS in setup.sh's final phase over a kubectl port-forward. Pass --init manual to drive them yourself."
+          "content": "Post-install steps. After deploy + health, infra provision registers the admin (non-interactive with --admin-email/--admin-password, which set PLATFORM_IDENTIFIER/PLATFORM_PASSWORD) and runs opt-in loads — each also pulls its folder into the sparse clone: --with-plugins (build + load plugins; adds deploy/plugins), --with-compliance (deploy/compliance), --with-samples (deploy/samples), or --with-all. Also --build-bootstrap (build-plugin-images.sh --only pipeline-bootstrap), --with-smoke-test (read-only API check), --with-events (EC2/EKS event ingestion — a five-step bundle: four infra store-token runs writing the platform, registry:push, pipeline_registry:write and reporting:ingest service-account keys to Secrets Manager at the pipeline-builder/{orgId}/… pattern, then infra setup-account --no-runner deploying the account connector's reporting part — the EventBridge → SQS → Lambda that reads the ingest key, plus the daily renewal of the stored keys; all pull AWS creds from the standard env / ~/.aws chain, and need PLATFORM_PASSWORD for the step-up each key write requires), and repeatable --post-step \"<cmd>\". The default is register-only (minimal clone); the loads are deterministic + idempotent, so re-running with more options just layers them on. On the AWS targets these loads run deploy-side by default (so infra provision doesn't prompt for them locally) — EC2 on first boot, EKS in setup.sh's final phase over a kubectl port-forward. Pass --init manual to drive them yourself."
         },
         {
           "type": "code",
@@ -2248,8 +2248,8 @@ export const deploymentTopic: HelpTopic = {
             "The rule. Each org has at most one connector (runner) in a given AWS account. One covers every region in its --regions, so an org never needs a second: re-run setup-account with the same --region to update it (it is found whatever its name; --account <id or name> names it explicitly). There are no runner groups and no failover.",
             "Identity. The connector id is the runner's platform id: every signed request's aud, the suffix of every resource name; it never changes. Its name is free text (1-64 characters, unique per org ignoring case): --name sets it, admins rename it on the Pipeline runners page (audited old → new), and requests carry it as an informational claim. Every reply echoes the connector id, the request id, the AWS account, the home region and (for an action naming a region) that region; the platform refuses a reply whose id or request id or region does not match, and pins the connector to the AWS account and home region of its first reply. A reply from another account or home region marks it unhealthy and nothing is delivered until an admin confirms the change (Confirm account on the Pipeline runners page, POST /api/pipelines/runners/:id/confirm-account, audited).",
             "The template exceeds CloudFormation's 51,200-byte inline limit, so setup-account uploads it to the home region's CDK bootstrap bucket (--bootstrap creates one). A stack policy, set before every update, refuses replacing the runner endpoint, the deploy grant key or the reporting queues, and deleting a part that stays enabled. --permissions-boundary <arn> applies one IAM permissions boundary to every role in the connector's stacks.",
-            "How it is enforced. setup-account runs with your AWS credentials, lists the runner stacks in the account and reads each one's RUNNER_ID. A runner of your own org there makes it refuse and point you at updating it. The platform never learns the account id.",
-            "Different orgs may share an account. Each installs its own runner (stacks are named pipeline-builder-runner-<runnerId>, so they never collide; the label is the pb.runner-label stack tag), and setup-account warns that the account is shared. Runners are never shared across unrelated orgs, and each runner trusts only its owning org's keys.",
+            "How it is enforced. setup-account runs with your AWS credentials, lists the runner stacks in the account and reads each one's RUNNER_ID. A runner of your own org there makes it refuse and point you at updating it. The platform learns the AWS account id and home region only from the connector's own replies, and pins to them (see Identity).",
+            "Different orgs may share an account. Each installs its own runner (stacks are named pipeline-builder-runner-<runnerId>, so they never collide), and setup-account warns that the account is shared. Runners are never shared across unrelated orgs, and each runner trusts only its owning org's keys.",
             "A shared account is a shared trust boundary. Anyone with AWS access there can reach both orgs' pipelines directly, and each runner's IAM role can act on any pipeline matching its prefixes. Give each org distinct pipeline-name prefixes (--allowed-prefixes, the runner's ALLOWED_PIPELINE_PREFIXES). The pb.pipeline-id tag check still applies to every request, and discovery only probes the requesting org's runners, so one org never sees another's AMBIGUOUS_RUNNER.",
             "Teams. A team uses its parent's runner when the parent shares it (shareWithTeams, on by default), signed with the parent's key. If the team installs its own runner in the same account, setup-account warns and asks first (--yes in scripts), and from then on the team's own runner wins: discovery takes the nearest level with a match (own, then parent, …), and two matches at the same level give AMBIGUOUS_RUNNER. Eligibility is checked again just before each delivery: a queued run whose parent runner was un-shared, or whose team moved under another parent, fails with RUNNER_NOT_ELIGIBLE instead of being sent, and the pipeline's link to that runner is cleared so the next run finds a runner again.",
             "Health. With no failover, a broken runner stops every pipeline in its account, so the platform sends a signed ping to every active runner each minute (RUNNER_HEALTH_PING_INTERVAL_SECONDS). Two failed pings in a row (RUNNER_UNHEALTHY_AFTER_PINGS), or one SIGNATURE_INVALID / RUNNER_REFUSED reply, mark it unhealthy: the owning org's admins (and admins of teams it is shared with) get a notice, the panel and each affected pipeline page show a banner, and RunnerUnreachable fires. Queued runs resume when it answers again."
@@ -2293,11 +2293,11 @@ export const deploymentTopic: HelpTopic = {
             ],
             [
               "Your AWS account number",
-              "Never sent or stored. A Function URL (<id>.lambda-url.<region>.on.aws) or API Gateway URL carries none, and the runner never returns an ARN or account id."
+              "Sent by the connector itself, to identify itself. Every reply carries the connector's AWS account id and home region, which the platform pins (a change blocks the connector until an admin confirms) and shows next to its name. Source-connection ARNs, which contain it, are returned for the picker. Pipeline ARNs are never returned."
             ],
             [
               "What the platform stores",
-              "The runner's endpoint URL (treated as a secret: shown only to your org's admins, never logged), its label, version, regions and health."
+              "The runner's endpoint URL (treated as a secret: shown only to your org's admins, never logged), its name, pinned AWS account id and home region, bundle version, regions, health and reporting health."
             ],
             [
               "What the runner holds",
@@ -2305,11 +2305,11 @@ export const deploymentTopic: HelpTopic = {
             ],
             [
               "What a request can make the runner do",
-              "Start, stop, read an execution's status, or look up a pipeline inside the allowlist you set at install. With deploys enabled (--deploy), also start, poll and stop a deploy build, and delete a purged pipeline's own stack (see Deploying a pipeline through a runner). The platform cannot widen it."
+              "Start, stop, read an execution's status, or look up a pipeline inside the allowlist you set at install; list the account's source connections and check one; read a GitHub repository with the stored token (GitHub API only); start, poll and stop a short inspect CodeBuild build that clones a repository through a connection. With deploys enabled (--deploy), also start, poll and stop a deploy build, and delete a purged pipeline's own stack (see Deploying a pipeline through a runner). The platform cannot widen it."
             ],
             [
               "What the runner sends back",
-              "An outcome (started, stopped, status, match, no_match, pong), an execution id and status, or an error code, always with its runnerVersion. Nothing else it reads from your account."
+              "An outcome (started, stopped, status, match, no_match, pong, and the source and inspection outcomes), an execution id and status, the source-connection list or check, the bounded repository reads or inspection snapshot Generate from Git asked for, or an error code — always with its identity echo (connector id, request id, AWS account, home region, and the action's region) and runnerVersion. Never a token, a pipeline ARN or anything else from your account."
             ]
           ]
         },
@@ -2382,7 +2382,7 @@ export const deploymentTopic: HelpTopic = {
             ],
             [
               "Account details leak from the platform",
-              "The platform never stores account ids, ARNs or credentials; the endpoint URL is shown only to the owning org's admins and is never logged or audited."
+              "The platform stores no credentials and no pipeline ARNs; it keeps each connector's AWS account id and home region (for pinning) and shows them to the org's admins. The endpoint URL is shown only to the owning org's admins and is never logged or audited."
             ]
           ]
         },
@@ -2429,7 +2429,7 @@ export const deploymentTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "pipeline-builder-runner-<runnerId>, with its label (--label, default default) kept as the stack tag pb.runner-label. A label is 1-32 lowercase letters, digits or - (starting with a letter or digit) — the same rule for --label, the API and the dashboard's Rename — and unique among an organization's non-revoked runners (409 RUNNER_LABEL_TAKEN), so setup-account --label always finds exactly one runner by it. An account holds at most one runner per org; other orgs' runners may sit beside it:"
+          "content": "pipeline-builder-runner-<runnerId>. The connector's name lives on the platform, not in the stack: free text, 1-64 characters, unique among an organization's non-revoked connectors ignoring case (409 RUNNER_LABEL_TAKEN) — the same rule for --name, the API and the dashboard's Rename — so setup-account --account <id or name> always finds exactly one connector. An account holds at most one connector per org; other orgs' connectors may sit beside it:"
         },
         {
           "type": "table",
@@ -2502,7 +2502,7 @@ export const deploymentTopic: HelpTopic = {
             "Deploy the stack once, with that id as RUNNER_ID, and upload the bundled handler. From its first invocation the runner accepts only requests addressed to itself.",
             "Read the endpoint from the stack outputs. It is never printed.",
             "Send it: PATCH /api/pipelines/runners/:id { functionUrl } (step-up). setup-account prints the runner's own JWKS URL. The platform checks the host and sends a signed ping; a pong makes the runner active. If the ping fails (422 RUNNER_PING_FAILED), the stack stays deployed and the runner stays pending. Check the runner's CloudWatch logs and re-run setup-account, which resumes with the same runner. The platform deletes runners still pending after 24 hours.",
-            "Check event reporting: without the pipeline-builder-events stack in the region, runs the runner starts show as started but report no progress, so setup-account warns. --with-events runs infra setup-account afterwards (it needs the reporting:ingest key from infra store-token --scope reporting:ingest)."
+            "Check event reporting: reporting is part of the same connector unless you pass --no-reporting (then runs the runner starts show as started but report no progress, and setup-account warns). Reporting needs the reporting:ingest key from infra store-token --scope reporting:ingest; setup-account refuses reporting without it and names that command."
           ]
         },
         {
@@ -2532,12 +2532,12 @@ export const deploymentTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "pipeline-manager infra setup-account --region us-east-1 --label default --delete",
+          "content": "pipeline-manager infra remove-account --region us-east-1",
           "language": "bash"
         },
         {
           "type": "text",
-          "content": "This revokes the runner on the platform first (step-up): delivery stops, its pipeline links are cleared and pending requests expire. Then it deletes the stack. If the revoke fails for any reason other than \"already gone\", the stack is left in place, so a runner the platform still believes in never silently disappears. The runner revoked is the one the stack in this account and region names. With no stack there, only a still-pending runner of that label is revoked; an active one is refused (it is installed in another account or region, so re-run there or revoke it from the settings panel). Deleting the stack by hand (or disabling the Function URL) also cuts the platform off at once; the runner then shows as Unreachable and can be revoked from Settings → Organization → Pipelines → Pipeline runners."
+          "content": "This revokes the connector on the platform first (step-up): delivery stops, its pipeline links are cleared and pending requests expire. Then it revokes the stored reporting key, deletes the regional forwarders and the home stack, and lists what it deliberately keeps (the KMS key's deletion window, log groups, the stored secrets). If the revoke fails for any reason other than \"already gone\", the stacks are left in place, so a connector the platform still believes in never silently disappears. The connector revoked is the one the stack in this account and region names (--account <id or name> picks it explicitly). With no stack there, only a still-pending connector of that name is revoked; an active one is refused (it is installed in another account or region, so re-run there or revoke it from the settings panel). Deleting the stack by hand (or disabling the Function URL) also cuts the platform off at once; the runner then shows as Unreachable and can be revoked from Settings → Organization → Pipelines → Pipeline runners."
         },
         {
           "type": "text",
@@ -2665,7 +2665,7 @@ export const deploymentTopic: HelpTopic = {
             ],
             [
               "What the deploy itself can do",
-              "Whatever the account's CDK bootstrap roles allow. The DeployRole can only assume cdk-<qualifier>-{deploy,file-publishing,image-publishing,lookup}-role-<account>-<region> for allowlisted regions, read the bootstrap version, describe pipeline-builder/* secrets and read the registry credential. It has no iam:* and no direct CloudFormation writes. The real limit is the bootstrap execution policy (pipeline-manager infra bootstrap --cloudformation-execution-policies), plus an optional DeployPermissionsBoundaryArn on the DeployRole. Bootstrap with a policy scoped to what your pipelines need."
+              "Whatever the account's CDK bootstrap roles allow. The DeployRole can only assume cdk-<qualifier>-{deploy,file-publishing,image-publishing,lookup}-role-<account>-<region> for allowlisted regions, read the bootstrap version, describe pipeline-builder/* secrets and read the registry credential. It has no iam:* and no direct CloudFormation writes. The real limit is the bootstrap execution policy (pipeline-manager infra bootstrap --cloudformation-execution-policies), plus the optional PermissionsBoundaryArn (--permissions-boundary), applied to the DeployRole like every other role in the connector's stacks. Bootstrap with a policy scoped to what your pipelines need."
             ],
             [
               "What the build gets from the platform",
@@ -2761,7 +2761,7 @@ export const deploymentTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Parameters: RegistryPullHost (--registry-pull-host), RegistryCredentialSecretName (pipeline-builder/<orgId>/registry-push), CdkQualifier (--cdk-qualifier, default hnb659fds), DeployTimeoutMinutes (--deploy-timeout), DeployConcurrency (--deploy-concurrency), DeployPermissionsBoundaryArn (--permissions-boundary)."
+          "content": "Parameters: RegistryPullHost (--registry-pull-host), RegistryCredentialSecretName (pipeline-builder/<orgId>/registry-push), CdkQualifier (--cdk-qualifier, default hnb659fds), DeployTimeoutMinutes (--deploy-timeout), DeployConcurrency (--deploy-concurrency), and, for every role in the stack, PermissionsBoundaryArn (--permissions-boundary)."
         },
         {
           "type": "text",
@@ -2776,7 +2776,7 @@ export const deploymentTopic: HelpTopic = {
           "items": [
             "Store the registry pull credential the deploy project reads (required; setup-account --deploy refuses without it): pipeline-manager infra store-token --scope registry:push --region <stack-region>.",
             "Bootstrap CDK (version 21 or later) in every allowlisted region, with an execution policy scoped to what your pipelines deploy: pipeline-manager infra bootstrap --region <region> (add --qualifier <q> if not the default, and --cloudformation-execution-policies <policy-arns>), or pass --bootstrap to setup-account to bootstrap the missing regions for you. setup-account --deploy checks each region and warns; --require-bootstrap refuses instead. The deploy job never bootstraps; a missing or outdated bootstrap fails CDK_NOT_BOOTSTRAPPED / CDK_BOOTSTRAP_OUTDATED naming the command.",
-            "Update the runner (same --label): pipeline-manager infra setup-account --region <region> --deploy [--require-bootstrap|--bootstrap] [--cdk-qualifier q] [--deploy-timeout 60] [--deploy-concurrency 2] [--permissions-boundary arn] [--registry-pull-host host[:port]]. Its next pong reports deploy:1, and Settings → Organization → Pipelines → Pipeline runners badges it Deploys enabled. Re-running setup-account without --deploy turns deploys off.",
+            "Update the connector (same --region): pipeline-manager infra setup-account --region <region> --deploy [--require-bootstrap|--bootstrap] [--cdk-qualifier q] [--deploy-timeout 60] [--deploy-concurrency 2] [--permissions-boundary arn] [--registry-pull-host host[:port]]. Its next pong reports deploy:1, and Settings → Organization → Pipelines → Pipeline runners badges it Deploys enabled. Re-running setup-account without --deploy turns deploys off.",
             "Optional: let teams it is shared with deploy through it (Teams may deploy through it, step-up)."
           ]
         },
@@ -2823,7 +2823,7 @@ export const deploymentTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "The pipeline must already be deployed in the target account. --stop also stops the execution the Re-run started and waits for stopped; --teardown finally runs remove-account (it does not run after a failure; the script prints the command instead). --label (default smoke), --regions, --allowed-prefixes and --step-up are passed to setup-account; RUNNER_SMOKE_PM points it at a local build (node packages/pipeline-manager/dist/index.js). The token is read from PLATFORM_TOKEN (or PLATFORM_TOKEN_FILE) and reaches curl on stdin, never on a command line; the runner's endpoint is never printed, and every relayed line has the token and any Function URL or API Gateway host masked."
+          "content": "The pipeline must already be deployed in the target account. --stop also stops the execution the Re-run started and waits for stopped; --teardown finally runs remove-account (it does not run after a failure; the script prints the command instead). --name (default smoke), --regions, --allowed-prefixes and --step-up are passed to setup-account; RUNNER_SMOKE_PM points it at a local build (node packages/pipeline-manager/dist/index.js). The token is read from PLATFORM_TOKEN (or PLATFORM_TOKEN_FILE) and reaches curl on stdin, never on a command line; the runner's endpoint is never printed, and every relayed line has the token and any Function URL or API Gateway host masked."
         }
       ]
     },
@@ -3172,7 +3172,7 @@ export const deploymentTopic: HelpTopic = {
           "type": "list",
           "items": [
             "Verify pipeline-manager infra store-token was run",
-            "Check Lambda logs: aws logs tail /aws/lambda/pipeline-builder-event-ingestion --follow",
+            "Check the events Lambda's logs: aws logs tail /aws/lambda/pipeline-builder-events-<suffix> --follow (the suffix is the connector id, or the org id for a reporting-only connector), and the connector's reporting line on the Pipeline runners page",
             "Check SQS DLQ for failed events",
             "Verify pipeline was deployed after infra setup-account. A pipeline with no pipeline_registry row registers itself on its first event; if it doesn't, the reporting log says Skipped events for unregistered pipeline ids (the pipeline is deleted, belongs to another org, or the pipeline service was unreachable)"
           ]

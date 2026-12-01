@@ -1,6 +1,6 @@
 // GENERATED FROM docs/architecture-flow.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 200f78ba6a1f665ce6c626d86807eeb660bd5b3b76bf553cf274f48e001cc34e
+// SOURCE-SHA256: 58c996b46e910588b5f5a97c5fabacce0f2af30b41a12560a6b637641f65a457
 // SPDX-License-Identifier: Apache-2.0
 import { Workflow } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -302,6 +302,10 @@ export const architectureFlowTopic: HelpTopic = {
         },
         {
           "type": "text",
+          "content": "Deploying from the dashboard runs the same synthesis inside the target account. The pipeline service sends a signed deploy request to the account's account connector (installed with pipeline-manager infra setup-account --deploy); its runner Lambda verifies the signature and starts the connector's CodeBuild deploy project, which runs pipeline-manager pipeline deploy-job in the pipeline's cdk-synth image: the same plugin lookup, synth and cdk deploy, with credentials that never leave the account. Every reply echoes the connector id, the request id, the AWS account and the home region, and the platform refuses one that doesn't match the connector it signed for."
+        },
+        {
+          "type": "text",
           "content": "Generated CloudFormation Resources"
         },
         {
@@ -323,6 +327,10 @@ export const architectureFlowTopic: HelpTopic = {
           "type": "code",
           "content": "sequenceDiagram\n    participant GH as GitHub\n    participant CP as CodePipeline\n    participant CB as CodeBuild\n    participant IMG as Plugin Image\n\n    GH->>CP: Push / webhook\n    CP->>CP: Stage: Source (fetch code)\n\n    CP->>CB: Stage: Synth\n    CB->>IMG: Pull cdk-synth image\n    CB->>CB: Run pipeline-manager pipeline synth\n    CB-->>CP: Output: cdk.out/\n\n    CP->>CP: Stage: UpdatePipeline (self-mutation, if changed)\n\n    CP->>CB: Stage: Test\n    CB->>IMG: Pull jest + eslint images\n    CB->>CB: Run plugin commands\n\n    CP->>CB: Stage: Security\n    CB->>IMG: Pull snyk + trivy images\n    CB->>CB: Run security scans\n\n    CP->>CB: Stage: Deploy\n    CB->>IMG: Pull cdk-deploy image\n    CB->>CB: Run deployment\n\n    CP->>CP: Pipeline Complete",
           "language": "mermaid"
+        },
+        {
+          "type": "text",
+          "content": "The execution's state changes leave CodePipeline as EventBridge events. In the account connector's reporting part, a rule filtered to the connector's allowlisted pipeline prefixes sends them to an encrypted SQS queue (with a dead-letter queue); the events Lambda looks up the pipeline's pb.pipeline-id tag and posts the execution, stage and action facts to reporting with the org's reporting:ingest key. Other regions' events reach the home region through a forwarder stack."
         },
         {
           "type": "text",
@@ -384,8 +392,13 @@ export const architectureFlowTopic: HelpTopic = {
             ],
             [
               "pipeline-manager",
-              "CLI for cdk synth/deploy",
+              "CLI for cdk synth/deploy; also the account connector's stack templates and its runner, events and key-renewal Lambdas",
               "packages/pipeline-manager/"
+            ],
+            [
+              "Account connector",
+              "One stack per AWS account and org: the runner the platform deploys, runs and inspects through, EventBridge reporting, key renewal",
+              "packages/pipeline-manager/src/templates/account-stack.json"
             ],
             [
               "buildkitd sidecar",

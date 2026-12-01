@@ -170,12 +170,12 @@ describe('provisionServiceAccountKey', () => {
 });
 
 describe('revokeServiceAccountKey', () => {
-  it('step-up gates the revoke, like every other key write', async () => {
+  it('revokes through the org route with no step-up — the route deliberately needs none (revoking only removes access)', async () => {
     const { client, deletes, posts } = makeClient({});
-    await revokeServiceAccountKey(client, passwordStepUp(client, 'hunter2'), 'acme', 'sa-1', 'key-old');
+    await revokeServiceAccountKey(client, 'acme', 'sa-1', 'key-old');
     expect(deletes[0]!.url).toBe('/api/organization/acme/service-accounts/sa-1/keys/key-old');
-    expect(deletes[0]!.headers?.['X-Step-Up-Token']).toMatch(/^step-/);
-    expect(posts.filter((p) => p.url === '/api/auth/step-up')).toHaveLength(1);
+    expect(deletes[0]!.headers?.['X-Step-Up-Token']).toBeUndefined();
+    expect(posts.filter((p) => p.url === '/api/auth/step-up')).toHaveLength(0);
   });
 });
 

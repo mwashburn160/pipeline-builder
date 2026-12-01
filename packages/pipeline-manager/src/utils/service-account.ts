@@ -159,17 +159,21 @@ export async function resolveOrganizationId(client: Pick<ApiClient, 'get'>): Pro
   return orgId;
 }
 
-/** Revoke one of an account's keys. Best-effort by contract — see the call sites. */
+/**
+ * Revoke one of an org service account's keys with the operator's session
+ * (`DELETE /organization/:id/service-accounts/:accountId/keys/:keyId`,
+ * `service_accounts:manage`). No step-up: the platform deliberately leaves
+ * revocation ungated — it only ever removes access. Unlike `/auth/key/revoke`,
+ * it can retire the very key a secret holds (a key may never revoke itself).
+ */
 export async function revokeServiceAccountKey(
-  client: ApiClient,
-  stepUp: StepUpProvider,
+  client: { delete(url: string): Promise<unknown> },
   orgId: string,
   accountId: string,
   keyId: string,
 ): Promise<void> {
   await client.delete(
-    `/api/organization/${orgId}/service-accounts/${accountId}/keys/${keyId}`,
-    { [STEP_UP_HEADER]: await stepUp() },
+    `/api/organization/${encodeURIComponent(orgId)}/service-accounts/${encodeURIComponent(accountId)}/keys/${encodeURIComponent(keyId)}`,
   );
 }
 

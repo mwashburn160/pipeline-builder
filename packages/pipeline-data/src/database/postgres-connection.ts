@@ -30,8 +30,8 @@ function getDatabaseConfig() {
   const defaultIdleTimeout = isLambda ? 10000 : 30000;
 
   return {
-    host: envStr('DB_HOST', 'postgres'),
-    port: envInt('DB_PORT', 5432),
+    host: pipelineDataConfig.database.host,
+    port: pipelineDataConfig.database.port,
     database: envStr('DATABASE', 'pipeline_builder'),
     user: envStr('DB_USER', 'postgres'),
     password: pipelineDataConfig.database.password,

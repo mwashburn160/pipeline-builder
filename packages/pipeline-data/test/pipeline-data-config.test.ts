@@ -10,7 +10,7 @@
 import { jest, describe, it, expect, afterEach } from '@jest/globals';
 
 const KEYS = ['DORA_INCIDENT_WINDOW_HOURS', 'MANAGED_TOOLCHAIN_PARENT_CACHE_TTL_MS', 'MANAGED_TOOLCHAIN_PARENT_CACHE_MAX',
-  'MANAGED_TOOLCHAIN_PARENT_TIMEOUT_MS', 'AWS_LAMBDA_FUNCTION_NAME', 'DB_PASSWORD', 'NODE_ENV', 'DB_STATEMENT_TIMEOUT_MS', 'RLS_CONTEXT_MODE'];
+  'MANAGED_TOOLCHAIN_PARENT_TIMEOUT_MS', 'AWS_LAMBDA_FUNCTION_NAME', 'DB_PASSWORD', 'NODE_ENV', 'DB_STATEMENT_TIMEOUT_MS', 'RLS_CONTEXT_MODE', 'DB_HOST', 'DB_PORT'];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 afterEach(() => {
   for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
@@ -71,5 +71,19 @@ describe('pipelineDataConfig', () => {
     expect(cfg.database.statementTimeoutMs).toBe(0);
     process.env.DB_STATEMENT_TIMEOUT_MS = '-1';
     expect(cfg.database.statementTimeoutMs).toBe(30_000);
+  });
+
+  it('database host/port: every client connects through pgbouncer, defaulting to pgbouncer:6432 like every shipped target', async () => {
+    const cfg = await load();
+    delete process.env.DB_HOST;
+    delete process.env.DB_PORT;
+    expect(cfg.database.host).toBe('pgbouncer');
+    expect(cfg.database.port).toBe(6432);
+    expect(cfg.publicReader.host).toBe('pgbouncer');
+    expect(cfg.publicReader.port).toBe(6432);
+    process.env.DB_HOST = 'db.internal';
+    process.env.DB_PORT = '7000';
+    expect(cfg.database.host).toBe('db.internal');
+    expect(cfg.database.port).toBe(7000);
   });
 });

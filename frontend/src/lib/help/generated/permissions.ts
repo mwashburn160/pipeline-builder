@@ -1,6 +1,6 @@
 // GENERATED FROM docs/permissions.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 92b60d7488626cb5ffcc041d0d3d734a7c4c5e951516fe5465d9026bde4d3ac3
+// SOURCE-SHA256: 4addeaa20488de12a083c5765881ec9c548722df31a25db0a416a8acd485b88b
 // SPDX-License-Identifier: Apache-2.0
 import { UserCog } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1610,7 +1610,7 @@ export const permissionsTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Key rotation keeps the Role. The rotation Lambda (store-token) mints a sibling key on the same account through /auth/key/rotate. Roles belong to the account, not the key, so every rotated key has the same authority."
+          "content": "Key rotation keeps the Role. The account connector's renewal Lambda (installed by infra setup-account) rotates each stored key daily: it mints a sibling key on the same account through /auth/key/rotate. Roles belong to the account, not the key, so every rotated key has the same authority."
         },
         {
           "type": "text",

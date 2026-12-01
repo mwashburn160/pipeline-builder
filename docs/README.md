@@ -476,7 +476,7 @@ For end-to-end request → build → deploy flow diagrams, see [Architecture Flo
 | [Testing](plugins/testing.md) | 14 | Jest, Pytest, Cypress, Playwright, k6 |
 | [Artifact](plugins/artifact.md) | 16 | Docker, ECR, GHCR, npm, PyPI, Maven |
 | [Deploy](plugins/deploy.md) | 13 | Terraform, CloudFormation, Kubernetes, Helm, CDK |
-| [Infrastructure](plugins/infrastructure.md) | 5 | CDK synth, manual approval, S3 cache, shell |
+| [Infrastructure](plugins/infrastructure.md) | 4 | Manual approval (standard and custom), S3 cache, shell |
 | [Monitoring](plugins/monitoring.md) | 3 | Datadog, New Relic, Sentry |
 | [Notification](plugins/notification.md) | 5 | Slack, Teams, PagerDuty, email |
 | [AI](plugins/ai.md) | 1 | Dockerfile generation (multi-provider) |

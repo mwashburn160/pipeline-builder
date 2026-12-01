@@ -13,10 +13,8 @@ import {
 } from './infrastructure-config.js';
 import {
   loadServerConfig,
-  loadAuthConfig,
   loadRateLimitConfig,
   validateServerConfig,
-  validateAuthConfig,
 } from './server-config.js';
 
 /**
@@ -126,7 +124,6 @@ export class CoreConstants {
  */
 const sectionLoaders: { [K in keyof AppConfig]: () => AppConfig[K] } = {
   server: loadServerConfig,
-  auth: loadAuthConfig,
   database: loadDatabaseConfig,
   registry: loadRegistryConfig,
   pluginBuild: loadPluginBuildConfig,
@@ -148,7 +145,7 @@ const sectionValidators: Partial<{ [K in keyof AppConfig]: (config: AppConfig[K]
  * so requesting `Config.get('aws')` does not trigger loading of
  * server or auth config (and their env var requirements).
  *
- * Usage: `Config.get('server')`, `Config.get('auth')`, etc.
+ * Usage: `Config.get('server')`, `Config.get('database')`, etc.
  */
 export class Config {
   private static cache = new Map<keyof AppConfig, unknown>();
@@ -226,14 +223,6 @@ export class Config {
    */
   static _resetForTesting(): void {
     this.reload();
-  }
-
-  /**
-   * Validate auth configuration (JWT secrets, algorithms, expiration).
-   * Call this at server startup, not during CDK synthesis.
-   */
-  static validateAuth(): void {
-    validateAuthConfig(this.get('auth'));
   }
 
   /**

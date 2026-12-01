@@ -1,6 +1,6 @@
 // GENERATED FROM docs/organization-benefits.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: e51d15e964dd76b7539f5b3b46c14da2d74a7e637accbc359bbfb5bd030cc827
+// SOURCE-SHA256: b6776b30169c71da3bf73aef8dfe7f608acd676da74c17f274cc51b43470c1b3
 // SPDX-License-Identifier: Apache-2.0
 import { Building2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -274,10 +274,11 @@ export const organizationBenefitsTopic: HelpTopic = {
         {
           "type": "list",
           "items": [
-            "No proprietary runtime or agent.",
+            "No proprietary build runtime: every build runs on CodeBuild.",
             "No SaaS dependency at execution time.",
             "If the organization stops using Pipeline Builder, every deployed pipeline keeps running.",
             "Standard CloudFormation stacks, manageable with normal AWS tools.",
+            "The optional account connector (pipeline-manager infra setup-account) is one small stack in the account: it lets the platform deploy pipelines there, read private repositories and report CodePipeline events. It never runs builds, and pipelines don't need it to keep running.",
             "EventBridge events flow to the organization's own monitoring."
           ]
         },

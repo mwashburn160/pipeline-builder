@@ -55,7 +55,7 @@ export function getReadPool(): Pool | null {
   const host = envStr('DB_READ_HOST', '');
   const config: PoolConfig = {
     host,
-    port: envInt('DB_READ_PORT', envInt('DB_PORT', 5432)),
+    port: envInt('DB_READ_PORT', pipelineDataConfig.database.port),
     // A DIFFERENT pgbouncer database than the write path, and that is the whole
     // point: reads go to `pipeline_builder_read`, whose `[databases]` entry
     // names `host=postgres-read` — the Service in front of the standbys. The

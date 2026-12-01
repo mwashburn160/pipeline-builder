@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { readFileSync } from 'fs';
-import { envBool, envInt, envOneOf, envStr, serviceEndpoint } from '@pipeline-builder/api-core';
+import { DEFAULT_IMAGE_REGISTRY_HTTP, envBool, envInt, envOneOf, envStr, serviceEndpoint } from '@pipeline-builder/api-core';
 import { tunables, type RegistryTunables } from './tunables.js';
 
 /**
@@ -55,7 +55,7 @@ export interface AppConfig {
   readonly registry: {
     readonly host: string;
     readonly port: number;
-    /** Use http:// instead of https:// (env: `IMAGE_REGISTRY_HTTP`). */
+    /** Use http:// instead of https:// (env: `IMAGE_REGISTRY_HTTP`, default true — the in-cluster registry). */
     readonly http: boolean;
     /** Skip TLS cert verification (self-signed registries; env: `IMAGE_REGISTRY_INSECURE`). */
     readonly insecure: boolean;
@@ -142,7 +142,7 @@ export function loadConfig(): AppConfig {
     registry: {
       host,
       port: envInt('IMAGE_REGISTRY_PORT', 5000, { min: 1, max: 65535 }),
-      http: envBool('IMAGE_REGISTRY_HTTP', false),
+      http: envBool('IMAGE_REGISTRY_HTTP', DEFAULT_IMAGE_REGISTRY_HTTP),
       insecure: envBool('IMAGE_REGISTRY_INSECURE', false),
     },
 

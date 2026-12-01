@@ -326,7 +326,8 @@ export const config = {
       // stateless services reject stale tokens immediately, but if that publish
       // (or Redis) is unavailable, a stale token can only outlive the change by at
       // most this TTL before natural expiry forces a refresh.
-      expiresIn: envInt('JWT_EXPIRES_IN', 900), // 15 min
+      // 60 s – 24 h: outside it the boot is refused (the only signer owns the bound).
+      expiresIn: envInt('JWT_EXPIRES_IN', 900, { min: 60, max: 86_400 }), // 15 min
       /** Pinned on every token platform signs and checked on every token it verifies,
        *  when set. Must match what api-core's requireAuth expects. */
       issuer: process.env.JWT_ISSUER || undefined,
@@ -347,7 +348,7 @@ export const config = {
           // Sentinel-free "unset stays unset": envInt cannot express undefined,
           // so probe first, then parse through the shared reader. A SET value is
           // returned as-is (an explicit 0 stays 0) — only "absent" is undefined.
-          return [tier, process.env[name]?.trim() ? envInt(name, 0) : undefined];
+          return [tier, process.env[name]?.trim() ? envInt(name, 0, { min: 60, max: 86_400 }) : undefined];
         }),
       ) as Record<PlanTier, number | undefined>,
     },

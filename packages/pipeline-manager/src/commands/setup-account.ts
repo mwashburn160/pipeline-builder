@@ -84,7 +84,7 @@ import { printInfo, printKeyValue, printSection, printSuccess, printWarning, set
 import { ensurePlatformToken, scopeSecretLeaf } from '../utils/platform-secret.js';
 import { registryOverrideFromBaseUrl } from '../utils/registry.js';
 import { apiRefusal, extractListPage, unwrapData } from '../utils/response-utils.js';
-import { resolveOrganizationId, STEP_UP_HEADER, type StepUpProvider } from '../utils/service-account.js';
+import { resolveOrganizationId, revokeServiceAccountKey, STEP_UP_HEADER, type StepUpProvider } from '../utils/service-account.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -521,8 +521,11 @@ export interface AccountDeps {
   runBootstrap(region: string, qualifier: string): Promise<void>;
   /** Whether a Secrets Manager secret exists. */
   secretExists(name: string, region: string): Promise<boolean>;
-  /** remove-account: revoke the credential stored in a secret (its own key revokes itself); false when there was nothing to revoke. */
-  revokeStoredKey(secretName: string, region: string): Promise<boolean>;
+  /**
+   * remove-account: the ids of the key a secret holds (never the key itself),
+   * or undefined when the secret carries none.
+   */
+  readStoredKey(secretName: string, region: string): Promise<{ keyId: string; serviceAccountId: string } | undefined>;
 }
 
 /** The connector's bundled Lambda handlers (dist/lambda/*). */
@@ -1147,7 +1150,19 @@ export async function removeAccountFlow(plan: AccountPlan, deps: AccountDeps): P
 
   const reportingSecret = orgSecret(orgId, 'reporting-ingest');
   if (await deps.secretExists(reportingSecret, plan.region)) {
-    if (!(await deps.revokeStoredKey(reportingSecret, plan.region))) deps.warn(`${reportingSecret} held no key to revoke`);
+    // Revoked with the operator's session through the org's key route: a key
+    // may retire a sibling but never itself (`/auth/key/revoke` refuses that).
+    const stored = await deps.readStoredKey(reportingSecret, plan.region);
+    if (!stored) {
+      deps.warn(`${reportingSecret} held no key to revoke`);
+    } else {
+      try {
+        await revokeServiceAccountKey(deps.platform, orgId, stored.serviceAccountId, stored.keyId);
+      } catch (err) {
+        if (apiRefusal(err).status !== 404) throw err;
+        deps.warn(`The key in ${reportingSecret} was already revoked on the platform`);
+      }
+    }
   }
   const nameSuffix = connectorNameSuffix({ runnerId, orgId });
   const forwarder = forwarderStackName(nameSuffix);
@@ -1181,7 +1196,7 @@ export function sha256OfFile(file: string): string {
 }
 
 type RealDeps = 'deployStack' | 'setStackPolicy' | 'describeStack' | 'enabledRegions' | 'listRunnerStacks' | 'forwarderRegions' | 'deleteStack' | 'uploadCode'
-  | 'bundleSha256' | 'confirm' | 'warn' | 'accountId' | 'bootstrapVersion' | 'bootstrapBucket' | 'runBootstrap' | 'secretExists' | 'revokeStoredKey';
+  | 'bundleSha256' | 'confirm' | 'warn' | 'accountId' | 'bootstrapVersion' | 'bootstrapBucket' | 'runBootstrap' | 'secretExists' | 'readStoredKey';
 
 /** Every stack status but DELETE_COMPLETE: the ListStacks filter for stacks that still exist. */
 const LIVE_STACK_STATUSES: StackStatus[] = [
@@ -1261,16 +1276,12 @@ function realAwsDeps(profile: string | undefined, interactive: boolean): Pick<Ac
         throw err;
       }
     },
-    async revokeStoredKey(secretName, region) {
+    async readStoredKey(secretName, region) {
       const out = await new SecretsManagerClient({ region }).send(new GetSecretValueCommand({ SecretId: secretName }));
-      const stored = JSON.parse(out.SecretString ?? '{}') as { password?: string; keyId?: string; platformUrl?: string };
-      if (!stored.password || !stored.keyId || !stored.platformUrl) return false;
-      // The key revokes itself (the platform's pre-auth revoke route): no platform login needed.
-      const res = await fetch(`${stored.platformUrl.replace(/\/+$/, '')}/api/auth/key/revoke`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: stored.password, keyId: stored.keyId }),
-      });
-      if (!res.ok) throw new Error(`The platform refused to revoke the key in ${secretName} (${res.status})`);
-      return true;
+      const stored = JSON.parse(out.SecretString ?? '{}') as { keyId?: unknown; serviceAccountId?: unknown };
+      return typeof stored.keyId === 'string' && stored.keyId && typeof stored.serviceAccountId === 'string' && stored.serviceAccountId
+        ? { keyId: stored.keyId, serviceAccountId: stored.serviceAccountId }
+        : undefined;
     },
     bundleSha256: () => sha256OfFile(bundlePath('runner')),
     warn: (m) => printWarning(m),

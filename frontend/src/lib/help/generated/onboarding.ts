@@ -1,6 +1,6 @@
 // GENERATED FROM docs/onboarding.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: a869e670253f41703767817423c636684a6b4c584fa649f5b226c8200a82d460
+// SOURCE-SHA256: 5000916b9ade7ddb8cc7d4af4de1681c9998cc2e5bf1ff7c60f1d7cbd5cad3e5
 // SPDX-License-Identifier: Apache-2.0
 import { Rocket } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -400,7 +400,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "It creates the pipeline-builder-events stack (EventBridge rule + SQS + DLQ + Lambda). The Lambda authenticates with the reporting:ingest service-account key from Step 5 — which it exchanges for a short-lived token per batch — so run Step 5 first. `` is required: without it the Lambda reads the platform key, which carries no scope, and the reporting service refuses every batch with 403 (\"Token must carry the 'reporting:ingest' scope\")."
+          "content": "It creates (or updates) the account's connector stack — pipeline-builder-runner-<connectorId>, or pipeline-builder-reporting-<orgId> with --no-runner — whose reporting part is an EventBridge rule + SQS + DLQ + Lambda. The Lambda authenticates with the reporting:ingest service-account key from Step 5 — which it exchanges for a short-lived token per batch — so run Step 5 first. --scope reporting:ingest is required: without it the Lambda reads the platform key, which carries no scope, and the reporting service refuses every batch with 403 (\"Token must carry the 'reporting:ingest' scope\")."
         },
         {
           "type": "note",
@@ -430,7 +430,7 @@ export const onboardingTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "export PLATFORM_BASE_URL=https://pipeline.example.com\npipeline-manager auth login\npipeline-manager infra setup-account --region us-east-1 --regions us-east-1,eu-west-2 --label prod",
+          "content": "export PLATFORM_BASE_URL=https://pipeline.example.com\npipeline-manager auth login\npipeline-manager infra setup-account --region us-east-1 --regions us-east-1,eu-west-2 --name \"Prod — US East\"",
           "language": "bash"
         },
         {
@@ -494,7 +494,7 @@ export const onboardingTopic: HelpTopic = {
             "Catalog loaded — plugins, compliance rules, and samples appear (from provision --with-all or init-platform.sh).",
             "Org is active — it appears on the Organizations page; you're the owner.",
             "Token stored (AWS) — pipeline-manager audit tokens shows the platform token, not expiring soon.",
-            "Events flowing (AWS) — after a pipeline runs, the Reports page shows executions; audit stacks shows pipeline-builder-events."
+            "Events flowing (AWS) — after a pipeline runs, the Reports page shows executions, and the connector's reporting line on the Pipeline runners page shows a recent last event with 0 failed."
           ]
         }
       ]

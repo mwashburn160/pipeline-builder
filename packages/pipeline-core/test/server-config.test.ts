@@ -8,10 +8,8 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock());
 
 const {
   loadServerConfig,
-  loadAuthConfig,
   loadRateLimitConfig,
   validateServerConfig,
-  validateAuthConfig,
 } = await import('../src/config/server-config.js');
 
 describe('loadServerConfig', () => {
@@ -83,56 +81,6 @@ describe('loadServerConfig', () => {
 
     expect(config.port).toBe(8080);
     expect(config.trustProxy).toBe(2);
-  });
-});
-
-describe('loadAuthConfig', () => {
-  const savedEnv = { ...process.env };
-
-  afterEach(() => {
-    process.env = { ...savedEnv };
-  });
-
-  it('reads NO token secret at all — every token is asymmetrically signed', () => {
-    // #5 moved user tokens onto platform's ES256 key; #14 moved internal service
-    // tokens onto a per-service ES256 key. A leftover env value must not reappear
-    // as config, or it would read as a secret an operator still has to rotate.
-    process.env.JWT_SECRET = 'a-stale-value-nothing-reads';
-    process.env.JWT_ALGORITHM = 'HS384';
-
-    expect(loadAuthConfig().jwt).toEqual({ expiresIn: 7200, saltRounds: 12 });
-  });
-
-  it('reads NO refresh-token secret — refresh tokens are signed with platform\'s ES256 key', () => {
-    process.env.REFRESH_TOKEN_SECRET = 'a-stale-value-nothing-reads';
-
-    // Only the lifetime remains; a leftover env value must not reappear as
-    // config, or it would read as a secret an operator still has to rotate.
-    expect(loadAuthConfig().refreshToken).toEqual({ expiresIn: 2592000 });
-  });
-
-  it('returns correct values from env', () => {
-    process.env.JWT_EXPIRES_IN = '3600';
-    process.env.BCRYPT_SALT_ROUNDS = '14';
-    process.env.REFRESH_TOKEN_EXPIRES_IN = '86400';
-
-    const config = loadAuthConfig();
-
-    expect(config.jwt.expiresIn).toBe(3600);
-    expect(config.jwt.saltRounds).toBe(14);
-    expect(config.refreshToken.expiresIn).toBe(86400);
-  });
-
-  it('uses defaults when optional env vars are not set', () => {
-    delete process.env.JWT_EXPIRES_IN;
-    delete process.env.BCRYPT_SALT_ROUNDS;
-    delete process.env.REFRESH_TOKEN_EXPIRES_IN;
-
-    const config = loadAuthConfig();
-
-    expect(config.jwt.expiresIn).toBe(7200);
-    expect(config.jwt.saltRounds).toBe(12);
-    expect(config.refreshToken.expiresIn).toBe(2592000);
   });
 });
 
@@ -262,84 +210,3 @@ describe('validateServerConfig', () => {
   });
 });
 
-describe('validateAuthConfig', () => {
-  const validConfig = {
-    jwt: {
-      expiresIn: 3600,
-      saltRounds: 12,
-    },
-    refreshToken: {
-      expiresIn: 2592000,
-    },
-  };
-
-  it('does not throw for valid config', () => {
-    expect(() => validateAuthConfig(validConfig)).not.toThrow();
-  });
-
-  it('does not throw when JWT expiration > 2h (only warns)', () => {
-    expect(() =>
-      validateAuthConfig({
-        ...validConfig,
-        jwt: { ...validConfig.jwt, expiresIn: 86400 },
-      }),
-    ).not.toThrow();
-  });
-
-  // --- Fix 24: JWT expiration hard limit at 86400 seconds ---
-
-  it('throws when JWT expiration exceeds 24h hard limit (> 86400)', () => {
-    expect(() =>
-      validateAuthConfig({
-        ...validConfig,
-        jwt: { ...validConfig.jwt, expiresIn: 86401 },
-      }),
-    ).toThrow('must not exceed 24 hours');
-  });
-
-  it('throws when JWT expiration is far beyond the hard limit', () => {
-    expect(() =>
-      validateAuthConfig({
-        ...validConfig,
-        jwt: { ...validConfig.jwt, expiresIn: 604800 }, // 7 days
-      }),
-    ).toThrow('must not exceed 24 hours');
-  });
-
-  it('does not throw at exactly 86400 seconds (boundary)', () => {
-    expect(() =>
-      validateAuthConfig({
-        ...validConfig,
-        jwt: { ...validConfig.jwt, expiresIn: 86400 },
-      }),
-    ).not.toThrow();
-  });
-
-  it('warns but does not throw when JWT expiration is between 2h and 24h', () => {
-    // 14400 = 4 hours, which is > 7200 but <= 86400
-    expect(() =>
-      validateAuthConfig({
-        ...validConfig,
-        jwt: { ...validConfig.jwt, expiresIn: 14400 },
-      }),
-    ).not.toThrow();
-  });
-
-  it('does not warn or throw when JWT expiration is at or below 2h', () => {
-    expect(() =>
-      validateAuthConfig({
-        ...validConfig,
-        jwt: { ...validConfig.jwt, expiresIn: 7200 },
-      }),
-    ).not.toThrow();
-  });
-
-  // Fix 25 (secret-strength validation) is GONE with the secret it validated:
-  // #5 + #14 left no shared secret to be weak. `validateAuthConfig` now only
-  // bounds token lifetimes; key material is validated where it is loaded —
-  // platform's signer for user tokens, `createApp` for the per-service keys.
-  it('accepts a config with no secret of any kind', () => {
-    expect(() => validateAuthConfig(validConfig)).not.toThrow();
-    expect(validConfig.jwt).toEqual({ expiresIn: 3600, saltRounds: 12 });
-  });
-});

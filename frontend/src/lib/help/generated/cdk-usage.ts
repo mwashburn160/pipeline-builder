@@ -1,6 +1,6 @@
 // GENERATED FROM docs/cdk-usage.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 80e58f75f0fa69f5d3730f9bd42a2c2bd70b15ec1fcd695bcf1e2408d098934b
+// SOURCE-SHA256: e57c8b45da29ec5ca83cb640c0214933256e13c847843352fb4845a7531b1079
 // SPDX-License-Identifier: Apache-2.0
 import { Boxes } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -248,7 +248,7 @@ export const cdkUsageTopic: HelpTopic = {
         },
         {
           "type": "code",
-          "content": "source: {\n  type: 'codestar',\n  options: {\n    repo: 'my-org/my-app',\n    branch: 'main',\n    connectionArn: 'arn:aws:codestar-connections:us-east-1:123456789012:connection/abc-123',\n    codeBuildCloneOutput: true,   // Enable full git history in CodeBuild\n    trigger: TriggerType.AUTO,    // AUTO = push-based webhook (no polling), NONE = manual\n  },\n}",
+          "content": "source: {\n  type: 'codestar',\n  options: {\n    repo: 'my-org/my-app',\n    branch: 'main',\n    connectionArn: 'arn:aws:codeconnections:us-east-1:123456789012:connection/abc-123',\n    codeBuildCloneOutput: true,   // Enable full git history in CodeBuild\n    trigger: TriggerType.AUTO,    // AUTO = push-based webhook (no polling), NONE = manual\n  },\n}",
           "language": "typescript"
         },
         {
@@ -265,7 +265,7 @@ export const cdkUsageTopic: HelpTopic = {
             "AWS Console → Developer Tools → Settings → Connections → Create connection (or CLI: aws codeconnections create-connection --provider-type GitHub --connection-name my-app).",
             "Pick the provider — GitHub, GitHub Enterprise Server, Bitbucket, or GitLab — name it, and click Connect.",
             "Install / authorize the AWS Connector app for your Git org when prompted (GitHub: \"Install a new app\" → choose the org → select repos), then Connect to finish. This flips the connection from Pending to Available.",
-            "Copy the connection ARN (arn:aws:codeconnections:<region>:<account>:connection/<uuid>; the legacy codestar-connections ARN form also works) into connectionArn.",
+            "Copy the connection ARN (arn:aws:codeconnections:<region>:<account>:connection/<uuid>; an ARN with AWS's former codestar-connections service prefix also works) into connectionArn.",
             "Ensure the pipeline/deploy role can use it — allow codeconnections:UseConnection (and codestar-connections:UseConnection) on that ARN."
           ]
         },

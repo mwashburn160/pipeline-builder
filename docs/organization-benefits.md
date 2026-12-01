@@ -114,10 +114,11 @@ Teams can't see or modify each other's resources. Public plugins are shared; pri
 
 Pipelines deploy as **native AWS CodePipeline + CodeBuild** in the customer's own AWS account.
 
-- No proprietary runtime or agent.
+- No proprietary build runtime: every build runs on CodeBuild.
 - No SaaS dependency at execution time.
 - If the organization stops using Pipeline Builder, every deployed pipeline keeps running.
 - Standard CloudFormation stacks, manageable with normal AWS tools.
+- The optional **account connector** (`pipeline-manager infra setup-account`) is one small stack in the account: it lets the platform deploy pipelines there, read private repositories and report CodePipeline events. It never runs builds, and pipelines don't need it to keep running.
 - EventBridge events flow to the organization's own monitoring.
 
 ### 6. Execution analytics

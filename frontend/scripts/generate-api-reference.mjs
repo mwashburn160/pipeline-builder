@@ -3,7 +3,7 @@
 
 /**
  * Generate the ROUTE INDEX section of `docs/api-reference.md` from the route-table
- * snapshots (`src/generated/route-table/<service>.json`).
+ * snapshots (`src/generated/route-table/<service>.json`) — every service's table.
  *
  * The hand-written endpoint tables above the index describe request and response
  * shapes, and nothing forces them to name every route: when a survey counted, 67
@@ -41,6 +41,14 @@ const SERVICES = [
   ['pipeline', 'Pipeline Service'],
   ['plugin', 'Plugin Service'],
   ['ask-agent', 'Ask Agent Service'],
+  ['compliance', 'Compliance Service'],
+  ['quota', 'Quota Service'],
+  ['message', 'Message Service'],
+  ['platform', 'Platform Service (organizations, access, accounts and sessions)'],
+  ['billing', 'Billing Service'],
+  ['image-registry', 'Image Registry Service'],
+  ['ops-center', 'Ops Center Service'],
+  ['reporting', 'Reporting Service'],
 ];
 
 const PROBES = new Set(['/health', '/ready', '/metrics', '/warmup']);

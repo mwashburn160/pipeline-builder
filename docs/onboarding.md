@@ -289,8 +289,8 @@ export PLATFORM_BASE_URL=https://pipeline.example.com
 pipeline-manager infra setup-account --region us-east-1
 ```
 
-It creates the `pipeline-builder-events` stack (EventBridge rule + SQS + DLQ + Lambda).
-The Lambda authenticates with the `reporting:ingest` service-account key from Step 5 — which it exchanges for a short-lived token per batch — so run Step 5 first. **`` is required:** without it the Lambda reads the platform key, which carries no scope, and the reporting service refuses every batch with 403 ("Token must carry the 'reporting:ingest' scope").
+It creates (or updates) the account's connector stack — `pipeline-builder-runner-<connectorId>`, or `pipeline-builder-reporting-<orgId>` with `--no-runner` — whose reporting part is an EventBridge rule + SQS + DLQ + Lambda.
+The Lambda authenticates with the `reporting:ingest` service-account key from Step 5 — which it exchanges for a short-lived token per batch — so run Step 5 first. **`--scope reporting:ingest` is required:** without it the Lambda reads the platform key, which carries no scope, and the reporting service refuses every batch with 403 ("Token must carry the 'reporting:ingest' scope").
 
 > **Measured lead time (optional — `--dora`):** add `--dora` to also resolve
 > source commit timestamps in your AWS account, so the Reports page shows **measured**
@@ -334,7 +334,7 @@ for a step-up):
 ```bash
 export PLATFORM_BASE_URL=https://pipeline.example.com
 pipeline-manager auth login
-pipeline-manager infra setup-account --region us-east-1 --regions us-east-1,eu-west-2 --label prod
+pipeline-manager infra setup-account --region us-east-1 --regions us-east-1,eu-west-2 --name "Prod — US East"
 ```
 
 It registers the runner with the platform, deploys its stack and runs a test.
@@ -404,7 +404,7 @@ loaded as a starting point — remember each GitHub-source sample needs the org'
 - **Catalog loaded** — plugins, compliance rules, and samples appear (from `provision --with-all` or `init-platform.sh`).
 - **Org is active** — it appears on the Organizations page; you're the owner.
 - **Token stored** *(AWS)* — `pipeline-manager audit tokens` shows the platform token, not expiring soon.
-- **Events flowing** *(AWS)* — after a pipeline runs, the **Reports** page shows executions; `audit stacks` shows `pipeline-builder-events`.
+- **Events flowing** *(AWS)* — after a pipeline runs, the **Reports** page shows executions, and the connector's reporting line on the **Pipeline runners** page shows a recent last event with 0 failed.
 
 ## Next steps
 

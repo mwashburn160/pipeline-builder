@@ -540,6 +540,9 @@
           "Fn::Sub": "pipeline-builder-runner${NameSuffix}"
         },
         "Runtime": "nodejs26.x",
+        "Architectures": [
+          "arm64"
+        ],
         "Handler": "index.handler",
         "Code": {
           "ZipFile": "exports.handler=async()=>({statusCode:500,body:JSON.stringify({errorCode:'RUNNER_ERROR'})})"
@@ -1748,6 +1751,9 @@
           "Fn::Sub": "pipeline-builder-events${NameSuffix}"
         },
         "Runtime": "nodejs26.x",
+        "Architectures": [
+          "arm64"
+        ],
         "Handler": "index.handler",
         "Code": {
           "ZipFile": "exports.handler=async()=>{throw new Error('Placeholder — pipeline-manager infra setup-account uploads the events handler')}"
@@ -1881,6 +1887,9 @@
           "Fn::Sub": "pipeline-builder-renew${NameSuffix}"
         },
         "Runtime": "nodejs26.x",
+        "Architectures": [
+          "arm64"
+        ],
         "Handler": "index.handler",
         "Code": {
           "ZipFile": "exports.handler=async()=>{throw new Error('Placeholder — pipeline-manager infra setup-account uploads the key renewal')}"

@@ -142,7 +142,7 @@ source: {
   options: {
     repo: 'my-org/my-app',
     branch: 'main',
-    connectionArn: 'arn:aws:codestar-connections:us-east-1:123456789012:connection/abc-123',
+    connectionArn: 'arn:aws:codeconnections:us-east-1:123456789012:connection/abc-123',
     codeBuildCloneOutput: true,   // Enable full git history in CodeBuild
     trigger: TriggerType.AUTO,    // AUTO = push-based webhook (no polling), NONE = manual
   },
@@ -159,7 +159,7 @@ after you finish the handshake in the console:
 1. AWS Console → **Developer Tools → Settings → Connections → Create connection** (or CLI: `aws codeconnections create-connection --provider-type GitHub --connection-name my-app`).
 2. Pick the provider — **GitHub**, **GitHub Enterprise Server**, **Bitbucket**, or **GitLab** — name it, and click **Connect**.
 3. **Install / authorize the AWS Connector app** for your Git org when prompted (GitHub: "Install a new app" → choose the org → select repos), then **Connect** to finish. This flips the connection from **Pending** to **Available**.
-4. Copy the connection **ARN** (`arn:aws:codeconnections:<region>:<account>:connection/<uuid>`; the legacy `codestar-connections` ARN form also works) into `connectionArn`.
+4. Copy the connection **ARN** (`arn:aws:codeconnections:<region>:<account>:connection/<uuid>`; an ARN with AWS's former `codestar-connections` service prefix also works) into `connectionArn`.
 5. Ensure the pipeline/deploy role can use it — allow `codeconnections:UseConnection` (and `codestar-connections:UseConnection`) on that ARN.
 
 > A connection left in **Pending** (its app was never authorized) makes the Source

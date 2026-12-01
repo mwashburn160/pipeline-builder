@@ -58,11 +58,11 @@ Deploy attribution lives in synth-time tags, so an already-deployed pipeline con
 pipeline-manager infra setup-account --dora
 ```
 
-Commit-timestamp resolution makes SCM calls and reads the org's `pipeline-builder/<orgId>/github-token` secret **in your AWS account** (store it with `pipeline-manager infra store-github-token --region <region>`), so it is **off by default** and gated on the Lambda's `DORA_ENABLED` env var. It is only worthwhile for orgs holding the `advanced_reporting` add-on; re-run to toggle after a later purchase.
+Commit-timestamp resolution makes SCM calls and reads the org's `pipeline-builder/<orgId>/github-token` secret **in your AWS account**, in the account connector's home region (store it with `pipeline-manager infra store-github-token --region <home-region>`), so it is **off by default** and gated on the events Lambda's `DORA_ENABLED` env var. It needs reporting on (`--dora` refuses `--no-reporting`) and is only worthwhile for orgs holding the `advanced_reporting` add-on; re-run `setup-account` with or without `--dora` to toggle it.
 
 With it off, **standard reporting still works** and DORA lead time reports `unknown`.
 
-**GitHub repositories need the token even on a CodeConnections source.** A pipeline generated from a Git URL reads its repository through an AWS CodeConnections (`codestar`) source, which needs no token to *build*. Lead time is different: the events forwarder resolves a GitHub repository's commits through the GitHub REST API, authenticated with the Secrets Manager secret `pipeline-builder/<orgId>/github-token` in the AWS account it runs in; without that secret the lookups go unauthenticated (rate-limited, and nothing for a private repository). So for a GitHub repository, store a GitHub token there (`pipeline-manager infra store-github-token --region <region>`) — the dashboard's **Deployed** confirmation says so, with your organization's id filled in. GitLab and Bitbucket repositories don't use it.
+**GitHub repositories need the token even on a CodeConnections source.** A pipeline generated from a Git URL reads its repository through an AWS CodeConnections (`codestar`) source, which needs no token to *build*. Lead time is different: the connector's events Lambda resolves a GitHub repository's commits through the GitHub REST API, authenticated with the Secrets Manager secret `pipeline-builder/<orgId>/github-token` in the connector's home region; without that secret the lookups go unauthenticated (rate-limited, and nothing for a private repository). So for a GitHub repository, store a GitHub token there (`pipeline-manager infra store-github-token --region <home-region>`) — the dashboard's **Deployed** confirmation says so, with your organization's id filled in. GitLab and Bitbucket repositories don't use it.
 
 **Per-owner tokens.** A fine-grained GitHub token is issued for one owner (user or organization), so an org whose repositories span owners can store one per owner: `pipeline-manager infra store-github-token --region <region> --owner <github-owner>` writes `pipeline-builder/<orgId>/github-token/<owner>` (owner lowercased). A token-less GitHub source and DORA lead time use the repository owner's secret when it exists, else the org default `pipeline-builder/<orgId>/github-token`. The runner deploy makes that choice and the deployed pipeline references the chosen secret, so an owner secret added later takes effect on the pipeline's next deploy.
 
@@ -76,17 +76,17 @@ The correlation window is per-org, self-serve from **Settings → Incident Repor
 
 ## Declaring deployments
 
-A **deployment** is a pipeline **stage** that ships to an environment. You declare it by setting an `environment` on the deploy stage; pipeline-core emits two CodePipeline tags the forwarder reads:
+A **deployment** is a pipeline **stage** that ships to an environment. You declare it by setting an `environment` on the deploy stage; pipeline-core emits two CodePipeline tags the events Lambda reads:
 
 | Tag | Value |
 |---|---|
 | `pb.pipeline-id` | the platform `pipelineId` (the registry join key) |
 | `pb.deploys` | `<stage>:<env>` pairs joined by `+`, e.g. `Deploy-stg-alias:staging+prod-wave:production` |
 
-`<stage>` is the **CodePipeline stage name** — the stage's `alias`, or `<stageName>-alias` when it has none — because that is the name CodePipeline events report and the forwarder matches. A stage named `Deploy-prod` with no alias therefore appears as `Deploy-prod-alias`.
+`<stage>` is the **CodePipeline stage name** — the stage's `alias`, or `<stageName>-alias` when it has none — because that is the name CodePipeline events report and the events Lambda matches. A stage named `Deploy-prod` with no alias therefore appears as `Deploy-prod-alias`.
 
 - The literal environment name **`production`** is the DORA **headline**: its card is the summary, and time to restore is measured production-only.
-- A stage listed in `pb.deploys` is a deploy, and the forwarder sets `environment` only on those stages' events. A stage that is **absent** is not a deployment and never enters DORA.
+- A stage listed in `pb.deploys` is a deploy, and the events Lambda sets `environment` only on those stages' events. A stage that is **absent** is not a deployment and never enters DORA.
 - `isDeploy` is **not** a field — it is derived server-side as "`environment IS NOT NULL` on a STAGE event".
 
 ## Registration
@@ -94,7 +94,7 @@ A **deployment** is a pipeline **stage** that ships to an environment. You decla
 Event ingest attributes every event to a pipeline through its registry row, so a pipeline with no row reports nothing: no runs, no reports, no DORA, no scorecard.
 
 - **`pipeline-manager pipeline deploy --id <id>`** deploys the pipeline and registers it (with its step manifest).
-- **First-event self-registration.** When the forwarder posts events for a `pb.pipeline-id`-tagged pipeline that has no row, reporting asks the pipeline service to register it (`POST /pipelines/internal/registry/first-event`) and then records those events. The pipeline service registers it only when the pipeline exists, is not deleted, and belongs to an org the ingest credential was authenticated for (its own org or a descendant team). It records the CodePipeline name the event carried (the name the pipeline actually deployed as; the forwarder sends it as `pipelineName`, and a malformed one is dropped), the stack name a CLI deploy would derive (events carry none), and the event's region. When the recorded CodePipeline name differs from the one derived from the pipeline record, the registry row keeps the actual name and flags the mismatch. It never overwrites an existing row. The registration is audited `pipeline.registry.register` with actor `system` and `details.source: 'first-event'`. If the call fails, the events are skipped and counted as `reporting_ingest_rejected_total{reason="unregistered_pipeline"}`, as before.
+- **First-event self-registration.** When the events Lambda posts events for a `pb.pipeline-id`-tagged pipeline that has no row, reporting asks the pipeline service to register it (`POST /pipelines/internal/registry/first-event`) and then records those events. The pipeline service registers it only when the pipeline exists, is not deleted, and belongs to an org the ingest credential was authenticated for (its own org or a descendant team). It records the CodePipeline name the event carried (the name the pipeline actually deployed as; the events Lambda sends it as `pipelineName`, and a malformed one is dropped), the stack name a CLI deploy would derive (events carry none), and the event's region. When the recorded CodePipeline name differs from the one derived from the pipeline record, the registry row keeps the actual name and flags the mismatch. It never overwrites an existing row. The registration is audited `pipeline.registry.register` with actor `system` and `details.source: 'first-event'`. If the call fails, the events are skipped and counted as `reporting_ingest_rejected_total{reason="unregistered_pipeline"}`.
 - **By hand:** **Register deployment**, on the Deployments page or on the pipeline's own page. The dialog asks which pipeline runner to register it with: with one runner (such as `default`) it asks to register with that one; with several it lists them (an unreachable one can't be picked) and pre-picks the one it is linked to now. With no runner, runners paused, or the list unreadable, it says which and registers without one. A pipeline that was never deployed (no registration, no events) is steered to **Deploy** instead, because once registered the dashboard treats it as deployed; registering it anyway needs "It was deployed another way (CDK, CI)" ticked. After registering, the dialog follows the link probe and says whether the runner found the pipeline in its AWS account. A picked runner that misses never breaks a working link to another runner. The same from the CLI: `pipeline-manager pipeline register --id <id> --runner <id or label>`.
 
 A pipeline created in the dashboard (Generate from Git, manual create, a template) is a config until it is deployed. Registering, deploying and running it through a pipeline runner all need its project and organization, because they name its stack. So when a configuration generated from Git has either one blank, **Create** first asks for them in a **Name the pipeline** prompt. The project defaults to the repository's name and the organization to your organization's name; Cancel creates nothing. Its page says **Not deployed yet** with the deploy command. **Run pipeline** does not deploy: it starts an already-deployed CodePipeline through a pipeline runner. A page that says **Deployed but not registered** belongs to a pipeline that has reported before but whose registration was removed. It registers itself again on its next pipeline event.
@@ -129,22 +129,22 @@ A post-deploy failure is **anchored to its deploy**: it counts in the window its
 
 ### Lead time
 
-**MEASURED**: `median(deploy_completed − oldest_commit_time)` over successful deploys that carry a `commit_timestamp`, resolved in-account by the forwarder.
+**MEASURED**: `median(deploy_completed − oldest_commit_time)` over successful deploys that carry a `commit_timestamp`, resolved in-account by the events Lambda.
 
 `medianSeconds` is **`null`, meaning unknown**, when no successful deploy in the environment carried a commit time. There is no run-duration fallback.
 
 #### Why lead time is unknown
 
-When the forwarder cannot resolve a deploy's commit range it records **why**, on the deploy (`dora_deployments.lead_time_gap`), and the DORA response counts those reasons per environment in `leadTime.unknownReasons`. The dashboard names the commonest one under an `unknown` lead time and lists every reason, with its fix, in the card's tooltip:
+When the events Lambda cannot resolve a deploy's commit range it records **why**, on the deploy (`dora_deployments.lead_time_gap`), and the DORA response counts those reasons per environment in `leadTime.unknownReasons`. The dashboard names the commonest one under an `unknown` lead time and lists every reason, with its fix, in the card's tooltip:
 
 | Reason | Means | Fix |
 |---|---|---|
-| `no_token` | No SCM token for the source | Store the org's `pipeline-builder/<orgId>/github-token` secret in the AWS account the events forwarder runs in: `pipeline-manager infra store-github-token --region <region>` |
+| `no_token` | No SCM token for the source | Store the org's `pipeline-builder/<orgId>/github-token` secret in the account connector's home region: `pipeline-manager infra store-github-token --region <home-region>` |
 | `rate_limited` | The provider rate-limited the commit-range walk | Recovers on its own; a token with a higher rate limit stops it recurring |
 | `unsupported_source` | The source type has no commit-range API | Lead time cannot be measured for it; use a GitHub source |
 | `no_commit_data` | No commit data was reported at all | Turn on commit resolution: `pipeline-manager infra setup-account --dora` |
 
-Only reasons that occurred are present; `{}` means every in-window deploy was measured (or none carried a reason). A reason a newer forwarder sends that this version does not know is counted as `no_commit_data`.
+Only reasons that occurred are present; `{}` means every in-window deploy was measured (or none carried a reason). A reason the reporting service does not recognise is counted as `no_commit_data`.
 
 ### Median time to restore
 
@@ -279,7 +279,7 @@ Body: `{ "forwarded": <int>, "dropped": <int>, "lastEventAt": "<iso>" }`. Posted
 
 The `GET` is the user-facing read behind the Reports freshness strip — org-scoped, `reports:read`, not the machine scope and not `advanced_reporting`. It returns `{ health, now }`, where `health` is `null` when the org has **never** been reported on, which the UI states plainly rather than calling it stale.
 
-Note the heartbeat is only posted *after* the forwarder forwards something, so a stale heartbeat means "no events have arrived since X" — and the UI says exactly that rather than guessing between an idle account and a broken forwarder.
+Note the heartbeat is only posted *after* the events Lambda forwards something, so a stale heartbeat means "no events have arrived since X" — and the UI says exactly that rather than guessing between an idle account and a broken events Lambda.
 
 ### Prometheus metrics
 
@@ -296,7 +296,7 @@ On ingest, the reporting service increments the following on its `/metrics`, scr
 POST /api/reports/incidents
 ```
 
-Body: `{ "incidentId", "environment", "openedAt", "resolvedAt"?, "severity" }`. Posted by your incident tooling (PagerDuty / Datadog / Alertmanager) using the machine `reporting:ingest` scope — the same credential the event forwarder holds — with the org taken from the token identity.
+Body: `{ "incidentId", "environment", "openedAt", "resolvedAt"?, "severity" }`. Posted by your incident tooling (PagerDuty / Datadog / Alertmanager) using the machine `reporting:ingest` scope — the same credential the connector's events Lambda holds — with the org taken from the token identity.
 
 **Idempotent** on `(org, incidentId)`: a later resolve re-post updates `resolvedAt`. Each incident is **correlated** to the most recent successful deploy to its `environment` with `completed_at ≤ openedAt` within `DORA_INCIDENT_WINDOW_HOURS` (default 24, **overridable per-org**), producing an **automated** post-deploy CFR signal and a **real** recovery time for the median time to restore.
 

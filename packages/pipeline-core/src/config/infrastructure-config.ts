@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import path from 'path';
-import { envBool, envInt, envIntStrict, envList, envStr, normalizeComputeType } from '@pipeline-builder/api-core';
+import { DEFAULT_DB_HOST, DEFAULT_DB_PORT, DEFAULT_IMAGE_REGISTRY_HTTP, envBool, envInt, envIntStrict, envList, envStr, normalizeComputeType } from '@pipeline-builder/api-core';
 import type { AWSConfig, BuildConfig, DatabaseConfig, ObservabilityConfig, PluginBuildConfig, RegistryConfig } from './config-types.js';
 import type { NetworkConfig } from '../core/network-types.js';
 
@@ -44,7 +44,7 @@ export function loadRegistryConfig(): RegistryConfig {
     pullHost: envStr('IMAGE_REGISTRY_PULL_HOST', platform?.host || host),
     pullPort: envPort('IMAGE_REGISTRY_PULL_PORT', platform?.port ?? port),
     network: envStr('DOCKER_NETWORK', ''),
-    http: envBool('IMAGE_REGISTRY_HTTP', true),
+    http: envBool('IMAGE_REGISTRY_HTTP', DEFAULT_IMAGE_REGISTRY_HTTP),
     allowInClusterPullHost: envBool('ALLOW_INCLUSTER_PULL_HOST', false),
   };
 }
@@ -145,8 +145,8 @@ export function loadPluginBuildConfig(): PluginBuildConfig {
 export function loadDatabaseConfig(): DatabaseConfig {
   return {
     postgres: {
-      host: envStr('DB_HOST', 'postgres'),
-      port: envInt('DB_PORT', 5_432),
+      host: envStr('DB_HOST', DEFAULT_DB_HOST),
+      port: envInt('DB_PORT', DEFAULT_DB_PORT),
       database: envStr('DATABASE', 'pipeline_builder'),
       user: envStr('DB_USER', 'postgres'),
       password: envStr('DB_PASSWORD', ''),

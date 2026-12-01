@@ -111,9 +111,11 @@ describe('plugin signing mode', () => {
 });
 
 describe('boolean and list switches', () => {
-  it('reads the registry transport and fail-open switches as booleans, default off', async () => {
+  it('reads the registry transport and fail-open switches as booleans: plain HTTP on by default (the in-cluster registry, like every target), the rest off', async () => {
     const off = await loadConfig({ IMAGE_REGISTRY_HTTP: undefined, IMAGE_REGISTRY_INSECURE: undefined, QUOTA_STORAGE_FAIL_OPEN: undefined });
-    expect(off.registry).toMatchObject({ http: false, insecure: false });
+    expect(off.registry).toMatchObject({ http: true, insecure: false });
+    const tls = await loadConfig({ IMAGE_REGISTRY_HTTP: 'false' });
+    expect(tls.registry).toMatchObject({ http: false });
     expect(off.tunables.storageFailOpen).toBe(false);
     const on = await loadConfig({ IMAGE_REGISTRY_HTTP: 'true', IMAGE_REGISTRY_INSECURE: 'TRUE', QUOTA_STORAGE_FAIL_OPEN: 'true' });
     expect(on.registry).toMatchObject({ http: true, insecure: true });

@@ -261,7 +261,7 @@ the next build will rebuild from the new base. Bump deliberately.
 
 ## Multistage patterns
 
-16 plugins use multistage to drop build-time dependencies that aren't needed at
+21 plugins use multistage to drop build-time dependencies that aren't needed at
 runtime. Each is documented inline; the canonical examples:
 
 | Pattern | Reference plugin | What gets dropped | Saving |

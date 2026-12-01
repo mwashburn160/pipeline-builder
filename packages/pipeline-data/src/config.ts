@@ -26,7 +26,7 @@
  * quietly mean "plaintext", nor an `RLS_CONTEXT_MODE=stict` quietly "warn".
  */
 
-import { DEFAULT_LEADER_LOCK_TTL_MS, envBool, envBoolStrict, envFloat, envInt, envOneOfStrict, envStr } from '@pipeline-builder/api-core';
+import { DEFAULT_DB_HOST, DEFAULT_DB_PORT, DEFAULT_LEADER_LOCK_TTL_MS, envBool, envBoolStrict, envFloat, envInt, envOneOfStrict, envStr } from '@pipeline-builder/api-core';
 
 /** Smallest global incident→deploy window, hours (six minutes): `0` or a negative is a typo, not "off". */
 const MIN_INCIDENT_WINDOW_HOURS = 0.1;
@@ -90,6 +90,10 @@ export interface PipelineDataConfig {
     readonly isLambda: boolean;
     /** The application role's password (`DB_PASSWORD`); required in production. Secret. */
     readonly password: string;
+    /** Postgres host every client connects to (`DB_HOST`, default `pgbouncer`: clients always go through the pooler). */
+    readonly host: string;
+    /** Its port (`DB_PORT`, default 6432 — pgbouncer's). */
+    readonly port: number;
     /**
      * TLS for every pool: `DB_SSL` (boolean) wins, else `PGSSLMODE` (`disable` off,
      * `verify-ca`/`verify-full` on WITH verification, any other mode on), else ON in
@@ -106,9 +110,9 @@ export interface PipelineDataConfig {
   readonly publicReader: {
     /** `ecosystem_public_reader`'s password (`ECOSYSTEM_PUBLIC_READER_PASSWORD`); empty → directory off. Secret. */
     readonly password: string;
-    /** pgbouncer host (`DB_HOST`, default `pgbouncer`: the public pool exists only in pgbouncer). */
+    /** pgbouncer host — the same `DB_HOST` as `database.host` (the public pool exists only in pgbouncer). */
     readonly host: string;
-    /** pgbouncer port (`DB_PORT`, default 6432). */
+    /** pgbouncer port — the same `DB_PORT` as `database.port`. */
     readonly port: number;
     /** The pgbouncer database for the public pool (`PUBLIC_DIRECTORY_DB_NAME`). */
     readonly database: string;
@@ -158,6 +162,8 @@ export const pipelineDataConfig: PipelineDataConfig = {
   },
   database: {
     get isLambda() { return (process.env.AWS_LAMBDA_FUNCTION_NAME ?? '') !== ''; },
+    get host() { return envStr('DB_HOST', DEFAULT_DB_HOST); },
+    get port() { return envInt('DB_PORT', DEFAULT_DB_PORT, { min: 1 }); },
     get password() {
       const password = process.env.DB_PASSWORD ?? '';
       if (password === '' && isProduction()) throw new Error('DB_PASSWORD is required in production');
@@ -179,8 +185,8 @@ export const pipelineDataConfig: PipelineDataConfig = {
   },
   publicReader: {
     get password() { return process.env.ECOSYSTEM_PUBLIC_READER_PASSWORD ?? ''; },
-    get host() { return envStr('DB_HOST', 'pgbouncer'); },
-    get port() { return envInt('DB_PORT', 6432, { min: 1 }); },
+    get host() { return pipelineDataConfig.database.host; },
+    get port() { return pipelineDataConfig.database.port; },
     get database() { return envStr('PUBLIC_DIRECTORY_DB_NAME', 'pipeline_builder_public'); },
     get poolSize() { return envInt('PUBLIC_DIRECTORY_POOL_SIZE', 4, { min: 1 }); },
     get idleTimeoutMs() { return envInt('PUBLIC_DIRECTORY_IDLE_TIMEOUT_MS', 30_000, { min: 1 }); },
