@@ -6,13 +6,14 @@
  * prompt): the streaming progress banner, the project override (checked as it
  * is typed) beside the read-only organization (the org's pipeline identity —
  * the server refuses any other), the plugin review (swap any AI-selected
- * plugin) and the generated-JSON preview. `useGeneratedProps` carries the
- * matching logic — rewriting a plugin reference and applying the project and
- * the identity to what the modal submits.
+ * plugin, or remove a step or a whole stage with Undo) and the generated-JSON
+ * preview. `useGeneratedProps` carries the matching logic — rewriting a plugin
+ * reference, removing a step or stage, and applying the project and the
+ * identity to what the modal submits.
  */
 
-import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, FileJson, Plug, Wand2 } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, FileJson, Plug, Trash2, Wand2 } from 'lucide-react';
 import { type BuilderProps, type GeneratedPluginRef, asGeneratedStages, asGeneratedSynth } from '@/types';
 import { LoadingSpinner } from '@/components/ui/Loading';
 import { FormField } from '@/components/ui/FormField';
@@ -25,8 +26,20 @@ import { PipelineCheckPanel, SlotStatusLine, slotStatusOf } from '@/components/p
 import type { PipelineCheckState } from '@/hooks/usePipelineCheck';
 import { applySourceOverrides, type SourceOverrides } from '@/lib/pipeline-source-draft';
 import { projectFieldError } from '@/lib/pipeline-naming';
+import { removeStage, removeStep, REMOVAL_UNDO_MS, stepName } from '@/lib/draft-stages';
 
 type PluginChange = (path: string, pluginName: string, pick: PluginPick | null) => void;
+
+/** The last removal, while it can still be undone (what the "Removed … · Undo" notice shows). */
+interface PendingRemoval {
+  message: string;
+}
+
+/** A removal with the draft before it (what Undo restores) and the draft it made. */
+interface Removal extends PendingRemoval {
+  previous: BuilderProps;
+  after: BuilderProps;
+}
 
 interface GeneratedPropsState {
   generatedProps: BuilderProps | null;
@@ -45,6 +58,13 @@ interface GeneratedPropsState {
  * and re-renders the preview; `withOverrides` is the config to submit, or null
  * before anything was generated; `projectError` is why the project cannot be
  * used (null when it can), which blocks Create.
+ *
+ * `onRemoveStep` / `onRemoveStage` drop a step (its stage too, when it was the
+ * last) or a whole stage; `removal` is the last one while it can be undone and
+ * `undoRemoval` puts the draft back exactly as it was. Undo is offered only
+ * while the draft is still the one that removal made — any other change (a
+ * plugin swap, Refine, a regeneration, a newer removal) retires it, so it can
+ * never throw that change away — and for {@link REMOVAL_UNDO_MS} at most.
  */
 export function useGeneratedProps({
   generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization, sourceOverrides,
@@ -73,6 +93,40 @@ export function useGeneratedProps({
     setPreviewJson(formatJSON(updated));
   }, [generatedProps, setGeneratedProps, setPreviewJson]);
 
+  const [lastRemoval, setLastRemoval] = useState<Removal | null>(null);
+  const applyRemoval = useCallback((after: BuilderProps | null, message: string) => {
+    if (!generatedProps || !after) return;
+    setLastRemoval({ message, previous: generatedProps, after });
+    setGeneratedProps(after);
+    setPreviewJson(formatJSON(after));
+  }, [generatedProps, setGeneratedProps, setPreviewJson]);
+  const onRemoveStep = useCallback((si: number, stepIdx: number) => {
+    const stage = asGeneratedStages(generatedProps?.stages)[si];
+    const step = stage?.steps?.[stepIdx];
+    if (!generatedProps || !stage || !step) return;
+    applyRemoval(removeStep(generatedProps, si, stepIdx), `Removed step ${stepName(step, stepIdx)} from ${stage.stageName}`);
+  }, [generatedProps, applyRemoval]);
+  const onRemoveStage = useCallback((si: number) => {
+    const stage = asGeneratedStages(generatedProps?.stages)[si];
+    if (!generatedProps || !stage) return;
+    applyRemoval(removeStage(generatedProps, si), `Removed stage ${stage.stageName}`);
+  }, [generatedProps, applyRemoval]);
+
+  // Undo only while the draft is still the one the removal made.
+  const pending = lastRemoval && lastRemoval.after === generatedProps ? lastRemoval : null;
+  useEffect(() => {
+    if (!lastRemoval) return undefined;
+    const timer = setTimeout(() => setLastRemoval(null), REMOVAL_UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [lastRemoval]);
+  const undoRemoval = useCallback(() => {
+    if (!pending) return;
+    setLastRemoval(null);
+    setGeneratedProps(pending.previous);
+    setPreviewJson(formatJSON(pending.previous));
+  }, [pending, setGeneratedProps, setPreviewJson]);
+  const removal: PendingRemoval | null = pending ? { message: pending.message } : null;
+
   const overridesKey = JSON.stringify(sourceOverrides ?? {});
   const withOverrides = useCallback((): BuilderProps | null => (generatedProps
     ? applySourceOverrides({
@@ -85,7 +139,7 @@ export function useGeneratedProps({
   const project = projectOverride.trim() || generatedProps?.project || '';
   const projectError = generatedProps && project ? projectFieldError(project, organization) : null;
 
-  return { onPluginChange, withOverrides, projectError };
+  return { onPluginChange, onRemoveStep, onRemoveStage, removal, undoRemoval, withOverrides, projectError };
 }
 
 /** A generated draft's name for "Deploy with": its project (when usable) and explicit pipeline name, else null. */
@@ -96,10 +150,34 @@ export function draftNameOf(props: BuilderProps | null, projectError: string | n
   return { project, ...(pipelineName ? { pipelineName } : {}) };
 }
 
-/** Displays AI-selected plugins with combobox dropdowns for swapping. */
-function PluginReviewSection({ props, onPluginChange, disabled }: {
+/** A small icon button that removes one step or stage (its accessible name says which). */
+function RemoveButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className="shrink-0 p-2 rounded-lg text-fg-subtle hover:text-danger-strong hover:bg-danger-bg disabled:opacity-50 disabled:pointer-events-none transition-colors"
+    >
+      <Trash2 className="w-4 h-4" aria-hidden="true" />
+    </button>
+  );
+}
+
+/**
+ * Displays AI-selected plugins with combobox dropdowns for swapping, a Remove
+ * button on every step and stage (never on the synth plugin — every pipeline
+ * needs one), and the "Removed … · Undo" notice for the last removal.
+ */
+function PluginReviewSection({ props, onPluginChange, onRemoveStep, onRemoveStage, removal, onUndoRemoval, disabled }: {
   props: BuilderProps;
   onPluginChange: PluginChange;
+  onRemoveStep: (si: number, stepIdx: number) => void;
+  onRemoveStage: (si: number) => void;
+  removal: PendingRemoval | null;
+  onUndoRemoval: () => void;
   disabled?: boolean;
 }) {
   const [expanded, setExpanded] = useState(true);
@@ -120,6 +198,15 @@ function PluginReviewSection({ props, onPluginChange, disabled }: {
         </span>
         <ChevronDown className={`w-5 h-5 text-fg-subtle transition-transform ${expanded ? 'rotate-180' : ''}`} />
       </button>
+      {/* Always mounted, so a removal is announced as it happens. */}
+      <div role="status" className={removal ? 'px-4 pb-3' : undefined}>
+        {removal && (
+          <div className="flex items-center justify-between gap-3 rounded-lg bg-info-bg border border-info-border px-3 py-2">
+            <span className="text-sm text-info-strong">{removal.message}</span>
+            <Button variant="secondary" size="sm" onClick={onUndoRemoval} disabled={disabled}>Undo</Button>
+          </div>
+        )}
+      </div>
       {expanded && (
         <div className="px-4 pb-4 border-t border-default space-y-4">
           <div className="pt-3">
@@ -134,20 +221,31 @@ function PluginReviewSection({ props, onPluginChange, disabled }: {
           </div>
           {stages.map((stage, si) => (
             <div key={si}>
-              <p className="text-xs font-semibold text-fg-muted mb-2">
-                Stage: {stage.stageName}
-              </p>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <p className="text-xs font-semibold text-fg-muted">
+                  Stage: {stage.stageName}
+                </p>
+                <RemoveButton label={`Remove stage ${stage.stageName}`} onClick={() => onRemoveStage(si)} disabled={disabled} />
+              </div>
               <div className="space-y-3 pl-3">
                 {(stage.steps ?? []).map((step, stepIdx) => (
-                  <PluginNameCombobox
-                    key={`${si}-${stepIdx}`}
-                    value={step.plugin?.name ?? ''}
-                    publisher={step.plugin?.publisher}
-                    onChange={(name) => onPluginChange(`stages.${si}.steps.${stepIdx}`, name, null)}
-                    onSelectPlugin={(pick) => onPluginChange(`stages.${si}.steps.${stepIdx}`, pickName(pick), pick)}
-                    disabled={disabled}
-                    label={`Step ${stepIdx + 1} Plugin`}
-                  />
+                  <div key={`${si}-${stepIdx}`} className="flex items-end gap-2">
+                    <div className="flex-1 min-w-0">
+                      <PluginNameCombobox
+                        value={step.plugin?.name ?? ''}
+                        publisher={step.plugin?.publisher}
+                        onChange={(name) => onPluginChange(`stages.${si}.steps.${stepIdx}`, name, null)}
+                        onSelectPlugin={(pick) => onPluginChange(`stages.${si}.steps.${stepIdx}`, pickName(pick), pick)}
+                        disabled={disabled}
+                        label={`Step ${stepIdx + 1} Plugin`}
+                      />
+                    </div>
+                    <RemoveButton
+                      label={`Remove step ${stepName(step, stepIdx)} from ${stage.stageName}`}
+                      onClick={() => onRemoveStep(si, stepIdx)}
+                      disabled={disabled}
+                    />
+                  </div>
                 ))}
               </div>
             </div>
@@ -194,6 +292,13 @@ interface GeneratedConfigReviewProps {
   /** The org's pipeline identity, shown read-only (null while it loads). */
   organization: string | null;
   onPluginChange: PluginChange;
+  /** Remove step `stepIdx` of stage `si` (the stage too, when it was its last step). */
+  onRemoveStep: (si: number, stepIdx: number) => void;
+  /** Remove stage `si` and all its steps. */
+  onRemoveStage: (si: number) => void;
+  /** The last removal while it can be undone (useGeneratedProps' `removal`). */
+  removal: PendingRemoval | null;
+  onUndoRemoval: () => void;
   /** The tab's Source connection control (the Git URL tab's picker, the prompt tab's ARN field for a codestar draft). */
   sourceConnection?: ReactNode;
   /** The tab's own source fields (the Git URL tab's Branch, Subdirectory and Run on push). */
@@ -250,7 +355,7 @@ function RefineBox({ onRefine, disabled }: { onRefine: (text: string) => void; d
 export function GeneratedConfigReview({
   generatedProps, draft, previewJson, generating, disabled,
   projectOverride, setProjectOverride, organization,
-  onPluginChange, sourceConnection, sourceFields,
+  onPluginChange, onRemoveStep, onRemoveStage, removal, onUndoRemoval, sourceConnection, sourceFields,
   check, generatorWarnings = [], tabProblems = [], incomplete, onRegenerate, onEditJson, onRefine,
   children, regenerateHint,
 }: GeneratedConfigReviewProps) {
@@ -310,7 +415,15 @@ export function GeneratedConfigReview({
 
       {/* Swap AI-selected plugins before submitting */}
       {generatedProps && !generating && (
-        <PluginReviewSection props={generatedProps} onPluginChange={onPluginChange} disabled={locked} />
+        <PluginReviewSection
+          props={generatedProps}
+          onPluginChange={onPluginChange}
+          onRemoveStep={onRemoveStep}
+          onRemoveStage={onRemoveStage}
+          removal={removal}
+          onUndoRemoval={onUndoRemoval}
+          disabled={locked}
+        />
       )}
 
       {children}

@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-guide.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: bb7fa40209132634568904d483e3fc1f5973e937a46dad44f757dbe37fee7b9c
+// SOURCE-SHA256: 37146dd875de263e2ffc49493c9f64aef69ace867d6571c19a624b8a08dcd834
 // SPDX-License-Identifier: Apache-2.0
 import { Code2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -148,7 +148,8 @@ export const developerGuideTopic: HelpTopic = {
         {
           "type": "list",
           "items": [
-            "Branch, Subdirectory and Run on push (on by default: a run starts on every push to the branch). A /tree/<branch>/<dir> URL fills the first two. Branch and Run on push change the draft in place; a new subdirectory or branch offers Regenerate with these, which reads it."
+            "Branch, Subdirectory and Run on push (on by default: a run starts on every push to the branch). A /tree/<branch>/<dir> URL fills the first two. Branch and Run on push change the draft in place; a new subdirectory or branch offers Regenerate with these, which reads it.",
+            "Review Plugins — swap any generated plugin, or drop what you don't want: every step and every stage has a Remove button (the synth plugin has none — every pipeline needs one). Removing a stage's last step removes the stage. A notice names what went (\"Removed step ruff from Quality\") with Undo, which puts the draft back exactly as it was; it lasts 8 seconds, until the next removal, or until the draft changes another way (a plugin swap, Refine, a regeneration). The Check, the preview and what Create submits all follow the removal."
           ]
         },
         {

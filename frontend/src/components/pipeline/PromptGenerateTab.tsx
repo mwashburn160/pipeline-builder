@@ -87,7 +87,7 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
     const keySource = aiKeySource(ai);
     const quotaBlocked = aiQuotaBlocked(quota?.summary, keySource);
 
-    const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
+    const { onPluginChange, onRemoveStep, onRemoveStage, removal, undoRemoval, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
       // Only a codestar draft takes a connection (this tab offers no source switch).
       sourceOverrides: draftSource(generatedProps)?.type === 'codestar' ? { source: { type: 'codestar', connectionArn } } : {},
@@ -273,6 +273,10 @@ const PromptGenerateTab = forwardRef<PromptGenerateTabRef, PromptGenerateTabProp
           setProjectOverride={setProjectOverride}
           organization={organization}
           onPluginChange={onPluginChange}
+          onRemoveStep={onRemoveStep}
+          onRemoveStage={onRemoveStage}
+          removal={removal}
+          onUndoRemoval={undoRemoval}
           sourceConnection={draftSource(generatedProps)?.type === 'codestar' ? (
             <ConnectionArnField label="Source connection *" value={connectionArn} onChange={setConnectionArn} disabled={disabled || generating} />
           ) : undefined}

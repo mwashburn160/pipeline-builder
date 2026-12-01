@@ -129,7 +129,7 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
       setReadsWithToken(pick.type === 'github');
       updateTarget({ connectionArn: pick.type === 'codestar' ? pick.connectionArn : '' });
     };
-    const { onPluginChange, withOverrides, projectError } = useGeneratedProps({
+    const { onPluginChange, onRemoveStep, onRemoveStage, removal, undoRemoval, withOverrides, projectError } = useGeneratedProps({
       generatedProps, setGeneratedProps, setPreviewJson, projectOverride, organization,
       sourceOverrides: { source: sourcePick, branch: target.branch, runOnPush: target.runOnPush },
     });
@@ -298,6 +298,10 @@ const GitUrlTab = forwardRef<GitUrlTabRef, GitUrlTabProps>(
           setProjectOverride={setProjectOverride}
           organization={organization}
           onPluginChange={onPluginChange}
+          onRemoveStep={onRemoveStep}
+          onRemoveStage={onRemoveStage}
+          removal={removal}
+          onUndoRemoval={undoRemoval}
           sourceConnection={(
             <SourceConnectionPicker
               gitUrl={gitUrl}
