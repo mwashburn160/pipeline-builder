@@ -24,7 +24,7 @@ import { ApiError, MfaRequiredError, stepUpReplayFailed } from '@/lib/api/errors
 import { formatError } from '@/lib/constants';
 import {
   DEPLOY_PANEL_ANCHOR, DEPLOY_STATUS_LABEL, DEPLOY_TARGET_REASON_COPY, DORA_HELP_HREF, deployedTriggerCopy, deployFailureCopy, deployStageSteps,
-  deployTargetLabel, isActiveDeployStatus, isEndedDeployStatus, logHintGuidance, pipelineRunsHref,
+  deployTargetLabel, isActiveDeployStatus, targetLabel, isEndedDeployStatus, logHintGuidance, pipelineRunsHref,
 } from '@/lib/pipeline-deploys';
 import { isRunnerError, PIPELINE_RUNNERS_HREF, RUNNERS_UNAVAILABLE_COPY, runnerErrorCopy } from '@/lib/pipeline-runners';
 import { soleEntry } from '@/lib/arrays';
@@ -352,7 +352,7 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, o
               <option value="">Choose a runner…</option>
               {t.runners.map((r) => (
                 <option key={r.id} value={r.id} disabled={!r.deployable}>
-                  {r.label}{!r.isOwn && r.ownerOrgName ? ` (shared by ${r.ownerOrgName})` : ''}
+                  {targetLabel(r)}
                   {!r.deployable && r.reason ? ` — ${DEPLOY_TARGET_REASON_COPY[r.reason]}` : ''}
                 </option>
               ))}

@@ -28,7 +28,8 @@ jest.mock('@/lib/api', () => ({
   default: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (api as Record<string, AnyFn>)[k]?.(...a) }),
 }));
 
-import { DeployWithField, targetLabel } from '../src/components/pipeline/DeployWithField';
+import { DeployWithField } from '../src/components/pipeline/DeployWithField';
+import { targetLabel } from '../src/lib/pipeline-deploys';
 import { connectorSecondary } from '../src/lib/pipeline-runners';
 
 const runner = (over: Record<string, unknown> = {}) => ({

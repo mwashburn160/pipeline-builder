@@ -36,10 +36,9 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { useFetch } from '@/hooks/useFetch';
 import { useSessionAssurance } from '@/hooks/useSessionAssurance';
 import api from '@/lib/api';
-import type { DeployTargetRunnerDto } from '@pipeline-builder/api-core/pipeline-runners';
 import { soleEntry } from '@/lib/arrays';
 import { formatError } from '@/lib/constants';
-import { DEPLOY_TARGET_REASON_COPY, deployTargetLabel } from '@/lib/pipeline-deploys';
+import { DEPLOY_TARGET_REASON_COPY, deployTargetLabel, targetLabel } from '@/lib/pipeline-deploys';
 import { connectorSecondary, RUNNERS_UNAVAILABLE_COPY } from '@/lib/pipeline-runners';
 import { SECURITY_HREF } from '@/lib/security-links';
 
@@ -77,13 +76,6 @@ export function useReportDraftName(onChange: ((d: PipelineDraftName | null) => v
     const [project, pipelineName] = key.split('\u0000');
     onChangeRef.current?.({ project: project!, ...(pipelineName ? { pipelineName } : {}) });
   }, [key]);
-}
-
-/** A connector as Deploy with lists it: its name, its AWS account, and whose it is when shared. */
-export function targetLabel(r: Pick<DeployTargetRunnerDto, 'label' | 'awsAccountId' | 'awsHomeRegion' | 'isOwn' | 'ownerOrgName'>): string {
-  // A <select> option is one line: the name, then the secondary "<account> · <home region>".
-  const secondary = connectorSecondary(r);
-  return `${r.label}${secondary ? ` — ${secondary}` : ''}${!r.isOwn && r.ownerOrgName ? ` (shared by ${r.ownerOrgName})` : ''}`;
 }
 
 export function DeployWithField({ draft, onChange, onBlockedReason, disabled = false }: {

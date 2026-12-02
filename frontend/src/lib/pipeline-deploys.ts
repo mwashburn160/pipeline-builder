@@ -15,11 +15,11 @@ import {
   ACTIVE_DEPLOY_STATUSES, DEPLOY_EXPIRED_TITLE, DEPLOY_FAILURE_CLASS_LABELS, DEPLOY_SETUP_COMMAND, DEPLOY_STAGES, deployFailureTitle,
   isRunnerDeployErrorCode, isRunnerErrorCode, RUNNER_DEPLOY_ERRORS,
   type ActiveDeployStatus, type DeployFailureClass, type DeployLogHint, type DeployRequestStatus, type DeployStage,
-  type DeployTargetReason, type RunnerDeployErrorCode,
+  type DeployTargetReason, type DeployTargetRunnerDto, type RunnerDeployErrorCode,
   type StackRetainedReason,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import { PIPELINE_SOURCE_TRIGGERS, type PipelineSourceTrigger } from '@pipeline-builder/api-core/pipeline-source';
-import { runnerErrorCopy, type RunnerErrorLink } from '@/lib/pipeline-runners';
+import { connectorSecondary, runnerErrorCopy, type RunnerErrorLink } from '@/lib/pipeline-runners';
 
 export { DEPLOY_SETUP_COMMAND };
 
@@ -297,6 +297,16 @@ export function deployStageSteps(stage: DeployStage, status: DeployRequestStatus
 }
 
 /** "prod (us-east-1)", plus ", shared by Acme" for a parent's runner. */
+/**
+ * A connector as a runner picker lists it — Deploy with and the deploy panel
+ * alike: its name, then the secondary "<account> · <home region>", and whose it
+ * is when shared. One line, because a <select> option is one line.
+ */
+export function targetLabel(r: Pick<DeployTargetRunnerDto, 'label' | 'awsAccountId' | 'awsHomeRegion' | 'isOwn' | 'ownerOrgName'>): string {
+  const secondary = connectorSecondary(r);
+  return `${r.label}${secondary ? ` — ${secondary}` : ''}${!r.isOwn && r.ownerOrgName ? ` (shared by ${r.ownerOrgName})` : ''}`;
+}
+
 export function deployTargetLabel(r: { label: string; isOwn: boolean; ownerOrgName: string | null }, region: string): string {
   const base = `${r.label} (${region})`;
   return !r.isOwn && r.ownerOrgName ? `${base}, shared by ${r.ownerOrgName}` : base;

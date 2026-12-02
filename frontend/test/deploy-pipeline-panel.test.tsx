@@ -170,6 +170,18 @@ describe('several runners', () => {
     await waitFor(() => expect(api.startPipelineDeploy).toHaveBeenCalledWith('p1', { runnerId: 'r2', region: 'eu-west-1' }, 'tok'));
   });
 
+  it('each runner reads "name — account · home region", as Deploy with lists it', async () => {
+    api.getDeployTargets.mockResolvedValue(targets([
+      runner({ awsAccountId: '111111111111', awsHomeRegion: 'us-east-1' }),
+      runner({ id: 'r2', label: 'dr', awsAccountId: '222222222222', awsHomeRegion: 'us-west-2' }),
+    ]));
+    render(<DeployPipelinePanel pipelineId="p1" />);
+    const select = await screen.findByRole('combobox', { name: /pipeline runner/i });
+    const texts = (within(select).getAllByRole('option') as HTMLOptionElement[]).map((o) => o.textContent);
+    expect(texts).toContain('prod — 111111111111 · us-east-1');
+    expect(texts).toContain('dr — 222222222222 · us-west-2');
+  });
+
   it('a refusal shows its copy, and DEPLOY_IN_PROGRESS follows the deploy already running', async () => {
     api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
     api.startPipelineDeploy.mockRejectedValueOnce(new ApiError('rate', 429, 'DEPLOY_RATE_LIMITED'));
