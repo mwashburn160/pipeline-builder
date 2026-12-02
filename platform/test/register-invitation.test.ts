@@ -28,7 +28,7 @@ const mockAudit = jest.fn<AnyFn>();
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
   sendError: (res: any, status: number, msg: string, code?: string) => res.status(status).json({ success: false, message: msg, code }),
   sendSuccess: (res: any, status: number, data: unknown) => res.status(status).json({ success: true, statusCode: status, data }),
-  isSystemOrgId: () => false,
+  isSystemOrgId: (orgId?: string) => orgId === 'sys-org',
   createSafeClient: () => ({ post: (...a: unknown[]) => mockCompliancePost(...a) }),
   getServiceAuthHeader: () => 'Bearer svc',
 }));
@@ -103,6 +103,25 @@ describe('POST /auth/register — signing up from an invitation', () => {
       details: expect.objectContaining({ email: 'new@example.com', role: 'member', userId: 'u9' }),
     }));
     expect(mockAudit).toHaveBeenCalledWith(expect.anything(), 'user.register', expect.anything());
+  });
+
+  it('never provisions billing (or compliance) for the system org', async () => {
+    mockRegister.mockResolvedValue({
+      sub: 'u1',
+      email: 'admin@example.com',
+      role: 'owner',
+      organizationId: 'sys-org',
+      organizationName: 'system',
+      planId: 'developer',
+    });
+    const res = makeRes();
+
+    await (register as any)({ body, headers: {} }, res);
+    await settle();
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(mockProvisionBilling).not.toHaveBeenCalled();
+    expect(mockCompliancePost).not.toHaveBeenCalled();
   });
 
   it('a plain signup still provisions its new org (billing + compliance)', async () => {

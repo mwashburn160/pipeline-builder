@@ -109,7 +109,8 @@ export const register = withController('Register', async (req, res) => {
     // By id only: an org NAME is a display string any tenant can carry.
     const isSystem = isSystemOrgId(result.organizationId);
 
-    if (config.billing.enabled) {
+    // The system org is the platform operator, never a billed customer.
+    if (config.billing.enabled && !isSystem) {
       // Fire-and-forget: retries, then persists a durable marker the reconcile pass
       // provisions later, so a paid-plan signup during a billing outage isn't lost.
       void provisionBillingSubscription(result.organizationId, result.planId || 'developer');
