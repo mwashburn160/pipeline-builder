@@ -29,7 +29,7 @@ async function setUp(page: import('@playwright/test').Page) {
   api.on('GET /api/pipelines/identity', ok({ organization: 'acme' }));
   api.on('GET /api/pipelines/providers', ok({ providers: [{ id: 'anthropic', name: 'Anthropic', models: [{ id: 'claude', name: 'Claude' }] }] }));
   api.on('GET /api/organization/ai-config', ok({ aiEnabled: true, providers: { anthropic: { configured: true } } }));
-  api.on('GET /api/pipelines/deploy-targets', ok({ available: false, unavailableReason: 'no_runner', runners: [], autoRunnerId: null, lastUsedRunnerId: null, pipelineName: 'acme-web-pipeline' }));
+  api.on('GET /api/pipelines/deploy-targets', ok({ available: false, unavailableReason: 'no_runner', runners: [], preferred: null, defaultSkipped: null, pipelineName: 'acme-web-pipeline' }));
   api.on('GET /api/pipelines/source-options', ok({ available: false, reason: 'no_runner' }));
   api.on('POST /api/pipelines/validate', ok({ valid: true, problems: [], warnings: [], slot: { taken: false }, preview: { stages: [], plugins: [], iam: { roleType: 'default', callerSupplied: false } } }));
   const bodies: Array<Record<string, unknown>> = [];

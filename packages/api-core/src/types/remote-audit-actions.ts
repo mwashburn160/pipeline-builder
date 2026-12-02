@@ -134,6 +134,10 @@ export const REMOTE_AUDIT_ACTIONS = [
   'pipeline.runner.test',
   'pipeline.runner.confirm-account',
   'pipeline.runner.revoke',
+  // The org's default account connector set / cleared (`details`: the previous
+  // and new runner ids and names).
+  'pipeline.runner.default.set',
+  'pipeline.runner.default.clear',
   // A runner's health changed (unreachable / offline / recovered), recorded by
   // the dispatcher as the system actor.
   'pipeline.runner.health',

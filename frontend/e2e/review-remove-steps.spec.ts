@@ -43,7 +43,7 @@ test('remove a step, Undo it, remove a stage, and create without it', async ({ p
       }, description: 'Checks the web app', keywords: [] } },
     ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n',
   }));
-  api.on('GET /api/pipelines/deploy-targets', ok({ ...TARGETS, runners: [PROD], autoRunnerId: RUNNER_PROD, lastUsedRunnerId: null, pipelineName: 'acme-web-pipeline' }));
+  api.on('GET /api/pipelines/deploy-targets', ok({ ...TARGETS, runners: [PROD], preferred: { runnerId: RUNNER_PROD, region: 'us-east-1', via: 'only_usable' }, defaultSkipped: null, pipelineName: 'acme-web-pipeline' }));
   api.on('GET /api/pipelines/source-options', ok({
     available: true, runnerId: RUNNER_PROD, region: 'us-east-1', runnerAccountId: ACCOUNT, truncated: false, lastUsedConnectionArn: null,
     connections: [{ arn: CONNECTION, name: 'acme-github', providerType: 'GitHub', status: 'AVAILABLE' }],

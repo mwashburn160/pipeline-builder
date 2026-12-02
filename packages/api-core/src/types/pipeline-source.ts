@@ -33,7 +33,7 @@
 
 import {
   AWS_ACCOUNT_ID_PATTERN, AWS_REGION_PATTERN, INSPECT_BUILD_ID_PATTERN, isIsoDateTime, INSPECT_CONNECTION_FAILED_PHASES, INSPECT_CONNECTION_STATES, INSPECT_MAX_LISTING_ENTRIES, INSPECT_MAX_READS,
-  type InspectConnectionFailedPhase, type InspectConnectionState, type RepositoryRead, type SourceOptionsUnavailableReason,
+  type DefaultRunnerSkippedDto, type InspectConnectionFailedPhase, type InspectConnectionState, type RepositoryRead, type SourceOptionsUnavailableReason,
 } from './pipeline-runners.js';
 
 /**
@@ -547,6 +547,8 @@ export type SourceOptionsDto =
     githubToken: GitHubTokenSecretDto | null;
     truncated: boolean;
     lastUsedConnectionArn: string | null;
+    /** The org's default connector was passed over for this listing, and why (the picker says so). */
+    defaultSkipped: DefaultRunnerSkippedDto | null;
   }
   | { available: false; reason: SourceOptionsUnavailableReason };
 

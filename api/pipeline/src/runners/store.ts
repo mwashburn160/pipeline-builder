@@ -149,6 +149,21 @@ export interface RunnerStore {
   listDeploysDue(now: Date, limit: number): Promise<DeployRequestPair[]>;
   /** In-progress requests past their deadline (the overdue gauge). */
   countOverdueDeploys(now: Date): Promise<number>;
+  /** The org's explicit default connector, or null. */
+  getRunnerDefault(orgId: string): Promise<RunnerDefault | null>;
+  /** Make `runnerId` the org's default; returns the runner it replaced (null: there was none). */
+  setRunnerDefault(orgId: string, runnerId: string, setBy: string): Promise<string | null>;
+  /** Clear the org's default; returns the runner it named (null: there was none). */
+  clearRunnerDefault(orgId: string): Promise<string | null>;
+  /** Delete every org's default naming `runnerId` (but `exceptOrgId`'s); returns how many. */
+  clearRunnerDefaults(runnerId: string, opts?: { exceptOrgId?: string }): Promise<number>;
+}
+
+/** An org's explicit default connector. */
+export interface RunnerDefault {
+  runnerId: string;
+  setBy: string;
+  setAt: Date;
 }
 
 const elevated = <T>(fn: Parameters<typeof withTenantTx<T>>[0]): Promise<T> =>
@@ -159,6 +174,7 @@ const Q = schema.pipelineRunRequest;
 const G = schema.pipelineRegistry;
 const D = schema.pipelineRunnerDeploy;
 const P = schema.pipeline;
+const F = schema.pipelineRunnerDefault;
 const IN_PROGRESS = [...IN_PROGRESS_RUN_REQUEST_STATUSES];
 
 /** The Drizzle/Postgres implementation. */
@@ -301,5 +317,18 @@ export function createDrizzleRunnerStore(): RunnerStore {
     countOverdueDeploys: (now) => elevated(async (tx) => (await tx.select({ n: sql<number>`count(*)::int` }).from(Q)
       .innerJoin(D, eq(D.requestId, Q.id))
       .where(and(inArray(Q.status, IN_PROGRESS), isNotNull(D.deadlineAt), lt(D.deadlineAt, now))))[0]?.n ?? 0),
+    getRunnerDefault: (orgId) => elevated(async (tx) => (await tx.select({ runnerId: F.runnerId, setBy: F.setBy, setAt: F.setAt }).from(F)
+      .where(eq(F.orgId, orgId)))[0] ?? null),
+    setRunnerDefault: (orgId, runnerId, setBy) => elevated(async (tx) => {
+      const before = (await tx.select({ runnerId: F.runnerId }).from(F).where(eq(F.orgId, orgId)).for('update'))[0]?.runnerId ?? null;
+      await tx.insert(F).values({ orgId, runnerId, setBy, setAt: new Date() })
+        .onConflictDoUpdate({ target: F.orgId, set: { runnerId, setBy, setAt: new Date() } });
+      return before;
+    }),
+    clearRunnerDefault: (orgId) => elevated(async (tx) => (await tx.delete(F).where(eq(F.orgId, orgId))
+      .returning({ runnerId: F.runnerId }))[0]?.runnerId ?? null),
+    clearRunnerDefaults: (runnerId, opts) => elevated(async (tx) => (await tx.delete(F)
+      .where(and(eq(F.runnerId, runnerId), opts?.exceptOrgId ? ne(F.orgId, opts.exceptOrgId) : undefined))
+      .returning({ orgId: F.orgId })).length),
   };
 }

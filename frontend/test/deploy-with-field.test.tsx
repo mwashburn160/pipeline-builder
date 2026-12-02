@@ -33,12 +33,17 @@ import { targetLabel } from '../src/lib/pipeline-deploys';
 import { connectorSecondary } from '../src/lib/pipeline-runners';
 
 const runner = (over: Record<string, unknown> = {}) => ({
-  id: 'r1', label: 'prod', awsAccountId: null, awsHomeRegion: null, isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, ...over,
+  id: 'r1', label: 'prod', awsAccountId: null, awsHomeRegion: null, isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, isDefault: false, ...over,
 });
-const targets = (runners: unknown[]) => ({
-  success: true,
-  data: { available: true, unavailableReason: null, runners, autoRunnerId: null, lastUsedRunnerId: null, setupCommand: DEPLOY_SETUP_COMMAND, pipelineName: 'acme-web-pipeline' },
-});
+/** The server's targets; with one deployable runner and no `preferred` given, it is the preferred one (as the server answers). */
+const targets = (runners: Array<ReturnType<typeof runner>>, over: Record<string, unknown> = {}) => {
+  const deployable = runners.filter((r) => r.deployable);
+  const preferred = deployable.length === 1 ? { runnerId: deployable[0]!.id, region: deployable[0]!.regions.length === 1 ? deployable[0]!.regions[0] : null, via: 'only_usable' } : null;
+  return {
+    success: true,
+    data: { available: true, unavailableReason: null, runners, preferred, defaultSkipped: null, setupCommand: DEPLOY_SETUP_COMMAND, pipelineName: 'acme-web-pipeline', ...over },
+  };
+};
 
 beforeEach(() => {
   aal = 2;
@@ -64,6 +69,26 @@ describe('DeployWithField', () => {
     render(<DeployWithField draft={{ project: 'web' }} onChange={onChange} />);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ runnerId: 'r1', region: 'us-east-1' })));
     expect(screen.queryByText(/Deploying needs MFA/)).not.toBeInTheDocument();
+  });
+
+  it('preselects the server\'s preferred runner and region (the org default in its home region)', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets(
+      [runner(), runner({ id: 'r2', label: 'dr', regions: ['us-east-1', 'eu-west-1'], isDefault: true })],
+      { preferred: { runnerId: 'r2', region: 'eu-west-1', via: 'org_default' } },
+    ));
+    const onChange = jest.fn<AnyFn>();
+    render(<DeployWithField draft={{ project: 'web' }} onChange={onChange} />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ runnerId: 'r2', region: 'eu-west-1' })));
+    expect(screen.getByRole('option', { name: /^dr .*\(default\)$/ })).toBeInTheDocument();
+  });
+
+  it('says when the org default can\'t deploy it, and why', async () => {
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets(
+      [runner(), runner({ id: 'r2', label: 'dr', deployable: false, reason: 'prefix_mismatch', isDefault: true })],
+      { defaultSkipped: { runnerId: 'r2', label: 'dr', reason: 'prefix_mismatch' } },
+    ));
+    render(<DeployWithField draft={{ project: 'web' }} onChange={jest.fn<AnyFn>()} />);
+    expect(await screen.findByTestId('default-runner-skipped')).toHaveTextContent(/dr, your default connector, can.t deploy it/i);
   });
 
   it('no deployable runner: the deploy panel\'s explanation, with the setup command', async () => {

@@ -44,7 +44,7 @@ test('generate from Git, create and deploy, and the pipeline ends deployed and r
     ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n',
   }));
   // "Deploy with" for the draft (not created yet): one runner can deploy it.
-  api.on('GET /api/pipelines/deploy-targets', ok({ ...TARGETS, runners: [PROD], autoRunnerId: RUNNER_PROD, lastUsedRunnerId: null, pipelineName: 'acme-web-pipeline' }));
+  api.on('GET /api/pipelines/deploy-targets', ok({ ...TARGETS, runners: [PROD], preferred: { runnerId: RUNNER_PROD, region: 'us-east-1', via: 'only_usable' }, defaultSkipped: null, pipelineName: 'acme-web-pipeline' }));
   // The automatic Check: refused while the source has no connection, clean once it does.
   api.on('POST /api/pipelines/validate', (req) => {
     const connection = (req.json as { props?: { synth?: { source?: { options?: { connectionArn?: string } } } } }).props?.synth?.source?.options?.connectionArn;
@@ -56,7 +56,7 @@ test('generate from Git, create and deploy, and the pipeline ends deployed and r
 
   // The created pipeline's deploy: queued → deploying → deployed (registered by the deploy job).
   const srv = stubDeployablePipeline(api);
-  api.on(`GET ${srv.path}/deploy-targets`, ok({ ...TARGETS, runners: [PROD], autoRunnerId: RUNNER_PROD, lastUsedRunnerId: null }));
+  api.on(`GET ${srv.path}/deploy-targets`, ok({ ...TARGETS, runners: [PROD], preferred: { runnerId: RUNNER_PROD, region: 'us-east-1', via: 'only_usable' }, defaultSkipped: null }));
   srv.poll('rq-new');
   api.on(`POST ${srv.path}/deploys`, () => {
     srv.deploys.set('rq-new', deploy({ requestId: 'rq-new', status: 'deploying', stage: 'synthesizing', acceptedAt: '2026-11-27T10:00:05Z', deadlineAt: '2099-01-01T00:00:00Z' }));

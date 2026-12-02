@@ -127,6 +127,10 @@ function fakeDeps(opts: {
         if (url.endsWith('/signing-key')) return { data: { ...NO_KEY, active: keySummary('kid-generated-abcdef') } } as any;
         return { data: { runner: { id: 'run-1', orgId: 'org-1', label: (data as any).label, status: 'pending' } } } as any;
       },
+      async put(url, data, headers) {
+        rec(`PUT ${url}`, { data, headers });
+        return { data: { defaultRunnerId: (data as any).runnerId, defaultExplicit: true } } as any;
+      },
       async patch(url, data, headers) {
         rec(`PATCH ${url}`, { data, headers });
         if (opts.patchError) throw opts.patchError;
@@ -203,7 +207,7 @@ describe('planAccount', () => {
 
   it('--no-runner and --no-reporting leave nothing; runner-only flags need the runner', () => {
     expect(() => basePlan({ runner: false, reporting: false })).toThrow(/leave nothing/);
-    for (const flag of [{ apiGateway: true, allowIp: ['1.2.3.4/32'] }, { deploy: true }, { name: 'x' }, { generateKey: true }, { account: 'x' }]) {
+    for (const flag of [{ apiGateway: true, allowIp: ['1.2.3.4/32'] }, { deploy: true }, { name: 'x' }, { generateKey: true }, { account: 'x' }, { default: true }]) {
       expect(() => basePlan({ runner: false, ...flag })).toThrow(/needs the runner/);
     }
     expect(() => basePlan({ dora: true, reporting: false })).toThrow(/--dora needs reporting/);
@@ -224,6 +228,8 @@ describe('planAccount', () => {
     expect(d.reporting.eventPattern.detail).toEqual({ pipeline: [{ prefix: 'acme-' }] });
     expect(d.steps.join('\n')).toMatch(/reporting-ingest secret[\s\S]*CDK bootstrap bucket[\s\S]*register a pending connector[\s\S]*set the stack policy[\s\S]*forwarder/);
     expect((describePlan(basePlan({ runner: false })) as any).stackName).toBe('pipeline-builder-reporting-<orgId>');
+    expect((describePlan(basePlan({ default: true })) as any).steps.at(-1)).toMatch(/default connector/);
+    expect((describePlan(basePlan()) as any).steps.join('\n')).not.toMatch(/default connector/);
   });
 });
 
@@ -246,6 +252,19 @@ describe('setup-account: a new connector', () => {
     expect(f.calls).toContain('PATCH /api/pipelines/runners/run-1');
     expect(r).toMatchObject({ action: 'created', runnerId: 'run-1', name: '111111111111 · us-east-1', reporting: { enabled: true, forwarders: [], removedForwarders: [] } });
     expect(RENEWABLE_LEAVES).toEqual(['platform', 'reporting-ingest', 'registry-push', 'pipeline-registry-write']);
+  });
+
+  it('--default makes the connector the org default once it is set up (step-up); without it nothing is set', async () => {
+    const f = fakeDeps();
+    const r = await setupAccountFlow(basePlan({ default: true }), f.deps);
+    const put = (f.detail['PUT /api/pipelines/runners/default'] as any[])[0];
+    expect(put.data).toEqual({ runnerId: 'run-1' });
+    expect(put.headers).toEqual(expect.objectContaining({ 'X-Step-Up-Token': expect.stringMatching(/^su-/) }));
+    expect(f.calls.indexOf('PUT /api/pipelines/runners/default')).toBeGreaterThan(f.calls.indexOf('PATCH /api/pipelines/runners/run-1'));
+    expect(r).toMatchObject({ default: true });
+    const plain = fakeDeps();
+    expect(await setupAccountFlow(basePlan(), plain.deps)).not.toHaveProperty('default');
+    expect(plain.calls).not.toContain('PUT /api/pipelines/runners/default');
   });
 
   it('a stack left in ROLLBACK_COMPLETE by a failed first create is deleted (with a warning) and created again', async () => {

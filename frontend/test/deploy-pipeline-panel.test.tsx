@@ -55,15 +55,20 @@ jest.mock('@/lib/api', () => ({
 import { DeployPipelinePanel } from '../src/components/pipeline/DeployPipelinePanel';
 
 const runner = (over: Record<string, unknown> = {}) => ({
-  id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, ...over,
+  id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, isDefault: false, ...over,
 });
-const targets = (runners: unknown[], over: Record<string, unknown> = {}) => ({
-  success: true,
-  data: {
-    pipelineId: 'p1', available: true, unavailableReason: null, alreadyDeployed: false, activeRequestId: null, runners,
-    autoRunnerId: null, lastUsedRunnerId: null, setupCommand: DEPLOY_SETUP_COMMAND, ...over,
-  },
-});
+/** The server's targets; with one deployable runner and no `preferred` given, it is the preferred one (as the server answers). */
+const targets = (runners: Array<ReturnType<typeof runner>>, over: Record<string, unknown> = {}) => {
+  const deployable = runners.filter((r) => r.deployable);
+  const preferred = deployable.length === 1 ? { runnerId: deployable[0]!.id, region: null, via: 'only_usable' } : null;
+  return {
+    success: true,
+    data: {
+      pipelineId: 'p1', available: true, unavailableReason: null, alreadyDeployed: false, activeRequestId: null, runners,
+      preferred, defaultSkipped: null, setupCommand: DEPLOY_SETUP_COMMAND, ...over,
+    },
+  };
+};
 const deploy = (over: Record<string, unknown> = {}) => ({
   requestId: 'd1', pipelineId: 'p1', status: 'queued', stage: 'queued', runnerId: 'r1', runnerLabel: 'prod', region: 'us-east-1',
   errorCode: null, failureClass: null, retryable: false, requestedAt: new Date().toISOString(), acceptedAt: null, finishedAt: null,
@@ -127,7 +132,7 @@ describe('no deployable runner', () => {
 
 describe('exactly one deployable runner', () => {
   it('is pre-selected: one click, step-up, and the deploy is queued and followed', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'offline', deployable: false, reason: 'unhealthy' })], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'offline', deployable: false, reason: 'unhealthy' })], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     render(<DeployPipelinePanel pipelineId="p1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' }));
     expect(screen.queryByRole('combobox', { name: /pipeline runner/i })).not.toBeInTheDocument();
@@ -138,7 +143,7 @@ describe('exactly one deployable runner', () => {
   });
 
   it('a runner with several regions asks for the region', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner({ regions: ['us-east-1', 'eu-west-1'] })], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner({ regions: ['us-east-1', 'eu-west-1'] })], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     render(<DeployPipelinePanel pipelineId="p1" />);
     const region = await screen.findByRole('combobox', { name: /region/i });
     fireEvent.change(region, { target: { value: 'eu-west-1' } });
@@ -183,7 +188,7 @@ describe('several runners', () => {
   });
 
   it('a refusal shows its copy, and DEPLOY_IN_PROGRESS follows the deploy already running', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     api.startPipelineDeploy.mockRejectedValueOnce(new ApiError('rate', 429, 'DEPLOY_RATE_LIMITED'));
     render(<DeployPipelinePanel pipelineId="p1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' }));
@@ -202,7 +207,7 @@ describe('several runners', () => {
 
 describe('progress, cancel, failure, resume', () => {
   it('resumes the latest active deploy: stage steps, and Cancel', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1', activeRequestId: 'd1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' }, activeRequestId: 'd1' }));
     api.getLatestPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'deploying', stage: 'synthesizing', acceptedAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + 7_200_000).toISOString() }) });
     api.getPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'deploying', stage: 'synthesizing' }) });
     render(<DeployPipelinePanel pipelineId="p1" />);
@@ -239,7 +244,7 @@ describe('progress, cancel, failure, resume', () => {
   });
 
   it('a non-retryable failure offers no Retry', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     api.getLatestPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'failed', errorCode: 'STACK_OWNED_BY_OTHER_PIPELINE', failureClass: 'definition', retryable: false }) });
     render(<DeployPipelinePanel pipelineId="p1" />);
     expect(await screen.findByTestId('deploy-failure')).toHaveTextContent(DEPLOY_ERROR_COPY.STACK_OWNED_BY_OTHER_PIPELINE.title);
@@ -248,7 +253,7 @@ describe('progress, cancel, failure, resume', () => {
 
   it('a deployed pipeline reports it once', async () => {
     jest.useFakeTimers();
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     api.getPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'deployed', stage: 'done' }) });
     const onDeployed = jest.fn<AnyFn>();
     render(<DeployPipelinePanel pipelineId="p1" onDeployed={onDeployed} />);
@@ -260,7 +265,7 @@ describe('progress, cancel, failure, resume', () => {
   });
 
   it('the deployed callout links to the pipeline\'s Runs tab and says how it runs (its source trigger)', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     api.getLatestPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'deployed', stage: 'done' }) });
     const { unmount } = render(<DeployPipelinePanel pipelineId="p1" />);
     expect(await screen.findByRole('link', { name: /See its runs/ })).toHaveAttribute('href', '/dashboard/pipelines/p1?tab=runs');
@@ -274,7 +279,7 @@ describe('progress, cancel, failure, resume', () => {
 
 describe('the Deployed callout: DORA lead time for a GitHub repository', () => {
   const deployed = () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     api.getLatestPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'deployed', stage: 'done' }) });
   };
   const SECRET = /store a GitHub token at pipeline-builder\/org-42\/github-token in this AWS account/;
@@ -484,7 +489,7 @@ describe('turning deploys on without the CLI', () => {
     expect(screen.getByTestId('enable-deploy-checklist')).toHaveTextContent('pipeline-builder/o/registry-push');
     fireEvent.click(link);
     expect(api.getDeployTargets).toHaveBeenCalledTimes(1);
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     await act(async () => { jest.advanceTimersByTime(ENABLE_DEPLOY_RECHECK_MS); });
     expect(api.getDeployTargets).toHaveBeenCalledTimes(2);
     expect(await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' })).toBeInTheDocument();
@@ -521,15 +526,36 @@ describe('turning deploys on without the CLI', () => {
 
 describe('the default and the deployability report', () => {
   it('several deployable: the caller\'s last-used runner is pre-selected', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'dr' })], { lastUsedRunnerId: 'r2' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'dr' })], { preferred: { runnerId: 'r2', region: null, via: 'last_used' } }));
     render(<DeployPipelinePanel pipelineId="p1" />);
     expect(await screen.findByRole('combobox', { name: /pipeline runner/i })).toHaveValue('r2');
     expect(screen.getByRole('button', { name: 'Deploy to dr (us-east-1)' })).toBeInTheDocument();
   });
 
+  it('the server\'s preferred runner and region are pre-selected (the org default in its home region), flagged as the default', async () => {
+    api.getDeployTargets.mockResolvedValue(targets(
+      [runner(), runner({ id: 'r2', label: 'dr', regions: ['us-east-1', 'eu-west-1'], isDefault: true })],
+      { preferred: { runnerId: 'r2', region: 'eu-west-1', via: 'org_default' } },
+    ));
+    render(<DeployPipelinePanel pipelineId="p1" />);
+    const select = await screen.findByRole('combobox', { name: /pipeline runner/i });
+    expect(select).toHaveValue('r2');
+    expect(within(select).getByRole('option', { name: 'dr (default)' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /region/i })).toHaveValue('eu-west-1');
+  });
+
+  it('says when the org default can\'t deploy it, and why', async () => {
+    api.getDeployTargets.mockResolvedValue(targets(
+      [runner(), runner({ id: 'r2', label: 'dr', deployable: false, reason: 'unhealthy', isDefault: true })],
+      { preferred: { runnerId: 'r1', region: 'us-east-1', via: 'only_usable' }, defaultSkipped: { runnerId: 'r2', label: 'dr', reason: 'unhealthy' } },
+    ));
+    render(<DeployPipelinePanel pipelineId="p1" />);
+    expect(await screen.findByTestId('default-runner-skipped')).toHaveTextContent('dr, your default connector, can\'t deploy it. It is not answering the platform.');
+  });
+
   it('onDeployability: true while a runner can deploy it, false when none can (or it is already deployed)', async () => {
     const seen: boolean[] = [];
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     const { unmount } = render(<DeployPipelinePanel pipelineId="p1" onDeployability={(v) => seen.push(v)} />);
     await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' });
     expect(seen.at(-1)).toBe(true);
@@ -554,7 +580,7 @@ describe('autoStart (Create and deploy)', () => {
   });
 
   it('cancelling that step-up leaves the normal choice (no second dialog)', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} />);
     fireEvent.click(within(await screen.findByTestId('stepup-modal')).getByText('Cancel step-up'));
     expect(await screen.findByRole('button', { name: 'Deploy to prod (us-east-1)' })).toBeInTheDocument();
@@ -563,12 +589,12 @@ describe('autoStart (Create and deploy)', () => {
   });
 
   it('skips the deploy when the pipeline is already registered, or a deploy is already running (it is followed instead)', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1', alreadyDeployed: true }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' }, alreadyDeployed: true }));
     const { unmount } = render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} />);
     expect(await screen.findByText('This pipeline is already deployed.')).toBeInTheDocument();
     expect(screen.queryByTestId('stepup-modal')).not.toBeInTheDocument();
     unmount();
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1', activeRequestId: 'd1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' }, activeRequestId: 'd1' }));
     api.getPipelineDeploy.mockResolvedValue({ success: true, data: deploy({ status: 'deploying', stage: 'synthesizing' }) });
     render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} />);
     expect(await screen.findByTestId('deploy-progress')).toBeInTheDocument();
@@ -577,7 +603,7 @@ describe('autoStart (Create and deploy)', () => {
   });
 
   it('a runner that can no longer deploy it falls back to the choice (no dialog)', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner({ deployable: false, reason: 'unhealthy' }), runner({ id: 'r2', label: 'dr' })], { autoRunnerId: 'r2' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner({ deployable: false, reason: 'unhealthy' }), runner({ id: 'r2', label: 'dr' })], { preferred: { runnerId: 'r2', region: null, via: 'only_usable' } }));
     render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} />);
     expect(await screen.findByRole('button', { name: 'Deploy to dr (us-east-1)' })).toBeInTheDocument();
     expect(screen.queryByTestId('stepup-modal')).not.toBeInTheDocument();
@@ -586,7 +612,7 @@ describe('autoStart (Create and deploy)', () => {
   });
 
   it('a phase report follows the panel: confirming, then choosing once that step-up is cancelled', async () => {
-    api.getDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     const phases: string[] = [];
     render(<DeployPipelinePanel pipelineId="p1" autoStart={{ runnerId: 'r1', region: 'us-east-1' }} onPhase={(p) => phases.push(p)} />);
     fireEvent.click(within(await screen.findByTestId('stepup-modal')).getByText('Cancel step-up'));

@@ -139,6 +139,8 @@ export type PipelineRunner = PipelineRunnerDto;
 /** `GET /pipelines/runners`. `available: false` = runners are unavailable on
  *  this deployment right now (paused, or secret encryption not set up). */
 export type PipelineRunnersDto = PipelineRunnersListDto;
+/** The org's default connector after a set / clear (`defaultExplicit` false: the only connector, implicitly, or none). */
+export type OrgDefaultRunnerDto = Pick<PipelineRunnersListDto, 'defaultRunnerId' | 'defaultExplicit'>;
 
 export type { RunnerSigningKeyDto, RunnerLinkDto, RunnerKeyStatusRow, RunnerDeliveriesDto };
 
@@ -659,6 +661,21 @@ export function pipelinesApi(core: ApiCore) {
     confirmPipelineRunnerAccount: async (runnerId: string, stepUpToken?: string) => {
       return core.request<ApiResponse<{ runner: PipelineRunner }>>(`/api/pipelines/runners/${encodeURIComponent(runnerId)}/confirm-account`, {
         method: 'POST',
+        headers: core.stepUpHeader(stepUpToken),
+      });
+    },
+    /** Make a connector the org's default (its own, or a parent's shared for deploys). */
+    setDefaultPipelineRunner: async (runnerId: string, stepUpToken?: string) => {
+      return core.request<ApiResponse<OrgDefaultRunnerDto>>('/api/pipelines/runners/default', {
+        method: 'PUT',
+        body: JSON.stringify({ runnerId }),
+        headers: core.stepUpHeader(stepUpToken),
+      });
+    },
+    /** Clear the org's default connector (an only connector stays the default, implicitly). */
+    clearDefaultPipelineRunner: async (stepUpToken?: string) => {
+      return core.request<ApiResponse<OrgDefaultRunnerDto>>('/api/pipelines/runners/default', {
+        method: 'DELETE',
         headers: core.stepUpHeader(stepUpToken),
       });
     },

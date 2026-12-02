@@ -1,6 +1,6 @@
 // GENERATED FROM docs/aws-deployment.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 15754fe88fc0f02fb113f11f19ffd4db743e9033d98432a6410822973fc5807a
+// SOURCE-SHA256: fc8098261f6c09f02549b79f28381a7288e271f19fe65de9d4246cff4898e035
 // SPDX-License-Identifier: Apache-2.0
 import { Server } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -2786,7 +2786,7 @@ export const deploymentTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Create and deploy. The create form (dashboard Generate, Create pipeline on the Pipelines page, onboarding) resolves Deploy with for the draft before anything is created (GET /pipelines/deploy-targets?project=…, judged against the CodePipeline name the draft will get): one deploy-capable runner is shown read-only; several give a dropdown that defaults to the runner you last deployed through; none says No runner can deploy yet with each runner's reason, Enable deploys in AWS and the setup command (the same explanation as a pipeline's Deploy panel). Deploying needs a two-factor session (the deploys route requires assurance 2 and a step-up): on a single-factor session Deploy with says Deploying needs MFA with a link to set it up, and Create and deploy (in the Create only ▾ menu) is disabled with that reason. Create and deploy creates the pipeline, asks once to confirm it's you (the deploy's step-up), starts the deploy, follows it in place, and the pipeline is registered when it finishes. A pipeline already registered, or with a deploy already running, is not deployed again (the running deploy is followed). A runner chosen there that can no longer deploy it by then is said (\"<runner> can no longer deploy it — choose another\") and the normal choice is shown. A failed deploy keeps the saved pipeline, with Retry and Change runner. Create only saves it without deploying. Once deployed, the panel says how the pipeline runs (on every push to its branch for a source with trigger AUTO, only when started for NONE) and links to its Runs tab."
+          "content": "Create and deploy. The create form (dashboard Generate, Create pipeline on the Pipelines page, onboarding) resolves Deploy with for the draft before anything is created (GET /pipelines/deploy-targets?project=…, judged against the CodePipeline name the draft will get): one deploy-capable runner is shown read-only; several give a dropdown preselected in the runner-choice order; none says No runner can deploy yet with each runner's reason, Enable deploys in AWS and the setup command (the same explanation as a pipeline's Deploy panel). Deploying needs a two-factor session (the deploys route requires assurance 2 and a step-up): on a single-factor session Deploy with says Deploying needs MFA with a link to set it up, and Create and deploy (in the Create only ▾ menu) is disabled with that reason. Create and deploy creates the pipeline, asks once to confirm it's you (the deploy's step-up), starts the deploy, follows it in place, and the pipeline is registered when it finishes. A pipeline already registered, or with a deploy already running, is not deployed again (the running deploy is followed). A runner chosen there that can no longer deploy it by then is said (\"<runner> can no longer deploy it — choose another\") and the normal choice is shown. A failed deploy keeps the saved pipeline, with Retry and Change runner. Create only saves it without deploying. Once deployed, the panel says how the pipeline runs (on every push to its branch for a source with trigger AUTO, only when started for NONE) and links to its Runs tab."
         },
         {
           "type": "text",
@@ -2795,6 +2795,14 @@ export const deploymentTopic: HelpTopic = {
         {
           "type": "text",
           "content": "Deploys are limited to DEPLOY_REQUESTS_PER_HOUR per org and MAX_ACTIVE_DEPLOYS_PER_RUNNER per runner (CodeBuild's concurrent build limit is the backstop); see Environment Variables. They spend no pipelines quota."
+        },
+        {
+          "type": "text",
+          "content": "The default connector"
+        },
+        {
+          "type": "text",
+          "content": "An organization with several account connectors can make one its default: Make default on its card under Settings → Organization → Pipelines → Pipeline runners (or pipeline-manager infra setup-account --default), cleared with Clear default — both org_settings:write with a step-up, audited as pipeline.runner.default.set / .clear. A team may make a parent's connector its default when the parent shares deploys with teams. An organization with exactly one connector has it as its default without setting anything. When nobody names a connector — the create form's Deploy with, a pipeline's Deploy panel, a deploy through the API (POST /pipelines/:id/deploys without runnerId), the Source connection list and the private-repository reads — the platform chooses in this order, each only when that connector can do the job (healthy, allowed for the pipeline's name and region, shared with your team): the pipeline's own last deploy connector (and region), the default (in its home region when it may deploy there), the only connector that can, the connector you last deployed through; otherwise you choose (the API answers 409 DEPLOY_RUNNER_REQUIRED). A default passed over is said with its reason (\"Prod, your default connector, can't deploy it. Its pipeline prefix allowlist does not cover this pipeline's name …\"). Revoking the default connector, or its owner un-sharing its deploys with teams, removes it as anyone's default."
         },
         {
           "type": "text",

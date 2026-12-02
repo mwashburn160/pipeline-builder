@@ -22,7 +22,7 @@ const T = new Date('2026-11-19T12:00:00Z');
 beforeAll(async () => { tdb = await bootTenantDb(); }, 120_000);
 afterAll(async () => { await tdb?.close(); });
 beforeEach(async () => {
-  await tdb.asOwner((q) => q.exec('DELETE FROM pipeline_run_requests; DELETE FROM pipeline_runners; DELETE FROM pipeline_registry; DELETE FROM pipelines;'));
+  await tdb.asOwner((q) => q.exec('DELETE FROM pipeline_run_requests; DELETE FROM pipeline_runner_defaults; DELETE FROM pipeline_runners; DELETE FROM pipeline_registry; DELETE FROM pipelines;'));
 });
 
 async function registry(orgId = ORG, runnerId: string | null = null) {
@@ -33,6 +33,25 @@ async function registry(orgId = ORG, runnerId: string | null = null) {
 }
 
 describe('Drizzle runner store (real SQL)', () => {
+  it('the org default connector: set (returns the previous), read, clear, and cleared for a runner — except its owner on an un-share', async () => {
+    const a = await store.insertRunner({ orgId: ORG, label: 'a', functionUrl: URL_A, status: 'active' });
+    const b = await store.insertRunner({ orgId: ORG, label: 'b', functionUrl: URL_A, status: 'active' });
+    expect(await store.getRunnerDefault(ORG)).toBeNull();
+    expect(await store.setRunnerDefault(ORG, a.id, 'u1')).toBeNull();
+    expect(await store.setRunnerDefault(ORG, b.id, 'u2')).toBe(a.id);
+    expect(await store.getRunnerDefault(ORG)).toMatchObject({ runnerId: b.id, setBy: 'u2' });
+    // A team's default on its parent's runner b.
+    await store.setRunnerDefault(OTHER, b.id, 'u3');
+    expect(await store.clearRunnerDefaults(b.id, { exceptOrgId: ORG })).toBe(1);
+    expect(await store.getRunnerDefault(OTHER)).toBeNull();
+    expect(await store.getRunnerDefault(ORG)).toMatchObject({ runnerId: b.id });
+    expect(await store.clearRunnerDefaults(b.id)).toBe(1);
+    expect(await store.getRunnerDefault(ORG)).toBeNull();
+    await store.setRunnerDefault(ORG, a.id, 'u1');
+    expect(await store.clearRunnerDefault(ORG)).toBe(a.id);
+    expect(await store.clearRunnerDefault(ORG)).toBeNull();
+  });
+
   it('lastUsedConnectionOf: the newest live codestar pipeline\'s connection among those asked about, in the org only', async () => {
     const arn = (n: number) => `arn:aws:codeconnections:us-east-1:123456789012:connection/0a1b2c3d-1111-2222-3333-${String(n).padStart(12, '0')}`;
     const pipe = (id: string, orgId: string, props: unknown, updated: string, deleted = false) => tdb.asOwner((q) => q.query(

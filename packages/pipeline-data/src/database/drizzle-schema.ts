@@ -72,7 +72,7 @@ import { pipelineRemediationUpgrade, pluginRemediation, pluginRemediationSetting
 import { plugin, pluginKeptSetupImage, pluginRetentionSetting } from './schema/plugin.js';
 import { doraDeployment, executionDailyRollup, pipelinePluginResolution, pipelineSecurityReport, pipelineStepLookup, pluginVulnExposure } from './schema/reporting-analytics.js';
 import { reportDefinition, reportRun, reportShareLink, reportRecipient } from './schema/reporting-stakeholder.js';
-import { pipelineRunRequest, pipelineRunner, pipelineRunnerDeploy, pipelineRunnerKeySettings, pipelineRunnerPlatformSettings, pipelineRunnerSigningKey } from './schema/runner.js';
+import { pipelineRunRequest, pipelineRunner, pipelineRunnerDefault, pipelineRunnerDeploy, pipelineRunnerKeySettings, pipelineRunnerPlatformSettings, pipelineRunnerSigningKey } from './schema/runner.js';
 import { supportCase, supportCaseCounter, supportContact, supportCaseNote, supportCannedResponse } from './schema/support.js';
 import {
   toolchainRelease,
@@ -108,6 +108,8 @@ export const schema = {
   pipelineRunnerSigningKey,
   pipelineRunnerKeySettings,
   pipelineRunnerPlatformSettings,
+  // Each org's default account connector
+  pipelineRunnerDefault,
   pipelineEvent,
   // DORA post-deploy outcome markers + per-org ingestion health
   deploymentOutcome,

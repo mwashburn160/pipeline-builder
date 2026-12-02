@@ -272,6 +272,23 @@ export const pipelineRunnerKeySettings = pgTable('pipeline_runner_key_settings',
 }));
 
 /**
+ * An org's DEFAULT account connector: the runner a deploy, the Source connection
+ * listing and a repository read use when nothing more specific chooses one (an
+ * explicit choice, then the pipeline's last deploy runner, then this). One row
+ * per org; a team may name a parent's connector shared with it for deploys.
+ * Revoking or un-sharing the connector deletes the defaults on it; deleting the
+ * row cascades. No row with exactly one eligible connector = that one, implicitly.
+ *
+ * @table pipeline_runner_defaults
+ */
+export const pipelineRunnerDefault = pgTable('pipeline_runner_defaults', {
+  orgId: varchar('org_id', { length: 255 }).primaryKey(),
+  runnerId: uuid('runner_id').notNull().references(() => pipelineRunner.id, { onDelete: 'cascade' }),
+  setBy: varchar('set_by', { length: 255 }).notNull(),
+  setAt: timestamp('set_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
  * The deployment-wide runner switches: one row at most (the PK can only hold
  * TRUE); a missing row means "not paused". `deliveries_paused` is the
  * system-org "Pause all pipeline runs" toggle: nothing is signed or delivered
@@ -297,3 +314,4 @@ export type PipelineRunnerSigningKeyInsert = typeof pipelineRunnerSigningKey.$in
 export type PipelineRunnerKeySettingsRow = typeof pipelineRunnerKeySettings.$inferSelect;
 export type PipelineRunnerKeySettingsInsert = typeof pipelineRunnerKeySettings.$inferInsert;
 export type PipelineRunnerPlatformSettingsRow = typeof pipelineRunnerPlatformSettings.$inferSelect;
+export type PipelineRunnerDefaultRow = typeof pipelineRunnerDefault.$inferSelect;

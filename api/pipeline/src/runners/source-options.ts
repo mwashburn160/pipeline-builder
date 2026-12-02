@@ -6,9 +6,10 @@
  * pipeline's source — both through the runner in the target account.
  *
  * Listing (`GET /pipelines[/:pipelineId]/source-options`): the runner is the
- * one named, else (an existing pipeline) the one it last deployed with, else
- * the only usable one, else the caller's last deploy runner (several usable and
- * none of those: `runner_choice_required`). USABLE = eligible
+ * one named, else the runner-choice order (runner-choice.ts: the pipeline's
+ * last deploy runner, the org default, the only usable one, the caller's last
+ * deploy runner; several usable and none of those: `runner_choice_required`),
+ * a default passed over reported as `defaultSkipped`. USABLE = eligible
  * (own, or an ancestor's shared with teams) and — for an ancestor's — its owner
  * shared deploys with teams: listing an account's connections is the first
  * step of deploying into it. One signed list_sources per runner + region + repository is reused for
@@ -33,13 +34,14 @@
 import { createCacheService, createLogger } from '@pipeline-builder/api-core';
 import {
   SOURCE_CHECK_REFUSALS, SOURCE_HOST_PATTERN, SOURCE_OWNER_PATTERN,
-  type RunSourceCheck, type RunSourcesClaim, type SourceCheckRefusal, type SourceOptionsUnavailableReason,
+  type DefaultRunnerSkippedDto, type DeployTargetReason, type RunSourceCheck, type RunSourcesClaim, type SourceCheckRefusal, type SourceOptionsUnavailableReason,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import { gitUrlCredentialProblem, repositoryLocation, type RunnerSourcesReply, type SourceOptionsDto } from '@pipeline-builder/api-core/pipeline-source';
 import { deliverPush, SOURCE_OPTIONS_UNAVAILABLE_METRIC, verdictCode } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
 import { recordRunnerFailure, recordRunnerSuccess } from './lifecycle.js';
 import { eligibleRunners, RunnerRouteError, type EligibleRunner } from './routing.js';
+import { chooseByPrecedence, loadChoiceContext } from './runner-choice.js';
 import type { RunnerRow } from './store.js';
 import { tunable } from './vocabulary.js';
 
@@ -95,29 +97,34 @@ export function listingBlocker(entry: EligibleRunner): RunnerChoiceUnavailable |
 /** Who asks, and which runner / region they named (an existing pipeline: its last deploy's are the defaults). */
 export type RunnerChoiceQuery = Pick<SourceOptionsQuery, 'orgId' | 'parentOrgId' | 'userId' | 'runnerId' | 'pipelineId'>;
 
+/** A listing blocker as the runner-choice order judges it (the deploy-target reason catalog). */
+function listingReason(entry: EligibleRunner): DeployTargetReason | null {
+  const blocked = listingBlocker(entry);
+  if (!blocked) return null;
+  return blocked.reason === 'team_deploys_not_shared' ? 'team_deploys_not_shared' : 'unhealthy';
+}
+
+/** The chosen runner, its preselected region and a default passed over on the way. */
+export interface ListingChoice {
+  entry: EligibleRunner;
+  region?: string;
+  defaultSkipped: DefaultRunnerSkippedDto | null;
+}
+
 /** The runner (and its default region) an account-level read goes through, or why there is none. */
 export async function chooseListingRunner(
   deps: RunnerDeps, q: RunnerChoiceQuery,
-): Promise<{ entry: EligibleRunner; region?: string } | RunnerChoiceUnavailable> {
+): Promise<ListingChoice | RunnerChoiceUnavailable> {
   const eligible = await eligibleRunners(deps, q.orgId, q.parentOrgId);
-  const byId = (id: string | null | undefined) => (id ? eligible.find((e) => e.runner.id.toLowerCase() === id.toLowerCase()) : undefined);
   if (q.runnerId) {
-    const named = byId(q.runnerId);
-    return named ? { entry: named } : { available: false, reason: 'no_runner' };
+    const named = eligible.find((e) => e.runner.id.toLowerCase() === q.runnerId!.toLowerCase());
+    return named ? { entry: named, defaultSkipped: null } : { available: false, reason: 'no_runner' };
   }
-  if (q.pipelineId) {
-    const last = await deps.store.latestDeploy(q.orgId, q.pipelineId);
-    const used = byId(last?.runnerId);
-    if (last && used) return { entry: used, region: (await deps.store.getDeploy(last.id))?.region ?? undefined };
-  }
-  const usable = eligible.filter((e) => listingBlocker(e) === null);
-  if (usable.length === 1) return { entry: usable[0]! };
-  if (usable.length > 1) {
-    const lastUsed = byId(await deps.store.lastDeployRunnerOf(q.orgId, q.userId));
-    if (lastUsed && usable.includes(lastUsed)) return { entry: lastUsed };
-    // Several could, and none is the obvious one: the caller has to pick.
-    return { available: false, reason: 'runner_choice_required' };
-  }
+  const judged = eligible.map((e) => ({ entry: e, reason: listingReason(e) }));
+  const { pick, defaultSkipped } = chooseByPrecedence(judged, await loadChoiceContext(deps, q, eligible));
+  if (pick) return { entry: pick.entry, ...(pick.region ? { region: pick.region } : {}), defaultSkipped };
+  // Several could, and none is the obvious one: the caller has to pick.
+  if (judged.some((j) => j.reason === null)) return { available: false, reason: 'runner_choice_required' };
   // None usable: name the first eligible runner's reason (a share, unreachable), else no runner at all.
   const first = eligible[0];
   return first ? (listingBlocker(first) ?? { available: false, reason: 'no_runner' }) : { available: false, reason: 'no_runner' };
@@ -129,7 +136,7 @@ export async function chooseListingRunner(
  */
 export async function accountReadRunner(
   deps: RunnerDeps, q: RunnerChoiceQuery,
-): Promise<{ entry: EligibleRunner; region?: string } | RunnerChoiceUnavailable> {
+): Promise<ListingChoice | RunnerChoiceUnavailable> {
   const avail = await deps.runnersAvailable();
   if (!avail.available) return { available: false, reason: 'runner_unreachable' };
   const chosen = await chooseListingRunner(deps, q);
@@ -203,6 +210,7 @@ export async function listSourceOptions(deps: RunnerDeps, q: SourceOptionsQuery)
     githubToken: reply.githubToken,
     truncated: reply.truncated,
     lastUsedConnectionArn: await deps.store.lastUsedConnectionOf(q.orgId, selectable),
+    defaultSkipped: chosen.defaultSkipped,
   };
 }
 

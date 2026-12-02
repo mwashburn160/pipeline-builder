@@ -71,7 +71,7 @@ describe('GET /deploy-targets (a pipeline not created yet)', () => {
     add({ label: 'other', capabilities: ['deploy:1'], pipelinePrefixes: ['acme-other'], regions: ['us-east-1'] });
     const r = await get('/deploy-targets', { query: { project: 'shop' } });
     expect(r.statusCode).toBe(200);
-    expect(r.body.data).toMatchObject({ pipelineName: 'acme-shop-pipeline', autoRunnerId: shop.id, lastUsedRunnerId: null });
+    expect(r.body.data).toMatchObject({ pipelineName: 'acme-shop-pipeline', preferred: { runnerId: shop.id, via: 'only_usable' }, defaultSkipped: null });
     expect(Object.fromEntries(r.body.data.runners.map((x: any) => [x.label, x.reason]))).toEqual({ shop: null, other: 'prefix_mismatch' });
     expect(r.headers['Cache-Control']).toBe('no-store');
     // An explicit pipeline name is what the allowlist sees.
@@ -95,8 +95,8 @@ describe('GET /deploy-targets (a pipeline not created yet)', () => {
     mockFindById.mockResolvedValue({ id: PIPE, orgId: ORG, project: 'shop', organization: 'acme', pipelineName: 'acme-shop-pipeline', props: {} });
     const r = await get('/:pipelineId/deploy-targets', { params: { pipelineId: PIPE } });
     expect(r.statusCode).toBe(200);
-    expect(r.body.data).toMatchObject({ pipelineId: PIPE, lastUsedRunnerId: a.id, autoRunnerId: null });
+    expect(r.body.data).toMatchObject({ pipelineId: PIPE, preferred: { runnerId: a.id, via: 'last_used' } });
     const fresh = await get('/deploy-targets', { query: { project: 'shop' } });
-    expect(fresh.body.data.lastUsedRunnerId).toBe(a.id);
+    expect(fresh.body.data.preferred).toMatchObject({ runnerId: a.id, via: 'last_used' });
   });
 });

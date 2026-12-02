@@ -56,6 +56,8 @@ type RunnerWrite =
   | { kind: 'update'; runner: PipelineRunner; body: PipelineRunnerUpdate }
   | { kind: 'test'; runner: PipelineRunner }
   | { kind: 'confirmAccount'; runner: PipelineRunner }
+  | { kind: 'makeDefault'; runner: PipelineRunner }
+  | { kind: 'clearDefault'; runner: PipelineRunner }
   | { kind: 'revoke'; runner: PipelineRunner };
 /** A runner write, or one to the org's signing key (the Signing key card). */
 type PendingWrite = RunnerWrite | KeyWrite;
@@ -126,6 +128,23 @@ const PENDING_WRITES: { [K in WriteKind]: WriteSpec<K> } = {
         Accept it only if you moved or redeployed the connector there yourself: the platform then delivers to it again.
       </p>
     ),
+  },
+  makeDefault: {
+    send: (p, stepUpToken) => api.setDefaultPipelineRunner(p.runner.id, stepUpToken),
+    title: (p) => `Make ${p.runner.label} the default connector?`,
+    action: (p) => `Make ${p.runner.label} the organization's default account connector`,
+    details: () => (
+      <p>
+        Deploys, the Source connection list and repository reads use it when nobody chooses a connector — after a pipeline&apos;s
+        own last deploy connector, and only when it can do the job (healthy, allowed region and pipeline name).
+      </p>
+    ),
+  },
+  clearDefault: {
+    send: (_p, stepUpToken) => api.clearDefaultPipelineRunner(stepUpToken),
+    title: () => 'Clear the default connector?',
+    action: (p) => `Stop using ${p.runner.label} as the organization's default account connector`,
+    details: () => <p>With no default, the only connector that can do the job is used — otherwise people choose one each time.</p>,
   },
   revoke: {
     send: (p, stepUpToken) => api.revokePipelineRunner(p.runner.id, stepUpToken),
@@ -366,9 +385,11 @@ function UnhealthyBanner({ runner, readOnly, locked, onTest }: { runner: Pipelin
  *  pending) its controls. Every write goes through `onWrite`, i.e. the panel's
  *  one step-up dialog. */
 function OwnRunnerCard({
-  runner, readOnly, locked, saving, testResult: result, renameLabel, onRenameLabel, takenLabels, enabling, recheck, onEnableOpened, onWrite,
+  runner, readOnly, locked, saving, testResult: result, renameLabel, onRenameLabel, takenLabels, defaultExplicit, enabling, recheck, onEnableOpened, onWrite,
 }: {
   runner: PipelineRunner;
+  /** The org's default was set by an admin (an implicit one — the only connector — can't be cleared). */
+  defaultExplicit: boolean;
   /** The labels of the org's OTHER non-revoked runners (a rename must not reuse one). */
   takenLabels: readonly string[];
   /** "Enable deploys in AWS" was opened for it and it has not reported deploys yet. */
@@ -401,6 +422,7 @@ function OwnRunnerCard({
           <div className="flex items-center gap-2">
             <span className="font-medium text-sm" data-testid={`runner-name-${runner.id}`}>{runner.label}</span>
             <RunnerHealthBadge runner={runner} />
+            {runner.isDefault && <Badge color="green">Default</Badge>}
           </div>
           <RunnerAccount runner={runner} />
           <RunnerMeta runner={runner} />
@@ -421,6 +443,18 @@ function OwnRunnerCard({
               <Button type="button" size="xs" variant="secondary" readOnly={readOnly} disabled={locked}
                 onClick={() => onWrite({ kind: 'test', runner })}>
                 Test
+              </Button>
+            )}
+            {active && !runner.isDefault && (
+              <Button type="button" size="xs" variant="ghost" readOnly={readOnly} disabled={locked}
+                onClick={() => onWrite({ kind: 'makeDefault', runner })}>
+                Make default
+              </Button>
+            )}
+            {runner.isDefault && defaultExplicit && (
+              <Button type="button" size="xs" variant="ghost" readOnly={readOnly} disabled={locked}
+                onClick={() => onWrite({ kind: 'clearDefault', runner })}>
+                Clear default
               </Button>
             )}
             <Button type="button" size="xs" variant="ghost" readOnly={readOnly} disabled={locked}
@@ -681,6 +715,7 @@ export function PipelineRunnersSettings({ orgId, readOnly = false, parentOrgName
               renameLabel={renaming?.id === runner.id ? renaming.label : null}
               onRenameLabel={(label) => setRenaming(label === null ? null : { id: runner.id, label })}
               takenLabels={dto.own.filter((r) => r.id !== runner.id && r.status !== 'revoked').map((r) => r.label)}
+              defaultExplicit={dto.defaultExplicit}
               enabling={enabling.has(runner.id) && !deploysEnabled(runner)}
               recheck={recheck}
               onEnableOpened={() => setEnabling((prev) => new Set(prev).add(runner.id))}
@@ -693,9 +728,24 @@ export function PipelineRunnersSettings({ orgId, readOnly = false, parentOrgName
               <div className="text-sm font-semibold">Shared with this team</div>
               {dto.inherited.map((runner) => (
                 <div key={runner.id} className="rounded-lg border border-default p-3" data-testid={`runner-inherited-${runner.id}`}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-sm">{runner.label}</span>
-                    <RunnerHealthBadge runner={runner} />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-sm">{runner.label}</span>
+                      <RunnerHealthBadge runner={runner} />
+                      {runner.isDefault && <Badge color="green">Default</Badge>}
+                    </div>
+                    {runner.shareDeploysWithTeams && !runner.isDefault && (
+                      <Button type="button" size="xs" variant="ghost" readOnly={readOnly} disabled={locked}
+                        onClick={() => openPending({ kind: 'makeDefault', runner })}>
+                        Make default
+                      </Button>
+                    )}
+                    {runner.isDefault && dto.defaultExplicit && (
+                      <Button type="button" size="xs" variant="ghost" readOnly={readOnly} disabled={locked}
+                        onClick={() => openPending({ kind: 'clearDefault', runner })}>
+                        Clear default
+                      </Button>
+                    )}
                   </div>
                   <p className="text-xs text-fg-muted mt-0.5">Managed by {runner.fromOrgName}</p>
                   <p className="text-xs text-fg-muted" data-testid={`runner-inherited-key-${runner.id}`}>

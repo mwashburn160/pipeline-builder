@@ -118,6 +118,8 @@ export interface AccountPlanInput {
   wafRateLimit?: string | number;
   /** `--generate-key`: create the org's signing key (step-up) when it has none. */
   generateKey?: boolean;
+  /** `--default`: make this connector the organization's default (step-up) once it is set up. */
+  default?: boolean;
   yes?: boolean;
   /** `--permissions-boundary`: an IAM permissions boundary for EVERY role. */
   permissionsBoundary?: string;
@@ -170,6 +172,8 @@ export interface AccountPlan {
   waf: boolean;
   wafRateLimit: number;
   generateKey: boolean;
+  /** --default: make the connector the org's default once it is set up. */
+  makeDefault: boolean;
   /** --yes: confirms '*' prefixes and installing beside a parent organization's shared runner. */
   yes: boolean;
   /** '' = none. */
@@ -225,6 +229,7 @@ export function planAccount(input: AccountPlanInput): AccountPlan {
     const stray: Array<[string, unknown]> = [
       ['--api-gateway', apiGateway || undefined], ['--allow-ip', allowIps.length || undefined], ['--waf-rate-limit', input.wafRateLimit],
       ['--generate-key', input.generateKey || undefined], ['--deploy', input.deploy || undefined], ['--name', input.name], ['--account', input.account],
+      ['--default', input.default || undefined],
     ];
     const s = stray.find(([, v]) => v !== undefined);
     if (s) throw new ValidationError(`${s[0]} needs the runner (it applies to a registered connector; drop --no-runner)`, 'runner');
@@ -267,6 +272,7 @@ export function planAccount(input: AccountPlanInput): AccountPlan {
     waf: apiGateway && wafWanted,
     wafRateLimit,
     generateKey: !!input.generateKey,
+    makeDefault: !!input.default,
     yes: !!input.yes,
     permissionsBoundaryArn: boundary,
     bootstrap: !!input.bootstrap,
@@ -386,6 +392,7 @@ export function describePlan(plan: AccountPlan, bundleSha256?: string): Record<s
     ...(plan.runner ? [
       `read the ${plan.apiGateway ? 'API Gateway' : 'Function URL'} endpoint from the stack (never printed)`,
       'send the endpoint to the platform (step-up) — it pings the connector, and a pong makes it active — or test-ping it when unchanged',
+      ...(plan.makeDefault ? ["make it the organization's default connector (step-up)"] : []),
     ] : []),
   ];
   return {
@@ -441,6 +448,7 @@ function describeDeploy(plan: AccountPlan, d: RunnerDeployPlan): Record<string, 
 export interface PlatformApi {
   get<T = unknown>(url: string, params?: Record<string, unknown>, headers?: Record<string, string>): Promise<T>;
   post<T = unknown>(url: string, data?: unknown, headers?: Record<string, string>): Promise<T>;
+  put<T = unknown>(url: string, data?: unknown, headers?: Record<string, string>): Promise<T>;
   patch<T = unknown>(url: string, data?: unknown, headers?: Record<string, string>): Promise<T>;
   delete<T = unknown>(url: string, headers?: Record<string, string>): Promise<T>;
 }
@@ -659,6 +667,8 @@ export interface AccountResult {
   reporting?: { enabled: false } | { enabled: true; forwarders: string[]; removedForwarders: string[] };
   /** The credential secrets the key renewal rotates. */
   renewed?: string[];
+  /** --default: the connector is now the organization's default. */
+  default?: true;
   /** Deploys through the runner: off, or on with each allowlisted region's CDK bootstrap. */
   deploy?: { enabled: false } | { enabled: true; bootstrap: Record<string, RegionBootstrap> };
   /** remove-account: what is deliberately kept. */
@@ -1073,6 +1083,8 @@ export async function setupAccountFlow(plan: AccountPlan, deps: AccountDeps): Pr
     const functionUrl = outputs.EndpointUrl;
     if (!functionUrl) throw new Error(`Stack ${stackName} has no EndpointUrl output`);
     activation = await activateOrTest(deps, runner, functionUrl);
+    // --default: the org's default connector from now on (deploys, the Source connection list and repository reads use it).
+    if (plan.makeDefault) await deps.platform.put(`${RUNNERS_ROUTE}/default`, { runnerId: runner.id }, await stepUpHeaders(deps));
   }
 
   return {
@@ -1089,6 +1101,7 @@ export async function setupAccountFlow(plan: AccountPlan, deps: AccountDeps): Pr
     reporting: plan.reporting ? { enabled: true, forwarders: wanted, removedForwarders } : { enabled: false },
     renewed,
     deploy: deploySetup ? { enabled: true, bootstrap: deploySetup.bootstrap } : { enabled: false },
+    ...(runner && plan.makeDefault ? { default: true as const } : {}),
   };
 }
 
@@ -1501,6 +1514,7 @@ async function runConnector(kind: keyof typeof READY_COMMANDS, options: Record<s
         waf: options.waf,
         wafRateLimit: options.wafRateLimit,
         generateKey: options.generateKey,
+        default: options.default,
         permissionsBoundary: options.permissionsBoundary,
         bootstrap: options.bootstrap,
         deploy: options.deploy,
@@ -1578,6 +1592,7 @@ export function setupAccount(program: Command): void {
     .option('--waf-rate-limit <n>', `With --api-gateway: requests per 5 minutes one source IP may send before WAF blocks it (default ${DEFAULT_WAF_RATE_LIMIT})`)
     .option('--no-waf', 'With --api-gateway: do not attach the WAF rate limit (no WAFv2 web ACL)')
     .option('--generate-key', 'If your organization has no runner signing key yet, generate one (step-up) instead of stopping', false)
+    .option('--default', 'Make this connector your organization\'s default (step-up): deploys, the Source connection list and repository reads use it when nobody chooses one', false)
     .option('--permissions-boundary <arn>', 'An IAM permissions boundary for EVERY role in the connector\'s stacks')
     .option('--bootstrap', 'cdk bootstrap (these credentials) the home region when it has no template bucket, and with --deploy each allowlisted region that needs it', false)
     .option('--cdk-qualifier <qualifier>', `The regions' CDK bootstrap qualifier (default ${DEFAULT_CDK_QUALIFIER})`)

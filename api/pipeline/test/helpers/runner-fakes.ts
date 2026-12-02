@@ -78,6 +78,7 @@ export function fakeStore(): FakeStore {
   const ACTIVE = ['queued', 'delivering', 'deploying'];
   const IN_PROGRESS = ['deploying', 'undeploying'];
   const connectionUses: FakeStore['connectionUses'] = [];
+  const defaults = new Map<string, { runnerId: string; setBy: string; setAt: Date }>();
   const store: FakeStore = {
     runners,
     requests,
@@ -259,6 +260,22 @@ export function fakeStore(): FakeStore {
     async lastDeployRunnerOf(orgId, userId) {
       return [...requests.values()].filter((r) => r.orgId === orgId && r.requestedBy === userId && r.action === 'deploy' && r.runnerId)
         .sort((a, b) => b.requestedAt!.getTime() - a.requestedAt!.getTime())[0]?.runnerId ?? null;
+    },
+    async getRunnerDefault(orgId) { return defaults.get(orgId) ?? null; },
+    async setRunnerDefault(orgId, runnerId, setBy) {
+      const before = defaults.get(orgId)?.runnerId ?? null;
+      defaults.set(orgId, { runnerId, setBy, setAt: new Date() });
+      return before;
+    },
+    async clearRunnerDefault(orgId) {
+      const before = defaults.get(orgId)?.runnerId ?? null;
+      defaults.delete(orgId);
+      return before;
+    },
+    async clearRunnerDefaults(runnerId, opts) {
+      let n = 0;
+      for (const [org, d] of defaults) if (d.runnerId === runnerId && org !== opts?.exceptOrgId) { defaults.delete(org); n++; }
+      return n;
     },
     async lastUsedConnectionOf(orgId, arns) {
       return [...connectionUses].reverse().find((u) => u.orgId === orgId && arns.includes(u.arn))?.arn ?? null;

@@ -717,6 +717,20 @@ CREATE TABLE IF NOT EXISTS pipeline_runner_key_settings (
     )
 );
 
+-- An org's DEFAULT account connector: the runner a deploy, the Source
+-- connection listing and a repository read use when nothing more specific
+-- chooses one (an explicit choice, then the pipeline's last deploy runner, then
+-- this). One row per org. A team may name one of its parent's connectors shared
+-- with it for deploys. Revoking a connector, or its owner un-sharing it, deletes
+-- the defaults on it; deleting the connector row cascades them away. A missing
+-- row with exactly one eligible connector = that connector, implicitly.
+CREATE TABLE IF NOT EXISTS pipeline_runner_defaults (
+    org_id VARCHAR(255) PRIMARY KEY,
+    runner_id UUID NOT NULL REFERENCES pipeline_runners(id) ON DELETE CASCADE,
+    set_by VARCHAR(255) NOT NULL,
+    set_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- The deployment-wide runner switches: at most one row (the PK can only hold
 -- TRUE); a missing row = not paused. `deliveries_paused` is the system-org
 -- "Pause all pipeline runs" toggle: nothing is signed or delivered and runs
@@ -3911,7 +3925,8 @@ BEGIN
     END LOOP;
 END $$;
 
--- Runners, their run requests, signing keys and key settings: OWN ORG ONLY,
+-- Runners, their run requests, signing keys, key settings and the org's default
+-- connector: OWN ORG ONLY,
 -- with NO system-org read carve-out. A runner row carries its org's Function URL
 -- and a key row its encrypted private key (secrets), so the generic policy's
 -- "everyone reads the system org's rows" rule must not apply. Inherited (team)
@@ -3921,7 +3936,7 @@ DO $$
 DECLARE
     t TEXT;
 BEGIN
-    FOR t IN SELECT unnest(ARRAY['pipeline_runners', 'pipeline_run_requests', 'pipeline_runner_deploys', 'pipeline_runner_signing_keys', 'pipeline_runner_key_settings'])
+    FOR t IN SELECT unnest(ARRAY['pipeline_runners', 'pipeline_run_requests', 'pipeline_runner_deploys', 'pipeline_runner_signing_keys', 'pipeline_runner_key_settings', 'pipeline_runner_defaults'])
     LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         PERFORM pb_reset_policies(t);
@@ -4289,6 +4304,7 @@ ALTER TABLE pipeline_run_requests FORCE ROW LEVEL SECURITY;
 ALTER TABLE pipeline_runner_deploys FORCE ROW LEVEL SECURITY;
 ALTER TABLE pipeline_runner_signing_keys FORCE ROW LEVEL SECURITY;
 ALTER TABLE pipeline_runner_key_settings FORCE ROW LEVEL SECURITY;
+ALTER TABLE pipeline_runner_defaults FORCE ROW LEVEL SECURITY;
 ALTER TABLE pipeline_runner_platform_settings FORCE ROW LEVEL SECURITY;
 -- Pipeline templates route through CrudService (withTenantTx) like pipelines;
 -- the entitlement watermark is written only by the billing sync under sysadmin.
@@ -4412,10 +4428,10 @@ DROP FUNCTION pb_reset_policies(TEXT);
 
 \echo ''
 \echo '=== RLS POLICIES INSTALLED ==='
-\echo 'FORCE + org scope (SELECT carve-outs; own-org INSERT/UPDATE/DELETE) on every tenant table (64/64):'
+\echo 'FORCE + org scope (SELECT carve-outs; own-org INSERT/UPDATE/DELETE) on every tenant table (65/65):'
 \echo ' - dashboards, dashboard_panels, org_alert_destinations, org_alert_rules, alert_destination_status'
 \echo ' - messages (+ recipient read-state update), message_attachments, pipeline_registry'
-\echo ' - pipeline_runners, pipeline_run_requests, pipeline_runner_deploys, pipeline_runner_signing_keys, pipeline_runner_key_settings (own org only, no system-org read)'
+\echo ' - pipeline_runners, pipeline_run_requests, pipeline_runner_deploys, pipeline_runner_signing_keys, pipeline_runner_key_settings, pipeline_runner_defaults (own org only, no system-org read)'
 \echo ' - pipeline_runner_platform_settings (system org only)'
 \echo ' - pipeline_templates, all compliance_* tables incl. compliance_entitlement_watermark'
 \echo ' - plugins, pipelines, pipeline_events, DORA tables (hot path)'

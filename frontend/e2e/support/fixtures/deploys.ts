@@ -26,12 +26,12 @@ export const PIPELINE = {
 export const TARGETS = {
   pipelineId: PIPELINE_ID, available: true, unavailableReason: null, alreadyDeployed: false, activeRequestId: null,
   runners: [
-    { id: RUNNER_DEFAULT, label: 'default', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null },
-    { id: RUNNER_PROD, label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null },
-    { id: RUNNER_OFFLINE, label: 'offline', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: false, reason: 'unhealthy', enableDeploy: null },
+    { id: RUNNER_DEFAULT, label: 'default', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, isDefault: false },
+    { id: RUNNER_PROD, label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, isDefault: false },
+    { id: RUNNER_OFFLINE, label: 'offline', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: false, reason: 'unhealthy', enableDeploy: null, isDefault: false },
   ],
-  autoRunnerId: null,
-  lastUsedRunnerId: null,
+  preferred: null,
+  defaultSkipped: null,
   setupCommand: 'pipeline-manager infra setup-account --deploy',
 };
 

@@ -851,6 +851,8 @@ const CONTROLS: Control[] = [
       'pipeline PATCH /pipelines/runners/:id',
       'pipeline POST /pipelines/runners/:id/test',
       'pipeline POST /pipelines/runners/:id/confirm-account',
+      'pipeline PUT /pipelines/runners/default',
+      'pipeline DELETE /pipelines/runners/default',
       'pipeline DELETE /pipelines/runners/:id',
       'pipeline GET /pipelines/runners/:id/pipelines',
       'pipeline POST /pipelines/runners/signing-key',
@@ -899,7 +901,7 @@ const CONTROLS: Control[] = [
           registration: { registered: false, lastDeployed: null, stackName: null, region: null, hasEvents: false },
         },
         getDeployTargets: {
-          pipelineId: 'p1', available: true, unavailableReason: null, alreadyDeployed: false, activeRequestId: null, autoRunnerId: 'r1',
+          pipelineId: 'p1', available: true, unavailableReason: null, alreadyDeployed: false, activeRequestId: null, preferred: { runnerId: 'r1', region: 'us-east-1', via: 'only_usable' }, defaultSkipped: null,
           setupCommand: 'pipeline-manager infra setup-account --deploy',
           runners: [{ id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null }],
         },

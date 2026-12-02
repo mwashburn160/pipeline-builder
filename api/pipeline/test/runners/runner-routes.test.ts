@@ -89,7 +89,7 @@ describe('unavailable (paused / no secret encryption / no tables)', () => {
     deps.availability.available = false;
     deps.availability.reason = reason;
     const list = await call('get', '/runners');
-    expect(list.body.data).toEqual({ available: false, unavailableReason: reason, platformEgressIps: null, own: [], inherited: [], signingKey: null });
+    expect(list.body.data).toEqual({ available: false, unavailableReason: reason, platformEgressIps: null, own: [], inherited: [], signingKey: null, defaultRunnerId: null, defaultExplicit: false });
     const gate = res();
     const next = jest.fn();
     await requireRunnersAvailable({} as never, gate as never, next);
@@ -510,6 +510,70 @@ describe('runner admin', () => {
     await expect(call('patch', '/runners/:id', { params: { id: '00000000-0000-4000-8000-000000000001' }, body: {} })).rejects.toThrow('db down');
     await expect(call('post', '/runners/:id/test', { params: { id: '00000000-0000-4000-8000-000000000001' } })).rejects.toThrow('db down');
     await expect(call('delete', '/runners/:id', { params: { id: '00000000-0000-4000-8000-000000000001' } })).rejects.toThrow('db down');
+  });
+});
+
+describe('the org default connector', () => {
+  it('PUT sets it (audited old → new), GET flags it, DELETE clears it (audited); a second DELETE changes nothing', async () => {
+    const a = runnerRow({ label: 'a' }); deps.store.runners.set(a.id, a);
+    const b = runnerRow({ label: 'b' }); deps.store.runners.set(b.id, b);
+    const put = await call('put', '/runners/default', { body: { runnerId: a.id } });
+    expect(put.statusCode).toBe(200);
+    expect(put.body.data).toEqual({ defaultRunnerId: a.id, defaultExplicit: true });
+    expect(mockAudit).toHaveBeenLastCalledWith(expect.objectContaining({
+      action: 'pipeline.runner.default.set', targetId: a.id, details: { previousRunnerId: null, runnerId: a.id, label: 'a' },
+    }));
+    await call('put', '/runners/default', { body: { runnerId: b.id } });
+    expect(mockAudit).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'pipeline.runner.default.set', details: { previousRunnerId: a.id, runnerId: b.id, label: 'b' } }));
+    const list = await call('get', '/runners');
+    expect(list.body.data).toMatchObject({ defaultRunnerId: b.id, defaultExplicit: true });
+    expect(Object.fromEntries(list.body.data.own.map((r: { label: string; isDefault: boolean }) => [r.label, r.isDefault]))).toEqual({ a: false, b: true });
+    const del = await call('delete', '/runners/default');
+    expect(del.body.data).toEqual({ defaultRunnerId: null, defaultExplicit: false });
+    expect(mockAudit).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'pipeline.runner.default.clear', targetId: b.id, details: { previousRunnerId: b.id } }));
+    const calls = mockAudit.mock.calls.length;
+    expect((await call('delete', '/runners/default')).statusCode).toBe(200);
+    expect(mockAudit.mock.calls.length).toBe(calls);
+  });
+
+  it('an org with one connector has it as its default, implicitly (no row)', async () => {
+    const only = runnerRow({ label: 'only' }); deps.store.runners.set(only.id, only);
+    const list = await call('get', '/runners');
+    expect(list.body.data).toMatchObject({ defaultRunnerId: only.id, defaultExplicit: false });
+    expect(list.body.data.own[0].isDefault).toBe(true);
+  });
+
+  it('refuses a runner the org can\'t use as its default: unknown or revoked (404), a parent\'s not shared for deploys (409)', async () => {
+    deps.parents.set(ORG, PARENT);
+    const team = { user: { ...user, parentOrganizationId: PARENT } };
+    const revoked = runnerRow({ status: 'revoked' }); deps.store.runners.set(revoked.id, revoked);
+    expect((await call('put', '/runners/default', { body: { runnerId: revoked.id } })).statusCode).toBe(404);
+    expect((await call('put', '/runners/default', { body: { runnerId: '99999999-9999-4999-8999-999999999999' } })).statusCode).toBe(404);
+    const noDeploys = runnerRow({ orgId: PARENT, label: 'parent-view', shareWithTeams: true, shareDeploysWithTeams: false }); deps.store.runners.set(noDeploys.id, noDeploys);
+    const refused = await call('put', '/runners/default', { ...team, body: { runnerId: noDeploys.id } });
+    expect([refused.statusCode, refused.body.code, refused.body.details?.reason]).toEqual([409, 'RUNNER_NOT_DEPLOYABLE', 'team_deploys_not_shared']);
+    const shared = runnerRow({ orgId: PARENT, label: 'parent-prod', shareWithTeams: true, shareDeploysWithTeams: true }); deps.store.runners.set(shared.id, shared);
+    expect((await call('put', '/runners/default', { ...team, body: { runnerId: shared.id } })).statusCode).toBe(200);
+    expect((await call('put', '/runners/default', { body: { runnerId: 'not-a-uuid' } })).statusCode).toBe(400);
+  });
+
+  it('revoking the default connector clears it; its owner un-sharing it clears its teams\' defaults (not its own)', async () => {
+    const r0 = runnerRow({ label: 'prod', shareWithTeams: true, shareDeploysWithTeams: true }); deps.store.runners.set(r0.id, r0);
+    await deps.store.setRunnerDefault(ORG, r0.id, 'admin');
+    await deps.store.setRunnerDefault(PARENT, r0.id, 'team-admin');
+    await call('patch', '/runners/:id', { params: { id: r0.id }, body: { shareDeploysWithTeams: false } });
+    expect(await deps.store.getRunnerDefault(PARENT)).toBeNull();
+    expect(await deps.store.getRunnerDefault(ORG)).toMatchObject({ runnerId: r0.id });
+    await call('delete', '/runners/:id', { params: { id: r0.id } });
+    expect(await deps.store.getRunnerDefault(ORG)).toBeNull();
+  });
+
+  it('the writes carry the runner-write gates (availability, MFA-grade session, step-up)', () => {
+    for (const [method, path] of [['put', '/runners/default'], ['delete', '/runners/default']] as const) {
+      const layer = (router as unknown as { stack: any[] }).stack.find((l) => l.route?.path === path && l.route?.methods?.[method]);
+      const names = layer.route.stack.map((h: { handle: { name: string } }) => h.handle.name);
+      expect(names).toEqual(expect.arrayContaining(['requireRunnersAvailable', 'requireStepUp']));
+    }
   });
 });
 

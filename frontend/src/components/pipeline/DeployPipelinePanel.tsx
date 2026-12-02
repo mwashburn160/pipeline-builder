@@ -24,10 +24,9 @@ import { ApiError, MfaRequiredError, stepUpReplayFailed } from '@/lib/api/errors
 import { formatError } from '@/lib/constants';
 import {
   DEPLOY_PANEL_ANCHOR, DEPLOY_STATUS_LABEL, DEPLOY_TARGET_REASON_COPY, DORA_HELP_HREF, deployedTriggerCopy, deployFailureCopy, deployStageSteps,
-  deployTargetLabel, isActiveDeployStatus, targetLabel, isEndedDeployStatus, logHintGuidance, pipelineRunsHref,
+  defaultSkippedCopy, deployTargetLabel, isActiveDeployStatus, preselectTarget, targetLabel, isEndedDeployStatus, logHintGuidance, pipelineRunsHref,
 } from '@/lib/pipeline-deploys';
 import { isRunnerError, PIPELINE_RUNNERS_HREF, RUNNERS_UNAVAILABLE_COPY, runnerErrorCopy } from '@/lib/pipeline-runners';
-import { soleEntry } from '@/lib/arrays';
 
 type TargetRunner = DeployTargetsDto['runners'][number];
 
@@ -178,10 +177,9 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, o
   }, [activeId, tracker.resumed, deploy?.requestId, follow]);
 
   const deployable = useMemo(() => (t?.runners ?? []).filter((r) => r.deployable), [t]);
-  // Several: the caller's last-used runner (the server's answer) is the default.
-  const runnerId = picked ?? soleEntry(deployable)?.id ?? (deployable.some((r) => r.id === t?.lastUsedRunnerId) ? t!.lastUsedRunnerId : null);
-  const selected: TargetRunner | null = deployable.find((r) => r.id === runnerId) ?? null;
-  const region = selected ? (pickedRegion && selected.regions.includes(pickedRegion) ? pickedRegion : selected.regions[0] ?? null) : null;
+  // The server's runner-choice order (pipeline's last deploy, org default, only one, last used) preselects.
+  const { selected, region } = preselectTarget<TargetRunner>(t, picked, pickedRegion);
+  const runnerId = selected?.id ?? null;
 
   const canDeploy = !!t && t.available && !t.alreadyDeployed && deployable.length > 0;
   const onDeployabilityRef = useRef(onDeployability);
@@ -346,6 +344,7 @@ export function DeployPipelinePanel({ pipelineId, onDeployed, onDeployability, o
         <p className="text-sm text-fg-muted">
           A pipeline runner deploys the pipeline into its own AWS account with that account&apos;s CDK bootstrap roles, then registers it.
         </p>
+        {t.defaultSkipped && <p className="text-xs text-fg-subtle" data-testid="default-runner-skipped">{defaultSkippedCopy(t.defaultSkipped)}</p>}
         {deployable.length > 1 && (
           <FormField label="Pipeline runner">
             <Select className="max-sm:text-base" value={runnerId ?? ''} onChange={(e) => { setPicked(e.target.value || null); setPickedRegion(null); }}>

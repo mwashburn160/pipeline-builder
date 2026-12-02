@@ -1,6 +1,6 @@
 // GENERATED FROM docs/developer-guide.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: b27c6c5e91d06f2a99b0711cf9df7082ebdbaf093dffc9eb58781891c3a49471
+// SOURCE-SHA256: 75b34b82e31f238d03705e760492902800ea2fa8043a750d078e2f3d7bac1f94
 // SPDX-License-Identifier: Apache-2.0
 import { Code2 } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -148,7 +148,7 @@ export const developerGuideTopic: HelpTopic = {
         {
           "type": "list",
           "items": [
-            "Source connection — how the pipeline reads the repository, chosen from what the deploy account actually has. The pipeline runner picked under Deploy with lists that account's AWS CodeConnections connections for the repository's host, in the chosen region (GET /pipelines/source-options):",
+            "Source connection — how the pipeline reads the repository, chosen from what the deploy account actually has. The pipeline runner picked under Deploy with (preselected in the runner-choice order: the pipeline's last deploy connector, your organization's default connector, the only one that can, the one you last deployed through) lists that account's AWS CodeConnections connections for the repository's host, in the chosen region (GET /pipelines/source-options):",
             "a connection — a pending one (handshake not finished) or one in error is shown but can't be chosen; a pending one links to its own page in the AWS console, where its handshake is finished. A connection reads only the repositories its GitHub App installation (or GitLab / Bitbucket authorization) covers, and AWS can't say which those are, so make sure it covers the repository's owner;",
             "Stored GitHub token (github.com only) — a token-less GitHub source that reads the token stored with pipeline-manager infra store-github-token (the owner's secret pipeline-builder/<orgId>/github-token/<owner> when it exists, else the organization's). It is the way to deploy a public repository you don't own, since you can't install a connection's GitHub App on someone else's account. With no token stored, the option is disabled and the command that stores one for the owner is shown;",
             "Paste a connection ARN… — always available (arn:aws:codeconnections:<region>:<account>:connection/<id>), with a warning when the ARN is in another account or region than the runner deploys to."

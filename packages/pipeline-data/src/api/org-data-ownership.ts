@@ -97,6 +97,8 @@ export const ORG_DATA_OWNERSHIP: Readonly<Record<OrgDataOwner, OrgDataSlice>> = 
       // material and all — never tombstoned) and its key mode.
       t(schema.pipelineRunnerSigningKey, 'pipeline_runner_signing_keys', ['private_key_enc']),
       t(schema.pipelineRunnerKeySettings, 'pipeline_runner_key_settings'),
+      // The org's default connector (it names one of its own, or a parent's shared, runners).
+      t(schema.pipelineRunnerDefault, 'pipeline_runner_defaults'),
       // Stage 3 of nightly CVE remediation: per-pipeline proposals, waves and rollbacks.
       t(schema.pipelineRemediationUpgrade, 'pipeline_remediation_upgrades'),
     ],

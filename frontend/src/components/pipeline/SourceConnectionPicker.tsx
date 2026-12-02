@@ -42,6 +42,7 @@ import { useFetch } from '@/hooks/useFetch';
 import api from '@/lib/api';
 import { formatError } from '@/lib/constants';
 import { formatDate } from '@/lib/format';
+import { defaultSkippedCopy } from '@/lib/pipeline-deploys';
 import type { SourcePick } from '@/lib/pipeline-source-draft';
 import {
   connectionConsoleUrl, defaultSourcePick, GIT_PROVIDER_NAME, lookupGitUrl, pastedArnMismatch, SOURCE_OPTIONS_UNAVAILABLE_COPY,
@@ -305,6 +306,10 @@ export function SourceConnectionPicker({
         <Callout variant="info">
           No {providerName} connection in account {listing.runnerAccountId} ({listing.region}) yet. Create one, finish its handshake, and it shows up here.
         </Callout>
+      )}
+
+      {listing.defaultSkipped && (
+        <p className="text-xs text-fg-subtle" data-testid="default-runner-skipped">{defaultSkippedCopy(listing.defaultSkipped, 'list its connections')}</p>
       )}
 
       <p className="text-xs text-fg-subtle">

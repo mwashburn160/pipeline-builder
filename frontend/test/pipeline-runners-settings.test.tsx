@@ -54,6 +54,8 @@ const api = {
   testPipelineRunner: jest.fn<AnyFn>(),
   revokePipelineRunner: jest.fn<AnyFn>(),
   confirmPipelineRunnerAccount: jest.fn<AnyFn>(),
+  setDefaultPipelineRunner: jest.fn<AnyFn>(),
+  clearDefaultPipelineRunner: jest.fn<AnyFn>(),
   getRunnerPipelines: jest.fn<AnyFn>(),
 };
 jest.mock('@/lib/api', () => ({
@@ -69,11 +71,11 @@ const runner = (over: Partial<PipelineRunner> = {}): PipelineRunner => ({
   lastDeliveryAt: '2026-11-17T00:00:00Z', createdAt: '2026-11-01T00:00:00Z',
   jwksUrl: jwksOf(over.id ?? 'r1'), pipelineCount: 0,
   capabilities: [], shareDeploysWithTeams: false, pipelinePrefixes: [], enableDeploy: null,
-  awsAccountId: null, awsHomeRegion: null, accountMismatchId: null, homeRegionMismatch: null, reporting: null,
+  awsAccountId: null, awsHomeRegion: null, accountMismatchId: null, homeRegionMismatch: null, reporting: null, isDefault: false,
   ...over,
 });
 const dto = (over: Partial<PipelineRunnersDto> = {}): PipelineRunnersDto => ({
-  available: true, unavailableReason: null, platformEgressIps: null, own: [runner()], inherited: [], signingKey: null, ...over,
+  available: true, unavailableReason: null, platformEgressIps: null, own: [runner()], inherited: [], signingKey: null, defaultRunnerId: null, defaultExplicit: false, ...over,
 });
 const ok = (data: unknown) => ({ success: true, data });
 const ENABLE: EnableDeployLinkDto = {
@@ -407,6 +409,46 @@ describe('PipelineRunnersSettings — writes (step-up gated)', () => {
     confirmStepUp();
     await waitFor(() => expect(api.revokePipelineRunner).toHaveBeenCalledWith('r1', 'tok'));
     await waitFor(() => expect(api.getPipelineRunners).toHaveBeenCalledTimes(2));
+  });
+
+  it('the default connector: a Default badge; Make default and Clear default go through the step-up dialog', async () => {
+    api.setDefaultPipelineRunner.mockResolvedValue(ok({ defaultRunnerId: 'r2', defaultExplicit: true }));
+    api.clearDefaultPipelineRunner.mockResolvedValue(ok({ defaultRunnerId: null, defaultExplicit: false }));
+    api.getPipelineRunners.mockResolvedValue(ok(dto({
+      own: [runner({ isDefault: true }), runner({ id: 'r2', label: 'Staging' })], defaultRunnerId: 'r1', defaultExplicit: true,
+    })));
+    render(<PipelineRunnersSettings orgId="org-1" />);
+    const prod = await screen.findByTestId('runner-r1');
+    expect(within(prod).getByText('Default')).toBeInTheDocument();
+    expect(within(prod).queryByRole('button', { name: 'Make default' })).not.toBeInTheDocument();
+    const staging = screen.getByTestId('runner-r2');
+    expect(within(staging).queryByText('Default')).not.toBeInTheDocument();
+    fireEvent.click(within(staging).getByRole('button', { name: 'Make default' }));
+    expect(screen.getByRole('heading', { name: 'Make Staging the default connector?' })).toBeInTheDocument();
+    confirmStepUp();
+    await waitFor(() => expect(api.setDefaultPipelineRunner).toHaveBeenCalledWith('r2', 'tok'));
+    await waitFor(() => expect(api.getPipelineRunners).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId('stepup-modal')).not.toBeInTheDocument());
+    fireEvent.click(within(screen.getByTestId('runner-r1')).getByRole('button', { name: 'Clear default' }));
+    expect(screen.getByRole('heading', { name: 'Clear the default connector?' })).toBeInTheDocument();
+    confirmStepUp();
+    await waitFor(() => expect(api.clearDefaultPipelineRunner).toHaveBeenCalledWith('tok'));
+  });
+
+  it('an implicit default (the only connector) is badged, with no Clear default; a parent\'s runner shared for deploys can be made the default', async () => {
+    api.getPipelineRunners.mockResolvedValue(ok(dto({
+      own: [runner({ isDefault: true })], defaultRunnerId: 'r1', defaultExplicit: false,
+      inherited: [
+        { ...runner({ id: 'p1', label: 'Parent prod', orgId: 'org-0', functionUrl: null, shareWithTeams: true, shareDeploysWithTeams: true }), fromOrgId: 'org-0', fromOrgName: 'Acme' },
+        { ...runner({ id: 'p2', label: 'Parent view', orgId: 'org-0', functionUrl: null, shareWithTeams: true }), fromOrgId: 'org-0', fromOrgName: 'Acme' },
+      ],
+    })));
+    render(<PipelineRunnersSettings orgId="org-1" />);
+    const own = await screen.findByTestId('runner-r1');
+    expect(within(own).getByText('Default')).toBeInTheDocument();
+    expect(within(own).queryByRole('button', { name: 'Clear default' })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('runner-inherited-p1')).getByRole('button', { name: 'Make default' })).toBeInTheDocument();
+    expect(within(screen.getByTestId('runner-inherited-p2')).queryByRole('button', { name: 'Make default' })).not.toBeInTheDocument();
   });
 
   it('a step-up refusal the global dialog takes over is not an error, and re-reads on replay', async () => {

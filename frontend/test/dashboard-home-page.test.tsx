@@ -157,7 +157,7 @@ describe('dashboard home — member', () => {
   it('a successful create shows the next step: with no runner that can deploy it, the deploy command for the new pipeline', async () => {
     apiFn('getDeployTargets').mockResolvedValue({ success: true, data: {
       pipelineId: 'new', available: true, unavailableReason: null, alreadyDeployed: false, activeRequestId: null, runners: [],
-      autoRunnerId: null, lastUsedRunnerId: null, setupCommand: 'pipeline-manager infra setup-account --deploy',
+      preferred: null, defaultSkipped: null, setupCommand: 'pipeline-manager infra setup-account --deploy',
     } });
     apiFn('getLatestPipelineDeploy').mockResolvedValue({ success: true, data: null });
     render(<DashboardPage />);

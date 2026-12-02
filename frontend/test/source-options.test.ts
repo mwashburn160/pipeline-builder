@@ -20,7 +20,7 @@ const arn = (id: string, account = ACCOUNT, region = 'us-east-1') => `arn:aws:co
 const conn = (id: string, status: 'AVAILABLE' | 'PENDING' | 'ERROR' = 'AVAILABLE') => ({ arn: arn(id), name: `conn-${id}`, providerType: 'GitHub' as const, status });
 const options = (over: Partial<Available> = {}): Available => ({
   available: true, runnerId: 'r1', region: 'us-east-1', runnerAccountId: ACCOUNT,
-  connections: [], githubToken: null, truncated: false, lastUsedConnectionArn: null, ...over,
+  connections: [], githubToken: null, truncated: false, lastUsedConnectionArn: null, defaultSkipped: null, ...over,
 });
 const orgToken = { secretName: 'pipeline-builder/o1/github-token', scope: 'org' as const, lastChangedDate: '2026-11-01T00:00:00Z' };
 const ownerToken = { ...orgToken, secretName: 'pipeline-builder/o1/github-token/acme', scope: 'owner' as const };

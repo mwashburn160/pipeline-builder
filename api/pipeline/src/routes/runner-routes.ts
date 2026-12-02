@@ -15,6 +15,8 @@
  * - POST   /pipelines/runners/:id/confirm-account     accept the AWS account a flagged connector now answers from.
  * - POST   /pipelines/runners/:id/test                signed ping, 5/min/org.
  * - DELETE /pipelines/runners/:id                     revoke.
+ * - PUT    /pipelines/runners/default                 make { runnerId } the org's default connector (own, or a parent's
+ *          shared for deploys); DELETE clears it. Audited old → new.
  * - POST   /pipelines/runners/signing-key             generate the first key.
  * - POST   /pipelines/runners/signing-key/rotate      publish a next key; DELETE cancels it.
  * - POST   /pipelines/runners/signing-key/finish      retire the retiring key once its time has passed.
@@ -76,7 +78,9 @@ import {
 import { createAuthenticatedWithOrgRoute, rateLimitByOrg, withRoute } from '@pipeline-builder/api-server';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
-import { confirmRunnerAccount, listRunners, registerRunner, revokeRunner, runnerDto, runnerJwksUrl, testRunner, updateRunner } from '../runners/admin.js';
+import {
+  clearOrgDefaultRunner, confirmRunnerAccount, listRunners, orgDefaultRunner, registerRunner, revokeRunner, runnerDto, runnerJwksUrl, setOrgDefaultRunner, testRunner, updateRunner,
+} from '../runners/admin.js';
 
 /** The absolute per-runner JWKS URL (admin.ts owns it). */
 export { runnerJwksUrl };
@@ -95,7 +99,7 @@ import {
   signingKeyDto,
   type KeyAuditAction,
 } from '../runners/keys.js';
-import { RunnerRouteError, RUNNERS_UNAVAILABLE_MESSAGES } from '../runners/routing.js';
+import { eligibleRunners, RunnerRouteError, RUNNERS_UNAVAILABLE_MESSAGES } from '../runners/routing.js';
 import { readRunRequest } from '../runners/run-request-status.js';
 import { runnerSettings } from '../runners/vocabulary.js';
 
@@ -122,6 +126,7 @@ const UpdateSchema = z.object({
   functionUrl: z.string().min(1).max(2048).optional(),
 }).strict();
 
+const DefaultSchema = z.object({ runnerId: z.string().regex(UUID, 'runnerId must be a runner id') }).strict();
 const RevokeKeySchema = z.object({ confirm: z.string().trim().min(1, 'confirm is required').max(64) }).strict();
 const ModeSchema = z.object({ mode: z.enum(RUNNER_KEY_MODES) }).strict();
 const SystemRevokeSchema = z.object({ reason: z.string().trim().max(500).optional() }).strict();
@@ -163,6 +168,11 @@ export async function requireRunnersConfigured(_req: Request, res: Response, nex
 
 /** What a signing-key write's operation gets. */
 type KeyWriteInput = { req: Request; orgId: string; userId: string };
+
+/** Whether `runnerId` is the org's default connector (explicitly, or as its only eligible one). */
+async function isOrgDefault(deps: RunnerDeps, orgId: string, parentOrgId: string | undefined, runnerId: string): Promise<boolean> {
+  return (await orgDefaultRunner(deps, orgId, await eligibleRunners(deps, orgId, parentOrgId))).defaultRunnerId === runnerId;
+}
 
 /** Map a runner refusal to the error envelope (`code` + optional `details`). */
 function sendRunnerError(res: Response, err: unknown): boolean {
@@ -244,13 +254,13 @@ export function createRunnerRoutes(): Router {
     // Paused, or no secret encryption: unavailable (never a 500).
     const avail = await deps.runnersAvailable();
     if (!avail.available) {
-      return sendSuccess(res, 200, { available: false, unavailableReason: avail.reason ?? null, platformEgressIps, own: [], inherited: [], signingKey: null });
+      return sendSuccess(res, 200, { available: false, unavailableReason: avail.reason ?? null, platformEgressIps, own: [], inherited: [], signingKey: null, defaultRunnerId: null, defaultExplicit: false });
     }
     const parentOrgId = req.user?.parentOrganizationId;
-    const { own, inherited } = await listRunners(deps, orgId, parentOrgId);
+    const { own, inherited, defaultRunnerId, defaultExplicit } = await listRunners(deps, orgId, parentOrgId);
     const signingKey = await signingKeyDto(deps, orgId);
     ctx.log('COMPLETED', 'Listed pipeline runners', { own: own.length, inherited: inherited.length });
-    return sendSuccess(res, 200, { available: true, unavailableReason: null, platformEgressIps, own, inherited, signingKey });
+    return sendSuccess(res, 200, { available: true, unavailableReason: null, platformEgressIps, own, inherited, signingKey, defaultRunnerId, defaultExplicit });
   }));
 
   // -- Signing key (registered before /runners/:id) --
@@ -300,6 +310,49 @@ export function createRunnerRoutes(): Router {
   ];
   for (const w of KEY_WRITES) router[w.method](w.path, ...keyWrite, audited(w.action), keyWriteRoute(w.action, w.status, w.op));
 
+  // -- The org's default connector (registered before /runners/:id) --
+
+  router.put('/runners/default', ...write, audited('pipeline.runner.default.set'), withRoute(async ({ req, res, ctx, orgId, userId }) => {
+    const body = validateBody(req, DefaultSchema);
+    if (!body.ok) return sendBadRequest(res, body.error, ErrorCode.VALIDATION_ERROR);
+    const deps = runnerDeps();
+    try {
+      const { runner, previousRunnerId } = await setOrgDefaultRunner(deps, orgId, req.user?.parentOrganizationId, userId, body.value.runnerId);
+      ctx.log('COMPLETED', 'Set the default account connector', { runnerId: runner.id });
+      recordAudit({
+        action: 'pipeline.runner.default.set',
+        actorId: actorId({ userId }),
+        orgId,
+        targetType: 'pipeline_runner',
+        targetId: runner.id,
+        details: { previousRunnerId, runnerId: runner.id, label: runner.label },
+      });
+      return sendSuccess(res, 200, { defaultRunnerId: runner.id, defaultExplicit: true });
+    } catch (err) {
+      if (sendRunnerError(res, err)) return;
+      throw err;
+    }
+  }));
+
+  router.delete('/runners/default', ...write, audited('pipeline.runner.default.clear'), withRoute(async ({ req, res, ctx, orgId, userId }) => {
+    const deps = runnerDeps();
+    const previousRunnerId = await clearOrgDefaultRunner(deps, orgId);
+    if (previousRunnerId) {
+      ctx.log('COMPLETED', 'Cleared the default account connector', { runnerId: previousRunnerId });
+      recordAudit({
+        action: 'pipeline.runner.default.clear',
+        actorId: actorId({ userId }),
+        orgId,
+        targetType: 'pipeline_runner',
+        targetId: previousRunnerId,
+        details: { previousRunnerId },
+      });
+    }
+    // With the explicit one gone, an org with exactly one eligible connector has it implicitly.
+    const { defaultRunnerId, defaultExplicit } = await orgDefaultRunner(deps, orgId, await eligibleRunners(deps, orgId, req.user?.parentOrganizationId));
+    return sendSuccess(res, 200, { defaultRunnerId, defaultExplicit });
+  }));
+
   // -- Runners --
 
   router.post('/runners', ...write, audited('pipeline.runner.register'), withRoute(async ({ req, res, ctx, orgId, userId }) => {
@@ -320,7 +373,7 @@ export function createRunnerRoutes(): Router {
         targetId: runner.id,
         details: { label: runner.label, status: runner.status, regions: runner.regions, version: runner.version },
       });
-      return sendSuccess(res, 201, { runner: runnerDto(runner, orgId) });
+      return sendSuccess(res, 201, { runner: runnerDto(runner, orgId, 0, await isOrgDefault(deps, orgId, req.user?.parentOrganizationId, runner.id)) });
     } catch (err) {
       recordAudit({
         action: 'pipeline.runner.register',
@@ -361,7 +414,7 @@ export function createRunnerRoutes(): Router {
           },
         });
       }
-      return sendSuccess(res, 200, { runner: runnerDto(runner, orgId) });
+      return sendSuccess(res, 200, { runner: runnerDto(runner, orgId, 0, await isOrgDefault(deps, orgId, req.user?.parentOrganizationId, runner.id)) });
     } catch (err) {
       if (sendRunnerError(res, err)) return;
       throw err;
@@ -382,7 +435,7 @@ export function createRunnerRoutes(): Router {
         targetId: runner.id,
         details: { previousAccountId, accountId, previousHomeRegion, homeRegion },
       });
-      return sendSuccess(res, 200, { runner: runnerDto(runner, orgId) });
+      return sendSuccess(res, 200, { runner: runnerDto(runner, orgId, 0, await isOrgDefault(deps, orgId, req.user?.parentOrganizationId, runner.id)) });
     } catch (err) {
       if (sendRunnerError(res, err)) return;
       throw err;

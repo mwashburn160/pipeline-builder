@@ -206,6 +206,7 @@ export {
   pipelineRunnerSigningKey,
   pipelineRunnerKeySettings,
   pipelineRunnerPlatformSettings,
+  pipelineRunnerDefault,
   pipelineRunnerKeyVersionSeq,
   RUNNER_KEY_STATES,
   RUNNER_KEY_MODES,

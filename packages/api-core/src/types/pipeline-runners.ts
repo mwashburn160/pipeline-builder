@@ -1548,6 +1548,30 @@ export type StackRetainedReason = (typeof STACK_RETAINED_REASONS)[number];
 export const DEPLOY_TARGET_REASONS = ['deploy_not_enabled', 'unhealthy', 'prefix_mismatch', 'team_deploys_not_shared', 'region'] as const;
 export type DeployTargetReason = (typeof DEPLOY_TARGET_REASONS)[number];
 
+/**
+ * How a connector was chosen when the caller named none, in precedence order:
+ * the pipeline's last deploy runner, the org's default connector (an explicit
+ * one, or the only eligible connector), the only usable connector, the
+ * caller's last-used one. (`explicit`: the caller named it.)
+ */
+export const RUNNER_PICK_SOURCES = ['explicit', 'pipeline_last_deploy', 'org_default', 'only_usable', 'last_used'] as const;
+export type RunnerPickSource = (typeof RUNNER_PICK_SOURCES)[number];
+
+/** The connector (and region) used when the caller names none, and why. */
+export interface RunnerPickDto {
+  runnerId: string;
+  /** Its preselected region: the pipeline's last deploy region, the default's home region (when allowed), else its only region; null = choose. */
+  region: string | null;
+  via: RunnerPickSource;
+}
+
+/** The org's default connector could not be used for this choice, and why. */
+export interface DefaultRunnerSkippedDto {
+  runnerId: string;
+  label: string;
+  reason: DeployTargetReason;
+}
+
 // ---- Metrics ----
 
 /** Metric names the deploy path and its alerts share. */
@@ -1688,6 +1712,8 @@ export interface PipelineRunnerDto {
   homeRegionMismatch: string | null;
   /** EventBridge reporting health from its last events:1 pong; null when reporting is off (or unknown). */
   reporting: { failedEvents: number; lastEventAt: string | null } | null;
+  /** The viewing org's default connector (explicitly, or as its only eligible one). */
+  isDefault: boolean;
 }
 
 /** A parent org's runner shared with this team (signed with the parent's effective key). */
@@ -1705,6 +1731,10 @@ export interface PipelineRunnersListDto {
   inherited: InheritedPipelineRunnerDto[];
   /** Null while runners are unavailable. */
   signingKey: RunnerSigningKeyDto | null;
+  /** The org's default connector: its explicit one, else its only eligible connector; null when neither. */
+  defaultRunnerId: string | null;
+  /** The default was set by an admin (false: implicit — the only eligible connector, or none). */
+  defaultExplicit: boolean;
 }
 
 /** `GET /pipelines/:pipelineId/runner-link` (and the 202 of `POST …/runner-link/refresh`, with `status: 'checking'`). */
@@ -1862,6 +1892,8 @@ export interface DeployTargetRunnerDto {
   reason: DeployTargetReason | null;
   /** The caller's own runner with deploys off (`deploy_not_enabled`): turn them on in the AWS console. */
   enableDeploy: EnableDeployLinkDto | null;
+  /** The org's default connector (explicitly, or as its only eligible one). */
+  isDefault: boolean;
 }
 
 /** What both deploy-target listings answer: the eligible runners for a pipeline name. */
@@ -1870,14 +1902,15 @@ export interface DeployTargetsBaseDto {
   unavailableReason: RunnersUnavailableReason | null;
   /** Every eligible runner, deployable or not. */
   runners: DeployTargetRunnerDto[];
-  /** The runner used when the body names none: set when exactly one is deployable. */
-  autoRunnerId: string | null;
   /**
-   * The runner the CALLER last deployed through (their most recent deploy
-   * request in this org), while it is deployable here: the default of a
-   * several-runner choice. Null otherwise.
+   * The runner (and region) a deploy that names none uses — the pipeline's
+   * last deploy runner, the org default, the only deployable runner, or the
+   * caller's last-used one, first that can deploy it ({@link RUNNER_PICK_SOURCES});
+   * null: several can and none is the obvious one (choose).
    */
-  lastUsedRunnerId: string | null;
+  preferred: RunnerPickDto | null;
+  /** The org's default connector exists but can't deploy this pipeline (the picker says why). */
+  defaultSkipped: DefaultRunnerSkippedDto | null;
   /** {@link DEPLOY_SETUP_COMMAND}, for the "no deployable runner" copy. */
   setupCommand: string;
 }

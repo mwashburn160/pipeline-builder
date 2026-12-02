@@ -153,7 +153,7 @@ describe('listRunners / runnerDto', () => {
     expect(inherited).toEqual([expect.objectContaining({ id: inh.id, functionUrl: null, fromOrgId: PARENT, fromOrgName: expect.any(String) })]);
     expect(Object.keys(runnerDto(own, ORG)).sort()).toEqual(['capabilities', 'createdAt', 'enableDeploy', 'functionUrl', 'health', 'id', 'jwksUrl', 'label', 'lastDeliveryAt', 'orgId', 'pipelineCount', 'pipelinePrefixes', 'regions', 'shareDeploysWithTeams', 'shareWithTeams', 'status', 'version',
       // The account connector: pinned account and home region, a pending change, reporting health.
-      'awsAccountId', 'awsHomeRegion', 'accountMismatchId', 'homeRegionMismatch', 'reporting'].sort());
+      'awsAccountId', 'awsHomeRegion', 'accountMismatchId', 'homeRegionMismatch', 'reporting', 'isDefault'].sort());
   });
 
   it('enableDeploy: only the owning org, only an active runner without deploy:1, with the stack region read from its endpoint', () => {
@@ -192,6 +192,6 @@ describe('listRunners / runnerDto', () => {
 
   it('no ancestors → no names lookup', async () => {
     const deps = testDeps();
-    expect(await listRunners(deps, ORG)).toEqual({ own: [], inherited: [] });
+    expect(await listRunners(deps, ORG)).toEqual({ own: [], inherited: [], defaultRunnerId: null, defaultExplicit: false });
   });
 });

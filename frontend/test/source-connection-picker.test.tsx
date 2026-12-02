@@ -34,7 +34,7 @@ const arn = (id: string, account = ACCOUNT, region = 'us-east-1') => `arn:aws:co
 const conn = (id: string, status = 'AVAILABLE') => ({ arn: arn(id), name: `conn-${id}`, providerType: 'GitHub', status });
 const available = (over: Record<string, unknown> = {}) => ({
   success: true,
-  data: { available: true, runnerId: 'r1', region: 'us-east-1', runnerAccountId: ACCOUNT, connections: [], githubToken: null, truncated: false, lastUsedConnectionArn: null, ...over },
+  data: { available: true, runnerId: 'r1', region: 'us-east-1', runnerAccountId: ACCOUNT, connections: [], githubToken: null, truncated: false, lastUsedConnectionArn: null, defaultSkipped: null, ...over },
 });
 const orgToken = { secretName: 'pipeline-builder/o1/github-token', scope: 'org', lastChangedDate: '2026-11-01T12:00:00Z' };
 const URL = 'https://github.com/acme/web';
@@ -87,6 +87,12 @@ describe('SourceConnectionPicker', () => {
     expect(valueOf()).toEqual({ type: 'codestar', connectionArn: '' });
     fireEvent.change(select, { target: { value: arn('b') } });
     expect(valueOf()).toEqual({ type: 'codestar', connectionArn: arn('b') });
+  });
+
+  it('says when the org default connector was passed over for the listing, and why', async () => {
+    api.getSourceOptions.mockResolvedValue(available({ connections: [conn('a')], defaultSkipped: { runnerId: 'r9', label: 'dr', reason: 'unhealthy' } }));
+    render(<Harness />);
+    expect(await screen.findByTestId('default-runner-skipped')).toHaveTextContent('dr, your default connector, can\'t list its connections. It is not answering the platform.');
   });
 
   it('chooses the only usable connection for the person, but never over a choice they made', async () => {

@@ -53,12 +53,17 @@ import CreatePipelineModal from '@/components/pipeline/CreatePipelineModal';
 
 const PROPS = { project: 'web', synth: { source: { type: 'github', options: { repo: 'acme/web' } }, plugin: { name: 'cdk-synth' } } };
 const runner = (over: Record<string, unknown> = {}) => ({
-  id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, ...over,
+  id: 'r1', label: 'prod', isOwn: true, ownerOrgName: null, regions: ['us-east-1'], deployable: true, reason: null, enableDeploy: null, isDefault: false, ...over,
 });
-const targets = (runners: unknown[], over: Record<string, unknown> = {}) => ({
-  success: true,
-  data: { available: true, unavailableReason: null, runners, autoRunnerId: null, lastUsedRunnerId: null, setupCommand: DEPLOY_SETUP_COMMAND, pipelineName: 'acme-web-pipeline', ...over },
-});
+/** The server's targets; with one deployable runner and no `preferred` given, it is the preferred one (as the server answers). */
+const targets = (runners: Array<ReturnType<typeof runner>>, over: Record<string, unknown> = {}) => {
+  const deployable = runners.filter((r) => r.deployable);
+  const preferred = deployable.length === 1 ? { runnerId: deployable[0]!.id, region: null, via: 'only_usable' } : null;
+  return {
+    success: true,
+    data: { available: true, unavailableReason: null, runners, preferred, defaultSkipped: null, setupCommand: DEPLOY_SETUP_COMMAND, pipelineName: 'acme-web-pipeline', ...over },
+  };
+};
 
 function Harness({ onSubmit, created, templates }: { onSubmit: AnyFn; created?: string | null; templates?: { canWrite: boolean; canPublish: boolean } }) {
   return (
@@ -97,7 +102,7 @@ beforeEach(() => {
 
 describe('"Deploy with" on the review', () => {
   it('waits for a usable draft, then reads the targets for its name', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Upload' }));
     expect(deployWith()).toHaveTextContent(/Once the configuration has a project/);
@@ -107,7 +112,7 @@ describe('"Deploy with" on the review', () => {
   });
 
   it('one deployable runner: shown read-only, and Create and deploy is enabled', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'offline', deployable: false, reason: 'unhealthy' })], { autoRunnerId: 'r1' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'offline', deployable: false, reason: 'unhealthy' })], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     await uploadDraft();
     expect(await screen.findByTestId('deploy-with-runner')).toHaveTextContent('prod (us-east-1)');
@@ -116,7 +121,7 @@ describe('"Deploy with" on the review', () => {
   });
 
   it('several: a dropdown defaulting to the person\'s last-used runner', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'dr' })], { lastUsedRunnerId: 'r2' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner(), runner({ id: 'r2', label: 'dr' })], { preferred: { runnerId: 'r2', region: null, via: 'last_used' } }));
     render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     await uploadDraft();
     expect(await within(deployWith()).findByRole('combobox', { name: 'Pipeline runner' })).toHaveValue('r2');
@@ -151,7 +156,7 @@ describe('"Deploy with" on the review', () => {
 
 describe('Create and deploy / Create only', () => {
   it('Create and deploy creates the pipeline, then the deploy panel starts the deploy on the chosen runner and region', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner({ regions: ['us-east-1', 'eu-west-1'] })], { autoRunnerId: 'r1' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner({ regions: ['us-east-1', 'eu-west-1'] })], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     const onSubmit = jest.fn<AnyFn>().mockResolvedValue(undefined);
     const { rerender } = render(<Harness onSubmit={onSubmit} />);
     await uploadDraft();
@@ -167,7 +172,7 @@ describe('Create and deploy / Create only', () => {
   });
 
   it('Create only creates it and leaves the deploy as the next step (no autoStart)', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     const onSubmit = jest.fn<AnyFn>().mockResolvedValue(undefined);
     const { rerender } = render(<Harness onSubmit={onSubmit} />);
     await uploadDraft();
@@ -181,7 +186,7 @@ describe('Create and deploy / Create only', () => {
   });
 
   it('a second click while the first create is still in flight does not submit twice', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     // The parent has not flipped createLoading yet (it stays false here): only the modal's own state guards the window.
     let release: () => void = () => undefined;
     const onSubmit = jest.fn<AnyFn>().mockReturnValue(new Promise<void>((r) => { release = r; }));
@@ -202,7 +207,7 @@ describe('Create and deploy / Create only', () => {
 
 describe('the deploy summary above Create and deploy', () => {
   it('appears once a runner is chosen, naming the region and runner', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Upload' }));
     expect(screen.queryByTestId('deploy-summary')).not.toBeInTheDocument();
@@ -252,7 +257,7 @@ describe('Save as template from the review', () => {
 
 describe('the create split button and the More menu', () => {
   it('is one split button: Create only, with Create and deploy behind a menu button', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     await uploadDraft();
     await screen.findByTestId('deploy-with-runner');
@@ -267,7 +272,7 @@ describe('the create split button and the More menu', () => {
   });
 
   it('opens from the keyboard, moves focus into the menu, and Escape returns it to the toggle', async () => {
-    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { autoRunnerId: 'r1' }));
+    api.getNewPipelineDeployTargets.mockResolvedValue(targets([runner()], { preferred: { runnerId: 'r1', region: null, via: 'only_usable' } }));
     render(<Harness onSubmit={jest.fn<AnyFn>()} />);
     await uploadDraft();
     const toggle = createMenuToggle();

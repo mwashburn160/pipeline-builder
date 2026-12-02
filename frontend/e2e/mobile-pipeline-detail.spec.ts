@@ -30,13 +30,13 @@ async function fitsWidth(el: Locator): Promise<void> {
 }
 
 for (const [name, targets] of [
-  ['no runner can deploy (the banner spells out the CLI alternative)', { ...TARGETS, runners: [], autoRunnerId: null }],
+  ['no runner can deploy (the banner spells out the CLI alternative)', { ...TARGETS, runners: [], preferred: null }],
   ['a runner can deploy (the short banner)', TARGETS],
 ] as const) {
   test(`pipeline page at 390 px, ${name}: banner and header actions fit`, async ({ page }) => {
     const api = await signedInPage(page);
     stubDeployablePipeline(api);
-    api.on(`GET /api/pipelines/${PIPELINE_ID}/deploy-targets`, { json: { success: true, data: { ...targets, lastUsedRunnerId: null } } });
+    api.on(`GET /api/pipelines/${PIPELINE_ID}/deploy-targets`, { json: { success: true, data: { ...targets, preferred: null } } });
 
     await page.goto(`/dashboard/pipelines/${PIPELINE_ID}`);
     const banner = page.getByRole('status').filter({ hasText: 'Not deployed yet' });

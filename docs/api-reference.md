@@ -547,7 +547,7 @@ Every route of the Pipeline, Plugin and Ask Agent services, generated from the r
 
 ### Pipeline Service — every route
 
-83 routes, from `frontend/src/generated/route-table/pipeline.json`.
+85 routes, from `frontend/src/generated/route-table/pipeline.json`.
 
 | Method | Endpoint | Requires | Meters | Audit action |
 |--------|----------|----------|--------|--------------|
@@ -624,6 +624,8 @@ Every route of the Pipeline, Plugin and Ask Agent services, generated from the r
 | `POST` | `/pipelines/runners/:id/confirm-account` | `org_settings:write`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.confirm-account` |
 | `GET` | `/pipelines/runners/:id/pipelines` | `org_settings:write` | `apiCalls` | — |
 | `POST` | `/pipelines/runners/:id/test` | `org_settings:write`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.test` |
+| `DELETE` | `/pipelines/runners/default` | `org_settings:write`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.default.clear` |
+| `PUT` | `/pipelines/runners/default` | `org_settings:write`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.default.set` |
 | `POST` | `/pipelines/runners/signing-key` | `org_settings:write`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.key.generate` |
 | `POST` | `/pipelines/runners/signing-key/finish` | `org_settings:write`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.key.finish` |
 | `PUT` | `/pipelines/runners/signing-key/mode` | `org_settings:write`; MFA session (aal2); step-up | `apiCalls` | `pipeline.runner.key.mode` |

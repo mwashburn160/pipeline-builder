@@ -18,7 +18,7 @@ import { isUniqueViolation } from '@pipeline-builder/pipeline-data';
 import { deliverPush, verdictCode } from './delivery.js';
 import type { RunnerDeps } from './deps.js';
 import { finishRequest, recordRunnerFailure, recordRunnerSuccess } from './lifecycle.js';
-import { eligibleRunners, RunnerRouteError } from './routing.js';
+import { eligibleRunners, RunnerRouteError, type EligibleRunner } from './routing.js';
 import type { RunnerRow } from './store.js';
 import { checkFunctionUrl } from './url-policy.js';
 import { MAX_RUNNERS_PER_ORG, PENDING_STATUSES } from './vocabulary.js';
@@ -57,6 +57,8 @@ export interface RunnerDto {
   homeRegionMismatch: string | null;
   /** EventBridge reporting health from its last events:1 pong; null when reporting is off (or unknown). */
   reporting: { failedEvents: number; lastEventAt: string | null } | null;
+  /** The viewing org's default connector (explicitly, or as its only eligible one). */
+  isDefault: boolean;
 }
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
@@ -79,7 +81,7 @@ export function runnerEnableDeploy(row: RunnerRow, viewerOrgId: string, env: Nod
   return enableDeployLink({ runnerId: row.id, orgId: row.orgId, functionUrl: row.functionUrl, regions: row.regions ?? [], platformBaseUrl: env.PLATFORM_BASE_URL });
 }
 
-export function runnerDto(row: RunnerRow, viewerOrgId: string, pipelineCount = 0): RunnerDto {
+export function runnerDto(row: RunnerRow, viewerOrgId: string, pipelineCount = 0, isDefault = false): RunnerDto {
   return {
     id: row.id,
     orgId: row.orgId,
@@ -104,18 +106,32 @@ export function runnerDto(row: RunnerRow, viewerOrgId: string, pipelineCount = 0
     accountMismatchId: row.accountMismatchId ?? null,
     homeRegionMismatch: row.homeRegionMismatch ?? null,
     reporting: row.reportingFailedEvents == null ? null : { failedEvents: row.reportingFailedEvents, lastEventAt: iso(row.reportingLastEventAt) },
+    isDefault,
   };
+}
+
+/**
+ * The org's default connector: its explicit one, else — with exactly one
+ * eligible connector — that one, implicitly (no row).
+ */
+export async function orgDefaultRunner(deps: RunnerDeps, orgId: string, eligible: readonly EligibleRunner[]): Promise<{ defaultRunnerId: string | null; defaultExplicit: boolean }> {
+  const explicit = await deps.store.getRunnerDefault(orgId);
+  if (explicit) return { defaultRunnerId: explicit.runnerId, defaultExplicit: true };
+  return { defaultRunnerId: eligible.length === 1 ? eligible[0]!.runner.id : null, defaultExplicit: false };
 }
 
 export async function listRunners(deps: RunnerDeps, orgId: string, parentOrgId?: string) {
   const own = await deps.store.listRunners([orgId]);
-  const inheritedRows = (await eligibleRunners(deps, orgId, parentOrgId)).filter((e) => e.depth > 0);
+  const eligible = await eligibleRunners(deps, orgId, parentOrgId);
+  const inheritedRows = eligible.filter((e) => e.depth > 0);
   const names = inheritedRows.length > 0 ? await deps.hierarchy.names([...new Set(inheritedRows.map((e) => e.runner.orgId))]) : {};
   const counts = await deps.store.pipelineCounts([...own.map((r) => r.id), ...inheritedRows.map((e) => e.runner.id)]);
+  const dflt = await orgDefaultRunner(deps, orgId, eligible);
   return {
-    own: own.map((r) => runnerDto(r, orgId, counts.get(r.id) ?? 0)),
+    ...dflt,
+    own: own.map((r) => runnerDto(r, orgId, counts.get(r.id) ?? 0, r.id === dflt.defaultRunnerId)),
     inherited: inheritedRows.map((e) => ({
-      ...runnerDto(e.runner, orgId, counts.get(e.runner.id) ?? 0),
+      ...runnerDto(e.runner, orgId, counts.get(e.runner.id) ?? 0, e.runner.id === dflt.defaultRunnerId),
       fromOrgId: e.runner.orgId,
       fromOrgName: names[e.runner.orgId.toLowerCase()] ?? e.runner.orgId,
     })),
@@ -263,6 +279,9 @@ export async function updateRunner(deps: RunnerDeps, orgId: string, userId: stri
   // Un-sharing needs no link cleanup: a team's pipeline linked to this runner
   // no longer finds it eligible, so its next run goes through discovery.
   const updated = (await labelSafe(patch.label ?? runner.label, () => deps.store.updateRunner(runner.id, patch))) ?? runner;
+  // A team may only default to a parent's connector shared with it for deploys:
+  // un-sharing it (or its deploys) removes those teams' defaults on it.
+  if (runner.shareDeploysWithTeams && !updated.shareDeploysWithTeams) await deps.store.clearRunnerDefaults(runner.id, { exceptOrgId: orgId });
   return { runner: updated, changed, previousLabel: runner.label };
 }
 
@@ -314,10 +333,37 @@ export async function revokeRunner(deps: RunnerDeps, orgId: string, id: string):
   const runner = await ownRunner(deps, orgId, id);
   const revoked = runner.status === 'revoked' ? runner : ((await deps.store.updateRunner(runner.id, { status: 'revoked' })) ?? runner);
   const linksCleared = await deps.store.clearRunnerLinks(runner.id);
+  // It can no longer be anyone's default — its own org's or a team's.
+  await deps.store.clearRunnerDefaults(runner.id);
   let requestsExpired = 0;
   // Running deploys / undeploys too: their build can no longer be watched through this runner.
   for (const r of await deps.store.listRunnerRequests(runner.id, [...PENDING_STATUSES, ...IN_PROGRESS_RUN_REQUEST_STATUSES])) {
     if (await finishRequest(deps, r, 'expired', { errorCode: 'RUNNER_REVOKED' })) requestsExpired++;
   }
   return { runner: revoked, linksCleared, requestsExpired };
+}
+
+/**
+ * Make `runnerId` the org's default connector: one of its own active
+ * connectors, or a parent's shared with it for deploys. Refused 404 for
+ * anything else the org can't see, 409 RUNNER_NOT_DEPLOYABLE (reason
+ * `team_deploys_not_shared`) for a parent's not shared for deploys.
+ */
+export async function setOrgDefaultRunner(
+  deps: RunnerDeps, orgId: string, parentOrgId: string | undefined, userId: string, runnerId: string,
+): Promise<{ runner: RunnerRow; previousRunnerId: string | null }> {
+  const hit = (await eligibleRunners(deps, orgId, parentOrgId)).find((e) => e.runner.id.toLowerCase() === runnerId.toLowerCase());
+  if (!hit) throw new RunnerRouteError('NOT_FOUND', 'Pipeline runner not found.');
+  if (hit.depth > 0 && !hit.runner.shareDeploysWithTeams) {
+    throw new RunnerRouteError('RUNNER_NOT_DEPLOYABLE',
+      `Pipeline runner "${hit.runner.label}" can't be your default: its owner hasn't shared deploys with teams.`,
+      { runnerLabel: hit.runner.label, reason: 'team_deploys_not_shared' });
+  }
+  const previousRunnerId = await deps.store.setRunnerDefault(orgId, hit.runner.id, userId);
+  return { runner: hit.runner, previousRunnerId };
+}
+
+/** Clear the org's default connector; returns the runner it named (null: there was none). */
+export async function clearOrgDefaultRunner(deps: RunnerDeps, orgId: string): Promise<string | null> {
+  return deps.store.clearRunnerDefault(orgId);
 }

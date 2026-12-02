@@ -100,6 +100,7 @@ describe('GET /pipelines/source-options (new pipeline)', () => {
       runnerAccountId: ACCOUNT,
       truncated: false,
       lastUsedConnectionArn: null,
+      defaultSkipped: null,
       connections: [{ arn: conn('1').arn, name: 'conn-1', providerType: 'GitHub', status: 'AVAILABLE' }],
       githubToken: { secretName: `pipeline-builder/${ORG}/github-token`, scope: 'org', lastChangedDate: null },
     });
@@ -198,6 +199,24 @@ describe('GET /pipelines/source-options (new pipeline)', () => {
     deps.store.requests.set(id, { id, orgId: ORG, pipelineId: PIPE, action: 'deploy', requestedBy: 'user-1', requestedAt: new Date(), status: 'succeeded', runnerId: b.id } as any);
     deps.fetchMock.mockResolvedValue(reply(200, listing([])));
     expect((await listNew({ gitUrl: GIT })).body.data).toMatchObject({ available: true, runnerId: b.id });
+  });
+
+  it('several usable runners and an org default: listed through the default, in its home region', async () => {
+    add();
+    const b = add({ regions: ['us-east-1', 'eu-west-1'], awsHomeRegion: 'eu-west-1' });
+    await deps.store.setRunnerDefault(ORG, b.id, 'admin');
+    deps.fetchMock.mockResolvedValue(reply(200, listing([])));
+    expect((await listNew({ gitUrl: GIT })).body.data).toMatchObject({ available: true, runnerId: b.id, region: 'eu-west-1', defaultSkipped: null });
+  });
+
+  it('a default that can\'t list (unreachable) is passed over, and the listing says why', async () => {
+    const a = add();
+    const b = add({ health: 'unreachable' });
+    await deps.store.setRunnerDefault(ORG, b.id, 'admin');
+    deps.fetchMock.mockResolvedValue(reply(200, listing([])));
+    expect((await listNew({ gitUrl: GIT })).body.data).toMatchObject({
+      available: true, runnerId: a.id, defaultSkipped: { runnerId: b.id, label: b.label, reason: 'unhealthy' },
+    });
   });
 
   it('a runner with several regions needs one named (400); a region it does not allow is refused (409)', async () => {

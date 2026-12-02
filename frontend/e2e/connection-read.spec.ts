@@ -28,7 +28,7 @@ test('a private GitLab repository: read through the account\'s connection', asyn
   api.on('GET /api/pipelines/identity', ok({ organization: 'acme' }));
   api.on('GET /api/pipelines/providers', ok({ providers: [{ id: 'anthropic', name: 'Anthropic', models: [{ id: 'claude', name: 'Claude' }] }] }));
   api.on('GET /api/organization/ai-config', ok({ aiEnabled: true, providers: { anthropic: { configured: true } } }));
-  api.on('GET /api/pipelines/deploy-targets', ok({ available: false, unavailableReason: 'no_runner', runners: [], autoRunnerId: null, lastUsedRunnerId: null, pipelineName: 'acme-web-pipeline' }));
+  api.on('GET /api/pipelines/deploy-targets', ok({ available: false, unavailableReason: 'no_runner', runners: [], preferred: null, defaultSkipped: null, pipelineName: 'acme-web-pipeline' }));
   api.on('GET /api/pipelines/source-options', ok({
     available: true, runnerId: 'r1', region: 'eu-west-2', runnerAccountId: '123456789012',
     connections: [{ arn: ARN, name: 'acme-gitlab', providerType: 'GitLab', status: 'AVAILABLE' }], githubToken: null, truncated: false, lastUsedConnectionArn: null,

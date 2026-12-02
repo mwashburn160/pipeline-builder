@@ -124,7 +124,8 @@ describe('runner selection (deploy-targets and POST deploys)', () => {
     const down = deployable({ label: 'down', health: 'unreachable' });
     const deps = withRunners(good, old, narrow, down);
     const targets = await deployTargets(deps, facts(), 'user-1');
-    expect(targets.autoRunnerId).toBe(good.id);
+    expect(targets.preferred).toEqual({ runnerId: good.id, region: 'us-east-1', via: 'only_usable' });
+    expect(targets.defaultSkipped).toBeNull();
     expect(Object.fromEntries(targets.runners.map((r) => [r.label, r.reason]))).toEqual({ prod: null, old: 'deploy_not_enabled', narrow: 'prefix_mismatch', down: 'unhealthy' });
     expect(targets.setupCommand).toBe('pipeline-manager infra setup-account --deploy');
     const queued = await startDeploy(deps, facts(), {}, 'user-1');
@@ -159,18 +160,58 @@ describe('runner selection (deploy-targets and POST deploys)', () => {
     }
   });
 
-  it('lastUsedRunnerId: the runner the caller last deployed through, while it can still deploy this pipeline', async () => {
+  it('last used: the runner the caller last deployed through, while it can still deploy this pipeline', async () => {
     const a = deployable({ label: 'a' });
     const b = deployable({ label: 'b' });
     const deps = withRunners(a, b);
-    expect((await deployTargets(deps, facts(), 'user-1')).lastUsedRunnerId).toBeNull();
+    expect((await deployTargets(deps, facts(), 'user-1')).preferred).toBeNull();
     await startDeploy(deps, facts({ pipelineId: '11111111-1111-4111-8111-111111111111' }), { runnerId: b.id }, 'user-1');
     await startDeploy(deps, facts({ pipelineId: '22222222-2222-4222-8222-222222222222' }), { runnerId: a.id }, 'user-2');
-    expect((await deployTargets(deps, facts(), 'user-1')).lastUsedRunnerId).toBe(b.id);
-    expect((await deployTargets(deps, facts(), 'user-2')).lastUsedRunnerId).toBe(a.id);
-    // No longer able to deploy it (here: its allowlist no longer covers the name) → not offered as the default.
+    expect((await deployTargets(deps, facts(), 'user-1')).preferred).toMatchObject({ runnerId: b.id, via: 'last_used' });
+    expect((await deployTargets(deps, facts(), 'user-2')).preferred).toMatchObject({ runnerId: a.id, via: 'last_used' });
+    // No longer able to deploy it (here: its allowlist no longer covers the name) → the only one left that can.
     deps.store.runners.set(b.id, { ...b, pipelinePrefixes: ['other-'] });
-    expect((await deployTargets(deps, facts(), 'user-1')).lastUsedRunnerId).toBeNull();
+    expect((await deployTargets(deps, facts(), 'user-1')).preferred).toMatchObject({ runnerId: a.id, via: 'only_usable' });
+  });
+
+  it('the org default is used when no runner is named — in its home region — instead of asking to choose', async () => {
+    const a = deployable({ label: 'a' });
+    const b = deployable({ label: 'b', regions: ['us-east-1', 'eu-west-1'], awsHomeRegion: 'eu-west-1' });
+    const deps = withRunners(a, b);
+    expect((await refusal(startDeploy(deps, facts({ pipelineId: '33333333-3333-4333-8333-333333333333' }), {}, 'user-1'))).code).toBe('DEPLOY_RUNNER_REQUIRED');
+    await deps.store.setRunnerDefault(ORG, b.id, 'admin');
+    const t = await deployTargets(deps, facts(), 'user-1');
+    expect(t.preferred).toEqual({ runnerId: b.id, region: 'eu-west-1', via: 'org_default' });
+    expect(Object.fromEntries(t.runners.map((r) => [r.label, r.isDefault]))).toEqual({ a: false, b: true });
+    expect(await startDeploy(deps, facts(), {}, 'user-1')).toMatchObject({ runnerLabel: 'b', region: 'eu-west-1' });
+  });
+
+  it('a default that can\'t deploy this pipeline is passed over, and the targets say why', async () => {
+    const a = deployable({ label: 'a' });
+    const b = deployable({ label: 'b', pipelinePrefixes: ['other-'] });
+    const deps = withRunners(a, b);
+    await deps.store.setRunnerDefault(ORG, b.id, 'admin');
+    const t = await deployTargets(deps, facts(), 'user-1');
+    expect(t.preferred).toMatchObject({ runnerId: a.id, via: 'only_usable' });
+    expect(t.defaultSkipped).toEqual({ runnerId: b.id, label: 'b', reason: 'prefix_mismatch' });
+  });
+
+  it('the pipeline\'s last deploy runner outranks the org default', async () => {
+    const a = deployable({ label: 'a' });
+    const b = deployable({ label: 'b' });
+    const deps = withRunners(a, b);
+    await startDeploy(deps, facts(), { runnerId: a.id }, 'user-1');
+    for (const r of deps.store.requests.values()) deps.store.requests.set(r.id, { ...r, status: 'failed' });
+    await deps.store.setRunnerDefault(ORG, b.id, 'admin');
+    expect((await deployTargets(deps, facts(), 'user-2')).preferred).toMatchObject({ runnerId: a.id, via: 'pipeline_last_deploy', region: 'us-east-1' });
+  });
+
+  it('an org with one connector has it as its default, implicitly', async () => {
+    const only = deployable({ label: 'only' });
+    const deps = withRunners(only);
+    const t = await deployTargets(deps, facts(), 'user-1');
+    expect(t.runners[0]!.isDefault).toBe(true);
+    expect(t.preferred).toMatchObject({ runnerId: only.id, via: 'org_default' });
   });
 
   it('a pipeline not created yet: the targets for its would-be name, with the caller\'s last-used runner', async () => {
@@ -178,14 +219,14 @@ describe('runner selection (deploy-targets and POST deploys)', () => {
     const b = deployable({ label: 'b', pipelinePrefixes: ['other-'] });
     const deps = withRunners(a, b);
     const t = await newPipelineDeployTargets(deps, { orgId: ORG, pipelineName: 'acme-shop-pipeline' }, 'user-1');
-    expect(t).toMatchObject({ available: true, pipelineName: 'acme-shop-pipeline', autoRunnerId: a.id, lastUsedRunnerId: null });
+    expect(t).toMatchObject({ available: true, pipelineName: 'acme-shop-pipeline', preferred: { runnerId: a.id, via: 'only_usable' }, defaultSkipped: null });
     expect(Object.fromEntries(t.runners.map((r) => [r.label, r.reason]))).toEqual({ a: null, b: 'prefix_mismatch' });
     expect(t).not.toHaveProperty('pipelineId');
     expect(t).not.toHaveProperty('activeRequestId');
     deps.availability.available = false;
     deps.availability.reason = 'paused';
     expect(await newPipelineDeployTargets(deps, { orgId: ORG, pipelineName: 'acme-shop-pipeline' }, 'user-1'))
-      .toMatchObject({ available: false, unavailableReason: 'paused', runners: [], autoRunnerId: null, lastUsedRunnerId: null });
+      .toMatchObject({ available: false, unavailableReason: 'paused', runners: [], preferred: null, defaultSkipped: null });
   });
 
   it('several deployable → 409 DEPLOY_RUNNER_REQUIRED with the choices; naming one deploys through it', async () => {

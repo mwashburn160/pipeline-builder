@@ -44,7 +44,7 @@ test('the create review picks the account\'s connection, names the deploy, and c
       { type: 'done', data: { props: { project: 'web', organization: 'acme', synth: { source: { type: 'codestar', options: { repo: 'acme/web', branch: 'main', trigger: 'AUTO' } }, plugin: { name: 'cdk-synth' } } }, description: 'Ships the web app', keywords: [] } },
     ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n',
   }));
-  api.on('GET /api/pipelines/deploy-targets', ok({ ...TARGETS, runners: [PROD], autoRunnerId: RUNNER_PROD, lastUsedRunnerId: null, pipelineName: 'acme-web-pipeline' }));
+  api.on('GET /api/pipelines/deploy-targets', ok({ ...TARGETS, runners: [PROD], preferred: { runnerId: RUNNER_PROD, region: 'us-east-1', via: 'only_usable' }, defaultSkipped: null, pipelineName: 'acme-web-pipeline' }));
   api.on('GET /api/pipelines/source-options', ok(OPTIONS));
   api.on('POST /api/pipelines/validate', ok(VALID));
   api.on('POST /api/pipelines', { status: 201, json: { success: true, data: { inserted: true, pipeline: { id: PIPELINE_ID } } } });

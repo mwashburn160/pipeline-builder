@@ -15,7 +15,7 @@ import {
   ACTIVE_DEPLOY_STATUSES, DEPLOY_EXPIRED_TITLE, DEPLOY_FAILURE_CLASS_LABELS, DEPLOY_SETUP_COMMAND, DEPLOY_STAGES, deployFailureTitle,
   isRunnerDeployErrorCode, isRunnerErrorCode, RUNNER_DEPLOY_ERRORS,
   type ActiveDeployStatus, type DeployFailureClass, type DeployLogHint, type DeployRequestStatus, type DeployStage,
-  type DeployTargetReason, type DeployTargetRunnerDto, type RunnerDeployErrorCode,
+  type DefaultRunnerSkippedDto, type DeployTargetReason, type DeployTargetRunnerDto, type RunnerDeployErrorCode, type RunnerPickDto,
   type StackRetainedReason,
 } from '@pipeline-builder/api-core/pipeline-runners';
 import { PIPELINE_SOURCE_TRIGGERS, type PipelineSourceTrigger } from '@pipeline-builder/api-core/pipeline-source';
@@ -302,9 +302,34 @@ export function deployStageSteps(stage: DeployStage, status: DeployRequestStatus
  * alike: its name, then the secondary "<account> · <home region>", and whose it
  * is when shared. One line, because a <select> option is one line.
  */
-export function targetLabel(r: Pick<DeployTargetRunnerDto, 'label' | 'awsAccountId' | 'awsHomeRegion' | 'isOwn' | 'ownerOrgName'>): string {
+export function targetLabel(r: Pick<DeployTargetRunnerDto, 'label' | 'awsAccountId' | 'awsHomeRegion' | 'isOwn' | 'ownerOrgName'> & { isDefault?: boolean }): string {
   const secondary = connectorSecondary(r);
-  return `${r.label}${secondary ? ` — ${secondary}` : ''}${!r.isOwn && r.ownerOrgName ? ` (shared by ${r.ownerOrgName})` : ''}`;
+  return `${r.label}${secondary ? ` — ${secondary}` : ''}${!r.isOwn && r.ownerOrgName ? ` (shared by ${r.ownerOrgName})` : ''}${r.isDefault ? ' (default)' : ''}`;
+}
+
+/**
+ * Which runner and region a picker shows before the person chooses: their
+ * own pick while it is still deployable, else the server's `preferred` one
+ * (the runner-choice order — the server's answer, never re-derived here); the
+ * region their pick, else the preferred region, else the runner's first.
+ */
+export function preselectTarget<R extends { id: string; regions: string[]; deployable: boolean }>(
+  t: { runners: R[]; preferred: RunnerPickDto | null } | null | undefined, picked: string | null, pickedRegion: string | null,
+): { selected: R | null; region: string | null } {
+  const deployable = (t?.runners ?? []).filter((r) => r.deployable);
+  const runnerId = (picked && deployable.some((r) => r.id === picked) ? picked : null) ?? t?.preferred?.runnerId ?? null;
+  const selected = deployable.find((r) => r.id === runnerId) ?? null;
+  if (!selected) return { selected: null, region: null };
+  const preferredRegion = t?.preferred?.runnerId === selected.id ? t.preferred.region : null;
+  const region = (pickedRegion && selected.regions.includes(pickedRegion) ? pickedRegion : null)
+    ?? (preferredRegion && selected.regions.includes(preferredRegion) ? preferredRegion : null)
+    ?? selected.regions[0] ?? null;
+  return { selected, region };
+}
+
+/** The note a picker shows when the org's default connector was passed over (`what` it couldn't do). */
+export function defaultSkippedCopy(s: DefaultRunnerSkippedDto, what = 'deploy it'): string {
+  return `${s.label}, your default connector, can't ${what}. ${DEPLOY_TARGET_REASON_COPY[s.reason]}.`;
 }
 
 export function deployTargetLabel(r: { label: string; isOwn: boolean; ownerOrgName: string | null }, region: string): string {

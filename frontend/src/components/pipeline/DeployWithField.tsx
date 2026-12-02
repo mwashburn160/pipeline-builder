@@ -36,9 +36,8 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { useFetch } from '@/hooks/useFetch';
 import { useSessionAssurance } from '@/hooks/useSessionAssurance';
 import api from '@/lib/api';
-import { soleEntry } from '@/lib/arrays';
 import { formatError } from '@/lib/constants';
-import { DEPLOY_TARGET_REASON_COPY, deployTargetLabel, targetLabel } from '@/lib/pipeline-deploys';
+import { DEPLOY_TARGET_REASON_COPY, defaultSkippedCopy, deployTargetLabel, preselectTarget, targetLabel } from '@/lib/pipeline-deploys';
 import { connectorSecondary, RUNNERS_UNAVAILABLE_COPY } from '@/lib/pipeline-runners';
 import { SECURITY_HREF } from '@/lib/security-links';
 
@@ -100,11 +99,8 @@ export function DeployWithField({ draft, onChange, onBlockedReason, disabled = f
   const [pickedRegion, setPickedRegion] = useState<string | null>(null);
 
   const deployable = useMemo(() => (t?.runners ?? []).filter((r) => r.deployable), [t]);
-  const runnerId = (picked && deployable.some((r) => r.id === picked) ? picked : null)
-    ?? soleEntry(deployable)?.id
-    ?? (deployable.some((r) => r.id === t?.lastUsedRunnerId) ? t!.lastUsedRunnerId : null);
-  const selected = deployable.find((r) => r.id === runnerId) ?? null;
-  const region = selected ? (pickedRegion && selected.regions.includes(pickedRegion) ? pickedRegion : selected.regions[0] ?? null) : null;
+  const { selected, region } = preselectTarget(t, picked, pickedRegion);
+  const runnerId = selected?.id ?? null;
 
   // Only a choice for the draft as it is NOW: a name still settling has no answer yet.
   const current = !!draft && settled === `${draft.project}\u0000${draft.pipelineName ?? ''}`;
@@ -188,6 +184,9 @@ export function DeployWithField({ draft, onChange, onBlockedReason, disabled = f
     <section aria-labelledby={headingId} className="mt-4 pt-4 border-t border-default space-y-2" data-testid="deploy-with">
       <h3 id={headingId} className="text-sm font-medium text-fg-muted">Deploy with</h3>
       {body}
+      {mfaReady && t?.available && t.defaultSkipped && (
+        <p className="text-xs text-fg-subtle" data-testid="default-runner-skipped">{defaultSkippedCopy(t.defaultSkipped)}</p>
+      )}
     </section>
   );
 }

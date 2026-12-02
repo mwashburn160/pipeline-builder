@@ -10,11 +10,14 @@
  * owner turned on `shareDeploysWithTeams`. Every eligible runner is listed by
  * `GET …/deploy-targets` with its reason when it is not deployable.
  *
- * `POST …/deploys`: no runnerId and one deployable runner → it; several →
+ * `POST …/deploys`: no runnerId → the runner-choice order (runner-choice.ts:
+ * the pipeline's last deploy runner, the org default, the only deployable
+ * runner, the caller's last-used one); none of those and several deployable →
  * 409 DEPLOY_RUNNER_REQUIRED (details.runners); none → NO_RUNNER, or
  * RUNNER_DEPLOY_UNSUPPORTED when every runner just lacks `deploy:1`, else
- * RUNNER_NOT_DEPLOYABLE (details.reason). The region is the runner's only one,
- * else the body's (DEPLOY_REGION_NOT_ALLOWED outside the runner's). The runner
+ * RUNNER_NOT_DEPLOYABLE (details.reason). The region is the body's, else the
+ * order's preselection (last deploy region, the default's home region, the
+ * runner's only one) — DEPLOY_REGION_NOT_ALLOWED outside the runner's. The runner
  * then pre-checks the pipeline's source (a SOURCE_* /
  * GITHUB_TOKEN_MISSING refusal fails the request before anything is queued).
  *
@@ -35,6 +38,7 @@ import { runnerEnableDeploy } from './admin.js';
 import { newDeployRow } from './deploys.js';
 import type { RunnerDeps } from './deps.js';
 import { eligibleRunners, RunnerRouteError, runnersUnavailable, type EligibleRunner } from './routing.js';
+import { chooseByPrecedence, loadChoiceContext } from './runner-choice.js';
 import { checkDeploySource } from './source-options.js';
 import type { RunRequestRow, RunnerRow } from './store.js';
 import { RUN_REQUEST_TTL_MS, runnerSettings } from './vocabulary.js';
@@ -70,21 +74,19 @@ function deployBlocker(entry: EligibleRunner, pipelineName: string): DeployTarge
 
 /** The eligible runners for `pipelineName`, each judged, with the caller's last-used one (names of other orgs from the hierarchy client). */
 async function judgeTargets(
-  deps: RunnerDeps, facts: { orgId: string; parentOrgId?: string; pipelineName: string }, userId: string,
+  deps: RunnerDeps, facts: { orgId: string; parentOrgId?: string; pipelineName: string; pipelineId?: string }, userId: string,
 ): Promise<DeployTargetsBaseDto> {
   const base = { setupCommand: DEPLOY_SETUP_COMMAND };
   const avail = await deps.runnersAvailable();
   if (!avail.available) {
-    return { ...base, available: false, unavailableReason: avail.reason ?? null, runners: [], autoRunnerId: null, lastUsedRunnerId: null };
+    return { ...base, available: false, unavailableReason: avail.reason ?? null, runners: [], preferred: null, defaultSkipped: null };
   }
-  const [eligible, lastUsed] = await Promise.all([
-    eligibleRunners(deps, facts.orgId, facts.parentOrgId),
-    deps.store.lastDeployRunnerOf(facts.orgId, userId),
-  ]);
+  const eligible = await eligibleRunners(deps, facts.orgId, facts.parentOrgId);
+  const choiceCtx = await loadChoiceContext(deps, { orgId: facts.orgId, userId, pipelineId: facts.pipelineId }, eligible);
   const foreign = [...new Set(eligible.filter((e) => e.depth > 0).map((e) => e.runner.orgId))];
   const names = foreign.length > 0 ? await deps.hierarchy.names(foreign) : {};
-  const runners: DeployTargetRunnerDto[] = eligible.map((e) => {
-    const reason = deployBlocker(e, facts.pipelineName);
+  const judged = eligible.map((e) => ({ entry: e, reason: deployBlocker(e, facts.pipelineName) }));
+  const runners: DeployTargetRunnerDto[] = judged.map(({ entry: e, reason }) => {
     return {
       id: e.runner.id,
       label: e.runner.label,
@@ -96,16 +98,17 @@ async function judgeTargets(
       deployable: reason === null,
       reason,
       enableDeploy: reason === 'deploy_not_enabled' && e.depth === 0 ? runnerEnableDeploy(e.runner, facts.orgId) : null,
+      isDefault: e.runner.id === choiceCtx.defaultId,
     };
   });
-  const deployable = runners.filter((r) => r.deployable);
+  const { pick, defaultSkipped } = chooseByPrecedence(judged, choiceCtx);
   return {
     ...base,
     available: true,
     unavailableReason: null,
     runners,
-    autoRunnerId: deployable.length === 1 ? deployable[0]!.id : null,
-    lastUsedRunnerId: deployable.find((r) => r.id === lastUsed)?.id ?? null,
+    preferred: pick ? { runnerId: pick.entry.runner.id, region: pick.region, via: pick.via } : null,
+    defaultSkipped,
   };
 }
 
@@ -158,13 +161,15 @@ const REASON_TEXT: Record<DeployTargetReason, string> = {
 };
 
 /** Pick the runner (and region) for a deploy, or refuse. */
-async function chooseRunner(deps: RunnerDeps, facts: DeployPipelineFacts, body: DeployStartBody): Promise<{ runner: RunnerRow; region: string }> {
+async function chooseRunner(deps: RunnerDeps, facts: DeployPipelineFacts, body: DeployStartBody, userId: string): Promise<{ runner: RunnerRow; region: string }> {
   const eligible = await eligibleRunners(deps, facts.orgId, facts.parentOrgId);
   if (eligible.length === 0) {
     throw new RunnerRouteError('NO_RUNNER', `Deploying needs a pipeline runner in the target AWS account, set up with ${DEPLOY_SETUP_COMMAND}.`);
   }
   const judged = eligible.map((e) => ({ entry: e, reason: deployBlocker(e, facts.pipelineName) }));
   let chosen: RunnerRow;
+  /** The order's preselected region for an automatic pick. */
+  let regionHint: string | null = null;
   if (body.runnerId) {
     const hit = judged.find((j) => j.entry.runner.id.toLowerCase() === body.runnerId!.toLowerCase());
     if (!hit) throw new RunnerRouteError('RUNNER_NOT_DEPLOYABLE', 'That runner is not one this pipeline can be deployed through.');
@@ -175,22 +180,24 @@ async function chooseRunner(deps: RunnerDeps, facts: DeployPipelineFacts, body: 
     chosen = hit.entry.runner;
   } else {
     const deployable = judged.filter((j) => j.reason === null).map((j) => j.entry.runner);
-    if (deployable.length > 1) {
+    const { pick } = chooseByPrecedence(judged, await loadChoiceContext(deps, { orgId: facts.orgId, userId, pipelineId: facts.pipelineId }, eligible));
+    if (pick) {
+      chosen = pick.entry.runner;
+      regionHint = pick.region;
+    } else if (deployable.length > 1) {
       throw new RunnerRouteError('DEPLOY_RUNNER_REQUIRED', 'Several pipeline runners can deploy this pipeline: choose one.', {
         runners: deployable.map((r) => ({ id: r.id, label: r.label, regions: r.regions ?? [] })),
       });
-    }
-    if (deployable.length === 0) {
+    } else {
       if (judged.every((j) => j.reason === 'deploy_not_enabled')) throw unsupported(judged[0]!.entry.runner.label);
       const first = judged.find((j) => j.reason !== 'deploy_not_enabled') ?? judged[0]!;
       throw new RunnerRouteError('RUNNER_NOT_DEPLOYABLE', `No pipeline runner can deploy this pipeline: "${first.entry.runner.label}" — ${REASON_TEXT[first.reason!]}.`, {
         runnerLabel: first.entry.runner.label, reason: first.reason!,
       });
     }
-    chosen = deployable[0]!;
   }
   const regions = chosen.regions ?? [];
-  const region = body.region ?? (regions.length === 1 ? regions[0]! : undefined);
+  const region = body.region ?? regionHint ?? (regions.length === 1 ? regions[0]! : undefined);
   if (!region || !regions.includes(region)) {
     throw new RunnerRouteError('DEPLOY_REGION_NOT_ALLOWED', body.region
       ? `Pipeline runner "${chosen.label}" deploys only to ${regions.join(', ')}.`
@@ -223,7 +230,7 @@ export async function startDeploy(deps: RunnerDeps, facts: DeployPipelineFacts, 
       + 'Pin a newer toolchain release in the pipeline\'s toolchain.release (or follow your organization\'s default), then deploy again.',
       { toolchainRelease: toolchain.releaseVersion, deployJobProtocol: toolchain.deployJobProtocol });
   }
-  const { runner, region } = await chooseRunner(deps, facts, body);
+  const { runner, region } = await chooseRunner(deps, facts, body, userId);
 
   const { deployRequestsPerHour, maxActiveDeploysPerRunner } = runnerSettings();
   if (!(await deps.limiter.hit(`deploy:${facts.orgId.toLowerCase()}`, deployRequestsPerHour, 3_600_000, { failClosed: true }))) {
