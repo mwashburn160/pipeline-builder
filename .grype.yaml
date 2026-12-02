@@ -7,6 +7,29 @@
 # enforces the scoping and fails the build once a rule's `expires` date passes,
 # so nothing here outlives the reason it was added.
 #
-# No rules at present. CVE-2026-115557 (AWS CLI's bundled Python 3.14.8) was
-# dropped 2026-11-25: AWS CLI 2.42.3+ bundles Python 3.14.10, the fix.
-ignore: []
+# CVE-2026-115557 (AWS CLI's bundled Python 3.14.8) was dropped 2026-11-25:
+# AWS CLI 2.42.3+ bundles Python 3.14.10, the fix.
+ignore:
+  # CVE-2026-119170 — the CPython that AWS CLI v2 BUNDLES (not the distro's).
+  # AWS CLI 2.43.1 (the newest, checked 2026-12-02) still ships Python 3.14.10.
+  # Nothing in this repo can bump it, and the CodeBuild bootstrap must carry the
+  # AWS CLI (asset publishing, deploys). Same advisory, same expiry as the
+  # platform's fleet-wide waiver (`*:2026-12-31:CVE-2026-119170,...` in
+  # PLUGIN_VULN_WAIVERS). REMOVE when an AWS CLI release bundles a fixed Python.
+  # expires: 2026-12-31
+  - vulnerability: CVE-2026-119170
+    package:
+      name: python
+      version: 3.14.10
+      type: binary
+  # GHSA-25mm-r35j-6hgm — tar 7.5.22 inside npm 11 (the npm Node 26.14.0
+  # bundles). Fixed only in npm 12, held deliberately: npm 12 skips dependency
+  # install scripts, which breaks Cypress and users' postinstall steps. Same
+  # advisory, same expiry as the platform's fleet-wide waiver. REMOVE when an
+  # npm 11.x release carries a fixed tar, or npm 12 is adopted.
+  # expires: 2026-12-31
+  - vulnerability: GHSA-25mm-r35j-6hgm
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm

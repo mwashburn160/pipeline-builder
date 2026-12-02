@@ -1,7 +1,7 @@
 # Base image pinned BY DIGEST (tag kept for readers): a re-pushed or
 # compromised tag cannot change what a release image is built from. Bump both
 # together (docker buildx imagetools inspect node:<ver>-alpine).
-ARG NODE_IMAGE=node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+ARG NODE_IMAGE=node:26.14.0-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
 # Go toolchain that BUILDS cosign, pinned by digest like every other base
 # (docker buildx imagetools inspect golang:<ver>-alpine). Upstream's own release
 # binaries lag the Go security train — cosign v2.6.5's published binary carried 3
@@ -11,11 +11,11 @@ ARG GO_IMAGE=golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc
 # cosign signs plugin images with the plugin-signing key (this service is its
 # only holder — see src/services/plugin-signing.ts). Built from the upstream tag,
 # with the resolved commit pinned: the clone must land on COSIGN_COMMIT or the
-# build fails, so a retagged v3.1.4 cannot change what gets the signing key.
+# build fails, so a retagged v3.1.6 cannot change what gets the signing key.
 # Module integrity comes from the repo's own go.sum (nothing here relaxes
 # GONOSUMDB/GOFLAGS).
-ARG COSIGN_VERSION=v3.1.4
-ARG COSIGN_COMMIT=0e48502cf5ef34e2e60bbd3617aa19945712f705
+ARG COSIGN_VERSION=v3.1.6
+ARG COSIGN_COMMIT=252f10a80ba871152a12e5ee324ad1e02c85d079
 
 # Cross-compiles: the stage always runs on the BUILD platform and Go emits for
 # $TARGETARCH, so the arm64 leg is never QEMU-emulated.
@@ -33,39 +33,23 @@ RUN case "${TARGETARCH:-amd64}" in amd64|arm64) ;; *) echo "unsupported TARGETAR
          echo "cosign ${COSIGN_VERSION} resolved to ${got}, expected ${COSIGN_COMMIT}" >&2; exit 1; \
        fi
 # Raise only what still carries a FIXABLE finding at this tag. Re-derived for
-# cosign v3.1.4 from its go.mod plus OSV, not inherited:
-#   - grpc and x/text are GONE from the list. v3.1.4 ships grpc 1.84.0 and
-#     x/text 0.43.0, both clean, where v3.1.3 shipped grpc 1.82.0 / x/text
-#     0.38.0 and the Highs GHSA-2v4p-qf9q-27wj, GHSA-vp52-pcj8-j9qc,
-#     GHSA-hrxh-6v49-42gf and GO-2026-5970. `go get pkg@vX` pins that EXACT
-#     version, so keeping grpc@v1.83.2 here would now DOWNGRADE a clean 1.84.0.
-#   - x/net rises to 0.62.0, not 0.60.0. v3.1.4 ships 0.61.0, and 0.60.0 and
-#     0.61.0 both carry GO-2026-6860 and GO-2026-6866; 0.62.0 is the first
-#     release that fixes them, so the previous raise never reached the fix.
-#   - klauspost/compress is GONE too: v3.1.4 ships v1.20.1, so pinning v1.18.7
-#     would downgrade a clean version.
-#   - 2026-11-03: go-jose/v4 v4.1.6 -> v4.1.8 and go-chi/v5 v5.3.2 -> v5.5.0
-#     (cosign links both; chi carries GHSA-j6qf-3m9c-vwj3, fixed 5.4.0), each
-#     to its latest release, and the x/mod companion 0.41.0 -> 0.42.0 (latest).
-#     Verified by building cosign against these exact pins with
-#     `go build -mod=readonly -modfile` — no downgrade — and reading
-#     `go version -m` on the binary.
-#   - x/crypto, x/text and x/mod stay, as COMPANIONS not remediations:
-#     x/net@v0.62.0 requires crypto v0.58.0 and text v0.43.0, and text v0.43.0
-#     requires mod v0.41.0. Raising x/net alone leaves the graph incomplete and
-#     `go build -mod=readonly` fails with "updates to go.mod needed". Dropping
-#     them was tried and broke the build. x/crypto's own GO-2026-5932 (openpgp
-#     unmaintained) has no fixed version anywhere, so it is carried.
-# The bumps go into a go.mod COPY outside the worktree (-modfile), so the
-# checkout stays clean and Go's VCS stamp still reports the real `v3.1.4` — a
-# dirty tree would stamp a v3.0.0-<pseudo> that grype then matches against
-# v3.0.x advisories.
+# cosign v3.1.6 from its go.mod (2026-12-02): the previous raises are GONE —
+# they would now DOWNGRADE it — v3.1.6 ships go-jose v4.1.9, x/crypto
+# 0.59.0, x/mod 0.43.0, x/text 0.44.0, chi v5.5.0 and x/net 0.62.0, all above the
+# old pins (4.1.8 / 0.58.0 / 0.42.0 / 0.43.0). `go get pkg@vX` sets that EXACT
+# version, and a downgrade fails `go build -mod=readonly` ("updates to go.mod
+# needed"). x/crypto's GO-2026-5932 (openpgp unmaintained) has no fixed version
+# anywhere, so it is carried. See api/plugin/Dockerfile for the full procedure.
+# Builds still go through a go.mod COPY outside the worktree (-modfile), so the
+# checkout stays clean and Go's VCS stamp reports the real `v3.1.6` — a dirty
+# tree would stamp a v3.0.0-<pseudo> that grype then matches against v3.0.x
+# advisories — and a future raise lands there.
+#
+# ONE raise: klauspost/compress CVE-2026-116591 (High, fixed 1.20.2) — v3.1.6
+# ships v1.20.1 — raised to v1.20.3 (what syft and grype resolve), found by
+# building cosign and scanning the binary with grype.
 RUN cp go.mod /tmp/cosign.mod && cp go.sum /tmp/cosign.sum \
-    && go get -modfile=/tmp/cosign.mod \
-         golang.org/x/net@v0.62.0 golang.org/x/crypto@v0.58.0 \
-         golang.org/x/mod@v0.42.0 golang.org/x/text@v0.43.0 \
-         github.com/go-jose/go-jose/v4@v4.1.8 \
-         github.com/go-chi/chi/v5@v5.5.0
+    && go get -modfile=/tmp/cosign.mod github.com/klauspost/compress@v1.20.3
 # Warm the module cache, WITH RETRIES, before building — same reason as
 # api/plugin/Dockerfile, which builds the same family of Go tools.
 #
@@ -85,7 +69,7 @@ RUN set -eux; \
     [ "$ok" = 1 ] || { echo "go mod download cosign failed after 5 attempts" >&2; exit 1; }
 
 # -trimpath + `-s -w` as upstream ships it, plus upstream's own version ldflags
-# so `cosign version` still reports v3.1.4 and the commit it was built from.
+# so `cosign version` still reports v3.1.6 and the commit it was built from.
 RUN GOARCH="${TARGETARCH:-amd64}" go build -mod=readonly -modfile=/tmp/cosign.mod -trimpath \
       -ldflags "-s -w -buildid= \
         -X sigs.k8s.io/release-utils/version.gitVersion=${COSIGN_VERSION} \

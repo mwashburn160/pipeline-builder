@@ -27,7 +27,7 @@ USER 1000:1000
 # dependency CVEs present in 16.1.0: node-forge (CVE-2026-33896), form-data
 # CRLF injection (CVE-2026-12143), and proxy-addr user impersonation
 # (CVE-2026-90711).)
-ARG CYPRESS_VERSION=16.3.0
+ARG CYPRESS_VERSION=16.5.0
 
 # The Criticals the gate reports in Cypress's own dependency tree cannot be
 # cleared by bumping Cypress, so they are overridden: lodash and ansi-regex.

@@ -8,7 +8,7 @@ keywords:
   - make
   - meson
 category: language
-version: 1.0.2
+version: 1.0.3
 pluginType: CodeBuildStep
 computeType: MEDIUM
 timeout: 15
@@ -107,6 +107,7 @@ network:
   egress:
     - "center2.conan.io"
 changelog: |
+  1.0.3: Pin refresh 2026-12-02 — Rebuilt on the refreshed base images (Conan 2.35.0).
   1.0.2: Pin refresh 2026-11-25 — Rebuilt on the refreshed base images (Ubuntu 26.10 security updates).
   1.0.1: Pin refresh 2026-11-18 — Rebuilt on the refreshed base images (Ubuntu 26.10 digest refresh).
   1.0.0: Initial Official catalog release. Runs as the non-root `plugin` user (uid 1000); every download pinned and digest-verified.

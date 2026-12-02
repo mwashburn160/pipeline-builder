@@ -44,7 +44,7 @@ suite('SSO just-in-time provisioning (real Mongo replica set)', () => {
     await m.IdpGroupMapping.syncIndexes();
     // The provisioning path emits counters, and platform's metrics helper is
     // wired from index.ts on boot — which this suite doesn't run.
-    const { Registry } = await import('prom-client');
+    const { Registry } = await import('@prometheus-io/client');
     const { setMetricsRegistry } = await import('../src/observability/metrics.js');
     setMetricsRegistry(new Registry());
     jit = await import('../src/services/sso-jit-service.js');

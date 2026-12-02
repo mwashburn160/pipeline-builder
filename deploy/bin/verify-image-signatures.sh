@@ -59,16 +59,16 @@ fi
 # pinned to COSIGN_VERSION and checked against a per-OS/arch SHA-256 — this binary
 # is the thing deciding whether an image is trusted, so a swapped release asset
 # must fail closed. Same version as .github/workflows/release.yml.
-COSIGN_VERSION="v3.1.4"
+COSIGN_VERSION="v3.1.6"
 if ! command -v cosign >/dev/null 2>&1; then
   echo "cosign not found — installing ${COSIGN_VERSION}…"
   arch="$(uname -m)"; case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac
   os="$(uname -s | tr '[:upper:]' '[:lower:]')"
   case "${os}-${arch}" in
-    linux-amd64)  cosign_sha256=424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa ;;
-    linux-arm64)  cosign_sha256=ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2 ;;
-    darwin-amd64) cosign_sha256=9d1e4abe2b6be279ed0d2ff706fde1ccd738747c834e3e6d44039c238867334f ;;
-    darwin-arm64) cosign_sha256=9f9b8cd557cf2e5b3df3373a00baa005a86b02391e3e06dd0ce37b3a1533d3a4 ;;
+    linux-amd64)  cosign_sha256=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6 ;;
+    linux-arm64)  cosign_sha256=bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334 ;;
+    darwin-amd64) cosign_sha256=a91eebd5824c1d40a2f3fb730a65f470ec0acf99e5c63dc7b79c322eeb9b5549 ;;
+    darwin-arm64) cosign_sha256=0ce6045c42e9f21427b3a8b70d54b130ca35cdd88a38358cc303fc6fec7366ba ;;
     *) echo "ERROR: no pinned cosign build for ${os}-${arch} — cannot verify image signatures." >&2; exit 3 ;;
   esac
   tmp_cosign="$(mktemp)"

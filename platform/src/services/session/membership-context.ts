@@ -182,10 +182,10 @@ async function accountContext(
   orgId: string,
   org: { parentOrgId?: string | null; featureEntitlements?: string[] },
 ): Promise<{
-    featureEntitlements?: readonly string[];
-    parentOrganizationId?: string;
-    rootOrganizationId?: string;
-  }> {
+  featureEntitlements?: readonly string[];
+  parentOrganizationId?: string;
+  rootOrganizationId?: string;
+}> {
   // Flat/root org: the active doc is the root — trust its own copy, no read.
   if (!org.parentOrgId) return { featureEntitlements: org.featureEntitlements };
 

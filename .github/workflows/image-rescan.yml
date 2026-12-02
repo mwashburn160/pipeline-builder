@@ -44,8 +44,8 @@ jobs:
       contents: read
       issues: write
     env:
-      GRYPE_VERSION: 0.121.1
-      GRYPE_SHA256: bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657
+      GRYPE_VERSION: 0.122.1
+      GRYPE_SHA256: f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
       # Severity that fails the rescan — the same repo variable and default as
       # the release gate (projenrc/workflow.ts GRYPE_FAIL_ON_ENV).
       GRYPE_FAIL_ON: ${{ vars.GRYPE_FAIL_ON || 'critical' }}

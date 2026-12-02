@@ -309,10 +309,10 @@ class ImpersonationService {
     justification: string;
     policy?: { policy: string; resolved: boolean };
   }): Promise<{
-      request: ImpersonationRequestDocument;
-      fourEyes: FourEyesReason | null;
-      recentCount: number;
-    }> {
+    request: ImpersonationRequestDocument;
+    fourEyes: FourEyesReason | null;
+    recentCount: number;
+  }> {
     const since = new Date(Date.now() - BREAKGLASS_WINDOW_DAYS * 24 * 60 * 60 * 1000);
     const recentCount = await ImpersonationRequest.countDocuments({
       requesterId: input.requesterId, breakglass: true, createdAt: { $gte: since },

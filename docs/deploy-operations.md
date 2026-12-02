@@ -1091,7 +1091,7 @@ which that is still avoidable.
 **`ContainerMemoryNearLimit` is the only warning an OOMKill gives you**, since the
 kill itself is a SIGKILL: no graceful shutdown, in-flight requests dropped, and any
 leader lock the pod held left to expire on its TTL. It reads the **cgroup** figure
-rather than the Node heap, deliberately — prom-client exports no heap *limit*, so
+rather than the Node heap, deliberately — @prometheus-io/client exports no heap *limit*, so
 there is no denominator, and the heap is not what the kernel kills for. The cgroup
 counts every tenant: the V8 heap, off-heap Buffers and TLS, and on `reporting` the
 Chromium process. The threshold is 90% because working-set legitimately runs high;

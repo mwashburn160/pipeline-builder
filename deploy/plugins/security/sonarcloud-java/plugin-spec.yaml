@@ -6,7 +6,7 @@ keywords:
   - security-analysis
   - coverage
 category: security
-version: 1.0.3
+version: 1.0.4
 pluginType: CodeBuildStep
 computeType: SMALL
 timeout: 15
@@ -59,6 +59,7 @@ network:
     - "plugins.gradle.org"
     - "services.gradle.org"
 changelog: |
+  1.0.4: Pin refresh 2026-12-02 — Rebuilt on the refreshed base images (Gradle 9.9.3, Kotlin 2.5.0).
   1.0.3: Pin refresh 2026-11-25 — sonar-scanner-cli 12.5. Rebuilt on the refreshed base images (Ubuntu 26.10 security updates, Maven 3.10.2, Gradle 9.9.2 with guava 33.7.2, Kotlin main-kts jar removed (clears the guava High)).
   1.0.2: Pin refresh 2026-11-18 — Rebuilt on the refreshed base images (Ubuntu 26.10 digest refresh; Maven 3.10.1).
   1.0.1: Pin refresh 2026-11-13 — sonar-scanner-cli 12.4; rebuilt on the refreshed base images (Gradle 9.9.1).

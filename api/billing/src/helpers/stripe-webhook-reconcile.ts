@@ -32,8 +32,8 @@
 
 import { createLogger, createScheduler, errorMessage, leaderLockKey, DEFAULT_LEADER_LOCK_TTL_MS, type Scheduler } from '@pipeline-builder/api-core';
 import { resetGauge, setGauge } from '@pipeline-builder/api-server';
-import { config } from '../config.js';
 import { tunables } from '../config/tunables.js';
+import { config } from '../config.js';
 import { getPaymentProvider } from '../providers/provider-factory.js';
 import { StripeProvider, type WebhookEndpointView } from '../providers/stripe-provider.js';
 

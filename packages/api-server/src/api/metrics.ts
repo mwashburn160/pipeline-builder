@@ -3,8 +3,8 @@
 
 import { createLogger, errorMessage, previousSecretStates, SECRET_ROTATION_PREVIOUS_GAUGE } from '@pipeline-builder/api-core';
 import { Config } from '@pipeline-builder/pipeline-core';
+import { Registry, collectDefaultMetrics, Counter, Histogram, Gauge } from '@prometheus-io/client';
 import type { Request, Response, NextFunction } from 'express';
-import { Registry, collectDefaultMetrics, Counter, Histogram, Gauge } from 'prom-client';
 import { apiServerConfig } from '../config.js';
 
 const SERVICE_NAME = (Config.getAny('observability') as { serviceName: string }).serviceName;
@@ -90,7 +90,7 @@ const httpRequestsByOrgTotal = new Counter({
  * Parsed once at module load — operators tune by restarting the service.
  *
  * Defaults to 0 (OFF). `org_id` is an UNBOUNDED, tenant-identifying label and
- * prom-client counters never expire, so at 1.0 every service accumulates a
+ * @prometheus-io/client counters never expire, so at 1.0 every service accumulates a
  * series per (org × route × status) for the process lifetime, and `/metrics` —
  * which is not auth-gated — enumerates every tenant id along with its request
  * volume and error rate to anyone who can reach the port.
@@ -118,7 +118,7 @@ function maskIds(path: string): string {
  * - nothing matched at all (a 404) → `<unmatched>`.
  *
  * The raw path is caller-chosen: labelling by it gave every probed URL its own
- * series for the life of the process (prom-client never expires one), on a
+ * series for the life of the process (@prometheus-io/client never expires one), on a
  * `/metrics` endpoint that is not auth-gated by default.
  */
 export function routeLabel(req: Pick<Request, 'route' | 'baseUrl'>): string {
@@ -298,7 +298,7 @@ export function createMetricHelpers(registry: Registry | (() => Registry)): Metr
 
   /**
    * Run one metric write; a failure is the METRIC's, never the caller's.
-   * prom-client throws when a call's label keys differ from the metric's first
+   * @prometheus-io/client throws when a call's label keys differ from the metric's first
    * use (or the name is taken by another type), and these helpers run inside
    * `finish` listeners, timers and handlers — where that throw is an uncaught
    * exception, or a 500 for a request whose real work already succeeded.

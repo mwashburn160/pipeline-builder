@@ -70,7 +70,7 @@ suite('step-up flow (real routes, real Mongo)', () => {
     totp = await import('../src/services/totp-service.js');
     totpUtils = await import('../src/utils/totp.js');
     (await import('./helpers/signing.js')).installTestSigningKeys();
-    const { Registry } = await import('prom-client');
+    const { Registry } = await import('@prometheus-io/client');
     (await import('../src/observability/metrics.js')).setMetricsRegistry(new Registry());
     app = await harness.startPlatformApp();
     call = harness.client(app.base);

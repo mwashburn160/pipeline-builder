@@ -18,7 +18,7 @@
  */
 
 import { createMetricHelpers, type MetricHelpers } from '@pipeline-builder/api-server';
-import type { Registry } from 'prom-client';
+import type { Registry } from '@prometheus-io/client';
 
 let registry: Registry | null = null;
 let helpers: MetricHelpers | null = null;

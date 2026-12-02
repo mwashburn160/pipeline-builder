@@ -6,7 +6,7 @@ keywords:
   - vulnerability
   - dependency-scan
 category: security
-version: 1.0.3
+version: 1.0.4
 pluginType: CodeBuildStep
 computeType: SMALL
 timeout: 15
@@ -48,6 +48,7 @@ network:
     - "index.crates.io"
     - "static.crates.io"
 changelog: |
+  1.0.4: Pin refresh 2026-12-02 — Rebuilt on the refreshed base images (Rust 1.100.1).
   1.0.3: Pin refresh 2026-11-25 — Snyk CLI 1.1309.0. Rebuilt on the refreshed base images (Ubuntu 26.10 security updates).
   1.0.2: Pin refresh 2026-11-18 — Rebuilt on the refreshed base images (Ubuntu 26.10 digest refresh).
   1.0.1: Pin refresh 2026-11-13 — Rebuilt on the refreshed base images (Rust 1.100.0).

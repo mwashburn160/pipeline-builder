@@ -710,14 +710,14 @@ class PipelineRegistryService {
     pipelineId: string,
     orgId: string,
   ): Promise<{
-      registered: boolean;
-      lastDeployed: string | null;
-      stackName: string | null;
-      region: string | null;
-      hasEvents: boolean;
-      /** The deployed names vs. the derived ones when they differ (pipeline runners can't operate it), else null. */
-      identityMismatch: RegistryIdentityMismatch | null;
-    }> {
+    registered: boolean;
+    lastDeployed: string | null;
+    stackName: string | null;
+    region: string | null;
+    hasEvents: boolean;
+    /** The deployed names vs. the derived ones when they differ (pipeline runners can't operate it), else null. */
+    identityMismatch: RegistryIdentityMismatch | null;
+  }> {
     return withTenantTx(async (tx) => {
       const [row] = await tx
         .select({

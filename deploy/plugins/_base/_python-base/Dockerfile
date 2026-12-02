@@ -55,10 +55,12 @@ ARG PYTHON_VERSION=3.15
 # (PBS publishes no per-file .sha256, but the release-wide SHA256SUMS lists
 # every artifact) and were re-checked against a real download of each. 3.16 is
 # alpha-only (3.16.0a2) and is not a candidate.
+# 20261124 -> 20261201 (2026-12-02): routine, same CPython 3.15.2; digests from
+# that release's SHA256SUMS.
 ARG PYTHON_BUILD=3.15.2
-ARG PBS_RELEASE=20261124
-ARG PBS_SHA256_AMD64=9fbcb18c390909c3f30542d097a14443bee7a5c678d4b06b5b63cc7a9af624d3
-ARG PBS_SHA256_ARM64=f0d81c7a7490c51676e44462c9630ceb9bed6298af6cfcdb0c05c1c798c971e6
+ARG PBS_RELEASE=20261201
+ARG PBS_SHA256_AMD64=cf892429024476896c5493734be893cef607b0e71b76dde28a84dbad83b1d574
+ARG PBS_SHA256_ARM64=3cc2cca54d2fb9caeae3f0730f5b555c4fe1a46cf4009c0f0583cfdae49abbaf
 ARG PBS_BASE=https://github.com/astral-sh/python-build-standalone/releases/download
 ENV PYTHON_HOME=/opt/python
 RUN set -eux; \

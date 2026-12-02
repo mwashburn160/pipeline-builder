@@ -159,7 +159,7 @@ describe('pipeline_runner_delivery_total{outcome, code}', () => {
     expect(last(deps)).toEqual({ outcome: 'refused', code: 'RUNNER_ERROR' });
   });
 
-  it('every delivery carries exactly the same label names (prom-client fixes them on first use)', async () => {
+  it('every delivery carries exactly the same label names (@prometheus-io/client fixes them on first use)', async () => {
     const deps = testDeps();
     deps.fetchMock
       .mockResolvedValueOnce(reply(200, { outcome: 'started' }))

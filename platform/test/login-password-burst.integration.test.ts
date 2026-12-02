@@ -65,7 +65,7 @@ suite('POST /auth/login — parallel wrong-password burst (real routes, real Mon
     await m.PasswordLoginLockout.syncIndexes();
     harness = await import('./helpers/platform-app.js');
     (await import('./helpers/signing.js')).installTestSigningKeys();
-    const { Registry } = await import('prom-client');
+    const { Registry } = await import('@prometheus-io/client');
     (await import('../src/observability/metrics.js')).setMetricsRegistry(new Registry());
     app = await harness.startPlatformApp();
     call = harness.client(app.base);

@@ -6,7 +6,7 @@ keywords:
   - poetry
   - pipenv
 category: language
-version: 1.0.3
+version: 1.0.4
 pluginType: CodeBuildStep
 computeType: MEDIUM
 timeout: 15
@@ -89,6 +89,7 @@ network:
     - "pypi.org"
     - "files.pythonhosted.org"
 changelog: |
+  1.0.4: Pin refresh 2026-12-02 — pipenv 2026.12.2. Rebuilt on the refreshed base images (python-build-standalone 20261201 (CPython 3.15.2)).
   1.0.3: Pin refresh 2026-11-25 — Poetry 2.5.2, pipenv 2026.12.1. Rebuilt on the refreshed base images (Ubuntu 26.10 security updates, python-build-standalone 20261124).
   1.0.2: Pin refresh 2026-11-18 — Rebuilt on the refreshed base images (Ubuntu 26.10 digest refresh; python-build-standalone 20261110, CPython 3.15.2).
   1.0.1: Pin refresh 2026-11-13 — pipenv 2026.11.0.

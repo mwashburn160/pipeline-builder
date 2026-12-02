@@ -6,7 +6,7 @@
  *
  * Background: several api-core primitives (quota client fail-open, future
  * security-event hooks) want to record Prometheus counters when something
- * notable happens. The actual `prom-client` Counter registration lives in
+ * notable happens. The actual `@prometheus-io/client` Counter registration lives in
  * api-server, and api-core must not depend on api-server (api-core is
  * upstream — Express infrastructure imports it, not the other way around).
  *

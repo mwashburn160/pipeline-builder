@@ -43,8 +43,8 @@ import {
 } from './entitlement-sync.js';
 import { MANAGEABLE_SUBSCRIPTION_STATUSES } from './subscription-status.js';
 import { effectiveEntitlements } from '../config/entitlements.js';
-import { config } from '../config.js';
 import { tunables } from '../config/tunables.js';
+import { config } from '../config.js';
 import { Subscription, type SubscriptionDocument } from '../models/subscription.js';
 
 const logger = createLogger('entitlement-drift');

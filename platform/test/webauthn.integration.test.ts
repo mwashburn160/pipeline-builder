@@ -69,7 +69,7 @@ suite('WebAuthn ceremonies (real Mongo, software authenticator)', () => {
     policy = await import('../src/helpers/authenticator-policy.js');
     mds = await import('../src/services/fido-mds.js');
     // The policy demotion counts itself; give the metrics helpers a registry.
-    const { Registry } = await import('prom-client');
+    const { Registry } = await import('@prometheus-io/client');
     (await import('../src/observability/metrics.js')).setMetricsRegistry(new Registry());
   }, 180_000);
 

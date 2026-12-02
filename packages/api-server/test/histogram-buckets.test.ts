@@ -20,7 +20,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { Registry } from 'prom-client';
+import { Registry } from '@prometheus-io/client';
 import { createMetricHelpers } from '../src/api/metrics.js';
 
 /** The finite bucket boundaries a metric was actually registered with. */

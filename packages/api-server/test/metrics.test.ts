@@ -33,11 +33,11 @@ describe('routeLabel', () => {
 
 describe('createMetricHelpers', () => {
   it('REGRESSION: a call whose label keys differ from the first use never throws into the caller', async () => {
-    // prom-client fixes a metric's label names on creation and THROWS on an
+    // @prometheus-io/client fixes a metric's label names on creation and THROWS on an
     // unknown one. These helpers run inside `finish` listeners, timers and
     // request handlers, where that throw is an uncaught exception or a 500 for
     // a request whose real work succeeded — the metric must lose, not the caller.
-    const { Registry } = await import('prom-client');
+    const { Registry } = await import('@prometheus-io/client');
     const { createMetricHelpers } = await import('../src/api/metrics.js');
     const helpers = createMetricHelpers(new Registry());
     helpers.incCounter('drift_total', { reason: 'a' });
@@ -46,5 +46,27 @@ describe('createMetricHelpers', () => {
     expect(() => helpers.observe('drift_seconds', { other: 'x' }, 1)).not.toThrow();
     helpers.setGauge('drift_gauge', { a: '1' }, 1);
     expect(() => helpers.setGauge('drift_gauge', { b: '1' }, 1)).not.toThrow();
+  });
+});
+
+describe('the /metrics exposition (series the alerts and dashboards depend on)', () => {
+  it('keeps every default/process series, the HTTP metrics and the service label', async () => {
+    const { metricsHandler } = await import('../src/api/metrics.js');
+    let body = '';
+    const headers: Record<string, string> = {};
+    const res = {
+      set: (k: string, v: string) => { headers[k] = v; },
+      end: (b: string) => { body = b; },
+    };
+    await metricsHandler()({} as never, res as never);
+    expect(headers['Content-Type']).toMatch(/^text\/plain/);
+    // Default metrics read by alert-rules.yml, Grafana and the ops-center catalog.
+    for (const series of ['process_cpu_seconds_total', 'process_resident_memory_bytes', 'nodejs_external_memory_bytes']) {
+      expect(body).toMatch(new RegExp(`^${series}\\{[^}]*service="test-service"`, 'm'));
+    }
+    // The HTTP metrics keep their names and types.
+    expect(body).toContain('# TYPE http_request_duration_seconds histogram');
+    expect(body).toContain('# TYPE http_requests_total counter');
+    expect(body).toContain('# TYPE http_requests_by_org_total counter');
   });
 });

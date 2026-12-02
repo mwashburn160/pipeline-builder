@@ -52,7 +52,7 @@
     },
     {
       "name": "projen",
-      "version": "0.104.20",
+      "version": "0.105.19",
       "type": "build"
     },
     {

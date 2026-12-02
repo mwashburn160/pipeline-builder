@@ -39,9 +39,9 @@ RUN install -d -o 1000 -g 1000 "${GOPATH}" "${GOPATH}/bin"
 # upstream in go-git v6.0.0-alpha.5). Pulumi picked up the fixed go-git in
 # 3.266.0; now pinned to the current latest stable, 3.278.0 (digests from
 # pulumi-3.278.0-checksums.txt, identical on get.pulumi.com and the GitHub release).
-ARG PULUMI_VERSION=3.278.0
-ARG PULUMI_SHA256_AMD64=bc1b25c6ae82793ba1f0b890b2a6c0d380652694e42e8a2556736071eda9f583
-ARG PULUMI_SHA256_ARM64=35de8596e629caf1556ac7560cdbd5b09a07a096dda0e0dd035d09bb5a3287cb
+ARG PULUMI_VERSION=3.279.0
+ARG PULUMI_SHA256_AMD64=4aefe85aec249a7bfe6b6e49b89563cad2405b67eae91e2e45c6b1ce735d54b0
+ARG PULUMI_SHA256_ARM64=b7072aee58e0310bcd71cd848f8d2340258199d07b4e65657aa2d22ab598fbd9
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
       amd64) arch=x64;   sum="${PULUMI_SHA256_AMD64}" ;; \

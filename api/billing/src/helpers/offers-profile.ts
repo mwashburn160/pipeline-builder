@@ -85,18 +85,18 @@ export async function buildProfile(input: {
   subscriptionStartedAt: Date;
   auth: string;
 }): Promise<{
-    orgId: string;
-    period: string;
-    tier: PlanTier;
-    dimensions: Record<string, ProfileDimension>;
-    value: { activeMembers: number; seatsHeld: number; newMembers: number; successfulRuns: number; failedBuilds: number };
-    addonsHeld: string[];
-    spendCents: number;
-    subscriptionAgeDays: number;
-    complete: boolean;
-    incompleteReasons: string[];
-    computedAt: Date;
-  }> {
+  orgId: string;
+  period: string;
+  tier: PlanTier;
+  dimensions: Record<string, ProfileDimension>;
+  value: { activeMembers: number; seatsHeld: number; newMembers: number; successfulRuns: number; failedBuilds: number };
+  addonsHeld: string[];
+  spendCents: number;
+  subscriptionAgeDays: number;
+  complete: boolean;
+  incompleteReasons: string[];
+  computedAt: Date;
+}> {
   const { orgId, tier, interval, addons, auth } = input;
   const incompleteReasons: string[] = [];
 

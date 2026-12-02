@@ -14,8 +14,8 @@
  * drag the whole model graph in to read a number.
  */
 
-import { orgDeps } from './org-deps.js';
 import { MAX_ORG_DEPTH } from '@pipeline-builder/api-core';
+import { orgDeps } from './org-deps.js';
 import type { OrganizationData } from '../models/index.js';
 
 /** One org in the walk: its id plus the requested policy fields. */

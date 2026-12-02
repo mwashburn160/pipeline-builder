@@ -1,6 +1,6 @@
 // GENERATED FROM docs/deploy-operations.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 0fd95f825bdb6be79f6097a5a139dfe9600bda3ddb6087329a50b8a5fc3dce4e
+// SOURCE-SHA256: d8a34aacf8b4b14684b8e90f95f5d93a145060f425683ce8d3104ab1c50ae3a0
 // SPDX-License-Identifier: Apache-2.0
 import { Wrench } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1930,7 +1930,7 @@ export const deployOperationsTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "ContainerMemoryNearLimit is the only warning an OOMKill gives you, since the kill itself is a SIGKILL: no graceful shutdown, in-flight requests dropped, and any leader lock the pod held left to expire on its TTL. It reads the cgroup figure rather than the Node heap, deliberately — prom-client exports no heap limit, so there is no denominator, and the heap is not what the kernel kills for. The cgroup counts every tenant: the V8 heap, off-heap Buffers and TLS, and on reporting the Chromium process. The threshold is 90% because working-set legitimately runs high; it includes page cache the kernel would reclaim rather than kill for."
+          "content": "ContainerMemoryNearLimit is the only warning an OOMKill gives you, since the kill itself is a SIGKILL: no graceful shutdown, in-flight requests dropped, and any leader lock the pod held left to expire on its TTL. It reads the cgroup figure rather than the Node heap, deliberately — @prometheus-io/client exports no heap limit, so there is no denominator, and the heap is not what the kernel kills for. The cgroup counts every tenant: the V8 heap, off-heap Buffers and TLS, and on reporting the Chromium process. The threshold is 90% because working-set legitimately runs high; it includes page cache the kernel would reclaim rather than kill for."
         },
         {
           "type": "text",

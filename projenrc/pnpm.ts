@@ -27,7 +27,7 @@
 
 import path from 'path';
 import { Project } from 'projen';
-import type { PnpmWorkspaceYamlOptions } from 'projen/lib/javascript';
+import { PnpmWorkspaceYamlSchemaVerifyDepsBeforeRun, type PnpmWorkspaceYamlOptions } from 'projen/lib/javascript';
 
 /**
  * Workspace package paths. Filled by {@link setWorkspacePackages} once the
@@ -37,14 +37,11 @@ import type { PnpmWorkspaceYamlOptions } from 'projen/lib/javascript';
 const workspacePackages: string[] = [];
 
 /**
- * `pnpm-workspace.yaml` contents for the root project's `pnpmOptions`.
- *
- * Cast because the newer pnpm workspace keys (`allowBuilds`,
- * `verifyDepsBeforeRun`, `minimumReleaseAge*`) are absent from projen's typed
- * schema; projen writes them through verbatim. The pnpm version itself is
- * pinned by the root package.json `packageManager` field.
+ * `pnpm-workspace.yaml` contents for the root project's `pnpmOptions`, typed by
+ * projen's own pnpm-workspace schema. The pnpm version itself is pinned by the
+ * root package.json `packageManager` field.
  */
-export const pnpmWorkspaceYamlOptions = {
+export const pnpmWorkspaceYamlOptions: PnpmWorkspaceYamlOptions = {
   // Each subproject's path relative to the root (see setWorkspacePackages).
   packages: workspacePackages,
   // pnpm blocks dependency build/postinstall scripts unless each is explicitly
@@ -75,7 +72,7 @@ export const pnpmWorkspaceYamlOptions = {
   // devDeps (incl. `nx`) → `Command "nx" not found` in the docker:verify job.
   // Deps are installed explicitly in the bootstrap step. (A pnpm-workspace.yaml
   // setting; `.npmrc` is not consulted for it.)
-  verifyDepsBeforeRun: false,
+  verifyDepsBeforeRun: PnpmWorkspaceYamlSchemaVerifyDepsBeforeRun.fromBoolean(false),
   // Supply-chain quarantine: REMOVED (was `minimumReleaseAge: 1440`).
   //
   // It refused any registry version younger than 24h, on the reasoning that
@@ -99,42 +96,35 @@ export const pnpmWorkspaceYamlOptions = {
   // exactly one day back. Verified: removing the line entirely left 37 lockfile
   // entries rejected. 0 is the only way to turn it off.
   minimumReleaseAge: 0,
-  // Force a transitive dep onto a fixed release. SCOPED BY MAJOR (`name@5`),
-  // never bare: brace-expansion ships four parallel lines — 1.1.21, 2.1.7,
-  // 3.0.9 and 5.0.12 — and a bare override would drag 1.x and 2.x dependents
-  // onto a major they were never written against.
-  //
-  // brace-expansion@5: the release grype gate reported 5.0.9 for
-  // GHSA-6j4f-fj2g-mc7p and GHSA-qhr7-859c-m2p7 (High) plus
-  // GHSA-q2hr-2g5m-vwhr (Medium). The lockfile already resolved 5.0.12 for
-  // some dependents and 5.0.9 for others, so this collapses the 5.x line onto
-  // the one fixed release rather than introducing a new version to the tree.
-  //
-  // The rest clear `pnpm audit --prod --audit-level high` (security-audit.yml),
-  // which had been red since mid-October. Each is a transitive pin, scoped by
-  // major, onto the first fixed release:
-  // - follow-redirects@1 → 1.16.2 (axios ^1.16.0): GHSA cross-origin credential
-  //   stripping bypass + sensitiveHeaders regex escaping (High).
-  // - body-parser@2 → 2.4.0 (express ^2.3.0): DoS via trailing bytes (High).
-  // - undici@7 → 7.30.1 (@ai-sdk/provider-utils ^7.29.0): DoS, cache poisoning,
-  //   TLS validation bypass (High).
-  // - systeminformation@5 → 5.33.19 (OTel host-metrics ^5.31.6): Windows command
-  //   injection in services() (High; we never run on Windows, but it is in the tree).
-  // - zod@3 → 4.6.7: GHSA-mrhx-c7xc-m3w5 (High) — memory exhaustion validating
-  //   oversized collections — has NO fixed 3.x; the patch is >=4.6.6 only. The
-  //   sole zod@3 dependent is jimp (via @jimp/types, ^3.23.8, still so at jimp
-  //   1.6.1, the latest). This IS a major jump under jimp, so it was verified by
-  //   running message's real thumbnail path (Jimp.read → scaleToFit → getBuffer)
-  //   against it. Drop this override once jimp moves to zod 4.
-  // - zod@4 → 4.6.7: same advisory; other dependents resolved the 4.x line to 4.6.5.
+  // Force a transitive dep onto a fixed release, ONLY where no newer parent
+  // takes the fix (every parent below is already at its latest). SCOPED BY
+  // MAJOR (`name@7`), never bare, so a line no advisory touches is left alone.
+  // Each clears `pnpm audit` (security-audit.yml); drop it once the parent
+  // moves past the vulnerable range on its own.
+  // - cross-spawn@7 → 7.1.2: GHSA-ghv9-86vm-4v8m (Critical), via eslint and
+  //   foreground-child (test tooling).
+  // - ws@8 → 8.23.1: GHSA-37g9-w4hg-h9qr (High), via jsdom
+  //   (jest-environment-jsdom) and the reporting service's puppeteer-core.
+  // - ip-address@10 → 10.7.7: GHSA-rxp7-6hxx-x8q5 (Moderate), via socks
+  //   (puppeteer-core's proxy agent).
+  // - glob@10, @13, @14 → 14.0.7: GHSA-3g3m-2fjr-6pw4 (fixed >=13.0.7) and
+  //   GHSA-qxr8-q827-836c (fixed >=14.0.6), so 14.0.7 is the first release
+  //   outside both; via jest-config, jest-runtime and test-exclude.
+  // - minimatch@9, @10 → 11.0.10: GHSA-g3hv-75wg-m249 (fixed >=11.0.1) and
+  //   GHSA-c859-jr93-m5j4 (fixed >=11.0.8), via glob and test-exclude.
+  // - @esbuild-kit/core-utils>esbuild → 0.28.2: GHSA-67mh-4wv8-2f99 (Moderate,
+  //   dev server), only under drizzle-kit's loader; scoped to that parent so the
+  //   repo's own esbuild is untouched.
   overrides: {
-    'brace-expansion@5': '5.0.13',
-    'follow-redirects@1': '1.16.3',
-    'body-parser@2': '2.4.0',
-    'undici@7': '7.30.2',
-    'systeminformation@5': '5.33.19',
-    'zod@3': '4.6.7',
-    'zod@4': '4.6.7',
+    'cross-spawn@7': '7.1.2',
+    'ws@8': '8.23.1',
+    'ip-address@10': '10.7.7',
+    'glob@10': '14.0.7',
+    'glob@13': '14.0.7',
+    'glob@14': '14.0.7',
+    'minimatch@9': '11.0.10',
+    'minimatch@10': '11.0.10',
+    '@esbuild-kit/core-utils>esbuild': '0.28.2',
   },
   // There is NO release-age quarantine and no per-scope exclusion list (see
   // minimumReleaseAge above). What is left of supply-chain screening for the
@@ -143,7 +133,7 @@ export const pnpmWorkspaceYamlOptions = {
   // security-audit.yml (`pnpm audit` on every PR and weekly) — all of which
   // act on KNOWN advisories, none of which stops a malicious version published
   // minutes ago from being taken by the next upgrade.
-} as PnpmWorkspaceYamlOptions;
+};
 
 /**
  * Record every subproject path in the workspace. Call AFTER the subprojects are

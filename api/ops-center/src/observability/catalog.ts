@@ -142,7 +142,7 @@ export const QUERIES: Record<string, QueryEntry> = {
     source: 'prometheus-range',
     query: 'sum(plugin_queue_jobs{state=~"waiting|active"})',
   },
-  // Per-pod CPU rate from prom-client's collectDefaultMetrics(). Process-
+  // Per-pod CPU rate from @prometheus-io/client's collectDefaultMetrics(). Process-
   // level (not cgroup-level), so absolute numbers differ slightly from
   // what KEDA's `type: cpu` trigger reads from metrics-server — but the
   // shape matches: saturation here means saturation there.

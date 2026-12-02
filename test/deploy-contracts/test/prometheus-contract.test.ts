@@ -332,7 +332,7 @@ describe.each(K8S_TARGETS)('istio mesh metrics — %s', (target) => {
     const dbJob = promCfg.slice(promCfg.indexOf("job_name: 'kubelet-cadvisor-db'"));
     expect(dbJob.slice(0, dbJob.indexOf("job_name: 'kubelet-cadvisor-node'"))).toContain('cpu_cfs_throttled_periods_total');
     // And the cgroup memory pair, which is what ContainerMemoryNearLimit reads.
-    // Not the Node heap: prom-client exports no heap LIMIT, so there would be no
+    // Not the Node heap: @prometheus-io/client exports no heap LIMIT, so there would be no
     // denominator, and the heap is not what the kernel kills for anyway.
     expect(appsJob).toContain('container_memory_working_set_bytes');
     expect(appsJob).toContain('container_spec_memory_limit_bytes');

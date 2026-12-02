@@ -69,7 +69,7 @@ suite('cascade outbox (real Mongo replica set)', () => {
     process.env.MONGODB_URI = replSet.getUri();
     await mongoose.connect(process.env.MONGODB_URI);
     // The purge sweep meters its outcomes; give it a registry to meter into.
-    const { Registry } = await import('prom-client');
+    const { Registry } = await import('@prometheus-io/client');
     const { setMetricsRegistry } = await import('../src/observability/metrics.js');
     setMetricsRegistry(new Registry());
     m = await import('../src/models/index.js');

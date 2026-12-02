@@ -6,7 +6,7 @@ keywords:
   - gke
   - deploy
 category: deploy
-version: 1.0.3
+version: 1.0.4
 pluginType: CodeBuildStep
 computeType: MEDIUM
 timeout: 45
@@ -131,6 +131,7 @@ network:
     - "*.googleapis.com"
     - "oauth2.googleapis.com"
 changelog: |
+  1.0.4: Pin refresh 2026-12-02 — Terraform 1.17.3.
   1.0.3: Pin refresh 2026-11-25 — kubectl 1.37.3, built from source with golang.org/x/net 0.63.0 (clears GO-2026-6612 Critical and four x/net Highs); smokeTest now covers gcloud, kubectl and Terraform. Rebuilt on the refreshed base images (Ubuntu 26.10 security updates).
   1.0.2: Pin refresh 2026-11-18 — Rebuilt on the refreshed base images (Ubuntu 26.10 digest refresh).
   1.0.1: Pin refresh 2026-11-13 — Terraform 1.17.2.

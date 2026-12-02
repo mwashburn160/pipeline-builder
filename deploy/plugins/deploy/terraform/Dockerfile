@@ -28,7 +28,7 @@ ARG TFLINT_VERSION=0.66.0
 # trivy is COPIED from the trivy family base (plugin-trivy-base:1.0), the way
 # artifact/docker-build does, not compiled here. Until 1.2.4 this image had its
 # own trivy-build stage that duplicated _trivy-base's
-# (same v0.76.2 tag, TRIVY_COMMIT check and klauspost/compress 1.20.5 raise).
+# (same tag, TRIVY_COMMIT check and klauspost/compress 1.20.5 raise).
 # That `go build ./cmd/trivy` alone ran past the plugin service's 900s
 # DOCKER_BUILD_TIMEOUT_MS on a 1.5-CPU builder (2026-11-30, failed twice), and
 # two copies of the same pin could drift. The base owns the pin and the
@@ -64,9 +64,9 @@ ENV PATH="${TFENV_ROOT}/bin:${PATH}"
 # tfenv stays because the spec drives it (`tfenv use ${TF_VERSION}`) and it is
 # how a pipeline asks for another version — but only this one is BAKED, so
 # anything else is a runtime download the plugin may not be permitted to make.
-ARG TF_VERSION=1.17.2
-ARG TF_SHA256_AMD64=e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b
-ARG TF_SHA256_ARM64=858e08c181a76b6b223e8c767a8e983922eebe2d062db949a2de66ce040c368c
+ARG TF_VERSION=1.17.3
+ARG TF_SHA256_AMD64=c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+ARG TF_SHA256_ARM64=f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
       amd64) arch=amd64; sum="${TF_SHA256_AMD64}" ;; \

@@ -7,7 +7,7 @@
     },
     {
       "name": "@stylistic/eslint-plugin",
-      "version": "^2",
+      "version": "6.0.1",
       "type": "build"
     },
     {
@@ -65,37 +65,37 @@
     },
     {
       "name": "@ai-sdk/amazon-bedrock",
-      "version": "5.0.139",
+      "version": "5.0.152",
       "type": "runtime"
     },
     {
       "name": "@ai-sdk/anthropic",
-      "version": "4.0.102",
+      "version": "4.0.113",
       "type": "runtime"
     },
     {
       "name": "@ai-sdk/google",
-      "version": "4.0.118",
+      "version": "4.0.130",
       "type": "runtime"
     },
     {
       "name": "@ai-sdk/openai-compatible",
-      "version": "3.0.90",
+      "version": "3.0.98",
       "type": "runtime"
     },
     {
       "name": "@ai-sdk/openai",
-      "version": "4.0.115",
+      "version": "4.0.127",
       "type": "runtime"
     },
     {
       "name": "@ai-sdk/xai",
-      "version": "5.0.43",
+      "version": "5.0.54",
       "type": "runtime"
     },
     {
       "name": "@aws-sdk/credential-providers",
-      "version": "3.1160.0",
+      "version": "3.1183.0",
       "type": "runtime"
     },
     {
@@ -105,7 +105,7 @@
     },
     {
       "name": "ai",
-      "version": "7.0.170",
+      "version": "7.0.187",
       "type": "runtime"
     }
   ],

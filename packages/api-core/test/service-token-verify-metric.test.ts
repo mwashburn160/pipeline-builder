@@ -41,7 +41,7 @@ beforeEach(() => {
     if (name !== METRIC) return;
     const keySet = Object.keys(labels).sort().join(',');
     firstKeySet ??= keySet;
-    // prom-client's behaviour: a different label set than the first throws.
+    // @prometheus-io/client's behaviour: a different label set than the first throws.
     if (keySet !== firstKeySet) { rejected.push(labels); throw new Error(`label set ${keySet} != ${firstKeySet}`); }
     accepted.push(labels);
   });

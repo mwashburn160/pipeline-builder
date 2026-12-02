@@ -6,7 +6,7 @@ keywords:
   - stack
   - infrastructure
 category: deploy
-version: 1.0.4
+version: 1.0.5
 pluginType: CodeBuildStep
 computeType: SMALL
 timeout: 45
@@ -127,6 +127,7 @@ network:
   egress:
     - "*.amazonaws.com"
 changelog: |
+  1.0.5: Pin refresh 2026-12-02 — Rebuilt on the refreshed base images (AWS CLI 2.43.1).
   1.0.4: Pin refresh 2026-11-25 — cfn-lint 1.61.0; smokeTest now also checks the AWS CLI. Rebuilt on the refreshed base images (Ubuntu 26.10 security updates, AWS CLI 2.42.4).
   1.0.3: Pin refresh 2026-11-18 — Rebuilt on the refreshed base images (Ubuntu 26.10 digest refresh; AWS CLI 2.41.1; Go builder image digest refresh).
   1.0.2: Pin refresh 2026-11-13 — rain rebuilt with Go 1.27.4, cfn-lint 1.60.1; rebuilt on the refreshed base images (AWS CLI 2.40.2).

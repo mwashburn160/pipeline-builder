@@ -7,7 +7,7 @@
     },
     {
       "name": "@stylistic/eslint-plugin",
-      "version": "^2",
+      "version": "6.0.1",
       "type": "build"
     },
     {
@@ -60,7 +60,7 @@
     },
     {
       "name": "mongodb-memory-server",
-      "version": "11.3.0",
+      "version": "11.4.0",
       "type": "build"
     },
     {
@@ -75,12 +75,12 @@
     },
     {
       "name": "@aws-sdk/client-marketplace-entitlement-service",
-      "version": "3.1160.0",
+      "version": "3.1183.0",
       "type": "runtime"
     },
     {
       "name": "@aws-sdk/client-marketplace-metering",
-      "version": "3.1160.0",
+      "version": "3.1183.0",
       "type": "runtime"
     },
     {
@@ -110,12 +110,12 @@
     },
     {
       "name": "mongoose",
-      "version": "9.12.1",
+      "version": "9.13.1",
       "type": "runtime"
     },
     {
       "name": "stripe",
-      "version": "23.1.0",
+      "version": "23.2.0",
       "type": "runtime"
     },
     {

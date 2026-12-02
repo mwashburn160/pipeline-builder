@@ -6,7 +6,7 @@ keywords:
   - graalvm
   - native-image
 category: language
-version: 1.0.3
+version: 1.0.4
 pluginType: CodeBuildStep
 computeType: LARGE
 timeout: 15
@@ -89,6 +89,7 @@ network:
     - "plugins.gradle.org"
     - "services.gradle.org"
 changelog: |
+  1.0.4: Pin refresh 2026-12-02 — Rebuilt on the refreshed base images (Gradle 9.9.3, Kotlin 2.5.0).
   1.0.3: Pin refresh 2026-11-25 — JDK moved from Oracle GraalVM 25.0.4 to GraalVM Community Edition 25.6.5.1 (JDK 25.0.5.1): Oracle has published no Oracle GraalVM for JDK 25 past 25.0.4, which carries six High JDK CVEs (CVE-2026-114938..114942, CVE-2026-91415) fixed in 25.0.5.1. native-image is unchanged in use. Rebuilt on the refreshed base images (Ubuntu 26.10 security updates).
   1.0.2: Pin refresh 2026-11-18 — Rebuilt on the refreshed base images (Ubuntu 26.10 digest refresh).
   1.0.1: Pin refresh 2026-11-13 — Rebuilt on the refreshed base images (Gradle 9.9.1).

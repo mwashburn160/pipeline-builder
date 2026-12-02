@@ -4,11 +4,11 @@
 import crypto from 'crypto';
 import { ANONYMOUS_ACTOR_ID, assertEnvValid, assertJwtIssuerAudienceConfigured, JWKS_PATH, clientVersionGate, auditContextFromRequest, runWithAuditContext, sanitizeCorrelationId, createHealthRouter, createLogger, installCrashHandlers, setCounterEmitter, setGaugeEmitter, mongoSanitize, resolveRedisConnection, errorMessage, retryForever, type Scheduler, sleep } from '@pipeline-builder/api-core';
 import { withTenantContext, readinessGuard, setReady, isReady, mongoHealthCheck, registerSecretRotationGauge, installGracefulShutdown, withReadinessState } from '@pipeline-builder/api-server';
+import { Registry, collectDefaultMetrics, Counter, Histogram } from '@prometheus-io/client';
 import cors from 'cors';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
-import { Registry, collectDefaultMetrics, Counter, Histogram } from 'prom-client';
 
 import { config } from './config/index.js';
 import { notFoundHandler, errorHandler } from './middleware/index.js';
@@ -229,7 +229,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   res.on('finish', () => {
     // A matched route gives a bounded pattern (`/organization/:id`). An
     // UNMATCHED path (404s, and anything rejected before routing) is
-    // caller-controlled, so it collapses to a single label: prom-client
+    // caller-controlled, so it collapses to a single label: @prometheus-io/client
     // counters never expire, so labelling it verbatim let an
     // unauthenticated loop grow `http_requests_total` without bound. The
     // individual paths are still in the request log, where cardinality is free.

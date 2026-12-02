@@ -1,7 +1,7 @@
 # Base image pinned BY DIGEST (tag kept for readers): a re-pushed or
 # compromised tag cannot change what a release image is built from. Bump both
 # together (docker buildx imagetools inspect node:<ver>-slim).
-ARG NODE_IMAGE=node:26.13.1-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+ARG NODE_IMAGE=node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # Go toolchain that BUILDS every tool below, pinned by digest like the runtime
 # base (docker buildx imagetools inspect golang:<ver>-alpine). Upstream release
 # binaries lag the Go security train badly — the prebuilt cosign v2.6.5 carried 3
@@ -14,11 +14,11 @@ ARG GO_IMAGE=golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc
 # key or the registry push credential. Module integrity comes from each repo's own
 # go.sum — nothing here relaxes GOFLAGS/GONOSUMDB.
 #
-# buildctl matches the buildkitd sidecar (moby/buildkit:v0.34.2-rootless in
+# buildctl matches the buildkitd sidecar (moby/buildkit:v0.35.1-rootless in
 # deploy/*/k8s/plugin.yaml) — attestation + --metadata-file support lives in
 # both halves, so the client must not lag the daemon.
-ARG BUILDKIT_VERSION=v0.34.2
-ARG BUILDKIT_COMMIT=8c579433824224dc64a158cf8734495b6e2b186a
+ARG BUILDKIT_VERSION=v0.35.1
+ARG BUILDKIT_COMMIT=412cc86ad3c4252b82e929f9b1b1ad167376ded8
 ARG CRANE_VERSION=v0.22.1
 ARG CRANE_COMMIT=8a72a424fdecb4caa14f2d525e5d2503331442b5
 # cosign v3: it keeps the `sha256-<digest>.sig/.att` tag layout the in-cluster
@@ -26,13 +26,13 @@ ARG CRANE_COMMIT=8a72a424fdecb4caa14f2d525e5d2503331442b5
 # api/image-registry/src/services/plugin-signing.ts and src/helpers/supply-chain.ts
 # (--new-bundle-format=false --use-signing-config=false --tlog-upload=false);
 # v3's defaults would switch to Sigstore bundles over the OCI referrers API.
-ARG COSIGN_VERSION=v3.1.4
-ARG COSIGN_COMMIT=0e48502cf5ef34e2e60bbd3617aa19945712f705
-ARG SYFT_VERSION=1.56.0
-ARG SYFT_COMMIT=173055c39e9752f7b450ea404cd1801695277426
-# grype matches syft 1.56 (same release train).
-ARG GRYPE_VERSION=0.121.1
-ARG GRYPE_COMMIT=b99e19b96962b1190ad1bd5685acc74f420c1014
+ARG COSIGN_VERSION=v3.1.6
+ARG COSIGN_COMMIT=252f10a80ba871152a12e5ee324ad1e02c85d079
+ARG SYFT_VERSION=1.57.2
+ARG SYFT_COMMIT=1a72047fd46c72e0a12ee77e24b23d2316753d08
+# grype matches syft 1.57 (same release train).
+ARG GRYPE_VERSION=0.122.1
+ARG GRYPE_COMMIT=8f3ddeddc4a4ed6314248aaf0a7c510f98db8882
 
 # =============================================================================
 # Plugin service image.
@@ -69,7 +69,7 @@ RUN apk add --no-cache git
 # Clone each tool at its release tag and REFUSE to build unless the tag resolved
 # to the pinned commit. `--branch <tag>` keeps the tag ref in the clone, which is
 # what Go's VCS stamp reads: the binaries then report their true upstream module
-# version (v3.1.4, v1.56.0 …) instead of a v0.0.0-<pseudo> that grype would match
+# version (v3.1.6, v1.57.2 …) instead of a v0.0.0-<pseudo> that grype would match
 # against every advisory ever filed for the project.
 WORKDIR /src
 RUN set -e; \
@@ -88,117 +88,42 @@ RUN set -e; \
     done
 
 # Where a pinned dep still carries a fixable finding, raise ONLY that dep to its
-# first fixed release. The edits land in a go.mod copy outside the worktree
-# (-modfile), so each checkout stays clean and keeps its real VCS version stamp;
-# -mod=readonly then builds from go.mod/go.sum (buildkit and crane vendor their
-# deps, and a stale vendor/ tree must not silently win over the bumped go.mod).
-#   2026-11-03, RE-DERIVED again for buildkit v0.34.2, syft 1.56.0 and grype
-#   0.121.1 (cosign stays v3.1.4) by building every tool against these exact
-#   pins with `go build -mod=readonly -modfile` and reading `go version -m`:
-#     go-jose/v4  buildkit's graph carries v4.1.5 (GHSA-mgcc-cww5-fp2q, High,
-#                 fixed 4.1.6); cosign/syft/grype ship v4.1.6. All four are
-#                 raised to v4.1.8, the latest release (buildctl does not link
-#                 it, so for buildkit it only keeps the graph consistent).
-#     go-chi/v5   cosign links v5.3.2 (GHSA-j6qf-3m9c-vwj3, fixed 5.4.0) ->
-#                 v5.5.0, the latest. No other tool links it.
-#     x/mod       buildkit and cosign's companion rises 0.41.0 -> 0.42.0, the
-#                 latest and what syft/grype already resolve. No downgrade in
-#                 any tool (go get reported none).
+# first fixed release, in a go.mod copy outside the worktree (-modfile) so each
+# checkout stays clean and keeps its real VCS version stamp; -mod=readonly then
+# builds from go.mod/go.sum (buildkit and crane vendor their deps, and a stale
+# vendor/ tree must not silently win over a bumped go.mod).
 #
-#   RE-DERIVED against the then-current tags (buildkit v0.34.1, cosign v3.1.4,
-#   syft 1.55.0, grype 0.121.0) from each repo's go.mod plus OSV. The bump made
-#   almost the whole previous list obsolete, and left the rest ACTIVELY HARMFUL
-#   — `go get pkg@vX` sets that EXACT version, so a pin the tools have since
-#   passed is a DOWNGRADE (trap 1, in the direction the old note did not
-#   anticipate). Measured, with what each tool ships now:
+#   2026-12-02, RE-DERIVED for buildkit v0.35.1, cosign v3.1.6, syft 1.57.2 and
+#   grype 0.122.1 (crane stays v0.22.1) from each tag's go.mod, then by building
+#   every tool and scanning the binaries with the grype built here. Every
+#   previous raise is GONE — each would now be a DOWNGRADE:
+#     buildkit  x/net 0.62.0, x/crypto 0.58.0, x/mod 0.42.0, x/text 0.43.0;
+#               go-jose is no longer in its graph at all.
+#     cosign    go-jose v4.1.9, x/crypto 0.59.0, x/mod 0.43.0, x/text 0.44.0,
+#               chi v5.5.0, x/net 0.62.0 — the old raises (4.1.8, 0.58.0,
+#               0.42.0, 0.43.0) are all BELOW these.
+#     syft      x/net 0.62.0, brotli v1.2.8, go-jose v4.1.6 (the fixed release).
+#     grype     the same as syft.
+#   ONE raise remains: klauspost/compress CVE-2026-116591 (High, fixed 1.20.2)
+#   — crane ships v1.19.2 and cosign v1.20.1 — raised to v1.20.3, what syft and
+#   grype already resolve, on those two only.
+#   CARRIED, not fixable: github.com/blakesmith/ar GHSA-8r27-mm5g-38ww (High, in
+#   syft and grype) has no fixed version at any release.
 #
-#     grpc        1.84.0  clean  (was pinned 1.83.2)  -> pin REMOVED
-#     x/text      0.42/0.43 clean (was pinned 0.42.0) -> kept only as a
-#                 COMPANION, see below
-#     otel/sdk    1.46.0  clean  (was pinned 1.45.0)  -> pin REMOVED
-#     compress    1.20.1  clean  (was pinned 1.18.7)  -> pin REMOVED
-#     containerd  2.4.1   clean  (was pinned 2.3.5, which carries
-#                 GHSA-pg57-6jwg-q645 and GO-2026-6597) -> pin REMOVED. This
-#                 one was not merely redundant: it REINTRODUCED two advisories
-#                 that buildkit v0.34.1 had already moved past.
+#   READ BEFORE ADDING A RAISE — two traps that each cost a failed build:
+#   1. `go get pkg@vX` sets that EXACT version and DOWNGRADES anything that
+#      wanted newer; a downgrade fails `go build -mod=readonly` with "updates to
+#      go.mod needed". Check `go list -m -modfile=/tmp/<tool>.mod <dep>` first and
+#      raise only a tool whose graph is below the fix.
+#   2. Raises must be mutually consistent (x/net@vX requires matching x/crypto
+#      and x/text); pin the companions too, or raise x/net alone where the graph
+#      already resolves them.
 #
-#   WHAT REMAINS IS ONE RAISE: x/net. All four tools ship 0.59.0 or 0.61.0, and
-#   both carry GO-2026-6860 and GO-2026-6866, fixed in 0.62.0. The previous pin
-#   was 0.60.0 — the raise existed but never reached the fix.
-#
-#   x/crypto, x/text and x/mod ride along on buildkit and cosign as COMPANIONS,
-#   not remediations: x/net@v0.62.0 requires crypto v0.58.0 and text v0.43.0,
-#   and text v0.43.0 requires mod v0.41.0 (raised to the latest, 0.42.0, on
-#   2026-11-03). syft and grype take x/net (and go-jose) ALONE
-#   because their graphs already resolve those. x/crypto's own GO-2026-5932
-#   (x/crypto/openpgp is unmaintained) has NO fixed version in OSV at any
-#   release, so it is carried, not fixable.
-#
-#   DOWNGRADES BREAK THE BUILD, NOT JUST THE SCAN. Leaving the containerd and
-#   otel pins in place while the tools wanted 2.4.1 and 1.46.0 failed at
-#   `go build` with
-#     go: updates to go.mod needed, disabled by -mod=readonly
-#   which names go.mod but is really the module graph: `go get` cannot express
-#   a consistent graph when a pin drags a module below what other requirements
-#   need. Verified by reproducing it in a throwaway golang container, where the
-#   same build succeeds once the downgrades are gone.
-#
-#   2026-10-10, x/net GO-2026-6612 (Critical). Two traps here, both of which
-#   cost a failed build, so READ THIS BEFORE EDITING THE LIST.
-#
-#   1. RAISE ONLY WHAT IS BELOW THE FLOOR, PER TOOL. `go get pkg@vX` sets that
-#      EXACT version and DOWNGRADES anything that wanted newer. Pinning
-#      klauspost/compress@v1.18.7 on syft and grype — whose graphs already had
-#      v1.20.0 — dragged syft itself from v1.52.0 down to v1.46.0, and grype
-#      then failed to compile against the older syft API:
-#        grype/pkg/package.go:416: value.Symbols undefined
-#        (syft/pkg.GolangBinaryBuildinfoEntry has no field or method Symbols)
-#      The scan reports the version IN ONE BINARY; it is not the version this
-#      tool's module graph resolves. Check with
-#        go list -m -modfile=/tmp/<tool>.mod <dep>
-#      before adding a pin, and leave out anything already at or above the fix.
-#      Measured here: buildkit compress 1.19.1, syft/grype compress 1.20.0 and
-#      mod 0.41.0 — all already fixed, so none of them is pinned.
-#
-#   2. THE RAISES MUST BE MUTUALLY CONSISTENT. x/net@v0.60.0 requires
-#      crypto@v0.57.0 and text@v0.42.0, and text@v0.42.0 requires mod@v0.41.0,
-#      so pinning each at its own minimum fixed release makes `go get` refuse:
-#        go: golang.org/x/net@v0.60.0 requires golang.org/x/crypto@v0.57.0,
-#            not golang.org/x/crypto@v0.56.0
-#      Where a tool needs only x/net (syft, grype), pinning x/net ALONE is
-#      enough — MVS lifts crypto and text with it, which is why those two lines
-#      are short. Verified by building each tool against these exact pins.
-#
-#   2026-11-06, brotli (Critical, KEV, 82.6% EPSS) — the finding that FAILED a
-#   release: grype reports github.com/andybalholm/brotli v1.2.0 at/above the
-#   critical gate, so nothing was published. syft and grype BOTH require brotli
-#   v1.2.0 as an indirect dep, and upstream has not moved: v1.57.0 and v0.121.2
-#   (both released 2026-11-05, the newest) still require v1.2.0, so NO pin bump
-#   of syft or grype can clear it — this raise is the only lever. Fixed in
-#   1.2.7; raised to v1.2.8, the latest release, per the repo rule to take the
-#   newest stable rather than the minimum that clears the advisory. Added to
-#   syft and grype ONLY: brotli is absent from buildkit's and cosign's go.mod,
-#   so per trap 1 above they are not below the floor and must not be pinned.
-#   v1.2.8 is a safe raise — `go 1.22`, one dep (xyproto/randomstring v1.0.5).
-#
-#   The two `stdlib go1.27.1` criticals (GO-2026-6612, GO-2026-6604) are not in
-#   this list at all — those come from the toolchain, fixed by GO_IMAGE 1.27.4.
+#   The stdlib criticals GO-2026-6612 / GO-2026-6604 come from the toolchain,
+#   fixed by GO_IMAGE 1.27.4.
 RUN for t in buildkit crane cosign syft grype; do cp "/src/$t/go.mod" "/tmp/$t.mod" && cp "/src/$t/go.sum" "/tmp/$t.sum"; done \
-    && cd /src/buildkit && go get -modfile=/tmp/buildkit.mod \
-         golang.org/x/net@v0.62.0 golang.org/x/crypto@v0.58.0 \
-         golang.org/x/mod@v0.42.0 golang.org/x/text@v0.43.0 \
-         github.com/go-jose/go-jose/v4@v4.1.8 \
-    && cd /src/cosign && go get -modfile=/tmp/cosign.mod \
-         golang.org/x/net@v0.62.0 golang.org/x/crypto@v0.58.0 \
-         golang.org/x/mod@v0.42.0 golang.org/x/text@v0.43.0 \
-         github.com/go-jose/go-jose/v4@v4.1.8 \
-         github.com/go-chi/chi/v5@v5.5.0 \
-    && cd /src/syft && go get -modfile=/tmp/syft.mod golang.org/x/net@v0.62.0 \
-         github.com/go-jose/go-jose/v4@v4.1.8 \
-         github.com/andybalholm/brotli@v1.2.8 \
-    && cd /src/grype && go get -modfile=/tmp/grype.mod golang.org/x/net@v0.62.0 \
-         github.com/go-jose/go-jose/v4@v4.1.8 \
-         github.com/andybalholm/brotli@v1.2.8
+    && cd /src/crane && go get -modfile=/tmp/crane.mod github.com/klauspost/compress@v1.20.3 \
+    && cd /src/cosign && go get -modfile=/tmp/cosign.mod github.com/klauspost/compress@v1.20.3
 
 # Warm the module cache, WITH RETRIES, before building.
 #
@@ -237,7 +162,7 @@ RUN export GOARCH="${TARGETARCH:-amd64}" \
            -X github.com/moby/buildkit/version.Revision=${BUILDKIT_COMMIT} \
            -X github.com/moby/buildkit/version.Package=github.com/moby/buildkit" \
          -o /usr/local/bin/buildctl ./cmd/buildctl \
-    && cd /src/crane && go build -trimpath \
+    && cd /src/crane && go build -mod=readonly -modfile=/tmp/crane.mod -trimpath \
          -ldflags "-s -w \
            -X github.com/google/go-containerregistry/cmd/crane/cmd.Version=${CRANE_VERSION} \
            -X github.com/google/go-containerregistry/pkg/v1/remote/transport.Version=${CRANE_VERSION}" \

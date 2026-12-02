@@ -53,8 +53,8 @@ import { TypeScriptProject } from 'projen/lib/typescript';
  * the version, re-pin the digest (`docker buildx imagetools inspect
  * mcr.microsoft.com/playwright:v<version>-noble`) and regenerate baselines.
  */
-export const PLAYWRIGHT_VERSION = '1.64.1';
-const PLAYWRIGHT_IMAGE = `mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f`;
+export const PLAYWRIGHT_VERSION = '1.65.2';
+const PLAYWRIGHT_IMAGE = `mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5`;
 
 /**
  * `docker create` flags for the jobs in {@link PLAYWRIGHT_IMAGE}: `--ipc=host`
@@ -1024,8 +1024,8 @@ export class Workflow extends Component {
                         'cosign version',
                     ].join(' && '),
                     env: {
-                        COSIGN_VERSION: 'v3.1.4',
-                        COSIGN_SHA256: '424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa',
+                        COSIGN_VERSION: 'v3.1.6',
+                        COSIGN_SHA256: '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6',
                     },
                 },
                 {
@@ -1401,12 +1401,12 @@ export class Workflow extends Component {
      * version and SHA together.
      */
     private static readonly SYFT_ENV = {
-        SYFT_VERSION: '1.56.0',
-        SYFT_SHA256: '1c2493cfcf52d3367d6cb25780d9190c111c2219c34c820574c43e8bae15c528',
+        SYFT_VERSION: '1.57.2',
+        SYFT_SHA256: 'ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b',
     };
     private static readonly GRYPE_ENV = {
-        GRYPE_VERSION: '0.121.1',
-        GRYPE_SHA256: 'bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657',
+        GRYPE_VERSION: '0.122.1',
+        GRYPE_SHA256: 'f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538',
     };
     /**
      * The severity at which every grype gate in CI fails (fixable findings only:

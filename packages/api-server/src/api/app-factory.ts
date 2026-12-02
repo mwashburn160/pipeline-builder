@@ -23,7 +23,7 @@ import { SSEManager, SSE_REQUEST_ID_RE } from '../http/sse-connection-manager.js
 import { createEnvRedisSSERelay } from '../http/sse-relay.js';
 import { SSE_TICKET_REFUSALS } from '../http/sse-ticket-broker.js';
 
-// Wire api-core's counter shim to the real prom-client registry. This is
+// Wire api-core's counter shim to the real @prometheus-io/client registry. This is
 // a no-op until incCounter is called for the first time (lazy registration
 // in metrics.ts), and lets api-core helpers like the quota client record
 // `quota_fail_open_total` without taking a hard dep on api-server.

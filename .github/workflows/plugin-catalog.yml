@@ -52,7 +52,7 @@ jobs:
       - name: Setup node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 26.13.1
+          node-version: 26.14.0
           cache: pnpm
       - name: Build the pipeline-manager CLI (test-plugins.sh runs plugin validate --lint)
         run: pnpm install --frozen-lockfile && npx nx run @pipeline-builder/pipeline-manager:post-compile
@@ -156,7 +156,7 @@ jobs:
       - name: Setup node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 26.13.1
+          node-version: 26.14.0
           cache: pnpm
       - name: Build the pipeline-manager CLI (test-plugins.sh runs plugin validate --lint)
         run: pnpm install --frozen-lockfile && npx nx run @pipeline-builder/pipeline-manager:post-compile

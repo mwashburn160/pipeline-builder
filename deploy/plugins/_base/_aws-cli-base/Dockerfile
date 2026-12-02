@@ -18,14 +18,14 @@
 # Pinned: AWS CLI v2 version + per-arch SHA-256 (AWS publishes a PGP .sig
 # per zip but no checksum file; the digests below were computed from the
 # official awscli.amazonaws.com versioned zips). Bump all three together.
-# 2.42.4 (2026-11-25): both digests computed from two independent downloads
+# 2.43.1 (2026-12-02): both digests computed from two independent downloads
 # of each zip, which agreed.
 
 FROM plugin-base:26.10
 
-ARG AWS_CLI_VERSION=2.42.4
-ARG AWS_CLI_SHA256_AMD64=8998885d7fc32370c50efc2e44746c34b222a03d70015113a5554f98be79165c
-ARG AWS_CLI_SHA256_ARM64=d0203a83caa162118c128ad16bc6c11835e998bd23763a3b195aeb323c78d010
+ARG AWS_CLI_VERSION=2.43.1
+ARG AWS_CLI_SHA256_AMD64=7ba41eb459de9fcb6a631e4b3174d343f36db868e83932b1e14f1df87d9e34d7
+ARG AWS_CLI_SHA256_ARM64=a21acda296ff391795c2cd70f500fbf1668d0ba9893f52f5b5ffac33eff4fa9a
 
 USER root
 RUN set -eux; \

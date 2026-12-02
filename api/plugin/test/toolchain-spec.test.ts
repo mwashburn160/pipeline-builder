@@ -95,7 +95,7 @@ describe('the spec change of a candidate', () => {
   it('bumps the release in both specs and the synth default base, refreshes toolchain + sourceDigest, as a repo-rooted diff', () => {
     const original = repoTrees();
     const bsDf = original['pipeline-bootstrap'].get('Dockerfile')!;
-    const oldDigest = /ARG NODE_IMAGE=node:[^@]+@(sha256:[0-9a-f]{64})/.exec(bsDf)![1]!;
+    const [, nodeTag, oldDigest] = /ARG NODE_IMAGE=(node:[^@]+)@(sha256:[0-9a-f]{64})/.exec(bsDf)! as unknown as [string, string, string];
     const patchedDf = bsDf.replace(oldDigest, `sha256:${'e'.repeat(64)}`);
     const patched = { ...original, 'pipeline-bootstrap': new Map(original['pipeline-bootstrap']).set('Dockerfile', patchedDf) };
     const change = toolchainSpecChange({ original, patched, toRelease: '7.7.7' });
@@ -113,7 +113,7 @@ describe('the spec change of a candidate', () => {
     expect(change.diff).toContain('--- a/deploy/toolchain/pipeline-bootstrap/Dockerfile');
     expect(change.diff).toContain('+++ b/deploy/toolchain/cdk-synth/plugin-spec.yaml');
     expect(change.diff).toContain('+version: 7.7.7');
-    expect(change.diff).toContain(`+ARG NODE_IMAGE=node:26.13.1-slim@sha256:${'e'.repeat(64)}`);
+    expect(change.diff).toContain(`+ARG NODE_IMAGE=${nodeTag}@sha256:${'e'.repeat(64)}`);
     expect(change.diff).not.toContain('README.md');
   });
 });

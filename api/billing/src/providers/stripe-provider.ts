@@ -20,7 +20,7 @@ import type { BillingInterval } from '../models/subscription.js';
 const logger = createLogger('stripe-provider');
 
 /** The Stripe API version every call is made at. */
-export const STRIPE_API_VERSION = '2026-10-28.endive';
+export const STRIPE_API_VERSION = '2026-11-18.endive';
 
 
 /** Metric names for every Stripe call this provider makes. */

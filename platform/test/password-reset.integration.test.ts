@@ -188,7 +188,7 @@ suite('password reset (real Mongo)', () => {
   it('kills an MFA sign-in challenge opened before the reset (tokenVersion binding)', async () => {
     const { createMfaChallenge } = await import('../src/services/mfa-challenge.js');
     const { verifyMfaLogin } = await import('../src/controllers/totp.js');
-    const { Registry } = await import('prom-client');
+    const { Registry } = await import('@prometheus-io/client');
     (await import('../src/observability/metrics.js')).setMetricsRegistry(new Registry());
     const before = await m.User.findById(userId).select('+tokenVersion').lean();
     // Leg one happened: the password was proven at the CURRENT tokenVersion.

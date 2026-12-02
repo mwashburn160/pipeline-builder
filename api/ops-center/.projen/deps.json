@@ -7,7 +7,7 @@
     },
     {
       "name": "@stylistic/eslint-plugin",
-      "version": "^2",
+      "version": "6.0.1",
       "type": "build"
     },
     {
@@ -75,12 +75,12 @@
     },
     {
       "name": "@aws-sdk/client-ec2",
-      "version": "3.1160.0",
+      "version": "3.1183.0",
       "type": "runtime"
     },
     {
       "name": "@aws-sdk/client-ssm",
-      "version": "3.1160.0",
+      "version": "3.1183.0",
       "type": "runtime"
     },
     {

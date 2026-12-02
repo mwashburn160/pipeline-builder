@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 
 /**
  * Build a CommonJS `require` for synchronously loading OPTIONAL installed
- * packages from ESM code (e.g. prom-client, @opentelemetry/api, ioredis behind
+ * packages from ESM code (e.g. @prometheus-io/client, @opentelemetry/api, ioredis behind
  * a try/catch).
  *
  * Pass `import.meta.url`. When this ESM source is bundled to CJS — as the CDK

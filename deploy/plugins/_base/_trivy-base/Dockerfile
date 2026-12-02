@@ -21,15 +21,17 @@
 # base no longer pulls aquasec/trivy at all: trivy is compiled from the v${TRIVY_VERSION}
 # tag, which must resolve to TRIVY_COMMIT or the build fails.
 #
-# WHY FROM SOURCE (2026-11-25). The published v0.76.2 binary (the newest release) links
+# WHY FROM SOURCE (2026-11-25). The published v0.76.2 binary (then the newest release) links
 # github.com/klauspost/compress v1.20.1 — GO-2026-6865, High, fixed in 1.20.2 — so every
 # trivy plugin image inherited it and no version pin could clear it. Same route as k6,
 # rain, dockle and gitleaks: build the tagged source on the shared Go builder image with
 # the module raised through a side modfile, then assert the raise took. Flags follow
 # upstream's goreleaser.yml (CGO off, -s -w, app.ver stamped). GO_IMAGE is held equal to
 # api/plugin's and the other source-built plugins' (toolchain-drift-contract).
-ARG TRIVY_VERSION=0.76.2
-ARG TRIVY_COMMIT=3f6334d223b52188324af3b9923b4249cd206652
+# 0.76.2 -> 0.77.0 (2026-12-02): newest release; TRIVY_COMMIT is its tag's commit
+# (git ls-remote). The compress raise stays — it is a no-op once upstream is at it.
+ARG TRIVY_VERSION=0.77.0
+ARG TRIVY_COMMIT=4443afacf0ed5869ea54462418ba06d9aaecdc0d
 ARG GO_IMAGE=golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
 
 FROM ${GO_IMAGE} AS trivy-build

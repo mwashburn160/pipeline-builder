@@ -95,7 +95,7 @@
               "name": "trivy",
               "filter": {
                 "name": "trivy",
-                "version": "1.1.2",
+                "version": "1.1.3",
                 "visibility": "public",
                 "isActive": true,
                 "isDefault": true

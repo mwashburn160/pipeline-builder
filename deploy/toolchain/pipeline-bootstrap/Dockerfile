@@ -47,7 +47,7 @@
 # Base pinned BY DIGEST (matches projen minNodeVersion 26.13.1): a re-pushed
 # tag cannot change what CodeBuild runs. Renovate bumps the digest; that changes
 # the sourceDigest, so it ships as a new release (never an in-place rebuild).
-ARG NODE_IMAGE=node:26.13.1-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+ARG NODE_IMAGE=node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 FROM ${NODE_IMAGE}
 
 # ── Debian security updates ──
@@ -114,9 +114,9 @@ ARG CDK_ASSETS_VERSION="4.8.1"
 # cdk-synth. npm 11.21.3 bundles undici 6.29.1 and
 # brace-expansion 5.0.12. The same version as _base/_node-base.
 ARG NPM_VERSION="11.21.3"
-ARG AWS_CLI_VERSION="2.42.4"
-ARG AWS_CLI_SHA256_AMD64="8998885d7fc32370c50efc2e44746c34b222a03d70015113a5554f98be79165c"
-ARG AWS_CLI_SHA256_ARM64="d0203a83caa162118c128ad16bc6c11835e998bd23763a3b195aeb323c78d010"
+ARG AWS_CLI_VERSION="2.43.1"
+ARG AWS_CLI_SHA256_AMD64="7ba41eb459de9fcb6a631e4b3174d343f36db868e83932b1e14f1df87d9e34d7"
+ARG AWS_CLI_SHA256_ARM64="a21acda296ff391795c2cd70f500fbf1668d0ba9893f52f5b5ffac33eff4fa9a"
 
 # What this image carries, readable from the image itself. Each value is the ARG
 # it is installed from, so a label cannot disagree with the binary; plugin

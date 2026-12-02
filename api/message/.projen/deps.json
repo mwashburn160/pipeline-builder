@@ -7,7 +7,7 @@
     },
     {
       "name": "@stylistic/eslint-plugin",
-      "version": "^2",
+      "version": "6.0.1",
       "type": "build"
     },
     {
@@ -80,7 +80,7 @@
     },
     {
       "name": "@aws-sdk/client-s3",
-      "version": "3.1160.0",
+      "version": "3.1183.0",
       "type": "runtime"
     },
     {
@@ -120,7 +120,7 @@
     },
     {
       "name": "jimp",
-      "version": "1.6.1",
+      "version": "2.2.2",
       "type": "runtime"
     },
     {

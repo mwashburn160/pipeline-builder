@@ -7,7 +7,7 @@
     },
     {
       "name": "@stylistic/eslint-plugin",
-      "version": "^2",
+      "version": "6.0.1",
       "type": "build"
     },
     {
@@ -100,7 +100,7 @@
     },
     {
       "name": "puppeteer-core",
-      "version": "25.17.0",
+      "version": "26.0.0",
       "type": "runtime"
     },
     {

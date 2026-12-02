@@ -37,13 +37,13 @@ jobs:
         id: setup_pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with:
-          version: 12.14.0
+          version: 12.25.1
       - name: Setup node
         id: setup_node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           cache: pnpm
-          node-version: 26.13.1
+          node-version: 26.14.0
           package-manager-cache: pnpm
       - name: Configure npm registry
         id: configure_npm_registry
@@ -105,13 +105,13 @@ jobs:
         id: setup_pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with:
-          version: 12.14.0
+          version: 12.25.1
       - name: Setup node
         id: setup_node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           cache: pnpm
-          node-version: 26.13.1
+          node-version: 26.14.0
           package-manager-cache: pnpm
       - name: Configure npm registry
         id: configure_npm_registry
@@ -184,8 +184,8 @@ jobs:
       - name: Install grype
         id: install_grype
         env:
-          GRYPE_VERSION: 0.121.1
-          GRYPE_SHA256: bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657
+          GRYPE_VERSION: 0.122.1
+          GRYPE_SHA256: f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
         run: set -euo pipefail && curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /tmp/grype.tar.gz https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_amd64.tar.gz && echo "${GRYPE_SHA256}  /tmp/grype.tar.gz" | sha256sum -c - && tar -xzf /tmp/grype.tar.gz -C /tmp grype && sudo install -m 0755 /tmp/grype /usr/local/bin/grype && grype version
       - name: Smoke-build and scan changed Dockerfiles
         id: smoke-build_and_scan_changed_dockerfiles
@@ -212,13 +212,13 @@ jobs:
         id: setup_pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with:
-          version: 12.14.0
+          version: 12.25.1
       - name: Setup node
         id: setup_node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           cache: pnpm
-          node-version: 26.13.1
+          node-version: 26.14.0
           package-manager-cache: pnpm
       - name: Configure npm registry
         id: configure_npm_registry
@@ -244,7 +244,7 @@ jobs:
         run: pnpm nx run-many -t compile --projects=@pipeline-builder/api-core,@pipeline-builder/pipeline-core
       - name: Check the Playwright image matches the pinned version
         id: check_the_playwright_image_matches_the_pinned_version
-        run: cd frontend && test "$(node -p "require('@playwright/test/package.json').version")" = "1.64.1"
+        run: cd frontend && test "$(node -p "require('@playwright/test/package.json').version")" = "1.65.2"
       - name: Run e2e
         id: run_e2e
         env:
@@ -268,7 +268,7 @@ jobs:
           - "1"
           - "2"
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
       options: --ipc=host
   frontend_lighthouse:
     name: frontend lighthouse (a11y + best practices + web vitals)
@@ -289,13 +289,13 @@ jobs:
         id: setup_pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with:
-          version: 12.14.0
+          version: 12.25.1
       - name: Setup node
         id: setup_node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           cache: pnpm
-          node-version: 26.13.1
+          node-version: 26.14.0
           package-manager-cache: pnpm
       - name: Configure npm registry
         id: configure_npm_registry
@@ -336,7 +336,7 @@ jobs:
           retention-days: 14
     timeout-minutes: 30
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
       options: --ipc=host
   frontend_catalog:
     name: frontend catalog (storybook build)
@@ -357,13 +357,13 @@ jobs:
         id: setup_pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with:
-          version: 12.14.0
+          version: 12.25.1
       - name: Setup node
         id: setup_node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           cache: pnpm
-          node-version: 26.13.1
+          node-version: 26.14.0
           package-manager-cache: pnpm
       - name: Configure npm registry
         id: configure_npm_registry

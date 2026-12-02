@@ -31,15 +31,17 @@ RUN apt-retry-install openjdk-17-jre-headless python3 python3-pip libicu-dev lib
 
 # Node.js — official tarball, pinned version + pinned digest (nodejs.org
 # SHASUMS256.txt for this release), installed under /usr/local.
-ARG NODE_VERSION=26.13.1
+ARG NODE_VERSION=26.14.0
 # Node 25+ no longer bundles corepack, so it is installed from npm (pinned).
 ARG COREPACK_VERSION=0.36.0
 # The npm Node 26.13.1 bundles (11.20.0) vendors undici 6.28.0 and
 # brace-expansion 5.0.9, six High advisories between them; npm 11.21.3 ships
 # undici 6.29.1 and brace-expansion 5.0.12.
+# Node 26.14.0 (2026-11-30) itself bundles npm 11.21.3; the pin stays so the
+# npm version is explicit and checked.
 ARG NPM_VERSION=11.21.3
-ARG NODE_SHA256_AMD64=518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778
-ARG NODE_SHA256_ARM64=80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d
+ARG NODE_SHA256_AMD64=a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c
+ARG NODE_SHA256_ARM64=206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
       amd64) NODE_ARCH=x64;   sum="${NODE_SHA256_AMD64}" ;; \

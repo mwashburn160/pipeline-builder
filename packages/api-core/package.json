@@ -23,7 +23,7 @@
   },
   "devDependencies": {
     "@jest/globals": "30.5.2",
-    "@stylistic/eslint-plugin": "^2",
+    "@stylistic/eslint-plugin": "6.0.1",
     "@types/express": "5.0.6",
     "@types/jsonwebtoken": "9.0.10",
     "@types/node": "^26",
@@ -40,10 +40,10 @@
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "9.1.0",
-    "@aws-sdk/client-kms": "3.1160.0",
-    "@aws-sdk/client-s3": "3.1160.0",
+    "@aws-sdk/client-kms": "3.1183.0",
+    "@aws-sdk/client-s3": "3.1183.0",
     "express": "5.3.0",
-    "ioredis": "6.0.0",
+    "ioredis": "6.1.1",
     "jsonwebtoken": "9.0.3",
     "winston": "3.19.0",
     "zod": "4.6.7"
@@ -89,12 +89,12 @@
     "containerized"
   ],
   "engines": {
-    "node": ">= 26.13.0"
+    "node": ">= 26.14.0"
   },
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "12.14.0",
+      "version": "12.25.1",
       "onFail": "ignore"
     }
   },
@@ -234,7 +234,7 @@
   "bugs": {
     "url": "https://github.com/mwashburn160/pipeline-builder/issues"
   },
-  "packageManager": "pnpm@12.14.0",
+  "packageManager": "pnpm@12.25.1",
   "jest": {
     "coverageProvider": "v8",
     "testMatch": [

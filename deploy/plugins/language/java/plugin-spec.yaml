@@ -6,7 +6,7 @@ keywords:
   - maven
   - gradle
 category: language
-version: 1.0.3
+version: 1.0.4
 pluginType: CodeBuildStep
 computeType: MEDIUM
 timeout: 15
@@ -74,6 +74,7 @@ network:
     - "plugins.gradle.org"
     - "services.gradle.org"
 changelog: |
+  1.0.4: Pin refresh 2026-12-02 — Rebuilt on the refreshed base images (Gradle 9.9.3, Kotlin 2.5.0).
   1.0.3: Pin refresh 2026-11-25 — Eclipse Temurin JDK 25.0.5.1+2 (from 25.0.5+8). Rebuilt on the refreshed base images (Ubuntu 26.10 security updates).
   1.0.2: Pin refresh 2026-11-18 — Rebuilt on the refreshed base images (Ubuntu 26.10 digest refresh).
   1.0.1: Pin refresh 2026-11-13 — Rebuilt on the refreshed base images (Gradle 9.9.1).

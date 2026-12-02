@@ -4,7 +4,7 @@
 # Includes gcloud SDK, kubectl, and Terraform for infrastructure management
 
 ARG KUBECTL_VERSION=1.37.3
-ARG TERRAFORM_VERSION=1.17.2
+ARG TERRAFORM_VERSION=1.17.3
 
 # kubectl is built from source (stage below), not fetched from dl.k8s.io.
 # WHY (2026-11-25): the v1.37.3 release binary (the newest stable) links
@@ -90,8 +90,8 @@ COPY --from=kubectl-build /out/kubectl /usr/local/bin/kubectl
 # ─── Terraform ───
 # Pinned version + pinned digest (HashiCorp's published SHA256SUMS for this
 # release). Bumping = change TERRAFORM_VERSION and both digests together.
-ARG TERRAFORM_SHA256_AMD64=e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b
-ARG TERRAFORM_SHA256_ARM64=858e08c181a76b6b223e8c767a8e983922eebe2d062db949a2de66ce040c368c
+ARG TERRAFORM_SHA256_AMD64=c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+ARG TERRAFORM_SHA256_ARM64=f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
       amd64) arch=amd64; sum="${TERRAFORM_SHA256_AMD64}" ;; \

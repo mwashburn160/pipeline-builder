@@ -4,9 +4,9 @@
 # Requires CX_CLIENT_SECRET at runtime
 
 # ─── Tool versions (override with --build-arg) ───
-ARG CX_CLI_VERSION=2.3.72
+ARG CX_CLI_VERSION=2.3.73
 # The commit the ${CX_CLI_VERSION} tag must resolve to (checked after clone).
-ARG CX_CLI_COMMIT=f4a4da11e850435c63b98a136fb6954d8cd449c9
+ARG CX_CLI_COMMIT=178baaccefbf64e68776f9ca0eada8c65f67d38e
 # ast-cli's go.mod pins github.com/klauspost/compress v1.18.7 (indirect), which
 # carries GO-2026-6865 (High, fixed in 1.20.2), and ${CX_CLI_VERSION} is
 # upstream's latest release. So `cx` is compiled here from its tagged source

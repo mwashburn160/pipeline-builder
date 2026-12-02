@@ -2,7 +2,7 @@
   "dependencies": [
     {
       "name": "@aws-sdk/client-secrets-manager",
-      "version": "3.1160.0",
+      "version": "3.1183.0",
       "type": "build"
     },
     {
@@ -12,7 +12,7 @@
     },
     {
       "name": "@stylistic/eslint-plugin",
-      "version": "^2",
+      "version": "6.0.1",
       "type": "build"
     },
     {
@@ -47,7 +47,7 @@
     },
     {
       "name": "aws-cdk-lib",
-      "version": "2.275.0",
+      "version": "2.278.0",
       "type": "build"
     },
     {
@@ -90,7 +90,7 @@
     },
     {
       "name": "aws-cdk-lib",
-      "version": "^2.275.0",
+      "version": "^2.278.0",
       "type": "peer"
     },
     {
