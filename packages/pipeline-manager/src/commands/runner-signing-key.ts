@@ -167,8 +167,10 @@ function signingKeyCommand(parent: Command, action: SigningKeyAction, descriptio
       const password = (options.password as string | undefined) || cliEnv('PLATFORM_PASSWORD');
       const stepUp: StepUpProvider = async () => buildStepUpProvider(
         chooseStepUp({
-          requested: options.stepUp, password, interactive: !!process.stdin.isTTY && !options.json,
-          gated: `Changing your organization's runner signing key is`,
+          requested: options.stepUp,
+          password,
+          interactive: !!process.stdin.isTTY && !options.json,
+          gated: 'Changing your organization\'s runner signing key is',
           noPasswordHint: 'or, for an account with no password, run it in a terminal or use the Pipeline runners page.',
         }),
         client,

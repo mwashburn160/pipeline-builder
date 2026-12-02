@@ -1540,7 +1540,9 @@ async function runConnector(kind: keyof typeof READY_COMMANDS, options: Record<s
     await ensurePlatformToken(options);
     const password = (options.password as string | undefined) || cliEnv('PLATFORM_PASSWORD');
     const method = chooseStepUp({
-      requested: options.stepUp, password, interactive: !!process.stdin.isTTY && !options.json,
+      requested: options.stepUp,
+      password,
+      interactive: !!process.stdin.isTTY && !options.json,
       gated: `${kind === 'remove' ? 'Revoking' : 'Registering'} this account's connector (and generating a signing key) is`,
       noPasswordHint: 'or, for an account with no password, run it in a terminal (browser or authenticator-app step-up).',
     });
