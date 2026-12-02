@@ -172,8 +172,11 @@ test_plugin() {
   # A BuildImage (pipeline-bootstrap) is not a step: no commands, no smoke test,
   # and it runs as root by design (global npm installs). It is gated by
   # build-plugin-images.sh's base stage and the deploy contracts instead.
+  # Counted as SKIPPED: a run selecting only the BuildImage (a PR touching just
+  # the CLI it bundles) is a deliberate skip, not "no plugins tested".
   if [ "$plugin_type" = "BuildImage" ]; then
     log_info "Skipping ${fqn} (pluginType: BuildImage — not a step plugin)"
+    SKIPPED=$((SKIPPED + 1))
     return
   fi
   if [ "$plugin_type" != "ManualApprovalStep" ] && [ ! -f "$dockerfile" ]; then
