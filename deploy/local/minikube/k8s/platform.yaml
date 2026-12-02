@@ -92,7 +92,7 @@ spec:
               echo "Dependencies ready"
       containers:
         - name: platform
-          image: ghcr.io/mwashburn160/platform:7.4.13@sha256:19616b9400701df75e9de1645a0e048af47b4858d17f5cd44b5828bba64fca81
+          image: ghcr.io/mwashburn160/platform:7.4.13@sha256:5d3bea325ba9f4eab3ec7930696c70d1b4ab8700181fa65366ead032d0f3e04a
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
