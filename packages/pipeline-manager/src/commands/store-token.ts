@@ -126,7 +126,15 @@ export type StepUpMethod = 'password' | 'totp' | 'browser';
  * and without a password there is nobody to approve, so it says how to proceed
  * rather than hanging.
  */
-export function chooseStepUp(opts: { requested?: string; password?: string; interactive: boolean }): StepUpMethod {
+export function chooseStepUp(opts: {
+  requested?: string;
+  password?: string;
+  interactive: boolean;
+  /** What is step-up gated, for the no-terminal error (default: store-token's service-account key). */
+  gated?: string;
+  /** The way out for an account with no password (default: store-token's `--from-key -`). */
+  noPasswordHint?: string;
+}): StepUpMethod {
   const requested = (opts.requested ?? 'auto').toLowerCase();
   if (!['auto', 'password', 'totp', 'browser'].includes(requested)) {
     throw new Error(`Unknown --step-up "${opts.requested}". One of: auto, password, totp, browser.`);
@@ -139,9 +147,9 @@ export function chooseStepUp(opts: { requested?: string; password?: string; inte
   }
   if (!opts.interactive) {
     throw new Error(
-      'Creating a service account and issuing its key are step-up gated, and this is not an interactive terminal. '
-      + 'Set PLATFORM_PASSWORD (preferred) or pass --password; or, for an account with no password, issue the key '
-      + 'on the Service accounts page and pass it with --from-key -.',
+      `${opts.gated ?? 'Creating a service account and issuing its key are'} step-up gated, and this is not an interactive terminal. `
+      + `Set PLATFORM_PASSWORD (preferred) or pass --password; ${opts.noPasswordHint
+        ?? 'or, for an account with no password, issue the key on the Service accounts page and pass it with --from-key -.'}`,
     );
   }
   return requested === 'totp' ? 'totp' : 'browser';

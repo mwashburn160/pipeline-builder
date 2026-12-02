@@ -176,6 +176,11 @@ describe('chooseStepUp', () => {
   it('no password and no terminal: fails up front, naming PLATFORM_PASSWORD and --from-key', () => {
     expect(() => chooseStepUp({ interactive: false })).toThrow(/PLATFORM_PASSWORD.*--from-key/s);
   });
+  it('no password and no terminal for another command: names what that command gates, not a service-account key', () => {
+    const run = () => chooseStepUp({ interactive: false, gated: 'Registering this account\'s connector is', noPasswordHint: 'or run it in a terminal.' });
+    expect(run).toThrow(/^Registering this account's connector is step-up gated.*PLATFORM_PASSWORD.*or run it in a terminal\.$/s);
+    expect(run).not.toThrow(/service account|--from-key/);
+  });
   it('honours an explicit totp / browser choice, even with a password set', () => {
     expect(chooseStepUp({ requested: 'totp', password: 'pw', interactive: true })).toBe('totp');
     expect(chooseStepUp({ requested: 'browser', password: 'pw', interactive: true })).toBe('browser');
