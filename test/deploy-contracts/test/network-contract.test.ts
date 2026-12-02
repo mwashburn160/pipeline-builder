@@ -474,6 +474,15 @@ describe('network contract — eks backup + NetworkPolicy enforcement', () => {
     for (const p of pools) expect(p.spec.template.spec.nodeClassRef.name).toBe(nc.metadata.name);
   });
 
+  it('lets the quarantine pool use 2-vCPU nodes (its builder needs ~1 vCPU, not a 4-vCPU node)', () => {
+    const pools = parseAllDocuments(read('deploy/aws/eks/cluster/nodepool.yaml')).map((d) => d.toJSON()).filter((d: Doc) => d?.kind === 'NodePool');
+    const quarantine = pools.find((p: Doc) => p.metadata.name === 'plugin-quarantine');
+    const cpu = quarantine.spec.template.spec.requirements.find((r: Doc) => r.key === 'eks.amazonaws.com/instance-cpu');
+    expect(cpu).toEqual({ key: 'eks.amazonaws.com/instance-cpu', operator: 'Gt', values: ['1'] });
+    // The pool's hard ceiling is unchanged.
+    expect(quarantine.spec.limits).toEqual({ cpu: '8', memory: '32Gi' });
+  });
+
   it('probes that a denied connection is actually denied after the apply', () => {
     const setup = read('deploy/aws/eks/bin/setup.sh');
     expect(setup).toMatch(/pb_probe_denied_connection|post-provision-smoke\.sh/);

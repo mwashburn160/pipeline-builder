@@ -329,9 +329,11 @@ spec:
         - key: "eks.amazonaws.com/instance-generation"
           operator: Gt
           values: ["4"]
+        # 2 vCPU and up: one quarantine builder needs ~1 vCPU / 2Gi, so a
+        # c6a.large fits it; requiring 4 vCPU bought a whole c6a.xlarge for it.
         - key: "eks.amazonaws.com/instance-cpu"
           operator: Gt
-          values: ["2"]
+          values: ["1"]
         - key: "karpenter.sh/capacity-type"
           operator: In
           values: ["on-demand"]
