@@ -37,6 +37,9 @@ import {
   envOneOf,
   envParsed,
   envStr,
+  isUsableTimeZone,
+  minCronGapMs,
+  parseCron,
   REMEDIATION_SEVERITIES,
   REMEDIATION_TOOLCHAIN_MODES,
   TOOLCHAIN_FIX_RESUME_INTERVAL,
@@ -45,8 +48,25 @@ import {
   type RemediationSeverity,
   type RemediationToolchainMode,
 } from '@pipeline-builder/api-core';
-import { DAY_MS } from './helpers/time.js';
 import { retentionConfig, type RetentionConfig } from './services/retention/config.js';
+
+/** The rescan's default schedule: daily at 01:00 (in PLUGIN_RESCAN_TIMEZONE, default UTC). */
+export const DEFAULT_RESCAN_SCHEDULE = '0 1 * * *';
+/** Each pass rescans the whole catalog, so passes may not come closer than this. */
+export const MIN_RESCAN_GAP_MS = 3_600_000;
+
+function parseRescanSchedule(raw: string): string {
+  if (!parseCron(raw)) throw new Error('is not a five-field cron expression (e.g. "0 1 * * *", or @daily)');
+  const gap = minCronGapMs(raw, new Date());
+  if (gap === null) throw new Error('never fires (or fires only once)');
+  if (gap < MIN_RESCAN_GAP_MS) throw new Error('fires more often than once an hour; each pass rescans the whole catalog');
+  return raw;
+}
+
+function parseRescanTimeZone(raw: string): string {
+  if (!isUsableTimeZone(raw)) throw new Error('is not a time zone this runtime knows (use an IANA name such as America/Chicago)');
+  return raw;
+}
 
 export interface PluginRemediationServiceConfig extends PluginRemediationConfig {
   concurrency: number;
@@ -218,8 +238,14 @@ export const config = {
   rescan: {
     /** The nightly vulnerability rescan (default on). */
     get enabled(): boolean { return envBool('PLUGIN_RESCAN_ENABLED', true); },
-    get intervalMs(): number { return envInt('PLUGIN_RESCAN_INTERVAL_MS', DAY_MS, { min: 1 }); },
-    get startupDelayMs(): number { return envInt('PLUGIN_RESCAN_STARTUP_DELAY_MS', 120_000, { min: 1 }); },
+    /**
+     * When passes run: a five-field cron (api-core's grammar, incl. @daily and
+     * @weekly) read in `timeZone`. Refuses the boot when it doesn't parse, never
+     * fires, or fires less than an hour apart (each pass rescans the catalog).
+     */
+    get schedule(): string { return envParsed('PLUGIN_RESCAN_SCHEDULE', DEFAULT_RESCAN_SCHEDULE, parseRescanSchedule); },
+    /** The IANA zone the schedule is read in (default UTC); unknown → refuses the boot. */
+    get timeZone(): string { return envParsed('PLUGIN_RESCAN_TIMEZONE', 'UTC', parseRescanTimeZone); },
     get lockTtlMs(): number { return envInt('PLUGIN_RESCAN_LOCK_TTL_MS', DEFAULT_LEADER_LOCK_TTL_MS, { min: 1 }); },
     /** Versions read per page of the pass (each one's SBOM is then rescanned). */
     get pageSize(): number { return envInt('PLUGIN_RESCAN_PAGE_SIZE', 100, { min: 1, max: 1000 }); },

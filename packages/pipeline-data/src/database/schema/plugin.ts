@@ -381,6 +381,49 @@ export const pluginKeptSetupImage = pgTable('plugin_kept_setup_images', {
   imageSourceCheck: check('plugin_kept_setup_image_source_check', sql`${table.imageSource} IN ('built', 'uploaded')`),
 }));
 
+/** What started a vulnerability rescan pass. */
+export const VULN_RESCAN_TRIGGERS = ['schedule', 'catch_up', 'manual'] as const;
+export type VulnRescanTrigger = (typeof VULN_RESCAN_TRIGGERS)[number];
+/** How a vulnerability rescan pass ended (`running` while it runs). */
+export const VULN_RESCAN_OUTCOMES = ['running', 'completed', 'failed', 'stale_db'] as const;
+export type VulnRescanOutcome = (typeof VULN_RESCAN_OUTCOMES)[number];
+
+/**
+ * The vulnerability rescan's run history: one row per pass, with the
+ * `PLUGIN_RESCAN_SCHEDULE` slot it ran for (`slotAt`). A pass is due when the
+ * latest slot is later than the newest row's; `heartbeatAt` is refreshed while
+ * it runs, `retryAt` is a failed pass's backoff. At most one running row (a
+ * partial unique index). System org only — a pass covers every org.
+ *
+ * @table plugin_vuln_rescan_runs
+ */
+export const pluginVulnRescanRun = pgTable('plugin_vuln_rescan_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  slotAt: timestamp('slot_at', { withTimezone: true }).notNull(),
+  trigger: varchar('trigger', { length: 10 }).$type<VulnRescanTrigger>().notNull(),
+  requestedBy: text('requested_by'),
+  startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+  heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }).defaultNow().notNull(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  outcome: varchar('outcome', { length: 10 }).$type<VulnRescanOutcome>().default('running').notNull(),
+  total: integer('total'),
+  rescanned: integer('rescanned'),
+  failedImages: integer('failed_images'),
+  listed: integer('listed'),
+  newCriticalOrHigh: integer('new_critical_or_high'),
+  flagged: integer('flagged'),
+  error: text('error'),
+  retryAt: timestamp('retry_at', { withTimezone: true }),
+}, (table) => ({
+  startedIdx: index('plugin_vuln_rescan_runs_started_idx').on(table.startedAt),
+  oneRunningIdx: uniqueIndex('plugin_vuln_rescan_runs_one_running_idx').on(table.outcome).where(sql`outcome = 'running'`),
+  triggerCheck: check('plugin_vuln_rescan_runs_trigger_check', sql`${table.trigger} IN ('schedule', 'catch_up', 'manual')`),
+  outcomeCheck: check('plugin_vuln_rescan_runs_outcome_check', sql`${table.outcome} IN ('running', 'completed', 'failed', 'stale_db')`),
+  finishedCheck: check('plugin_vuln_rescan_runs_finished_check', sql`(${table.outcome} = 'running') = (${table.finishedAt} IS NULL)`),
+}));
+
+export type PluginVulnRescanRun = typeof pluginVulnRescanRun.$inferSelect;
+
 /** An org's automatic tidying mode (`pluginRetention.autoTidy`). */
 export type PluginAutoTidyMode = 'off' | 'notify' | 'on';
 

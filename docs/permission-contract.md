@@ -715,6 +715,8 @@ Dropping a `gateWhen`, or weakening what it wraps, changes these rows like any o
 | plugin | POST | `/plugins/ecosystem/resign` | `system-org + any(plugins:moderate) + aal2 + step-up(any)` |
 | plugin | GET | `/plugins/ecosystem/reviews` | `system-org + any(plugins:moderate) + aal2` |
 | plugin | GET | `/plugins/ecosystem/flagged-versions` | `system-org + any(plugins:moderate) + aal2` |
+| plugin | GET | `/plugins/ecosystem/vuln-rescan` | `system-org + any(plugins:moderate) + aal2` |
+| plugin | POST | `/plugins/ecosystem/vuln-rescan/run` | `system-org + any(plugins:moderate) + aal2 + step-up(any)` |
 | plugin | POST | `/plugins/ecosystem/reviews/:id/hold` | `system-org + any(plugins:moderate) + aal2` |
 | plugin | POST | `/plugins/ecosystem/reviews/:id/release` | `system-org + any(plugins:moderate) + aal2` |
 | plugin | POST | `/plugins/ecosystem/reviews/:id/remove` | `system-org + any(plugins:moderate) + aal2 + step-up(any)` |

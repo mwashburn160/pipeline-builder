@@ -1271,6 +1271,8 @@ services:
       # (mount the directory into this container to use it).
       PLUGIN_VULN_GATE_KEV: ${PLUGIN_VULN_GATE_KEV:-true}
       PLUGIN_VULN_DB_MAX_AGE_HOURS: ${PLUGIN_VULN_DB_MAX_AGE_HOURS:-36}
+      PLUGIN_RESCAN_SCHEDULE: ${PLUGIN_RESCAN_SCHEDULE:-}
+      PLUGIN_RESCAN_TIMEZONE: ${PLUGIN_RESCAN_TIMEZONE:-}
       PLUGIN_VULN_VEX_DIR: ${PLUGIN_VULN_VEX_DIR:-}
       # When a scan counts as stale (a graded SCAN_STALE warning — vulnerability
       # state never blocks a pipeline), how long a gate-refused SETUP-load image

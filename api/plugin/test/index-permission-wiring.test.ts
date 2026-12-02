@@ -108,7 +108,7 @@ jest.unstable_mockModule('../src/queue/submission-build-queue.js', () => ({
   enqueueSubmissionBuild: jest.fn(async () => undefined),
 }));
 // The nightly vuln-rescan scheduler — index.ts builds + starts it at boot.
-jest.unstable_mockModule('../src/queue/vuln-rescan.js', () => ({ createVulnRescanScheduler: () => null }));
+jest.unstable_mockModule('../src/queue/vuln-rescan.js', () => ({ createVulnRescanScheduler: () => null, createRescanUpkeepSchedulers: () => [], requestRescan: async () => ({ queued: true, runningNow: false }), rescanStatus: async () => null, RescanRequestRefused: class extends Error {} }));
 // The ecosystem-notification digest dispatcher — index.ts builds + starts it at boot.
 jest.unstable_mockModule('../src/services/ecosystem-notifications.js', () => ({
   createEcosystemNotificationScheduler: () => ({ start: () => undefined, stop: () => undefined }),

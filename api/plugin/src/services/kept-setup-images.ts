@@ -20,7 +20,7 @@
  *    post-build compliance rules — and stores the version through the build's
  *    own success path (`persistVersion`). Still refused: 409, the row stays.
  *  - A kept image expires after `PLUGIN_KEPT_SETUP_IMAGE_TTL_DAYS` (30): the
- *    rescan scheduler's tick discards it from the registry and drops the row.
+ *    hourly kept-setup-sweep job discards it from the registry and drops the row.
  *    A later build of the same name+version that PASSES supersedes it the same
  *    way.
  */
@@ -237,8 +237,8 @@ export async function supersedeKeptSetupImages(orgId: string, name: string, vers
 
 /**
  * Discard every kept image past its expiry, then publish how many remain
- * (`plugin_kept_setup_images`). Runs on the rescan scheduler's leader-locked
- * tick, elevated. Never throws.
+ * (`plugin_kept_setup_images`). Runs hourly on its own leader-locked scheduler
+ * (queue/vuln-rescan.ts createRescanUpkeepSchedulers), elevated. Never throws.
  */
 export async function sweepKeptSetupImages(now = new Date()): Promise<{ discarded: number; remaining: number }> {
   const T = schema.pluginKeptSetupImage;

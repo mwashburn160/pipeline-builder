@@ -137,9 +137,10 @@ jest.unstable_mockModule('../src/queue/submission-build-queue.js', () => ({
   shutdownSubmissionQueue: jest.fn(async () => undefined),
   enqueueSubmissionBuild: jest.fn(async () => undefined),
 }));
-// The nightly vuln-rescan scheduler — index.ts builds + starts it at boot.
+// The vuln-rescan scheduler + its hourly upkeep jobs — index.ts builds + starts them at boot; the console router imports the Run-now / status exports.
 const mockRescanScheduler = { start: jest.fn<AnyFn>(), stop: jest.fn<AnyFn>() };
-jest.unstable_mockModule('../src/queue/vuln-rescan.js', () => ({ createVulnRescanScheduler: () => mockRescanScheduler }));
+const mockUpkeepSchedulers = [{ start: jest.fn<AnyFn>(), stop: jest.fn<AnyFn>() }, { start: jest.fn<AnyFn>(), stop: jest.fn<AnyFn>() }];
+jest.unstable_mockModule('../src/queue/vuln-rescan.js', () => ({ createVulnRescanScheduler: () => mockRescanScheduler, createRescanUpkeepSchedulers: () => mockUpkeepSchedulers, requestRescan: async () => ({ queued: true, runningNow: false }), rescanStatus: async () => null, RescanRequestRefused: class extends Error {} }));
 // The ecosystem-notification digest dispatcher — index.ts builds + starts it at boot.
 jest.unstable_mockModule('../src/services/ecosystem-notifications.js', () => ({
   createEcosystemNotificationScheduler: () => ({ start: () => undefined, stop: () => undefined }),
@@ -235,6 +236,7 @@ await import('../src/index.js');
 bindTestAuditService('plugin');
 // Captured at boot: the suite's clearMocks would reset it before any test runs.
 const rescanStartsAtBoot = mockRescanScheduler.start.mock.calls.length;
+const upkeepStartsAtBoot = mockUpkeepSchedulers.map((s) => s.start.mock.calls.length);
 const maintenanceStartsAtBoot = mockMaintenanceScheduler.start.mock.calls.length;
 
 const server = await new Promise<http.Server>((resolve) => {
@@ -324,6 +326,10 @@ beforeEach(() => {
 describe('boot', () => {
   it('starts the nightly vulnerability rescan scheduler', () => {
     expect(rescanStartsAtBoot).toBe(1);
+  });
+
+  it('starts the rescan\'s hourly upkeep schedulers (DB-age gauge, kept setup image sweep)', () => {
+    expect(upkeepStartsAtBoot).toEqual([1, 1]);
   });
 
   it('starts the plugin-ecosystem maintenance scheduler', () => {

@@ -225,3 +225,54 @@ export function nextCronRun(expression: string | ParsedCron, from: Date, timeZon
 export function isValidCron(expression: string): boolean {
   return nextCronRun(expression, new Date()) !== null;
 }
+
+/**
+ * The latest instant AT OR BEFORE `at` at which the schedule fires, reading the
+ * expression in `timeZone` (default UTC) — the slot a schedule-driven job is
+ * "due for" at `at`. Null when the expression is malformed or has not fired in
+ * the last five years.
+ *
+ * Searches backwards in doubling windows (1 h, 2 h, 4 h …) and walks each one
+ * forwards with {@link nextCronRun}, so DST is handled exactly as the forward
+ * search handles it.
+ *
+ * @throws RangeError when `timeZone` is not one the runtime knows.
+ */
+export function previousCronRun(expression: string | ParsedCron, at: Date, timeZone = 'UTC'): Date | null {
+  const c = typeof expression === 'string' ? parseCron(expression) : expression;
+  if (!c) return null;
+  for (let span = 3_600_000; span <= HORIZON_MS * 2; span *= 2) {
+    let cursor = new Date(at.getTime() - span);
+    let last: Date | null = null;
+    for (;;) {
+      const next = nextCronRun(c, cursor, timeZone);
+      if (!next || next.getTime() > at.getTime()) break;
+      last = next;
+      cursor = next;
+    }
+    if (last) return last;
+  }
+  return null;
+}
+
+/**
+ * The smallest gap between consecutive runs among the schedule's next `runs`
+ * runs after `from` (default 50) — how often it can fire. Null when it is
+ * malformed or fires fewer than twice in that horizon.
+ *
+ * @throws RangeError when `timeZone` is not one the runtime knows.
+ */
+export function minCronGapMs(expression: string | ParsedCron, from: Date, timeZone = 'UTC', runs = 50): number | null {
+  const c = typeof expression === 'string' ? parseCron(expression) : expression;
+  if (!c) return null;
+  let prev = nextCronRun(c, from, timeZone);
+  let min: number | null = null;
+  for (let i = 1; prev && i < runs; i++) {
+    const next = nextCronRun(c, prev, timeZone);
+    if (!next) break;
+    const gap = next.getTime() - prev.getTime();
+    min = min === null ? gap : Math.min(min, gap);
+    prev = next;
+  }
+  return min;
+}

@@ -5,7 +5,7 @@ import type { ApiCore } from '../core';
 import { ApiError } from '../errors';
 import { buildQuery } from '../util';
 import type { ApiResponse } from '@/types';
-import type { ListedVersionsNeedingAttention } from '../plugin-vulnerability-types';
+import type { ListedVersionsNeedingAttention, VulnRescanStatus } from '../plugin-vulnerability-types';
 import type {
   AdvisoryInput, AdvisoryState, AdvisoryView, AutoRule, AutoRuleConditions, ListingState, EcosystemOverview, EcosystemPublisher, EcosystemRequestDetail,
   ListingView, Publisher, PublisherContext, PublisherInsights, PublishDraft, PublishRequestBody, PublishRequestKind, PublishRequestLane,
@@ -227,6 +227,18 @@ export function ecosystemApi(core: ApiCore) {
      *  plugin-signing key rotation — docs/runbooks/secret-rotation.md). */
     resignAllPublishedImages: async (reason: string, stepUpToken?: string) =>
       post<{ queued: number }>('/api/plugins/ecosystem/resign', { reason }, stepUpToken),
+
+    /** The scheduled vulnerability rescan: its schedule, the pass in progress, a
+     *  pending Run now and the last 10 passes (system org, plugins:moderate, aal2). */
+    getVulnRescanStatus: async (opts?: { signal?: AbortSignal }) => core.request<ApiResponse<VulnRescanStatus>>(
+      '/api/plugins/ecosystem/vuln-rescan',
+      { signal: opts?.signal },
+    ),
+
+    /** Run now: the next minutely tick starts a manual pass (step-up; at most one
+     *  per 15 minutes fleet-wide — a 429 carries `details.nextAllowedAt`). */
+    requestVulnRescan: async (stepUpToken?: string) =>
+      post<{ queued: true; runningNow: boolean }>('/api/plugins/ecosystem/vuln-rescan/run', undefined, stepUpToken),
 
     // ── Console: auto-approval rules ──────────────────────────────────────
     listAutoRules: async (opts?: { signal?: AbortSignal }) =>

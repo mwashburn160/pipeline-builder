@@ -88,6 +88,8 @@ const mockResetGauge = jest.fn();
 const mockIncCounter = jest.fn();
 jest.unstable_mockModule('@pipeline-builder/api-server', () => stubModule('@pipeline-builder/api-server', { setGauge: mockSetGauge, resetGauge: mockResetGauge, incCounter: mockIncCounter }));
 const mockCreateScheduler = jest.fn((opts: any) => ({ opts, start: jest.fn(), stop: jest.fn() }));
+const mockReportVulnWaivers = jest.fn();
+jest.unstable_mockModule('../src/helpers/waiver-report.js', () => ({ reportVulnWaivers: mockReportVulnWaivers }));
 const mockRecordAudit = jest.fn();
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({ createScheduler: mockCreateScheduler, recordAudit: mockRecordAudit }));
 const mockHealthRedis = { get: jest.fn(), set: jest.fn() };
@@ -189,9 +191,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete process.env.PLUGIN_RESCAN_ENABLED;
-  delete process.env.PLUGIN_RESCAN_INTERVAL_MS;
   delete process.env.PLUGIN_RESCAN_LOCK_TTL_MS;
-  delete process.env.PLUGIN_RESCAN_STARTUP_DELAY_MS;
+  delete process.env.PLUGIN_RESCAN_SCHEDULE;
+  delete process.env.PLUGIN_RESCAN_TIMEZONE;
   delete process.env.PLUGIN_VULN_MAX_FINDINGS;
   delete process.env.PLUGIN_VULN_WAIVERS;
   delete process.env.PLUGIN_VULN_GATE_KEV;
@@ -672,61 +674,268 @@ describe('rescanAllPlugins — PLUGIN_VULN_WAIVERS', () => {
   });
 });
 
-describe('runRescanTick — stale detection', () => {
-  const redis = (last: string | null) => ({ get: jest.fn(async (_k: string) => last), set: jest.fn(async (_k: string, _v: string) => 'OK') });
-  const DAY = 24 * 60 * 60 * 1000;
 
-  it('skips while the last completed pass is younger than the interval, still publishing its timestamp', async () => {
-    const now = 10 * DAY;
-    const r = redis(String(now - DAY + 1));
-    await expect(rescan.runRescanTick(r, () => now)).resolves.toBe('skipped');
-    expect(r.get).toHaveBeenCalledWith(rescan.LAST_COMPLETED_KEY);
-    expect(mockRefreshVulnDb).not.toHaveBeenCalled();
-    expect(mockSetGauge).toHaveBeenCalledWith('plugin_vuln_rescan_last_completed_timestamp_seconds', {}, Math.floor((now - DAY + 1) / 1000));
-    // The DB-age gauge is refreshed on a skipped tick too.
-    expect(mockVulnDbBuiltAt).toHaveBeenCalledTimes(1);
+// -- the scheduled pass ---------------------------------------------------------
+
+type Row = {
+  id: string;
+  slotAt: Date;
+  trigger: 'schedule' | 'catch_up' | 'manual';
+  requestedBy: string | null;
+  startedAt: Date;
+  heartbeatAt: Date;
+  finishedAt: Date | null;
+  outcome: 'running' | 'completed' | 'failed' | 'stale_db';
+  error: string | null;
+  retryAt: Date | null;
+  total: number | null;
+  rescanned: number | null;
+  failedImages: number | null;
+  listed: number | null;
+  newCriticalOrHigh: number | null;
+  flagged: number | null;
+};
+
+/** An in-memory run store (the real one is covered against PGlite in rescan-runs-store.test.ts). */
+function fakeStore(clock: { now: Date }) {
+  const rows: Row[] = [];
+  let n = 0;
+  const store = {
+    rows,
+    latest: jest.fn(async () => [...rows].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())[0] ?? null),
+    failuresForSlot: jest.fn(async (slot: Date) => rows.filter((r) => r.slotAt.getTime() === slot.getTime() && (r.outcome === 'failed' || r.outcome === 'stale_db')).length),
+    start: jest.fn(async ({ slotAt, trigger, requestedBy }: { slotAt: Date; trigger: Row['trigger']; requestedBy: string | null }) => {
+      if (rows.some((r) => r.outcome === 'running')) return null;
+      const id = `run-${++n}`;
+      rows.push({ id, slotAt, trigger, requestedBy, startedAt: clock.now, heartbeatAt: clock.now, finishedAt: null, outcome: 'running', error: null, retryAt: null, total: null, rescanned: null, failedImages: null, listed: null, newCriticalOrHigh: null, flagged: null });
+      return id;
+    }),
+    heartbeat: jest.fn(async (id: string) => { const r = rows.find((x) => x.id === id); if (r) r.heartbeatAt = clock.now; }),
+    complete: jest.fn(async (id: string, { slotAt, counts }: { slotAt: Date; counts: any }) => {
+      Object.assign(rows.find((r) => r.id === id)!, { outcome: 'completed', finishedAt: clock.now, slotAt, total: counts.total, rescanned: counts.rescanned, failedImages: counts.failed, listed: counts.listed, newCriticalOrHigh: counts.newCriticalOrHigh, flagged: counts.flagged });
+    }),
+    fail: jest.fn(async (id: string, { outcome, error, retryAt }: { outcome: 'failed' | 'stale_db'; error: string; retryAt: Date }) => {
+      Object.assign(rows.find((r) => r.id === id)!, { outcome, error, retryAt, finishedAt: clock.now });
+    }),
+    lastCompletedAt: jest.fn(async () => rows.filter((r) => r.outcome === 'completed').map((r) => r.finishedAt!).sort((a, b) => b.getTime() - a.getTime())[0] ?? null),
+    recent: jest.fn(async (limit: number) => [...rows].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime()).slice(0, limit)),
+    prune: jest.fn(async () => 0),
+  };
+  return store;
+}
+
+/** A Redis double with the commands the run-now flag and its throttle use. */
+function fakeRedis(clock: { now: Date }) {
+  const kv = new Map<string, { v: string; exp: number | null }>();
+  const live = (k: string) => { const e = kv.get(k); if (e && e.exp !== null && e.exp <= clock.now.getTime()) kv.delete(k); return kv.get(k); };
+  return {
+    kv,
+    get: jest.fn(async (k: string) => live(k)?.v ?? null),
+    set: jest.fn(async (k: string, v: string, ...args: unknown[]) => {
+      const nx = args.includes('NX');
+      const pxAt = args.indexOf('PX');
+      if (nx && live(k)) return null;
+      kv.set(k, { v, exp: pxAt >= 0 ? clock.now.getTime() + Number(args[pxAt + 1]) : null });
+      return 'OK';
+    }),
+    getdel: jest.fn(async (k: string) => { const e = live(k); kv.delete(k); return e?.v ?? null; }),
+    pttl: jest.fn(async (k: string) => { const e = live(k); return !e ? -2 : e.exp === null ? -1 : e.exp - clock.now.getTime(); }),
+  };
+}
+
+const at = (iso: string) => new Date(iso);
+const PASS = { total: 5, rescanned: 4, failed: 1, listed: 2, newCriticalOrHigh: 1, advisoryDrafts: 0, flagged: 1, catalog: { critical: 0, high: 0, medium: 0, low: 0 } };
+
+function harness(nowIso: string, over: Record<string, unknown> = {}) {
+  const clock = { now: at(nowIso) };
+  const store = fakeStore(clock);
+  const redis = fakeRedis(clock);
+  const pass = jest.fn(async (_trigger: string) => PASS);
+  const deps = { store, redis, now: () => clock.now, startedAt: at('2026-11-30T12:00:00Z'), schedule: '0 1 * * *', timeZone: 'UTC', pass, ...over };
+  return { clock, store, redis, pass, deps };
+}
+
+describe('runRescanTick — one pass per cron slot', () => {
+  it('a fresh install waits for the next slot, publishing when it is expected', async () => {
+    const h = harness('2026-11-30T13:00:00Z');
+    const t = await rescan.runRescanTick(h.deps as any);
+    expect(t.decision).toEqual({ kind: 'wait', reason: 'fresh_install', until: at('2026-12-01T01:00:00Z') });
+    expect(h.pass).not.toHaveBeenCalled();
+    expect(mockSetGauge).toHaveBeenCalledWith('plugin_vuln_rescan_next_run_timestamp_seconds', {}, Date.parse('2026-12-01T01:00:00Z') / 1000);
+    expect(mockSetGauge).toHaveBeenCalledWith('plugin_vuln_rescan_running', {}, 0);
+    // PluginVulnRescanNeverCompleted stays quiet while a fresh install waits for its first slot.
+    expect(mockSetGauge).toHaveBeenCalledWith('plugin_vuln_rescan_awaiting_first_slot', {}, 1);
   });
 
-  it('runs a due pass and records its completion time', async () => {
-    const now = 10 * DAY;
-    const r = redis(String(now - DAY));
-    await expect(rescan.runRescanTick(r, () => now)).resolves.toBe('completed');
-    expect(r.set).toHaveBeenCalledWith(rescan.LAST_COMPLETED_KEY, String(now));
-    expect(mockIncCounter).toHaveBeenCalledWith('plugin_vuln_rescan_runs_total', { outcome: 'completed' });
-    expect(mockSetGauge).toHaveBeenCalledWith('plugin_vuln_rescan_last_completed_timestamp_seconds', {}, Math.floor(now / 1000));
+  it('once a pass has started, it no longer awaits its first slot', async () => {
+    const h = harness('2026-12-01T01:00:20Z');
+    await (await rescan.runRescanTick(h.deps as any)).pass;
+    const awaiting = mockSetGauge.mock.calls.filter((c) => c[0] === 'plugin_vuln_rescan_awaiting_first_slot');
+    expect(awaiting[awaiting.length - 1]).toEqual(['plugin_vuln_rescan_awaiting_first_slot', {}, 0]);
   });
 
-  it.each([[null], ['garbage'], ['0'], ['-5']])('treats a missing or invalid timestamp (%p) as never run', async (raw) => {
-    const r = redis(raw);
-    await expect(rescan.runRescanTick(r, () => 1_000)).resolves.toBe('completed');
-    const stamps = mockSetGauge.mock.calls.filter((c) => c[0] === 'plugin_vuln_rescan_last_completed_timestamp_seconds');
-    expect(stamps).toEqual([['plugin_vuln_rescan_last_completed_timestamp_seconds', {}, 1]]);
+  it('runs the slot as it passes, records it, and stamps completion with the counts', async () => {
+    const h = harness('2026-12-01T01:00:20Z');
+    const t = await rescan.runRescanTick(h.deps as any);
+    expect(t.decision).toMatchObject({ kind: 'run', trigger: 'schedule' });
+    await t.pass;
+    expect(h.pass).toHaveBeenCalledWith('schedule');
+    expect(h.store.rows[0]).toMatchObject({ outcome: 'completed', trigger: 'schedule', slotAt: at('2026-12-01T01:00:00Z'), total: 5, rescanned: 4, failedImages: 1, flagged: 1 });
+    expect(mockIncCounter).toHaveBeenCalledWith('plugin_vuln_rescan_runs_total', { outcome: 'completed', trigger: 'schedule' });
+    expect(mockSetGauge).toHaveBeenCalledWith('plugin_vuln_rescan_last_completed_timestamp_seconds', {}, Math.floor(at('2026-12-01T01:00:20Z').getTime() / 1000));
+    expect(mockSetGauge).toHaveBeenCalledWith('plugin_vuln_rescan_expected_by_timestamp_seconds', {}, Date.parse('2026-12-01T01:00:00Z') / 1000);
   });
 
-  it('honours PLUGIN_RESCAN_INTERVAL_MS', async () => {
-    process.env.PLUGIN_RESCAN_INTERVAL_MS = '1000';
-    await expect(rescan.runRescanTick(redis('5000'), () => 6_000)).resolves.toBe('completed');
-    await expect(rescan.runRescanTick(redis('5000'), () => 5_999)).resolves.toBe('skipped');
+  it('does not run again for a slot it already covered', async () => {
+    const h = harness('2026-12-01T01:00:20Z');
+    await (await rescan.runRescanTick(h.deps as any)).pass;
+    h.clock.now = at('2026-12-01T09:00:00Z');
+    const t = await rescan.runRescanTick(h.deps as any);
+    expect(t.decision).toMatchObject({ kind: 'wait', reason: 'not_due' });
+    expect(h.pass).toHaveBeenCalledTimes(1);
   });
 
-  it('a pass REFUSED for a stale DB is counted apart (outcome stale_db) and never stamps completion', async () => {
-    mockAssertVulnDbFresh.mockRejectedValue(new MockVulnDbStaleError('too old'));
-    const r = redis(null);
-    await expect(rescan.runRescanTick(r, () => 1_000)).resolves.toBe('failed');
-    expect(r.set).not.toHaveBeenCalled();
-    expect(mockIncCounter).toHaveBeenCalledWith('plugin_vuln_rescan_runs_total', { outcome: 'stale_db' });
+  it('after downtime runs ONE catch-up pass for the latest slot', async () => {
+    const h = harness('2026-11-28T01:00:20Z', { startedAt: at('2026-11-27T12:00:00Z') });
+    await (await rescan.runRescanTick(h.deps as any)).pass;
+    h.clock.now = at('2026-12-02T09:00:00Z');
+    await (await rescan.runRescanTick(h.deps as any)).pass;
+    await rescan.runRescanTick(h.deps as any);
+    expect(h.pass.mock.calls.map((c) => c[0])).toEqual(['schedule', 'catch_up']);
+    expect(h.store.rows[1]).toMatchObject({ trigger: 'catch_up', slotAt: at('2026-12-02T01:00:00Z') });
   });
 
-  it('a pass that could not run is "failed" and never stamps completion', async () => {
-    mockRefreshVulnDb.mockRejectedValue(new Error('db offline'));
-    const r = redis(null);
-    await expect(rescan.runRescanTick(r, () => 1_000)).resolves.toBe('failed');
-    expect(r.set).not.toHaveBeenCalled();
-    expect(mockIncCounter).toHaveBeenCalledWith('plugin_vuln_rescan_runs_total', { outcome: 'failed' });
+  it('a pass that runs past the next slot covers it — no immediate second pass', async () => {
+    const h = harness('2026-12-01T01:00:20Z');
+    let release!: () => void;
+    h.pass.mockImplementationOnce(async () => { await new Promise<void>((r) => { release = r; }); return PASS; });
+    const t = await rescan.runRescanTick(h.deps as any);
+    h.clock.now = at('2026-12-02T02:00:00Z');
+    release();
+    await t.pass;
+    expect(h.store.rows[0]!.slotAt).toEqual(at('2026-12-02T01:00:00Z'));
+    h.clock.now = at('2026-12-02T02:01:00Z');
+    expect((await rescan.runRescanTick(h.deps as any)).decision).toMatchObject({ kind: 'wait', reason: 'not_due' });
+  });
+
+  it('while a pass runs, ticks wait and the running gauge is up; it beats its heartbeat', async () => {
+    const h = harness('2026-12-01T01:00:20Z', { heartbeatMs: 5 });
+    let release!: () => void;
+    h.pass.mockImplementationOnce(async () => { await new Promise<void>((r) => { release = r; }); return PASS; });
+    const t = await rescan.runRescanTick(h.deps as any);
+    expect(mockSetGauge).toHaveBeenCalledWith('plugin_vuln_rescan_running', {}, 1);
+    expect((await rescan.runRescanTick(h.deps as any)).decision).toEqual({ kind: 'wait', reason: 'running', until: null });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.store.heartbeat).toHaveBeenCalled();
+    release();
+    await t.pass;
+    const running = mockSetGauge.mock.calls.filter((c) => c[0] === 'plugin_vuln_rescan_running');
+    expect(running[running.length - 1]).toEqual(['plugin_vuln_rescan_running', {}, 0]);
   });
 });
 
-describe('createVulnRescanScheduler — leader lock', () => {
+describe('runRescanTick — failures', () => {
+  it('a failed pass records its error and backs off 5 minutes, then 15, then retries the same slot', async () => {
+    const h = harness('2026-12-01T01:00:20Z');
+    h.pass.mockRejectedValueOnce(new Error('registry down')).mockRejectedValueOnce(new Error('registry down'));
+    await (await rescan.runRescanTick(h.deps as any)).pass;
+    expect(h.store.rows[0]).toMatchObject({ outcome: 'failed', error: 'registry down', retryAt: at('2026-12-01T01:05:20Z') });
+    expect(mockIncCounter).toHaveBeenCalledWith('plugin_vuln_rescan_runs_total', { outcome: 'failed', trigger: 'schedule' });
+    h.clock.now = at('2026-12-01T01:03:00Z');
+    expect((await rescan.runRescanTick(h.deps as any)).decision).toMatchObject({ kind: 'wait', reason: 'backoff' });
+    h.clock.now = at('2026-12-01T01:05:30Z');
+    await (await rescan.runRescanTick(h.deps as any)).pass;
+    expect(h.store.rows[1]).toMatchObject({ outcome: 'failed', slotAt: at('2026-12-01T01:00:00Z'), retryAt: at('2026-12-01T01:20:30Z') });
+    h.clock.now = at('2026-12-01T01:21:00Z');
+    await (await rescan.runRescanTick(h.deps as any)).pass;
+    expect(h.store.rows[2]).toMatchObject({ outcome: 'completed', slotAt: at('2026-12-01T01:00:00Z') });
+  });
+
+  it('a pass refused for a stale DB is recorded as stale_db and backs off the same way', async () => {
+    const h = harness('2026-12-01T01:00:20Z');
+    h.pass.mockRejectedValueOnce(new MockVulnDbStaleError('too old'));
+    await (await rescan.runRescanTick(h.deps as any)).pass;
+    expect(h.store.rows[0]).toMatchObject({ outcome: 'stale_db', retryAt: at('2026-12-01T01:05:20Z') });
+    expect(mockIncCounter).toHaveBeenCalledWith('plugin_vuln_rescan_runs_total', { outcome: 'stale_db', trigger: 'schedule' });
+  });
+
+  it('a running row whose heartbeat stopped (its pod died) is finished as failed and retried after its backoff', async () => {
+    const h = harness('2026-12-01T01:00:20Z');
+    h.store.rows.push({ id: 'dead', slotAt: at('2026-12-01T01:00:00Z'), trigger: 'schedule', requestedBy: null, startedAt: at('2026-12-01T01:00:10Z'), heartbeatAt: at('2026-12-01T01:00:10Z'), finishedAt: null, outcome: 'running', error: null, retryAt: null, total: null, rescanned: null, failedImages: null, listed: null, newCriticalOrHigh: null, flagged: null });
+    h.clock.now = at('2026-12-01T01:30:00Z');
+    const t = await rescan.runRescanTick(h.deps as any);
+    expect(h.store.rows[0]).toMatchObject({ id: 'dead', outcome: 'failed', retryAt: at('2026-12-01T01:35:00Z') });
+    expect(h.store.rows[0]!.error).toMatch(/stopped reporting/);
+    expect(t.decision).toMatchObject({ kind: 'wait', reason: 'backoff' });
+  });
+});
+
+describe('Run now', () => {
+  it('queues one manual pass that the next tick runs even when nothing is due, then consumes the request', async () => {
+    const h = harness('2026-12-01T09:00:00Z');
+    await expect(rescan.requestRescan('u-admin', h.deps as any)).resolves.toEqual({ queued: true, runningNow: false });
+    const t = await rescan.runRescanTick(h.deps as any);
+    expect(t.decision).toMatchObject({ kind: 'run', trigger: 'manual' });
+    await t.pass;
+    expect(h.store.rows[0]).toMatchObject({ trigger: 'manual', requestedBy: 'u-admin', outcome: 'completed' });
+    expect(mockIncCounter).toHaveBeenCalledWith('plugin_vuln_rescan_runs_total', { outcome: 'completed', trigger: 'manual' });
+    expect((await rescan.runRescanTick(h.deps as any)).decision.kind).toBe('wait');
+  });
+
+  it('is limited to once every 15 minutes (the refusal says when it is next allowed)', async () => {
+    const h = harness('2026-12-01T09:00:00Z');
+    await rescan.requestRescan('u-1', h.deps as any);
+    await expect(rescan.requestRescan('u-2', h.deps as any)).rejects.toMatchObject({ nextAllowedAt: at('2026-12-01T09:15:00Z') });
+    h.clock.now = at('2026-12-01T09:15:01Z');
+    await expect(rescan.requestRescan('u-2', h.deps as any)).resolves.toMatchObject({ queued: true });
+  });
+
+  it('a request made while a pass runs queues ONE pass after it (not two)', async () => {
+    const h = harness('2026-12-01T01:00:20Z');
+    let release!: () => void;
+    h.pass.mockImplementationOnce(async () => { await new Promise<void>((r) => { release = r; }); return PASS; });
+    const t = await rescan.runRescanTick(h.deps as any);
+    await expect(rescan.requestRescan('u-1', h.deps as any)).resolves.toEqual({ queued: true, runningNow: true });
+    expect((await rescan.runRescanTick(h.deps as any)).decision).toMatchObject({ kind: 'wait', reason: 'running' });
+    release();
+    await t.pass;
+    await (await rescan.runRescanTick(h.deps as any)).pass;
+    expect(h.pass.mock.calls.map((c) => c[0])).toEqual(['schedule', 'manual']);
+    expect((await rescan.runRescanTick(h.deps as any)).decision.kind).toBe('wait');
+  });
+
+  it('is refused while the rescan is switched off', async () => {
+    process.env.PLUGIN_RESCAN_ENABLED = 'false';
+    const h = harness('2026-12-01T09:00:00Z');
+    await expect(rescan.requestRescan('u-1', h.deps as any)).rejects.toMatchObject({ code: 'disabled' });
+  });
+});
+
+describe('rescanStatus', () => {
+  it('reports the schedule, zone, next run, pending request, the run in progress and the last runs', async () => {
+    const h = harness('2026-12-01T01:00:20Z');
+    let release!: () => void;
+    h.pass.mockImplementationOnce(async () => { await new Promise<void>((r) => { release = r; }); return PASS; });
+    const t = await rescan.runRescanTick(h.deps as any);
+    await rescan.requestRescan('u-1', h.deps as any);
+    const s = await rescan.rescanStatus(h.deps as any);
+    expect(s).toMatchObject({
+      enabled: true,
+      schedule: '0 1 * * *',
+      timeZone: 'UTC',
+      nextRunAt: '2026-12-02T01:00:00.000Z',
+      expectedBy: '2026-12-01T01:00:00.000Z',
+      running: { trigger: 'schedule', startedAt: '2026-12-01T01:00:20.000Z' },
+      pending: { requestedBy: 'u-1' },
+      nextRequestAllowedAt: '2026-12-01T01:15:20.000Z',
+    });
+    expect(s.runs).toHaveLength(1);
+    release();
+    await t.pass;
+  });
+});
+
+describe('createVulnRescanScheduler', () => {
   it('is disabled by PLUGIN_RESCAN_ENABLED=false', () => {
     process.env.PLUGIN_RESCAN_ENABLED = 'False';
     expect(rescan.isRescanEnabled()).toBe(false);
@@ -734,35 +943,32 @@ describe('createVulnRescanScheduler — leader lock', () => {
     expect(mockCreateScheduler).not.toHaveBeenCalled();
   });
 
-  it('ticks hourly under one Redis leader lock that outlasts a pass', () => {
-    expect(rescan.isRescanEnabled()).toBe(true);
-    expect(rescan.createVulnRescanScheduler()).not.toBeNull();
+  it('ticks every minute under one Redis leader lock, publishing the schedule gauges on a pod that lost it', async () => {
+    const clock = { now: new Date() };
+    const store = fakeStore(clock);
+    expect(rescan.createVulnRescanScheduler({ store: store as any })).not.toBeNull();
     const opts = mockCreateScheduler.mock.calls[0]![0];
-    expect(opts).toMatchObject({
-      name: 'vuln-rescan',
-      intervalMs: 60 * 60 * 1000,
-      startupDelayMs: 120_000,
-      // 6h TTL is gone: the holder heartbeats for as long as the pass runs, so the
-      // TTL only bounded how long a crashed pod parked rescans for — six hours.
-      lock: { key: 'plugin:vuln-rescan:leader', ttlMs: 120_000 },
-    });
+    expect(opts).toMatchObject({ name: 'vuln-rescan', intervalMs: 60_000, lock: { key: 'plugin:vuln-rescan:leader', ttlMs: 120_000 } });
+    expect(opts.startupDelayMs).toBeUndefined();
     expect(opts.lock.redis()).toBe(mockHealthRedis);
+    await opts.onSkipped();
+    expect(mockSetGauge).toHaveBeenCalledWith('plugin_vuln_rescan_running', {}, 0);
+    expect(store.start).not.toHaveBeenCalled();
   });
+});
 
-  it('ticks at the interval when it is shorter than an hour, with env-tuned lock and delay', () => {
-    process.env.PLUGIN_RESCAN_INTERVAL_MS = '60000';
-    process.env.PLUGIN_RESCAN_LOCK_TTL_MS = '5000';
-    process.env.PLUGIN_RESCAN_STARTUP_DELAY_MS = '10';
-    rescan.createVulnRescanScheduler();
-    expect(mockCreateScheduler.mock.calls[0]![0]).toMatchObject({ intervalMs: 60_000, startupDelayMs: 10, lock: { ttlMs: 5000 } });
-  });
-
-  it('its run executes one tick against the injected Redis, sweeping expired kept setup images even when no pass is due', async () => {
-    const r = { get: jest.fn(async (_k: string) => String(Date.now())), set: jest.fn() };
-    rescan.createVulnRescanScheduler(() => r as any);
-    await mockCreateScheduler.mock.calls[0]![0].run();
-    expect(r.get).toHaveBeenCalledWith(rescan.LAST_COMPLETED_KEY);
-    expect(mockRefreshVulnDb).not.toHaveBeenCalled(); // not due
+describe('createRescanUpkeepSchedulers — the hourly side jobs, each under its own lock', () => {
+  it('refreshes the DB-age gauge and waiver expiries, and sweeps kept setup images — even with the rescan off', async () => {
+    process.env.PLUGIN_RESCAN_ENABLED = 'false';
+    const schedulers = rescan.createRescanUpkeepSchedulers();
+    expect(schedulers).toHaveLength(2);
+    const [dbAge, sweep] = mockCreateScheduler.mock.calls.map((c) => c[0]);
+    expect(dbAge).toMatchObject({ intervalMs: 3_600_000, lock: { key: 'plugin:vuln-db-age:leader' } });
+    expect(sweep).toMatchObject({ intervalMs: 3_600_000, lock: { key: 'plugin:kept-setup-sweep:leader' } });
+    await dbAge.run();
+    expect(mockVulnDbBuiltAt).toHaveBeenCalledTimes(1);
+    expect(mockReportVulnWaivers).toHaveBeenCalledTimes(1);
+    await sweep.run();
     expect(mockSweepKeptSetupImages).toHaveBeenCalledTimes(1);
   });
 });

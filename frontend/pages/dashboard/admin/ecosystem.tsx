@@ -40,6 +40,7 @@ const AdvisoriesPanel = dynamic(() => import('@/components/ecosystem/AdvisoriesP
 const ReviewModerationPanel = dynamic(() => import('@/components/ecosystem/ReviewModerationPanel').then((mod) => mod.ReviewModerationPanel), { loading: PanelLoading });
 const FleetVulnerabilityPanel = dynamic(() => import('@/components/ecosystem/FleetVulnerabilityPanel').then((mod) => mod.FleetVulnerabilityPanel), { loading: PanelLoading });
 const KeptSetupImagesPanel = dynamic(() => import('@/components/ecosystem/KeptSetupImagesPanel').then((mod) => mod.KeptSetupImagesPanel), { loading: PanelLoading });
+const VulnRescanPanel = dynamic(() => import('@/components/ecosystem/VulnRescanPanel').then((mod) => mod.VulnRescanPanel), { loading: PanelLoading });
 const RetentionPanel = dynamic(() => import('@/components/ecosystem/RetentionPanel').then((mod) => mod.RetentionPanel), { loading: PanelLoading });
 const EcosystemManagersPanel = dynamic(() => import('@/components/ecosystem/EcosystemManagersPanel').then((mod) => mod.EcosystemManagersPanel), { loading: PanelLoading });
 
@@ -129,7 +130,12 @@ export default function EcosystemConsolePage() {
           {panel === 'reviews' && <ReviewModerationPanel can={can} />}
           {panel === 'reserved' && <ReservedNamesPanel can={can} />}
           {panel === 'advisories' && <AdvisoriesPanel can={can} />}
-          {panel === 'vulnerabilities' && <FleetVulnerabilityPanel />}
+          {panel === 'vulnerabilities' && (
+            <div className="space-y-6">
+              <VulnRescanPanel can={can} />
+              <FleetVulnerabilityPanel />
+            </div>
+          )}
           {panel === 'kept-images' && <KeptSetupImagesPanel can={can} />}
           {panel === 'retention' && <RetentionPanel holds={holds} can={can} readOnly={isReadOnly} />}
           {panel === 'managers' && <EcosystemManagersPanel isSuperAdmin={isSuperAdmin} canWrite={!isReadOnly} />}

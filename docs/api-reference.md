@@ -639,7 +639,7 @@ Every route of the Pipeline, Plugin and Ask Agent services, generated from the r
 
 ### Plugin Service — every route
 
-178 routes, from `frontend/src/generated/route-table/plugin.json`.
+180 routes, from `frontend/src/generated/route-table/plugin.json`.
 
 | Method | Endpoint | Requires | Meters | Audit action |
 |--------|----------|----------|--------|--------------|
@@ -705,6 +705,8 @@ Every route of the Pipeline, Plugin and Ask Agent services, generated from the r
 | `DELETE` | `/plugins/ecosystem/rules/:id` | system org; `plugins:moderate`; MFA session (aal2); step-up | `apiCalls` | `ecosystem.auto-approval-rule.delete` |
 | `PATCH` | `/plugins/ecosystem/rules/:id` | system org; `plugins:moderate`; MFA session (aal2); step-up | `apiCalls` | `ecosystem.auto-approval-rule.update` |
 | `POST` | `/plugins/ecosystem/rules/:id/approve-change` | system org; `plugins:moderate`; MFA session (aal2); step-up | `apiCalls` | `ecosystem.auto-approval-rule.update` |
+| `GET` | `/plugins/ecosystem/vuln-rescan` | system org; `plugins:moderate`; MFA session (aal2) | `apiCalls` | — |
+| `POST` | `/plugins/ecosystem/vuln-rescan/run` | system org; `plugins:moderate`; MFA session (aal2); step-up | `apiCalls` | `plugin.vuln.rescan.requested` |
 | `GET` | `/plugins/find` | `plugins:read` | `apiCalls` | — |
 | `POST` | `/plugins/generate` | `plugins:write`; feature `ai_generation` | `apiCalls` | `plugin.ai.generate` |
 | `POST` | `/plugins/generate/stream` | `plugins:write`; feature `ai_generation` | `apiCalls` | `plugin.ai.generate` |

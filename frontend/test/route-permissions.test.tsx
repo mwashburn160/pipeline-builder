@@ -2805,6 +2805,32 @@ const CONTROLS: Control[] = [
     },
   },
   {
+    control: 'Ecosystem console: the scheduled vulnerability rescan card and its Run now',
+    file: 'src/components/ecosystem/VulnRescanPanel.tsx',
+    permissions: ['plugins:moderate'],
+    // Run now steps up: it starts a fleet-wide rescan pass (at most one per 15 minutes).
+    stepUp: true,
+    minAssurance: 2,
+    routes: [
+      'plugin GET /plugins/ecosystem/vuln-rescan',
+      'plugin POST /plugins/ecosystem/vuln-rescan/run',
+    ],
+    behaviour: {
+      renders: ECO_PANEL_RENDERS,
+      mount: ecoPanel('../src/components/ecosystem/VulnRescanPanel', 'VulnRescanPanel'),
+      api: {
+        getVulnRescanStatus: {
+          enabled: true, schedule: '0 1 * * *', timeZone: 'UTC', nextRunAt: '2026-12-02T01:00:00.000Z',
+          expectedBy: '2026-12-01T01:00:00.000Z', running: null, pending: null, nextRequestAllowedAt: null, runs: [],
+        },
+      },
+      // LOCKED, not hidden, like the rest of the console: the card stays readable
+      // and Run now is disabled with "Requires plugins:moderate".
+      absence: 'disabled',
+      find: button(/^run now$/i),
+    },
+  },
+  {
     control: 'Ecosystem console: reserve / release a handle or listing name',
     file: 'src/components/ecosystem/ReservedNamesPanel.tsx',
     permissions: ['plugins:moderate'],

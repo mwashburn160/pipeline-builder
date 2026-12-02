@@ -3226,6 +3226,43 @@ CREATE UNIQUE INDEX IF NOT EXISTS plugin_kept_setup_image_identity_idx
 CREATE INDEX IF NOT EXISTS plugin_kept_setup_image_expires_idx
     ON plugin_kept_setup_images(expires_at);
 
+-- The vulnerability rescan's run history: one row per pass, written by the
+-- plugin service's leader-locked scheduler (api/plugin queue/vuln-rescan.ts).
+-- `slot_at` is the PLUGIN_RESCAN_SCHEDULE slot the pass ran for — a pass is due
+-- when the latest slot is later than the newest row's — so N replicas still run
+-- one pass per slot, a pass that crosses the next slot covers it, and the
+-- history survives a Redis restart. `heartbeat_at` is refreshed while a pass
+-- runs; a running row whose heartbeat stopped belonged to a pod that died, and
+-- the next tick finishes it as `failed`. `retry_at` is a failed pass's backoff.
+-- At most ONE running pass (the partial unique index): two pods racing the same
+-- slot cannot both start. System org only (no org_id: a pass covers every org).
+CREATE TABLE IF NOT EXISTS plugin_vuln_rescan_runs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    slot_at TIMESTAMPTZ NOT NULL,
+    trigger VARCHAR(10) NOT NULL CONSTRAINT plugin_vuln_rescan_runs_trigger_check
+                        CHECK (trigger IN ('schedule', 'catch_up', 'manual')),
+    requested_by TEXT,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at TIMESTAMPTZ,
+    outcome VARCHAR(10) NOT NULL DEFAULT 'running' CONSTRAINT plugin_vuln_rescan_runs_outcome_check
+                        CHECK (outcome IN ('running', 'completed', 'failed', 'stale_db')),
+    total INT,
+    rescanned INT,
+    failed_images INT,
+    listed INT,
+    new_critical_or_high INT,
+    flagged INT,
+    error TEXT,
+    retry_at TIMESTAMPTZ,
+    CONSTRAINT plugin_vuln_rescan_runs_finished_check CHECK ((outcome = 'running') = (finished_at IS NULL))
+);
+
+CREATE INDEX IF NOT EXISTS plugin_vuln_rescan_runs_started_idx
+    ON plugin_vuln_rescan_runs(started_at);
+CREATE UNIQUE INDEX IF NOT EXISTS plugin_vuln_rescan_runs_one_running_idx
+    ON plugin_vuln_rescan_runs(outcome) WHERE outcome = 'running';
+
 -- ============================================================================
 -- Nightly plugin CVE remediation (docs/plugin-publishing.md "Scan gates")
 -- ============================================================================
@@ -4174,7 +4211,8 @@ CREATE POLICY rls_org_delete ON dashboard_panels FOR DELETE
 -- by the superadmin flag, so a system-org request without the flag must still
 -- reach these rows. Resolution reads them elevated (isSuperAdmin: true).
 --
--- The first four are system-org only, reads AND writes: a customer org sees
+-- The first four (and the vulnerability rescan's run history, plugin_vuln_rescan_runs)
+-- are system-org only, reads AND writes: a customer org sees
 -- zero rows and can write none (`toolchain_rollout.org_id` names a MEMBER, so
 -- it grants that org nothing).
 DO $$
@@ -4183,7 +4221,9 @@ DECLARE
 BEGIN
     FOREACH t IN ARRAY ARRAY[
         'toolchain_release', 'toolchain_platform_default',
-        'toolchain_default_history', 'toolchain_rollout'
+        'toolchain_default_history', 'toolchain_rollout',
+        -- The vulnerability rescan's run history: a pass covers every org.
+        'plugin_vuln_rescan_runs'
     ]
     LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
@@ -4382,6 +4422,7 @@ ALTER TABLE toolchain_release FORCE ROW LEVEL SECURITY;
 ALTER TABLE toolchain_platform_default FORCE ROW LEVEL SECURITY;
 ALTER TABLE toolchain_default_history FORCE ROW LEVEL SECURITY;
 ALTER TABLE toolchain_rollout FORCE ROW LEVEL SECURITY;
+ALTER TABLE plugin_vuln_rescan_runs FORCE ROW LEVEL SECURITY;
 ALTER TABLE org_toolchain_default FORCE ROW LEVEL SECURITY;
 ALTER TABLE org_toolchain_default_history FORCE ROW LEVEL SECURITY;
 
@@ -4428,7 +4469,7 @@ DROP FUNCTION pb_reset_policies(TEXT);
 
 \echo ''
 \echo '=== RLS POLICIES INSTALLED ==='
-\echo 'FORCE + org scope (SELECT carve-outs; own-org INSERT/UPDATE/DELETE) on every tenant table (65/65):'
+\echo 'FORCE + org scope (SELECT carve-outs; own-org INSERT/UPDATE/DELETE) on every tenant table (66/66):'
 \echo ' - dashboards, dashboard_panels, org_alert_destinations, org_alert_rules, alert_destination_status'
 \echo ' - messages (+ recipient read-state update), message_attachments, pipeline_registry'
 \echo ' - pipeline_runners, pipeline_run_requests, pipeline_runner_deploys, pipeline_runner_signing_keys, pipeline_runner_key_settings, pipeline_runner_defaults (own org only, no system-org read)'

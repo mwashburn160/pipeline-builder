@@ -70,6 +70,17 @@ const vulnPosture = { listedVersionsNeedingAttention: jest.fn(async () => ({ fla
 jest.unstable_mockModule('../src/services/plugin-vuln-posture.js', () => vulnPosture);
 
 const { createPublisherRoutes } = await import('../src/routes/publisher.js');
+class MockRescanRequestRefused extends Error {
+  constructor(readonly code: 'disabled' | 'throttled', message: string, readonly nextAllowedAt: Date | null = null) { super(message); }
+}
+const rescanSvc = {
+  rescanStatus: jest.fn(async () => ({ enabled: true, schedule: '0 1 * * *', timeZone: 'UTC', runs: [] })),
+  requestRescan: jest.fn(async (_requestedBy: string) => ({ queued: true as const, runningNow: false })),
+  RescanRequestRefused: MockRescanRequestRefused,
+};
+jest.unstable_mockModule('../src/queue/vuln-rescan.js', () => rescanSvc);
+const mockEcosystemAudit = jest.fn();
+jest.unstable_mockModule('../src/services/ecosystem/audit.js', () => ({ ecosystemAudit: mockEcosystemAudit }));
 const { createEcosystemConsoleRoutes } = await import('../src/routes/ecosystem-console.js');
 const { EcosystemError } = await import('../src/services/ecosystem/context.js');
 const { bodyOf, param } = await import('../src/routes/ecosystem-route.js');
@@ -289,5 +300,38 @@ describe('route helpers', () => {
     expect(bodyOf({ body: { a: 1 } } as any)).toEqual({ a: 1 });
     expect(param({ params: { id: ['a', 'b'] } } as any, 'id')).toBe('a');
     expect(param({ params: {} } as any, 'id')).toBe('');
+  });
+});
+
+describe('the scheduled vulnerability rescan (console)', () => {
+  it('GET /vuln-rescan answers the schedule, the run in progress and the last runs', async () => {
+    const res = await call(consoleRouter, 'get', '/vuln-rescan');
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ schedule: '0 1 * * *', timeZone: 'UTC' });
+    expect(rescanSvc.rescanStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('POST /vuln-rescan/run queues a Run now for the caller, behind a step-up, and audits it', async () => {
+    expect(stackFor(consoleRouter, 'post', '/vuln-rescan/run')).toContain(stepUp);
+    const res = await call(consoleRouter, 'post', '/vuln-rescan/run');
+    expect(res.statusCode).toBe(202);
+    expect(res.body.data).toEqual({ queued: true, runningNow: false });
+    expect(rescanSvc.requestRescan).toHaveBeenCalledWith('u-acme');
+    expect(mockEcosystemAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'plugin.vuln.rescan.requested', targetType: 'vuln-rescan' }));
+  });
+
+  it('answers a request inside the 15-minute window with 429 and when the next is allowed', async () => {
+    rescanSvc.requestRescan.mockRejectedValueOnce(new MockRescanRequestRefused('throttled', 'too soon', new Date('2026-12-01T09:15:00Z')));
+    const res = await call(consoleRouter, 'post', '/vuln-rescan/run');
+    expect(res.statusCode).toBe(429);
+    expect(res.body).toMatchObject({ code: 'RATE_LIMIT_EXCEEDED', details: { nextAllowedAt: '2026-12-01T09:15:00.000Z' } });
+    expect(mockEcosystemAudit).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 while the rescan is switched off', async () => {
+    rescanSvc.requestRescan.mockRejectedValueOnce(new MockRescanRequestRefused('disabled', 'off'));
+    const res = await call(consoleRouter, 'post', '/vuln-rescan/run');
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('CONFLICT');
   });
 });

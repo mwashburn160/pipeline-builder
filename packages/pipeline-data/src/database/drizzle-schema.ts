@@ -69,7 +69,7 @@ import { message } from './schema/message.js';
 import { pipelineTemplate } from './schema/pipeline-template.js';
 import { pipeline, pipelineRegistry, pipelineEvent, deploymentOutcome, ingestHealth, incident, doraSettings } from './schema/pipeline.js';
 import { pipelineRemediationUpgrade, pluginRemediation, pluginRemediationSetting, pluginSourceOrphan } from './schema/plugin-remediation.js';
-import { plugin, pluginKeptSetupImage, pluginRetentionSetting } from './schema/plugin.js';
+import { plugin, pluginKeptSetupImage, pluginRetentionSetting, pluginVulnRescanRun } from './schema/plugin.js';
 import { doraDeployment, executionDailyRollup, pipelinePluginResolution, pipelineSecurityReport, pipelineStepLookup, pluginVulnExposure } from './schema/reporting-analytics.js';
 import { reportDefinition, reportRun, reportShareLink, reportRecipient } from './schema/reporting-stakeholder.js';
 import { pipelineRunRequest, pipelineRunner, pipelineRunnerDefault, pipelineRunnerDeploy, pipelineRunnerKeySettings, pipelineRunnerPlatformSettings, pipelineRunnerSigningKey } from './schema/runner.js';
@@ -89,6 +89,7 @@ import {
 export const schema = {
   plugin,
   pluginKeptSetupImage,
+  pluginVulnRescanRun,
   pipeline,
   pipelineTemplate,
   message,

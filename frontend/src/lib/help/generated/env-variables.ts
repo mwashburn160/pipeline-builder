@@ -1,6 +1,6 @@
 // GENERATED FROM docs/environment-variables.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: cd2d1b039ca7572c445e57d27b0d2c4ede25ecb67bc19e91552be9de89bde75f
+// SOURCE-SHA256: 79765a730a7459c09de5f2a85240f57087ac21136f0f356f8e15682da8a6907c
 // SPDX-License-Identifier: Apache-2.0
 import { FileCode } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1917,22 +1917,22 @@ export const envVariablesTopic: HelpTopic = {
             [
               "PLUGIN_RESCAN_ENABLED",
               "true",
-              "Nightly vulnerability rescan of every non-deleted image plugin's (active or not) signed SBOM (leader-locked, one pod per pass). false/0/no/off switches it off; an unrecognised value refuses startup"
+              "Scheduled vulnerability rescan of every non-deleted image plugin's (active or not) signed SBOM (leader-locked, one pass per slot fleet-wide). false/0/no/off switches it off; an unrecognised value refuses startup"
             ],
             [
-              "PLUGIN_RESCAN_INTERVAL_MS",
-              "86400000",
-              "Time between completed rescan passes (24 h); pods tick hourly and run a pass only when this has elapsed"
+              "PLUGIN_RESCAN_SCHEDULE",
+              "0 1 * * *",
+              "When rescan passes run: a five-field cron (minute hour day-of-month month day-of-week; names and @daily / @weekly accepted) read in PLUGIN_RESCAN_TIMEZONE — default daily at 01:00. Pods tick every minute and start a pass when the latest slot is newer than the last run's (plugin_vuln_rescan_runs). A slot missed while the pods were down is caught up once; a fresh install waits for its first slot; a failed pass retries its slot after 5, 15, then 60 minutes (then hourly) until the next slot. Refuses startup when it does not parse, never fires, or fires more often than once an hour"
+            ],
+            [
+              "PLUGIN_RESCAN_TIMEZONE",
+              "UTC",
+              "IANA time zone PLUGIN_RESCAN_SCHEDULE is read in (e.g. America/Chicago; daylight-saving switches follow the zone). An unknown zone refuses startup"
             ],
             [
               "PLUGIN_RESCAN_LOCK_TTL_MS",
               "120000",
               "Rescan leader-lock crash-recovery window (the shared leader-lock default)"
-            ],
-            [
-              "PLUGIN_RESCAN_STARTUP_DELAY_MS",
-              "120000",
-              "Delay before the first rescan tick after boot"
             ],
             [
               "PLUGIN_RESCAN_PAGE_SIZE",
@@ -1962,7 +1962,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "PLUGIN_VULN_DB_MAX_AGE_HOURS",
               "36",
-              "Oldest vulnerability DB a scan is trusted from, whoever refreshes it (PLUGIN_GRYPE_DB_AUTO_UPDATE true or false). Past it the nightly rescan refuses to run (plugin_vuln_rescan_runs_total{outcome=\"stale_db\"}, no scannedAt stamped) and build scans stream a warning with the DB's age. The DB build time is exported as plugin_vuln_db_built_timestamp_seconds and recorded in every scan_summary and build audit record; PluginVulnDbStale alerts at 36 h"
+              "Oldest vulnerability DB a scan is trusted from, whoever refreshes it (PLUGIN_GRYPE_DB_AUTO_UPDATE true or false). Past it a scheduled rescan pass refuses to run (plugin_vuln_rescan_runs_total{outcome=\"stale_db\"}, no scannedAt stamped; the pass retries its slot on the failure backoff) and build scans stream a warning with the DB's age. The DB build time is exported as plugin_vuln_db_built_timestamp_seconds and recorded in every scan_summary and build audit record; PluginVulnDbStale alerts at 36 h"
             ],
             [
               "PLUGIN_VULN_VEX_DIR",
@@ -1987,7 +1987,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "PLUGIN_SCAN_STALE_HOURS",
               "72",
-              "A resolved version whose last scan (build, or the nightly rescan's scan_summary.scannedAt) is older than this resolves with a SCAN_STALE lookup warning — its clean result predates findings published since. Never a refusal. Keep it above the rescan interval so one missed pass does not mark the catalog stale; plugin service"
+              "A resolved version whose last scan (build, or the nightly rescan's scan_summary.scannedAt) is older than this resolves with a SCAN_STALE lookup warning — its clean result predates findings published since. Never a refusal. Keep it above the rescan schedule's period (PLUGIN_RESCAN_SCHEDULE; daily by default) so one missed pass does not mark the catalog stale; plugin service"
             ],
             [
               "PLUGIN_SECURITY_WEBHOOK_TIMEOUT_MS",
@@ -1997,7 +1997,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "PLUGIN_KEPT_SETUP_IMAGE_TTL_DAYS",
               "30",
-              "How long a gate-refused image from the setup catalog load (an upload with setupLoad=true from the system org) is kept, signed, for promotion (POST /plugins/kept-setup-images/:id/promote). The rescan scheduler's hourly tick discards expired ones from the registry (plugin_kept_setup_image_sweep_total{reason,outcome}) — so not while PLUGIN_RESCAN_ENABLED=false; see Plugin Publishing"
+              "How long a gate-refused image from the setup catalog load (an upload with setupLoad=true from the system org) is kept, signed, for promotion (POST /plugins/kept-setup-images/:id/promote). An hourly job (its own leader lock) discards expired ones from the registry (plugin_kept_setup_image_sweep_total{reason,outcome}), whether or not the rescan is on; see Plugin Publishing"
             ],
             [
               "PLUGIN_RETENTION_ENABLED",

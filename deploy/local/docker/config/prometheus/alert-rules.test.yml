@@ -513,3 +513,110 @@ tests:
             exp_annotations:
               summary: "5 source connection listings could not reach a runner in 30 minutes"
               description: "Source connection listings (the create review's and edit page's Source connection picker, GET /api/pipelines/source-options) keep failing because the runner can't be reached or answers something that does not parse, so people fall back to pasting a connection ARN. Check the pipeline service logs for 'runner-source-options', the runner's health on the Pipeline runners page, and the runner Lambda's logs in its account."
+
+  # --- Scheduled vulnerability rescan -----------------------------------------
+  # PluginVulnRescanStale: a DAILY slot (at t=24h) that no completed pass has
+  # covered, more than 6h on, with nothing running — fires ...
+  - interval: 5m
+    input_series:
+      - series: 'plugin_vuln_rescan_expected_by_timestamp_seconds{service="plugin",pod="plugin-a"}'
+        values: '86400x500'
+      - series: 'plugin_vuln_rescan_last_completed_timestamp_seconds{service="plugin",pod="plugin-a"}'
+        values: '3600x500'
+      - series: 'plugin_vuln_rescan_running{service="plugin",pod="plugin-a"}'
+        values: '0x500'
+    alert_rule_test:
+      - eval_time: 31h
+        alertname: PluginVulnRescanStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: plugin
+              tenancy: platform
+            exp_annotations:
+              summary: "The plugin vulnerability rescan missed its scheduled slot"
+              description: "No pass has completed since the scheduled slot more than 6h ago (plugin_vuln_rescan_expected_by_timestamp_seconds), and none is running — check the plugin service's vuln-rescan logs, plugin_vuln_rescan_runs_total by outcome (stale_db = refused for an old vulnerability DB) and the run history in the Ecosystem console."
+
+  # ... stays quiet once a pass completed after the slot ...
+  - interval: 5m
+    input_series:
+      - series: 'plugin_vuln_rescan_expected_by_timestamp_seconds{service="plugin",pod="plugin-a"}'
+        values: '86400x500'
+      - series: 'plugin_vuln_rescan_last_completed_timestamp_seconds{service="plugin",pod="plugin-a"}'
+        values: '90000x500'
+      - series: 'plugin_vuln_rescan_running{service="plugin",pod="plugin-a"}'
+        values: '0x500'
+    alert_rule_test:
+      - eval_time: 31h
+        alertname: PluginVulnRescanStale
+        exp_alerts: []
+
+  # ... and on a WEEKLY schedule, a pass completed just after the slot three
+  # days ago is not stale (a fixed 36h rule would have fired here) ...
+  - interval: 30m
+    input_series:
+      - series: 'plugin_vuln_rescan_expected_by_timestamp_seconds{service="plugin",pod="plugin-a"}'
+        values: '0x200'
+      - series: 'plugin_vuln_rescan_last_completed_timestamp_seconds{service="plugin",pod="plugin-a"}'
+        values: '3600x200'
+      - series: 'plugin_vuln_rescan_running{service="plugin",pod="plugin-a"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 72h
+        alertname: PluginVulnRescanStale
+        exp_alerts: []
+
+  # PluginVulnRescanLong: a pass still running 13h after it started fires, and
+  # the slot it is late for does not ALSO page as stale while it runs.
+  - interval: 5m
+    input_series:
+      - series: 'plugin_vuln_rescan_running{service="plugin",pod="plugin-a"}'
+        values: '1x200'
+      - series: 'plugin_vuln_rescan_current_started_timestamp_seconds{service="plugin",pod="plugin-a"}'
+        values: '0x200'
+      - series: 'plugin_vuln_rescan_expected_by_timestamp_seconds{service="plugin",pod="plugin-a"}'
+        values: '0x200'
+      - series: 'plugin_vuln_rescan_last_completed_timestamp_seconds{service="plugin",pod="plugin-a"}'
+        values: '-86400x200'
+    alert_rule_test:
+      - eval_time: 13h
+        alertname: PluginVulnRescanLong
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: plugin
+              tenancy: platform
+            exp_annotations:
+              summary: "A plugin vulnerability rescan pass has been running for over 12h"
+              description: "The current pass started 13h 0m 0s ago and is still running. Check the vuln-rescan logs for slow image scans (plugin_vuln_rescan_plugins shows its progress) and registry / grype health."
+      - eval_time: 13h
+        alertname: PluginVulnRescanStale
+        exp_alerts: []
+
+  # PluginVulnRescanNeverCompleted: a fresh install waiting for its first slot
+  # (awaiting_first_slot = 1) stays quiet ...
+  - interval: 5m
+    input_series:
+      - series: 'plugin_vuln_rescan_awaiting_first_slot{service="plugin",pod="plugin-a"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: PluginVulnRescanNeverCompleted
+        exp_alerts: []
+
+  # ... but once its slot has come and no pass has completed, it fires.
+  - interval: 5m
+    input_series:
+      - series: 'plugin_vuln_rescan_awaiting_first_slot{service="plugin",pod="plugin-a"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: PluginVulnRescanNeverCompleted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: plugin
+              tenancy: platform
+            exp_annotations:
+              summary: "No plugin vulnerability rescan has ever completed (or the rescan is disabled)"
+              description: "plugin_vuln_rescan_last_completed_timestamp_seconds is absent from every plugin pod: either PLUGIN_RESCAN_ENABLED=false, or no pass has completed — check plugin_vuln_rescan_runs_total by outcome (stale_db = refused for an old vulnerability DB). Until one completes, no stored version's scan is ever refreshed."

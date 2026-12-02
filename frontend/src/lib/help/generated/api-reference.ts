@@ -1,6 +1,6 @@
 // GENERATED FROM docs/api-reference.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 5c91ca1b99c7ab80ecd0f4dbdac725584fef3b8504b314cfd8e5548d0d87ef80
+// SOURCE-SHA256: 98401d64a0797299ffdf4d30f4ca08dceaee99b99ac8a0d15fad16dbcfe1da10
 // SPDX-License-Identifier: Apache-2.0
 import { Code } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -2717,7 +2717,7 @@ export const apiReferenceTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "178 routes, from frontend/src/generated/route-table/plugin.json."
+          "content": "180 routes, from frontend/src/generated/route-table/plugin.json."
         },
         {
           "type": "table",
@@ -3162,6 +3162,20 @@ export const apiReferenceTopic: HelpTopic = {
               "system org; plugins:moderate; MFA session (aal2); step-up",
               "apiCalls",
               "ecosystem.auto-approval-rule.update"
+            ],
+            [
+              "GET",
+              "/plugins/ecosystem/vuln-rescan",
+              "system org; plugins:moderate; MFA session (aal2)",
+              "apiCalls",
+              "—"
+            ],
+            [
+              "POST",
+              "/plugins/ecosystem/vuln-rescan/run",
+              "system org; plugins:moderate; MFA session (aal2); step-up",
+              "apiCalls",
+              "plugin.vuln.rescan.requested"
             ],
             [
               "GET",

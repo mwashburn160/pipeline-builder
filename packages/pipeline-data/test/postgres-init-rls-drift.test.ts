@@ -88,16 +88,16 @@ describe('postgres-init.sql RLS drift-guard', () => {
   });
 
   describe('managed toolchain tables (dedicated policies, not the generic loop)', () => {
-    const SYSTEM_ONLY = ['toolchain_release', 'toolchain_platform_default', 'toolchain_default_history', 'toolchain_rollout'];
+    const SYSTEM_ONLY = ['toolchain_release', 'toolchain_platform_default', 'toolchain_default_history', 'toolchain_rollout', 'plugin_vuln_rescan_runs'];
     const OWN_ORG = ['org_toolchain_default', 'org_toolchain_default_history'];
     const SYSTEM_SCOPE = "current_is_sysadmin() OR current_org_id() = ''000000000000000000000001''";
 
-    it('none of the six rides the generic org loop (its system-row read carve-out would expose them)', () => {
+    it('none of the seven rides the generic org loop (its system-row read carve-out would expose them)', () => {
       const genericList = docker.match(/SELECT unnest\(ARRAY\[([\s\S]*?)\]\)/)![1];
       for (const t of [...SYSTEM_ONLY, ...OWN_ORG]) expect(genericList).not.toContain(`'${t}'`);
     });
 
-    it('the system-only four get system-scope policies for every command, and nothing else', () => {
+    it('the system-only five get system-scope policies for every command, and nothing else', () => {
       const loop = docker.match(/FOREACH t IN ARRAY ARRAY\[\s*'toolchain_release'([\s\S]*?)\]\s*LOOP([\s\S]*?)END LOOP;/);
       expect(loop).not.toBeNull();
       const tables = [...("'toolchain_release'" + loop![1]).matchAll(/'(\w+)'/g)].map((m) => m[1]);
@@ -137,7 +137,7 @@ describe('postgres-init.sql RLS drift-guard', () => {
       }
     });
 
-    it('all six are ENABLEd and FORCEd', () => {
+    it('all seven are ENABLEd and FORCEd', () => {
       for (const t of OWN_ORG) expect(docker).toContain(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`);
       for (const t of [...SYSTEM_ONLY, ...OWN_ORG]) expect(docker).toContain(`ALTER TABLE ${t} FORCE ROW LEVEL SECURITY`);
     });

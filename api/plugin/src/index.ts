@@ -11,7 +11,7 @@ import { reportVulnWaivers } from './helpers/waiver-report.js';
 import { getHealthRedisConnection } from './queue/connections.js';
 import { startWorker, waitForWorkerReady, shutdownQueue } from './queue/plugin-build-queue.js';
 import { shutdownSubmissionQueue, startSubmissionWorker } from './queue/submission-build-queue.js';
-import { createVulnRescanScheduler } from './queue/vuln-rescan.js';
+import { createRescanUpkeepSchedulers, createVulnRescanScheduler } from './queue/vuln-rescan.js';
 import { createEcosystemExecutionScheduler } from './services/ecosystem/execution.js';
 import { createEcosystemMaintenanceScheduler } from './services/ecosystem/maintenance.js';
 import { createEcosystemMetricsScheduler } from './services/ecosystem/metrics.js';
@@ -86,12 +86,16 @@ const purgeScheduler = createSoftDeletePurgeScheduler({
   ],
 });
 
-// Nightly vulnerability rescan: re-scans every image plugin's signed
-// SBOM against a freshly refreshed grype DB, since new CVEs land against
-// packages that were clean at build. Leader-locked on the shared Redis (one pod
-// per tick) and interval-gated on the last completed pass, so N replicas still
-// rescan once per interval. Opt out with PLUGIN_RESCAN_ENABLED=false.
+// Scheduled vulnerability rescan: re-scans every image plugin's signed SBOM
+// against a freshly refreshed grype DB, since new CVEs land against packages
+// that were clean at build. Runs on each PLUGIN_RESCAN_SCHEDULE slot (default
+// daily 01:00 in PLUGIN_RESCAN_TIMEZONE, UTC) — leader-locked on the shared
+// Redis and tracked per slot in plugin_vuln_rescan_runs, so N replicas still
+// rescan once per slot. Opt out with PLUGIN_RESCAN_ENABLED=false.
 const rescanScheduler = createVulnRescanScheduler();
+// Its hourly side jobs (DB-age + waiver-expiry gauges, the kept setup image
+// sweep), each under its own lock and running whether or not the rescan is on.
+const rescanUpkeepSchedulers = createRescanUpkeepSchedulers();
 
 // Plugin-ecosystem notification digests: flushes
 // ecosystem_notification_queue once a minute, leader-locked on the shared Redis.
@@ -155,12 +159,13 @@ void runServer(app, {
     reportVulnWaivers();
   },
   onShutdown: async () => {
-    await shutdownQueue(); await shutdownSubmissionQueue(); purgeScheduler?.stop(); rescanScheduler?.stop(); ecosystemNotificationScheduler.stop(); ecosystemMaintenanceScheduler.stop(); ecosystemExecutionScheduler.stop(); ecosystemMetricsScheduler.stop(); ecosystemStatsScheduler.stop(); retentionScheduler?.stop(); toolchainResumeScheduler?.stop();
+    await shutdownQueue(); await shutdownSubmissionQueue(); purgeScheduler?.stop(); rescanScheduler?.stop(); for (const s of rescanUpkeepSchedulers) s.stop(); ecosystemNotificationScheduler.stop(); ecosystemMaintenanceScheduler.stop(); ecosystemExecutionScheduler.stop(); ecosystemMetricsScheduler.stop(); ecosystemStatsScheduler.stop(); retentionScheduler?.stop(); toolchainResumeScheduler?.stop();
     tidyScheduler.stop();
   },
 });
 purgeScheduler?.start();
 rescanScheduler?.start();
+for (const s of rescanUpkeepSchedulers) s.start();
 ecosystemNotificationScheduler.start();
 ecosystemMaintenanceScheduler.start();
 ecosystemExecutionScheduler.start();

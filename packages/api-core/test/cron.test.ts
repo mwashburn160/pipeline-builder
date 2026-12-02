@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, it, expect } from '@jest/globals';
-import { isValidCron, nextCronRun, parseCron } from '../src/utils/cron.js';
+import { isValidCron, minCronGapMs, nextCronRun, parseCron, previousCronRun } from '../src/utils/cron.js';
 
 const at = (s: string): Date => new Date(s);
 const next = (expr: string, from: string, tz?: string): string | undefined => nextCronRun(expr, at(from), tz)?.toISOString();
@@ -104,5 +104,53 @@ describe('nextCronRun in a zone', () => {
 
   it('throws on a zone the runtime does not know', () => {
     expect(() => nextCronRun('* * * * *', new Date(), 'Mars/Olympus')).toThrow(RangeError);
+  });
+});
+
+describe('previousCronRun', () => {
+  const at = (iso: string) => new Date(iso);
+
+  it('finds the latest run at or before the instant, in UTC', () => {
+    expect(previousCronRun('0 1 * * *', at('2026-12-02T10:00:00Z'))?.toISOString()).toBe('2026-12-02T01:00:00.000Z');
+    expect(previousCronRun('0 1 * * *', at('2026-12-02T00:59:00Z'))?.toISOString()).toBe('2026-12-01T01:00:00.000Z');
+  });
+
+  it('counts a run exactly at the instant (or earlier in the same minute)', () => {
+    expect(previousCronRun('0 1 * * *', at('2026-12-02T01:00:00Z'))?.toISOString()).toBe('2026-12-02T01:00:00.000Z');
+    expect(previousCronRun('0 1 * * *', at('2026-12-02T01:00:45Z'))?.toISOString()).toBe('2026-12-02T01:00:00.000Z');
+  });
+
+  it('reads the expression in a zone', () => {
+    // 01:00 in Chicago (CST, UTC-6) is 07:00 UTC.
+    expect(previousCronRun('0 1 * * *', at('2026-12-02T10:00:00Z'), 'America/Chicago')?.toISOString()).toBe('2026-12-02T07:00:00.000Z');
+    expect(previousCronRun('0 1 * * *', at('2026-12-02T06:00:00Z'), 'America/Chicago')?.toISOString()).toBe('2026-12-01T07:00:00.000Z');
+  });
+
+  it('crosses a DST switch (US spring-forward 2026-03-08)', () => {
+    // 01:00 CST before the switch, 01:00 CDT (UTC-5) after it.
+    expect(previousCronRun('0 1 * * *', at('2026-03-09T12:00:00Z'), 'America/Chicago')?.toISOString()).toBe('2026-03-09T06:00:00.000Z');
+    expect(previousCronRun('0 1 * * *', at('2026-03-08T05:00:00Z'), 'America/Chicago')?.toISOString()).toBe('2026-03-07T07:00:00.000Z');
+  });
+
+  it('reaches back over a sparse (weekly) schedule', () => {
+    // 2026-12-02 is a Wednesday; @weekly fires Sunday 00:00, last on 2026-11-29.
+    expect(previousCronRun('@weekly', at('2026-12-02T10:00:00Z'))?.toISOString()).toBe('2026-11-29T00:00:00.000Z');
+  });
+
+  it('is null for a malformed or never-firing expression', () => {
+    expect(previousCronRun('not cron', at('2026-12-02T10:00:00Z'))).toBeNull();
+    expect(previousCronRun('0 0 31 2 *', at('2026-12-02T10:00:00Z'))).toBeNull();
+  });
+});
+
+describe('minCronGapMs', () => {
+  it('is the smallest gap between consecutive runs over the next runs', () => {
+    expect(minCronGapMs('0 1 * * *', new Date('2026-12-02T10:00:00Z'))).toBe(86_400_000);
+    expect(minCronGapMs('*/30 * * * *', new Date('2026-12-02T10:00:00Z'))).toBe(1_800_000);
+    expect(minCronGapMs('0 1,2 * * *', new Date('2026-12-02T10:00:00Z'))).toBe(3_600_000);
+  });
+
+  it('is null for a malformed expression', () => {
+    expect(minCronGapMs('nope', new Date())).toBeNull();
   });
 });

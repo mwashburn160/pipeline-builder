@@ -617,11 +617,14 @@ from the pushed image config's `User` (falling back to the Dockerfile's own
 final `USER`). A scan that can't run leaves the version **unscanned**
 (`scannedAt` empty) — never a fake clean result.
 
-New CVEs land against packages that were clean at build, so a **nightly rescan**
-(`PLUGIN_RESCAN_ENABLED`, default on; `PLUGIN_RESCAN_INTERVAL_MS`, default 24 h)
-refreshes grype's database and re-scans every active image plugin. One pod runs
-each pass (a Redis leader lock), and the `PluginVulnRescanStale` alert fires when
-no pass has completed for 36 h.
+New CVEs land against packages that were clean at build, so a **scheduled rescan**
+(`PLUGIN_RESCAN_ENABLED`, default on; `PLUGIN_RESCAN_SCHEDULE`, a cron read in
+`PLUGIN_RESCAN_TIMEZONE`, default daily at 01:00 UTC) refreshes grype's database
+and re-scans every image plugin. One pass runs per scheduled slot however many
+replicas there are (a Redis leader lock plus the run history in
+`plugin_vuln_rescan_runs`); a system admin can also **Run now** from the Ecosystem
+console. `PluginVulnRescanStale` fires when no pass has completed more than 6 h
+after its slot, and `PluginVulnRescanLong` when one pass runs over 12 h.
 
 These facts feed compliance. At upload the image doesn't exist yet, so rules
 reading `signed`, `scanned`, `vulnCritical`, `vulnHigh`, `vulnMedium`,

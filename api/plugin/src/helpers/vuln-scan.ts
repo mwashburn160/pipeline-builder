@@ -204,7 +204,7 @@ export async function refreshVulnDb(opts: { force?: boolean } = {}): Promise<voi
  * WHY NOT ONLY `grype db status`. grype 0.121 reads the WHOLE ~3.6 GB DB on
  * every run (`db status` ~3.3 GB, a scan ~6.6 GB — whatever
  * GRYPE_DB_VALIDATE_BY_HASH_ON_START says; measured 2026-11-25). This is called
- * before every build scan and on every hourly rescan tick, so on EKS's shared
+ * before every build scan and by the hourly DB-age job, so on EKS's shared
  * bursting-EFS copy those reads alone exhausted the file system's credits and
  * the DB refresh stopped finishing. Integrity is still checked: every grype
  * SCAN validates the file itself and fails closed on a corrupt DB.

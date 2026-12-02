@@ -443,20 +443,45 @@ groups:
           description: "{{ $value }} jobs waiting for 15+ minutes — check worker health."
 
       - alert: PluginVulnRescanStale
-        # The nightly vulnerability rescan exports the epoch of its last
-        # COMPLETED pass from every plugin pod. Stale for 36h ⇒ passes are failing
-        # (usually the grype DB refresh) or the leader-locked scheduler stopped,
-        # and scan facts compliance evaluates are going out of date. Absent when
-        # PLUGIN_RESCAN_ENABLED=false, so nothing fires then.
-        expr: (time() - max(plugin_vuln_rescan_last_completed_timestamp_seconds)) > 129600
+        # The vulnerability rescan runs on PLUGIN_RESCAN_SCHEDULE (a cron; default
+        # daily 01:00 UTC). The plugin pods export the latest slot a completed pass
+        # is owed for (expected_by) and when the last pass completed — both read
+        # from the run history in Postgres. A completed pass older than the latest
+        # slot, more than 6h after that slot, while no pass is running ⇒ passes
+        # for that slot are failing (usually the grype DB refresh — see
+        # plugin_vuln_rescan_runs_total by outcome) or the scheduler stopped, and
+        # the scan facts compliance evaluates are going out of date. Judged
+        # against the schedule's own slots, so it is right for a daily, weekly or
+        # any other schedule. Absent when PLUGIN_RESCAN_ENABLED=false (see
+        # PluginVulnRescanNeverCompleted); a long pass is PluginVulnRescanLong.
+        expr: |
+          (max(plugin_vuln_rescan_expected_by_timestamp_seconds) > max(plugin_vuln_rescan_last_completed_timestamp_seconds))
+          and on() (time() - max(plugin_vuln_rescan_expected_by_timestamp_seconds) > 21600)
+          and on() (max(plugin_vuln_rescan_running) == 0)
         for: 30m
         labels:
           severity: warning
           component: plugin
           tenancy: platform
         annotations:
-          summary: "Plugin vulnerability rescan has not completed in 36h"
-          description: "Last completed pass {{ $value | humanizeDuration }} ago — check the plugin service's vuln-rescan logs and grype DB updates."
+          summary: "The plugin vulnerability rescan missed its scheduled slot"
+          description: "No pass has completed since the scheduled slot more than 6h ago (plugin_vuln_rescan_expected_by_timestamp_seconds), and none is running — check the plugin service's vuln-rescan logs, plugin_vuln_rescan_runs_total by outcome (stale_db = refused for an old vulnerability DB) and the run history in the Ecosystem console."
+
+      - alert: PluginVulnRescanLong
+        # One rescan pass has been running for more than 12h. Its heartbeat is
+        # still beating (a dead pod's row is finished as failed within 10
+        # minutes), so it is alive but crawling — a registry or grype scan that
+        # has become very slow, or a catalog that outgrew the schedule. Its next
+        # slot waits behind it.
+        expr: (time() - max(plugin_vuln_rescan_current_started_timestamp_seconds) > 43200) and on() (max(plugin_vuln_rescan_running) == 1)
+        for: 15m
+        labels:
+          severity: warning
+          component: plugin
+          tenancy: platform
+        annotations:
+          summary: "A plugin vulnerability rescan pass has been running for over 12h"
+          description: "The current pass started {{ $value | humanizeDuration }} ago and is still running. Check the vuln-rescan logs for slow image scans (plugin_vuln_rescan_plugins shows its progress) and registry / grype health."
 
       - alert: PluginVulnDbCacheNearLimit
         # The plugin pod's grype DB cache is sampled after each refresh, i.e. at
@@ -574,8 +599,11 @@ groups:
         # A rescan that has never completed (every pass refused for a stale DB
         # since install) or is switched off (PLUGIN_RESCAN_ENABLED=false) emits
         # nothing, so the staleness rule had nothing to fire on. Turning the
-        # rescan off is a decision this should make someone confirm.
-        expr: absent(plugin_vuln_rescan_last_completed_timestamp_seconds)
+        # rescan off is a decision this should make someone confirm. A FRESH
+        # install waits for its first scheduled slot (up to a whole schedule
+        # period away) and says so (plugin_vuln_rescan_awaiting_first_slot = 1),
+        # which keeps this quiet until then.
+        expr: absent(plugin_vuln_rescan_last_completed_timestamp_seconds) unless on() (max(plugin_vuln_rescan_awaiting_first_slot) == 1)
         for: 6h
         labels:
           severity: warning

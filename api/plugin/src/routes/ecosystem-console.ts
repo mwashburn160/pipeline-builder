@@ -8,13 +8,13 @@
  * (active org = the system org + the permission + an aal2 session); the
  * route-coverage governance check fails any that doesn't.
  *
- * Step-up: suspensions, yanks, rule changes and every
+ * Step-up: suspensions, yanks, rule changes, a vulnerability rescan Run now and every
  * `publishers:verify` action. Deciding a request needs step-up only for the
  * sensitive kinds (yank, transfer, claim, profile change, Verified,
  * moderation) — `stepUpForSensitiveRequest` looks the kind up first.
  */
 
-import { attachmentDisposition, audited, requireSystemOrgPermission, requireStepUp, sendSuccess, STEP_UP_REQUEST_KINDS } from '@pipeline-builder/api-core';
+import { actorId, attachmentDisposition, audited, ErrorCode, requireSystemOrgPermission, requireStepUp, sendSuccess, STEP_UP_REQUEST_KINDS } from '@pipeline-builder/api-core';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 
 import { bodyFrom, ecosystemRoute, param } from './ecosystem-route.js';
@@ -22,13 +22,16 @@ import {
   AdvisoryCreateBody, AdvisoryPatchBody, DecisionNoteBody, ListingStateBody, OptionalReasonBody, PublisherTierBody, ReasonBody, RejectBody,
   ReservedNameBody, ReviewNoteBody, ReviewReasonBody, RuleApproveBody, RuleCreateBody, RulePatchBody, SetDeprecationBody,
 } from './ecosystem-schemas.js';
+import { RescanRequestRefused, requestRescan, rescanStatus } from '../queue/vuln-rescan.js';
 import {
   consoleAdvisories, createModeratorDraft, editDraft, withdrawAdvisory,
 } from '../services/ecosystem/advisories.js';
+import { ecosystemAudit } from '../services/ecosystem/audit.js';
 import {
   approveRuleChange, asQueueItem, createRule, deleteReserved, deleteRule, listListings, listPublishers, listReserved, listRules, overview, putReserved,
   queue, requestDetail, resignAll, setListingState, setPublisherTier, suspendPublisher, unsuspendPublisher, unyankVersion, updateRule, yankVersion,
 } from '../services/ecosystem/console.js';
+import { EcosystemError } from '../services/ecosystem/context.js';
 import { approve, reject, secondApprove, type DecisionResult } from '../services/ecosystem/decisions.js';
 import { recordDecision } from '../services/ecosystem/metrics.js';
 import { holdReview, releaseReview, removeReply, removeReview, reviewQueue, reviewQueueCounts } from '../services/ecosystem/review-moderation.js';
@@ -199,6 +202,29 @@ export function createEcosystemConsoleRoutes(): Router {
   }));
 
   // Re-sign every public/* image (after a plugin-signing key rotation).
+  // -- The scheduled vulnerability rescan --------------------------------------
+  // Its schedule, the run in progress, a pending Run now and the last 10 runs.
+  router.get('/vuln-rescan', ...moderate, ecosystemRoute(async ({ res }) => {
+    sendSuccess(res, 200, await rescanStatus());
+  }));
+  // Run now: the next minutely tick starts a manual pass (queued once behind a
+  // running one). At most one per 15 minutes fleet-wide → 429 with when the
+  // next is allowed; 409 while PLUGIN_RESCAN_ENABLED=false.
+  router.post('/vuln-rescan/run', ...moderate, stepUp, a('plugin.vuln.rescan.requested'), ecosystemRoute(async ({ res, caller }) => {
+    let out: Awaited<ReturnType<typeof requestRescan>>;
+    try {
+      out = await requestRescan(caller.userId);
+    } catch (err) {
+      if (err instanceof RescanRequestRefused) {
+        throw new EcosystemError(err.code === 'throttled' ? ErrorCode.RATE_LIMIT_EXCEEDED : ErrorCode.CONFLICT, err.message,
+          err.nextAllowedAt ? { nextAllowedAt: err.nextAllowedAt.toISOString() } : undefined);
+      }
+      throw err;
+    }
+    ecosystemAudit({ action: 'plugin.vuln.rescan.requested', actor: actorId({ userId: caller.userId }), targetType: 'vuln-rescan', targetId: 'fleet', details: { runningNow: out.runningNow } });
+    sendSuccess(res, 202, out);
+  }));
+
   router.post('/resign', ...moderate, stepUp, a('registry.image.resign'), ecosystemRoute(async ({ req, res, caller }) => {
     sendSuccess(res, 200, await resignAll(caller, bodyFrom(req, ReasonBody)));
   }));

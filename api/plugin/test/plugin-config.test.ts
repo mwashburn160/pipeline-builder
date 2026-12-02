@@ -93,3 +93,48 @@ describe('the on/off switches are envBool: garbage is recorded, not read as "on"
     expect(envProblems().get(s.env)).toMatch(/is not a boolean/);
   });
 });
+
+describe('PLUGIN_RESCAN_SCHEDULE / PLUGIN_RESCAN_TIMEZONE', () => {
+  afterEach(() => {
+    delete process.env.PLUGIN_RESCAN_SCHEDULE;
+    delete process.env.PLUGIN_RESCAN_TIMEZONE;
+    resetEnvProblems();
+  });
+
+  it('defaults to daily at 01:00, read in UTC', () => {
+    expect(config.rescan.schedule).toBe('0 1 * * *');
+    expect(config.rescan.timeZone).toBe('UTC');
+    expect(envProblems().size).toBe(0);
+  });
+
+  it('reads a valid cron and IANA zone', () => {
+    process.env.PLUGIN_RESCAN_SCHEDULE = '30 2 * * MON';
+    process.env.PLUGIN_RESCAN_TIMEZONE = 'America/Chicago';
+    expect(config.rescan.schedule).toBe('30 2 * * MON');
+    expect(config.rescan.timeZone).toBe('America/Chicago');
+    expect(envProblems().size).toBe(0);
+  });
+
+  it('records (refusing the boot) a malformed cron, and falls back to the default', () => {
+    process.env.PLUGIN_RESCAN_SCHEDULE = 'every night';
+    expect(config.rescan.schedule).toBe('0 1 * * *');
+    expect(envProblems().has('PLUGIN_RESCAN_SCHEDULE')).toBe(true);
+  });
+
+  it('records a schedule whose runs come less than an hour apart', () => {
+    process.env.PLUGIN_RESCAN_SCHEDULE = '*/30 * * * *';
+    expect(config.rescan.schedule).toBe('0 1 * * *');
+    expect(envProblems().get('PLUGIN_RESCAN_SCHEDULE')).toMatch(/hour/);
+  });
+
+  it('records an unknown time zone', () => {
+    process.env.PLUGIN_RESCAN_TIMEZONE = 'Mars/Olympus';
+    expect(config.rescan.timeZone).toBe('UTC');
+    expect(envProblems().has('PLUGIN_RESCAN_TIMEZONE')).toBe(true);
+  });
+
+  it('no longer has an interval or a startup delay', () => {
+    expect('intervalMs' in config.rescan).toBe(false);
+    expect('startupDelayMs' in config.rescan).toBe(false);
+  });
+});

@@ -46,6 +46,9 @@ export const REMOTE_AUDIT_ACTIONS = [
   // advisory ids and the image digest.
   'plugin.vuln.flagged',
   'plugin.vuln.cleared',
+  // A system admin's Run now of the scheduled vulnerability rescan (the
+  // ecosystem console): the next minutely tick starts a manual pass.
+  'plugin.vuln.rescan.requested',
   // Plugin lifecycle mutations (api/plugin route handlers) — the destructive /
   // publishing surface that builds already audit's counterpart: registry delete,
   // source upload, and deploy-to-cluster. `targetId` is the plugin id.

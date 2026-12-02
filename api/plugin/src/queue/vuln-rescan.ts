@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Nightly vulnerability rescan.
+ * Scheduled vulnerability rescan.
  *
  * New CVEs are published against packages that were clean when the image was
- * built, so a build-time scan goes stale. Once per `PLUGIN_RESCAN_INTERVAL_MS`
- * (default 24 h) this job refreshes grype's vulnerability DB and re-scans two
+ * built, so a build-time scan goes stale. On every `PLUGIN_RESCAN_SCHEDULE` slot
+ * (a cron read in `PLUGIN_RESCAN_TIMEZONE`; default `0 1 * * *` UTC, daily
+ * 01:00) this job refreshes grype's vulnerability DB and re-scans two
  * sets of images, each image (by digest) scanned at most once per pass:
  *
  *  (a) every non-deleted image plugin (`plugins` rows) — ACTIVE OR NOT: an
@@ -52,19 +53,27 @@
  *    included: installs pinned to them still run them) — per each org's
  *    plugin security notification settings, deduplicated per (version, CVE).
  *
- * Every tick (due or not) also sweeps expired kept setup images
- * (services/kept-setup-images.ts).
+ * The expired kept setup images (services/kept-setup-images.ts) and the DB
+ * build-time / waiver-expiry gauges are swept hourly by their own schedulers
+ * ({@link createRescanUpkeepSchedulers}), each under its own leader lock.
  *
  * Waivers: every active `PLUGIN_VULN_WAIVERS` entry that exempted NOTHING in a
  * completed pass is exported as `plugin_vuln_waiver_unmatched{plugin,targets}`
  * = 1 — an exemption nobody needs any more is one nobody is reviewing either.
  *
- * Scheduling: every pod ticks hourly (or at the interval, if shorter); one pod
- * wins the Redis leader lock per tick, and runs a pass only when the last
- * COMPLETED pass (a timestamp in Redis) is older than the interval — so N
- * replicas still rescan once per interval, not N times. The same timestamp is
- * exported by every pod as `plugin_vuln_rescan_last_completed_timestamp_seconds`,
- * which the `PluginVulnRescanStale` alert watches (36 h).
+ * Scheduling (queue/rescan-schedule.ts has the rules): every pod ticks each
+ * minute; the one holding the Redis leader lock reads the run history
+ * (`plugin_vuln_rescan_runs`, Postgres) and starts a pass when the latest cron
+ * slot is newer than the newest run's — one pass per slot however many replicas,
+ * one catch-up pass after downtime, a fresh install waiting for the next slot,
+ * and a failed pass retried for its slot after a 5 / 15 / 60 min (then hourly)
+ * backoff. The pass runs detached from the tick, beating a heartbeat on its row;
+ * the partial unique index on running rows keeps it to one fleet-wide, and a row
+ * whose heartbeat stopped is finished as failed. A system admin's Run now
+ * ({@link requestRescan}) starts a manual pass on the next tick. The gauges
+ * `plugin_vuln_rescan_{last_completed,expected_by,next_run}_timestamp_seconds`
+ * and `plugin_vuln_rescan_running` feed PluginVulnRescanStale (a completed
+ * pass is overdue for its slot) and PluginVulnRescanLong (a pass running 12 h).
  *
  * A pass does not run, and does not count as completed, when the DB refresh
  * fails OR when the DB — however it is refreshed — is older than
@@ -79,7 +88,7 @@
 import { randomUUID } from 'crypto';
 
 import {
-  ADVISORY_SEVERITIES, createLogger, createScheduler, errorMessage, isManagedToolchainPlugin, isSystemOrgId, newScanFindings, parseVulnWaivers, recordAudit, runWithAuditContext, scanFindingKey, SYSTEM_ACTOR_ID, SYSTEM_ORG_ID,
+  ADVISORY_SEVERITIES, createLogger, createScheduler, errorMessage, isManagedToolchainPlugin, isSystemOrgId, newScanFindings, nextCronRun, parseCron, parseVulnWaivers, previousCronRun, recordAudit, runWithAuditContext, scanFindingKey, SYSTEM_ACTOR_ID, SYSTEM_ORG_ID,
   vulnWaiverLabels, leaderLockKey,
   type PluginScanFinding, type RemoteAuditEvent, type PluginScanFlag, type PluginScanSummary, type Scheduler, type VulnWaiver,
   compareSemverLenient,
@@ -88,11 +97,13 @@ import { incCounter, resetGauge, setGauge } from '@pipeline-builder/api-server';
 import { Config } from '@pipeline-builder/pipeline-core';
 import {
   pipelinesOnVersion, reopenLapsedAcceptances, runWithTenantContext, schema, syncVersionExposures, versionReferencedPredicate, withTenantTx,
+  type VulnRescanTrigger,
 } from '@pipeline-builder/pipeline-data';
 import { and, asc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import { getHealthRedisConnection } from './connections.js';
 import { config } from '../config.js';
+import { backoffMs, coveredSlot, decideRescan, HEARTBEAT_STALE_MS, RESCAN_HEARTBEAT_MS, RESCAN_TICK_MS, type RescanDecision } from './rescan-schedule.js';
 import type { RegistryInfo } from '../helpers/registry-auth.js';
 import { matchedWaiversFor, scanFlagFor, waivedFor, type FloorInput } from '../helpers/scan-gates.js';
 import type { PluginImageRef } from '../helpers/supply-chain.js';
@@ -117,27 +128,33 @@ import { isActiveListing } from '../services/ecosystem/util.js';
 import { sweepKeptSetupImages } from '../services/kept-setup-images.js';
 import { notifyAcceptancesLapsed, notifyRescanFindings } from '../services/plugin-security-notifications.js';
 import type { RemediationCandidate } from '../services/remediation/queueing.js';
+import { rescanRunStore, type RescanRunStore } from '../services/rescan-runs.js';
 import { notifyToolchainHygiene } from '../services/toolchain-hygiene.js';
 
 const logger = createLogger('vuln-rescan');
 
 const LOCK_KEY = leaderLockKey('plugin', 'vuln-rescan');
-/** Epoch ms of the last completed pass. */
-export const LAST_COMPLETED_KEY = 'plugin:vuln-rescan:last-completed';
+/** The pending Run now (`{ requestedBy, requestedAt }`); consumed by the pass it starts. */
+export const RESCAN_REQUEST_KEY = 'plugin:vuln-rescan:requested';
+/** Set (NX, with a TTL) by an accepted Run now: at most one request per window. */
+export const RESCAN_REQUEST_THROTTLE_KEY = 'plugin:vuln-rescan:request-throttle';
+/** Run now is accepted at most once per this window (fleet-wide). */
+export const RESCAN_REQUEST_WINDOW_MS = 15 * 60_000;
+/** Finished run rows older than this are pruned after each completed pass. */
+const RUN_RETENTION_MS = 365 * 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
 
 /** `PLUGIN_RESCAN_ENABLED=false` switches the nightly rescan off (default on). */
 export function isRescanEnabled(): boolean {
   return config.rescan.enabled;
 }
 
-function rescanIntervalMs(): number {
-  return config.rescan.intervalMs;
-}
-
-/** The Redis surface the rescan's bookkeeping needs (ioredis satisfies it). */
+/** The Redis surface the Run now flag and its throttle need (ioredis satisfies it). */
 export interface RescanRedis {
   get(key: string): Promise<string | null>;
-  set(key: string, value: string): Promise<unknown>;
+  set(key: string, value: string, ...args: Array<string | number>): Promise<unknown>;
+  getdel(key: string): Promise<string | null>;
+  pttl(key: string): Promise<number>;
 }
 
 /** One image plugin (set a) as the rescan reads it. */
@@ -185,10 +202,6 @@ export interface RescanPassResult {
   catalog: VulnCounts;
 }
 
-function publishLastCompleted(epochMs: number | null): void {
-  if (epochMs !== null) setGauge('plugin_vuln_rescan_last_completed_timestamp_seconds', {}, Math.floor(epochMs / 1000));
-}
-
 /**
  * Progress of the CURRENT pass, published after every image — and the final
  * values of the last one, which is what PluginVulnRescanFailingImages reads:
@@ -200,12 +213,6 @@ function publishProgress(p: Pick<RescanPassResult, 'total' | 'rescanned' | 'fail
   setGauge('plugin_vuln_rescan_plugins', { state: 'total' }, p.total);
   setGauge('plugin_vuln_rescan_plugins', { state: 'rescanned' }, p.rescanned);
   setGauge('plugin_vuln_rescan_plugins', { state: 'failed' }, p.failed);
-}
-
-async function readLastCompleted(redis: RescanRedis): Promise<number | null> {
-  const raw = await redis.get(LAST_COMPLETED_KEY);
-  const n = Number(raw);
-  return raw !== null && Number.isFinite(n) && n > 0 ? n : null;
 }
 
 /** One image's scan, as the pass caches it by digest. */
@@ -718,7 +725,7 @@ async function queueRemediations(candidates: RemediationCandidate[]): Promise<vo
  * older than `PLUGIN_VULN_DB_MAX_AGE_HOURS` ({@link VulnDbStaleError}) — the
  * pass did not run.
  */
-export async function rescanAllPlugins(): Promise<RescanPassResult> {
+export async function rescanAllPlugins(trigger: VulnRescanTrigger = 'schedule'): Promise<RescanPassResult> {
   await refreshVulnDb({ force: true });
   const dbBuiltAt = await assertVulnDbFresh();
   const ctx: PassContext = {
@@ -733,7 +740,7 @@ export async function rescanAllPlugins(): Promise<RescanPassResult> {
 
   // One run id for every audit row this pass writes, so a reviewer can pull
   // the whole night's flag/clear/waive/reopen set together.
-  await runWithAuditContext({ job: { jobId: 'vuln-rescan', runId: randomUUID(), trigger: 'schedule' } }, () =>
+  await runWithAuditContext({ job: { jobId: 'vuln-rescan', runId: randomUUID(), trigger } }, () =>
     runWithTenantContext({ isSuperAdmin: true }, async () => {
       await rescanTenantRows(ctx);
       await rescanListedVersions(ctx);
@@ -750,82 +757,331 @@ export async function rescanAllPlugins(): Promise<RescanPassResult> {
   return ctx.result;
 }
 
-/**
- * One scheduler tick (runs under the leader lock): publish the last-completed
- * timestamp, and run a pass when it is due. Returns what happened.
- */
-export async function runRescanTick(
-  redis: RescanRedis,
-  now: () => number = Date.now,
-): Promise<'skipped' | 'completed' | 'failed'> {
-  const last = await readLastCompleted(redis);
-  publishLastCompleted(last);
-  // Read the DB's build time on EVERY tick, due or not: it is what keeps
-  // plugin_vuln_db_built_timestamp_seconds live between passes (and after a
-  // restart), so PluginVulnDbStale can see an operator-refreshed DB going stale
-  // hours before the next pass would trip over it.
-  await vulnDbBuiltAt();
-  if (last !== null && now() - last < rescanIntervalMs()) return 'skipped';
+/** What one tick needs — injectable so the schedule is testable without Postgres, Redis or grype. */
+export interface RescanTickDeps {
+  store: RescanRunStore;
+  redis: RescanRedis;
+  now: () => Date;
+  /** When this scheduler started: a fresh install waits for the first slot after it. */
+  startedAt: Date;
+  /** `PLUGIN_RESCAN_SCHEDULE` and `PLUGIN_RESCAN_TIMEZONE`. */
+  schedule: string;
+  timeZone: string;
+  /** One full pass ({@link rescanAllPlugins}). */
+  pass: (trigger: VulnRescanTrigger) => Promise<RescanPassResult>;
+  /** How often a running pass refreshes its heartbeat (default {@link RESCAN_HEARTBEAT_MS}). */
+  heartbeatMs?: number;
+}
 
-  const started = now();
-  let pass: RescanPassResult;
+/** The default dependencies: the real store, the given Redis, the configured schedule. */
+function defaultDeps(redis: RescanRedis, store: RescanRunStore = rescanRunStore, startedAt = new Date()): RescanTickDeps {
+  return {
+    store,
+    redis,
+    now: () => new Date(),
+    startedAt,
+    schedule: config.rescan.schedule,
+    timeZone: config.rescan.timeZone,
+    pass: rescanAllPlugins,
+  };
+}
+
+const epochSeconds = (d: Date) => Math.floor(d.getTime() / 1000);
+
+/**
+ * Publish the schedule's gauges from the run history: the latest slot a
+ * completed pass is expected by, the next slot, whether a pass is running (and
+ * since when), and the last completion. Read-only — the leader publishes after
+ * its decision, and every other pod on its skipped ticks, so a gauge never
+ * sticks at a stale value on a pod that lost leadership.
+ */
+async function publishScheduleGauges(deps: RescanTickDeps): Promise<void> {
+  const now = deps.now();
+  const schedule = parseCron(deps.schedule);
+  const expectedBy = schedule ? previousCronRun(schedule, now, deps.timeZone) : null;
+  const nextRun = schedule ? nextCronRun(schedule, now, deps.timeZone) : null;
+  if (expectedBy) setGauge('plugin_vuln_rescan_expected_by_timestamp_seconds', {}, epochSeconds(expectedBy));
+  if (nextRun) setGauge('plugin_vuln_rescan_next_run_timestamp_seconds', {}, epochSeconds(nextRun));
+  const latest = await deps.store.latest();
+  // A fresh install has no completed pass until its first slot (up to a whole
+  // schedule period away): PluginVulnRescanNeverCompleted stays quiet meanwhile.
+  const awaitingFirstSlot = !latest && (!expectedBy || expectedBy.getTime() <= deps.startedAt.getTime());
+  setGauge('plugin_vuln_rescan_awaiting_first_slot', {}, awaitingFirstSlot ? 1 : 0);
+  const running = latest?.outcome === 'running' && now.getTime() - latest.heartbeatAt.getTime() <= HEARTBEAT_STALE_MS;
+  setGauge('plugin_vuln_rescan_running', {}, running ? 1 : 0);
+  setGauge('plugin_vuln_rescan_current_started_timestamp_seconds', {}, running ? epochSeconds(latest!.startedAt) : 0);
+  const last = await deps.store.lastCompletedAt();
+  if (last) setGauge('plugin_vuln_rescan_last_completed_timestamp_seconds', {}, epochSeconds(last));
+}
+
+/** A pending Run now's requester, read without consuming it. */
+async function pendingRequest(redis: RescanRedis): Promise<{ requestedBy: string; requestedAt: string } | null> {
+  const raw = await redis.get(RESCAN_REQUEST_KEY);
+  if (!raw) return null;
   try {
-    pass = await rescanAllPlugins();
-  } catch (err) {
-    // A stale DB is its own outcome: the pass was REFUSED, deliberately, and
-    // the fix (the DB refresh — in-process, or the operator's job) is somewhere else
-    // than for a pass that broke.
-    const stale = err instanceof VulnDbStaleError;
-    incCounter('plugin_vuln_rescan_runs_total', { outcome: stale ? 'stale_db' : 'failed' });
-    logger.error(stale ? 'Vulnerability rescan REFUSED: the vulnerability DB is too old' : 'Vulnerability rescan did not run', { error: errorMessage(err) });
-    return 'failed';
+    const v = JSON.parse(raw) as { requestedBy?: unknown; requestedAt?: unknown };
+    return { requestedBy: String(v.requestedBy ?? ''), requestedAt: String(v.requestedAt ?? '') };
+  } catch {
+    return { requestedBy: '', requestedAt: '' };
   }
-  const finished = now();
-  await redis.set(LAST_COMPLETED_KEY, String(finished));
-  publishLastCompleted(finished);
-  incCounter('plugin_vuln_rescan_runs_total', { outcome: 'completed' });
-  logger.info('Vulnerability rescan completed', {
-    durationMs: finished - started,
-    total: pass.total,
-    rescanned: pass.rescanned,
-    failed: pass.failed,
-    listed: pass.listed,
-    newCriticalOrHigh: pass.newCriticalOrHigh,
-    advisoryDrafts: pass.advisoryDrafts,
-    flagged: pass.flagged,
+}
+
+/** Run one pass for a started row: heartbeat while it runs, then finish the row. */
+async function runPass(deps: RescanTickDeps, id: string, trigger: VulnRescanTrigger, slotAt: Date): Promise<void> {
+  const schedule = parseCron(deps.schedule)!;
+  const heartbeat = setInterval(() => {
+    deps.store.heartbeat(id).catch((err: unknown) => logger.warn('Rescan heartbeat failed', { error: errorMessage(err) }));
+  }, deps.heartbeatMs ?? RESCAN_HEARTBEAT_MS);
+  heartbeat.unref();
+  setGauge('plugin_vuln_rescan_running', {}, 1);
+  const started = deps.now();
+  setGauge('plugin_vuln_rescan_current_started_timestamp_seconds', {}, epochSeconds(started));
+  try {
+    const pass = await deps.pass(trigger);
+    const finished = deps.now();
+    await deps.store.complete(id, { slotAt: coveredSlot(slotAt, finished, schedule, deps.timeZone), counts: pass });
+    setGauge('plugin_vuln_rescan_last_completed_timestamp_seconds', {}, epochSeconds(finished));
+    incCounter('plugin_vuln_rescan_runs_total', { outcome: 'completed', trigger });
+    logger.info('Vulnerability rescan completed', {
+      trigger,
+      durationMs: finished.getTime() - started.getTime(),
+      total: pass.total,
+      rescanned: pass.rescanned,
+      failed: pass.failed,
+      listed: pass.listed,
+      newCriticalOrHigh: pass.newCriticalOrHigh,
+      advisoryDrafts: pass.advisoryDrafts,
+      flagged: pass.flagged,
+    });
+    await deps.store.prune(new Date(finished.getTime() - RUN_RETENTION_MS))
+      .catch((err: unknown) => logger.warn('Rescan run history prune failed', { error: errorMessage(err) }));
+  } catch (err) {
+    // A stale DB is its own outcome: the pass was REFUSED, deliberately, and the
+    // fix (the DB refresh — in-process, or the operator's job) is elsewhere than
+    // for a pass that broke. Both back off the same way.
+    const stale = err instanceof VulnDbStaleError;
+    const outcome = stale ? 'stale_db' : 'failed';
+    const attempt = (await deps.store.failuresForSlot(slotAt).catch(() => 0)) + 1;
+    const retryAt = new Date(deps.now().getTime() + backoffMs(attempt));
+    await deps.store.fail(id, { outcome, error: errorMessage(err), retryAt })
+      .catch((e: unknown) => logger.error('Could not record a failed rescan pass', { error: errorMessage(e) }));
+    incCounter('plugin_vuln_rescan_runs_total', { outcome, trigger });
+    logger.error(stale ? 'Vulnerability rescan REFUSED: the vulnerability DB is too old' : 'Vulnerability rescan did not run', {
+      trigger, error: errorMessage(err), retryAt: retryAt.toISOString(),
+    });
+  } finally {
+    clearInterval(heartbeat);
+    setGauge('plugin_vuln_rescan_running', {}, 0);
+    setGauge('plugin_vuln_rescan_current_started_timestamp_seconds', {}, 0);
+  }
+}
+
+/**
+ * One scheduler tick (runs under the leader lock, every minute): decide from
+ * the run history and the schedule ({@link decideRescan}), and START a due pass.
+ * The pass runs on its own — the tick returns at once with its promise — so a
+ * multi-hour pass never holds the minutely scheduler (or its staleness alert)
+ * hostage; the partial unique index on running rows, plus the heartbeat, keep
+ * it to one pass fleet-wide.
+ */
+export async function runRescanTick(deps: RescanTickDeps): Promise<{ decision: RescanDecision; pass: Promise<void> | null }> {
+  const schedule = parseCron(deps.schedule);
+  if (!schedule) throw new Error(`PLUGIN_RESCAN_SCHEDULE is not a cron expression: ${deps.schedule}`);
+  const decideNow = async (): Promise<RescanDecision> => decideRescan({
+    now: deps.now(),
+    schedule,
+    timeZone: deps.timeZone,
+    latest: await deps.store.latest(),
+    startedAt: deps.startedAt,
+    manualRequested: (await deps.redis.get(RESCAN_REQUEST_KEY)) !== null,
   });
-  return 'completed';
+
+  let decision = await decideNow();
+  if (decision.kind === 'interrupted') {
+    // The pass's pod died mid-run: finish its row as failed, then decide again
+    // (normally: back off, then retry the same slot).
+    const latest = await deps.store.latest();
+    const attempt = latest ? (await deps.store.failuresForSlot(latest.slotAt)) + 1 : 1;
+    await deps.store.fail(decision.runId, {
+      outcome: 'failed',
+      error: 'interrupted: the pass stopped reporting (its pod most likely restarted or was evicted)',
+      retryAt: new Date(deps.now().getTime() + backoffMs(attempt)),
+    });
+    logger.warn('A vulnerability rescan pass stopped reporting; finished it as failed', { runId: decision.runId });
+    decision = await decideNow();
+  }
+
+  let pass: Promise<void> | null = null;
+  if (decision.kind === 'run') {
+    let requestedBy: string | null = null;
+    if (decision.manual) {
+      const raw = await deps.redis.getdel(RESCAN_REQUEST_KEY);
+      try { requestedBy = raw ? String((JSON.parse(raw) as { requestedBy?: unknown }).requestedBy ?? '') || null : null; } catch { requestedBy = null; }
+    }
+    const id = await deps.store.start({ slotAt: decision.slotAt, trigger: decision.trigger, requestedBy });
+    if (id === null) {
+      decision = { kind: 'wait', reason: 'running', until: null };
+    } else {
+      pass = runPass(deps, id, decision.trigger, decision.slotAt);
+    }
+  }
+  await publishScheduleGauges(deps);
+  return { decision, pass };
+}
+
+/** Run now was refused: the rescan is off, or one was accepted in the last window. */
+export class RescanRequestRefused extends Error {
+  constructor(readonly code: 'disabled' | 'throttled', message: string, readonly nextAllowedAt: Date | null = null) {
+    super(message);
+    this.name = 'RescanRequestRefused';
+  }
+}
+
+/**
+ * Queue a Run now (POST /plugins/admin/vuln-rescan/run): the next tick starts
+ * a manual pass — or, when one is running, the tick after it ends. At most one
+ * request per {@link RESCAN_REQUEST_WINDOW_MS}; a repeat inside the window is
+ * refused with the time the next one is allowed, and requests never stack.
+ */
+export async function requestRescan(requestedBy: string, deps: RescanTickDeps = defaultDeps(getHealthRedisConnection() as unknown as RescanRedis)): Promise<{ queued: true; runningNow: boolean }> {
+  if (!isRescanEnabled()) throw new RescanRequestRefused('disabled', 'The vulnerability rescan is switched off (PLUGIN_RESCAN_ENABLED=false).');
+  const now = deps.now();
+  const accepted = await deps.redis.set(RESCAN_REQUEST_THROTTLE_KEY, now.toISOString(), 'PX', RESCAN_REQUEST_WINDOW_MS, 'NX');
+  if (accepted === null) {
+    const ttl = await deps.redis.pttl(RESCAN_REQUEST_THROTTLE_KEY);
+    const nextAllowedAt = new Date(now.getTime() + Math.max(ttl, 0));
+    throw new RescanRequestRefused('throttled', `A rescan was requested in the last ${RESCAN_REQUEST_WINDOW_MS / 60_000} minutes; the next one is allowed at ${nextAllowedAt.toISOString()}.`, nextAllowedAt);
+  }
+  await deps.redis.set(RESCAN_REQUEST_KEY, JSON.stringify({ requestedBy, requestedAt: now.toISOString() }));
+  const latest = await deps.store.latest();
+  const runningNow = latest?.outcome === 'running' && now.getTime() - latest.heartbeatAt.getTime() <= HEARTBEAT_STALE_MS;
+  return { queued: true, runningNow };
+}
+
+/** One run as the console shows it. */
+export interface RescanRunDto {
+  id: string;
+  trigger: VulnRescanTrigger;
+  requestedBy: string | null;
+  slotAt: string;
+  startedAt: string;
+  finishedAt: string | null;
+  outcome: string;
+  total: number | null;
+  rescanned: number | null;
+  failed: number | null;
+  listed: number | null;
+  newCriticalOrHigh: number | null;
+  flagged: number | null;
+  error: string | null;
+  retryAt: string | null;
+}
+
+export interface RescanStatusDto {
+  enabled: boolean;
+  schedule: string;
+  timeZone: string;
+  nextRunAt: string | null;
+  expectedBy: string | null;
+  running: { trigger: VulnRescanTrigger; startedAt: string; slotAt: string } | null;
+  pending: { requestedBy: string; requestedAt: string } | null;
+  nextRequestAllowedAt: string | null;
+  runs: RescanRunDto[];
+}
+
+/** GET /plugins/admin/vuln-rescan: the schedule, the run in progress, a pending Run now and the last 10 runs. */
+export async function rescanStatus(deps: RescanTickDeps = defaultDeps(getHealthRedisConnection() as unknown as RescanRedis)): Promise<RescanStatusDto> {
+  const now = deps.now();
+  const schedule = parseCron(deps.schedule);
+  const runs = await deps.store.recent(10);
+  const latest = runs[0] ?? null;
+  const running = latest?.outcome === 'running' && now.getTime() - latest.heartbeatAt.getTime() <= HEARTBEAT_STALE_MS ? latest : null;
+  const ttl = await deps.redis.pttl(RESCAN_REQUEST_THROTTLE_KEY);
+  const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+  return {
+    enabled: isRescanEnabled(),
+    schedule: deps.schedule,
+    timeZone: deps.timeZone,
+    nextRunAt: schedule ? iso(nextCronRun(schedule, now, deps.timeZone)) : null,
+    expectedBy: schedule ? iso(previousCronRun(schedule, now, deps.timeZone)) : null,
+    running: running ? { trigger: running.trigger, startedAt: running.startedAt.toISOString(), slotAt: running.slotAt.toISOString() } : null,
+    pending: await pendingRequest(deps.redis),
+    nextRequestAllowedAt: ttl > 0 ? new Date(now.getTime() + ttl).toISOString() : null,
+    runs: runs.map((r) => ({
+      id: r.id,
+      trigger: r.trigger,
+      requestedBy: r.requestedBy,
+      slotAt: r.slotAt.toISOString(),
+      startedAt: r.startedAt.toISOString(),
+      finishedAt: iso(r.finishedAt),
+      outcome: r.outcome,
+      total: r.total,
+      rescanned: r.rescanned,
+      failed: r.failedImages,
+      listed: r.listed,
+      newCriticalOrHigh: r.newCriticalOrHigh,
+      flagged: r.flagged,
+      error: r.error,
+      retryAt: iso(r.retryAt),
+    })),
+  };
 }
 
 /**
  * Build (not start) the leader-locked rescan scheduler, or `null` when
- * `PLUGIN_RESCAN_ENABLED=false`. Env:
- *   PLUGIN_RESCAN_INTERVAL_MS (default 86400000 — 24 h between passes)
- *   PLUGIN_RESCAN_LOCK_TTL_MS (default DEFAULT_LEADER_LOCK_TTL_MS — the
- *     crash-recovery window; the scheduler's heartbeat keeps a long pass's lock)
- *   PLUGIN_RESCAN_STARTUP_DELAY_MS (default 120000)
+ * `PLUGIN_RESCAN_ENABLED=false`. It ticks every minute ({@link RESCAN_TICK_MS})
+ * and runs a pass per PLUGIN_RESCAN_SCHEDULE slot (read in
+ * PLUGIN_RESCAN_TIMEZONE). PLUGIN_RESCAN_LOCK_TTL_MS (default
+ * DEFAULT_LEADER_LOCK_TTL_MS) is the decision lock's crash-recovery window.
+ * The schedule is read (and validated, refusing the boot when bad) even when
+ * the rescan is off.
  */
-export function createVulnRescanScheduler(redis: () => ReturnType<typeof getHealthRedisConnection> = getHealthRedisConnection): Scheduler | null {
+export function createVulnRescanScheduler(opts: { redis?: () => ReturnType<typeof getHealthRedisConnection>; store?: RescanRunStore } = {}): Scheduler | null {
+  const redis = opts.redis ?? getHealthRedisConnection;
+  const schedule = config.rescan.schedule;
+  const timeZone = config.rescan.timeZone;
   if (!isRescanEnabled()) {
     logger.info('Vulnerability rescan disabled (PLUGIN_RESCAN_ENABLED=false)');
     return null;
   }
-  const intervalMs = rescanIntervalMs();
+  const startedAt = new Date();
+  const deps = (): RescanTickDeps => ({ ...defaultDeps(redis() as unknown as RescanRedis, opts.store, startedAt), schedule, timeZone });
   return createScheduler({
     name: 'vuln-rescan',
-    intervalMs: Math.min(intervalMs, 60 * 60 * 1000),
-    startupDelayMs: config.rescan.startupDelayMs,
+    intervalMs: RESCAN_TICK_MS,
     lock: { redis, key: LOCK_KEY, ttlMs: config.rescan.lockTtlMs },
-    run: async () => {
-      // Refresh the waiver expiry gauge on the same cadence. Set only at boot it
-      // would go stale on a long-lived pod and quietly stop counting down,
-      // which defeats the point of alerting before an expiry bites.
-      reportVulnWaivers();
-      // Kept setup images past PLUGIN_KEPT_SETUP_IMAGE_TTL_DAYS are discarded
-      // on every tick (never throws) — this is the leader-locked job already
-      // running hourly, and a kept image is a signed image of a refused build.
-      await sweepKeptSetupImages();
-      await runRescanTick(redis());
-    },
+    run: async () => { await runRescanTick(deps()); },
+    onSkipped: () => publishScheduleGauges(deps()),
   });
+}
+
+/**
+ * The hourly side jobs that used to ride the rescan's tick, each a scheduler
+ * with ITS OWN leader lock (so neither competes with the rescan's): the
+ * vulnerability DB's build-time gauge (what lets PluginVulnDbStale see an
+ * operator-refreshed DB going stale between passes) with the waiver expiry
+ * gauges, and the sweep of expired kept setup images. They run whether or not
+ * the rescan is on.
+ */
+export function createRescanUpkeepSchedulers(): Scheduler[] {
+  return [
+    createScheduler({
+      name: 'vuln-db-age',
+      intervalMs: HOUR_MS,
+      lock: { redis: getHealthRedisConnection, key: leaderLockKey('plugin', 'vuln-db-age'), ttlMs: config.rescan.lockTtlMs },
+      run: async () => {
+        // Refreshed hourly so the waiver expiry gauge keeps counting down on a
+        // long-lived pod instead of freezing at its boot value.
+        reportVulnWaivers();
+        await vulnDbBuiltAt();
+      },
+    }),
+    createScheduler({
+      name: 'kept-setup-sweep',
+      intervalMs: HOUR_MS,
+      lock: { redis: getHealthRedisConnection, key: leaderLockKey('plugin', 'kept-setup-sweep'), ttlMs: config.rescan.lockTtlMs },
+      // Kept setup images past PLUGIN_KEPT_SETUP_IMAGE_TTL_DAYS (never throws).
+      run: async () => { await sweepKeptSetupImages(); },
+    }),
+  ];
 }
