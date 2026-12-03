@@ -67,7 +67,8 @@ describe('repo transfer to Pipeline-Builder-Holdings', () => {
   });
 
   it('never links the retired GitHub Pages site', () => {
-    expect(oldOwnerLines().filter(([file, , text]) => file !== SELF && /mwashburn160\.github\.io/i.test(text))).toEqual([]);
+    const retiredSite = 'mwashburn160.github.io';
+    expect(oldOwnerLines().filter(([file, , text]) => file !== SELF && text.toLowerCase().includes(retiredSite))).toEqual([]);
   });
 
   it('verifies image signatures against the new repo first, the legacy repo only as a fallback', () => {
