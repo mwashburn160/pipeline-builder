@@ -158,7 +158,7 @@ smokeTest: "az version && kubectl version --client"
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://learn.microsoft.com/cli/azure/
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/deploy/azure-deploy
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/deploy/azure-deploy
 # icon: none — Microsoft/Azure marks were removed from Simple Icons at Microsoft's request; no confirmed press-kit permission (monogram; see _icons/SOURCES.md)
 network:
   egress:

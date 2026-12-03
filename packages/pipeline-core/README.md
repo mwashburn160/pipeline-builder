@@ -1,8 +1,8 @@
 # @pipeline-builder/pipeline-core
 
-📖 **[View documentation](https://mwashburn160.github.io/pipeline-builder/)**
+📖 **[View documentation](https://docs.pipeline-builder.io/)**
 
-AWS CDK construct library for [Pipeline Builder](https://mwashburn160.github.io/pipeline-builder/): the `PipelineBuilder` construct that assembles plugin specs into a CodePipeline stack, `PluginLookup` (the pre-resolved plugin records), pipeline/plugin domain types, and shared configuration.
+AWS CDK construct library for [Pipeline Builder](https://docs.pipeline-builder.io/): the `PipelineBuilder` construct that assembles plugin specs into a CodePipeline stack, `PluginLookup` (the pre-resolved plugin records), pipeline/plugin domain types, and shared configuration.
 
 > Internal workspace package — consumed by other packages via `workspace:*`.
 

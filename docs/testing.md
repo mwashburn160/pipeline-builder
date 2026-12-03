@@ -207,7 +207,7 @@ Suites named `*.integration.test.ts` need a real MongoDB (`mongodb-memory-server
 
 ## Deploy contracts
 
-Tests that read the `deploy/` tree — manifests, docker-compose, the generated `.env.example` files, shell tooling, observability configs, CI workflows — live in their own project, [`test/deploy-contracts`](https://github.com/mwashburn160/pipeline-builder/tree/main/test/deploy-contracts), not in a service.
+Tests that read the `deploy/` tree — manifests, docker-compose, the generated `.env.example` files, shell tooling, observability configs, CI workflows — live in their own project, [`test/deploy-contracts`](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/test/deploy-contracts), not in a service.
 
 Its Nx inputs include `deploy/**`, so a manifest-only change runs them; the `deploy contracts` CI job also renders every k8s target, checks the generated files and validates the observability configs. A test that needs service code (e.g. platform's per-org namespace renderer against the templates) stays in that service and lists the deploy files it reads in `REPO_FIXTURE_INPUTS` (`.projenrc.ts`).
 

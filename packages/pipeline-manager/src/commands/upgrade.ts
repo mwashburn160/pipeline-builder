@@ -38,7 +38,7 @@ import { printError, printInfo, printSuccess, printWarning } from '../utils/outp
 export const PACKAGE_NAME = '@pipeline-builder/pipeline-manager';
 /** The first release that has `--upgrade`: moving below it would leave no way back but a manual install. */
 export const UPGRADE_SINCE = '4.4.21';
-const REPO_URL = 'https://github.com/mwashburn160/pipeline-builder';
+const REPO_URL = 'https://github.com/Pipeline-Builder-Holdings/pipeline-builder';
 /** Opt out of the registry-signature check (a mirror that doesn't serve npm's signing keys). */
 export const SKIP_VERIFY_ENV = 'PIPELINE_MANAGER_UPGRADE_SKIP_VERIFY';
 

@@ -42,7 +42,7 @@ smokeTest: 'go version && go-junit-report --version'
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://pkg.go.dev/testing
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/testing/go-test
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/testing/go-test
 icon: go
 network:
   egress:

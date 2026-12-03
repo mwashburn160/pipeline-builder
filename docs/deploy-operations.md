@@ -12,7 +12,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Day-2 procedures for a running Pipeline Builder deployment: preflight, secret generation and rotation, backups and disaster recovery, object storage, the mesh, and teardown.
 
-See [`deploy/README.md`](https://github.com/mwashburn160/pipeline-builder/blob/main/deploy/README.md) for the target map and bring-up flow.
+See [`deploy/README.md`](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/deploy/README.md) for the target map and bring-up flow.
 
 ## Highlights
 
@@ -35,7 +35,7 @@ The single most important thing on it: **read [What the data tier actually is](#
 
 ### Backup and restore are one implementation
 
-[`deploy/bin/backup.sh`](https://github.com/mwashburn160/pipeline-builder/blob/main/deploy/bin/backup.sh) and [`deploy/bin/restore.sh`](https://github.com/mwashburn160/pipeline-builder/blob/main/deploy/bin/restore.sh) do the work. Each target's `bin/backup.sh` / `bin/restore.sh` is a thin wrapper that picks the connection mode.
+[`deploy/bin/backup.sh`](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/deploy/bin/backup.sh) and [`deploy/bin/restore.sh`](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/deploy/bin/restore.sh) do the work. Each target's `bin/backup.sh` / `bin/restore.sh` is a thin wrapper that picks the connection mode.
 
 | Target | Connect mode | How it reaches the data |
 |---|---|---|
@@ -71,7 +71,7 @@ Backup and restore additionally need `pg_dump` / `psql` (Postgres client) and `m
 
 ### EKS — enabling the nightly CronJob
 
-[`deploy/aws/eks/k8s/backup-cronjob.yaml`](https://github.com/mwashburn160/pipeline-builder/blob/main/deploy/aws/eks/k8s/backup-cronjob.yaml) is applied by the normal deploy on **both** AWS targets (it is in both kustomizations), from one implementation, and is **enabled** by default (`BACKUP_ENABLED=true` in `.env.example`; `false` renders it `suspend: true`). One `REPLACE_ME` remains: `BACKUP_IMAGE`, which must carry `pg_dump`, `mongodump`, the `aws` CLI, `rclone`, `openssl` and `curl`, and run as a non-root uid. Build it, set `BACKUP_IMAGE`, and re-run the target's `startup.sh` — the schedule is `BACKUP_SCHEDULE` (default `0 2 * * *`, 02:00 UTC). Until the image exists each nightly Job hits its one-hour `activeDeadlineSeconds` and `CronJobRunFailed` fires (`DatabaseBackupFailed` is pushed by the job script itself, so it needs a running pod).
+[`deploy/aws/eks/k8s/backup-cronjob.yaml`](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/deploy/aws/eks/k8s/backup-cronjob.yaml) is applied by the normal deploy on **both** AWS targets (it is in both kustomizations), from one implementation, and is **enabled** by default (`BACKUP_ENABLED=true` in `.env.example`; `false` renders it `suspend: true`). One `REPLACE_ME` remains: `BACKUP_IMAGE`, which must carry `pg_dump`, `mongodump`, the `aws` CLI, `rclone`, `openssl` and `curl`, and run as a non-root uid. Build it, set `BACKUP_IMAGE`, and re-run the target's `startup.sh` — the schedule is `BACKUP_SCHEDULE` (default `0 2 * * *`, 02:00 UTC). Until the image exists each nightly Job hits its one-hour `activeDeadlineSeconds` and `CronJobRunFailed` fires (`DatabaseBackupFailed` is pushed by the job script itself, so it needs a running pod).
 
 The job writes to **RustFS, the in-cluster object store** (`BACKUP_BUCKET=db-backups`, `S3_ENDPOINT=http://rustfs:9000`), using the **bucket-scoped** `backup-access-key`/`backup-secret-key` from `rustfs-secret` — so no S3 bucket, IAM role, IRSA or Pod Identity is needed. `rustfs-init` creates `db-backups` with versioning, a `BACKUP_RETENTION_DAYS` expiry rule and a noncurrent expiry, and attaches a policy with **no delete**. Understand the trade before relying on it: those dumps live in the same cluster, account and region as the databases, so they survive a dropped table or a bad migration but **not** loss of the cluster, the AZ or the account. `deploy/bin/{backup,restore}.sh` honour `S3_ENDPOINT` for the dump path, so repointing both at a real off-cluster bucket is the only change required if that is ever revisited.
 

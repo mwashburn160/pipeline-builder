@@ -1,6 +1,6 @@
 // GENERATED FROM docs/pipeline-manager.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: ef928146d698194b7a2260516e28cd6167149cb0d31da4c348bd0ce98103715e
+// SOURCE-SHA256: ac83db62a38f6df0759c034f3685d490ae92268121137a58d569e26ed0cc172c
 // SPDX-License-Identifier: Apache-2.0
 import { Terminal } from 'lucide-react';
 import type { HelpTopic } from '../types';

@@ -20,7 +20,7 @@
 import { shellQuote } from '../config/cli.constants.js';
 
 /** Canonical upstream platform repo, used when `--repo` is given without a value. */
-export const DEFAULT_REPO = 'https://github.com/mwashburn160/pipeline-builder.git';
+export const DEFAULT_REPO = 'https://github.com/Pipeline-Builder-Holdings/pipeline-builder.git';
 /** Default ref to check out when bootstrapping (a branch or tag — see below). */
 export const DEFAULT_REF = 'main';
 /** Default directory to clone into / run from. */

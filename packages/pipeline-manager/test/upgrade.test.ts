@@ -316,7 +316,7 @@ describe('npmBinFor', () => {
 describe('changesUrl', () => {
   it('compares the two release tags', () => {
     expect(changesUrl('4.4.21', '4.4.23')).toBe(
-      'https://github.com/mwashburn160/pipeline-builder/compare/release/@pipeline-builder/pipeline-manager/4.4.21...release/@pipeline-builder/pipeline-manager/4.4.23');
+      'https://github.com/Pipeline-Builder-Holdings/pipeline-builder/compare/release/@pipeline-builder/pipeline-manager/4.4.21...release/@pipeline-builder/pipeline-manager/4.4.23');
   });
 });
 

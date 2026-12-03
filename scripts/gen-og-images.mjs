@@ -128,7 +128,7 @@ function page({ title, subtitle, stats }) {
   <div class="sub">${esc(subtitle)}</div>
   <div class="stats">${statCells}
   </div>
-  <div class="foot">github.com/mwashburn160/pipeline-builder · Apache-2.0</div>
+  <div class="foot">github.com/Pipeline-Builder-Holdings/pipeline-builder · Apache-2.0</div>
 </body></html>`;
 }
 

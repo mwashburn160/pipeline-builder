@@ -69,7 +69,7 @@ smokeTest: 'node --version && npm --version && npx playwright --version && ls -d
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://playwright.dev
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/testing/playwright
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/testing/playwright
 # icon: none — Playwright (Microsoft) mark was removed from Simple Icons at the vendor's request; no confirmed press-kit permission (monogram; see _icons/SOURCES.md)
 network:
   egress:

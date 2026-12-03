@@ -1,6 +1,6 @@
 // GENERATED FROM docs/environment-variables.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 4e90727ccffc60815175a19e653b392d4b5d869c0d36a4f02ec0cda365aa0898
+// SOURCE-SHA256: 9a3f620ea5e8b28f8c2ff266b1586d0cd6aed113469be3ee89f76b813968563e
 // SPDX-License-Identifier: Apache-2.0
 import { FileCode } from 'lucide-react';
 import type { HelpTopic } from '../types';

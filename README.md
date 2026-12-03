@@ -293,7 +293,7 @@ pipeline-manager infra provision --target docker --json       # print the plan a
 Prefer to run it directly? Every target ships a `bin/setup.sh`:
 
 ```bash
-git clone https://github.com/mwashburn160/pipeline-builder.git && cd pipeline-builder
+git clone https://github.com/Pipeline-Builder-Holdings/pipeline-builder.git && cd pipeline-builder
 
 (cd deploy/local/docker && ./bin/setup.sh)     # 1. pull images and start the stack
 ./deploy/bin/init-platform.sh docker           # 2. register the admin and load plugins

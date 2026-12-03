@@ -113,7 +113,7 @@ smokeTest: "trivy --version && jq --version && curl --version"
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://trivy.dev
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/security/trivy
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/security/trivy
 icon: trivy
 network:
   egress:
