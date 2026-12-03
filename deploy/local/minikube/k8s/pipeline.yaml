@@ -37,7 +37,7 @@ spec:
       labels:
         app: pipeline
         app.kubernetes.io/component: backend
-        version: "7.6.5"
+        version: "7.6.7"
         track: stable
       annotations:
         prometheus.io/scrape: "true"
@@ -81,7 +81,7 @@ spec:
               echo "Dependencies ready"
       containers:
         - name: pipeline
-          image: ghcr.io/mwashburn160/pipeline:7.6.5@sha256:a03791b3493fd22a9ed969a96f3fafc920525d819dc9c326b9f7e4b937d145c8
+          image: ghcr.io/mwashburn160/pipeline:7.6.7@sha256:852bf2d5b5688a1c5aa688c745bad3f6ac76d138550c931fb716942d4de19b35
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
