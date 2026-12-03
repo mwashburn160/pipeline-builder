@@ -47,7 +47,7 @@ smokeTest: "sonar-scanner --version && ruby --version && gem --version && bundle
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://docs.sonarsource.com/sonarqube-cloud/
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/security/sonarcloud-ruby
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/security/sonarcloud-ruby
 icon: { key: sonarcloud, badge: ruby }
 network:
   egress:

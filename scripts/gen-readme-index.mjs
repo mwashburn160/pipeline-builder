@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const REPO_URL = 'https://github.com/mwashburn160/pipeline-builder';
+const REPO_URL = 'https://github.com/Pipeline-Builder-Holdings/pipeline-builder';
 
 const HEADER = `---
 layout: default

@@ -41,11 +41,19 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # GitHub repo slug that OWNS the signing workflow. The certificate identity is the
 # workflow file's URL at the one ref releases are built from.
-REPO_SLUG="${IMAGE_SIGNING_REPO:-mwashburn160/pipeline-builder}"
+REPO_SLUG="${IMAGE_SIGNING_REPO:-Pipeline-Builder-Holdings/pipeline-builder}"
+# The repo was transferred from mwashburn160/pipeline-builder. Images released
+# before the transfer carry THAT repo's identity and stay pinned until they are
+# rebuilt, so it is accepted too. Set IMAGE_SIGNING_LEGACY_REPO= (empty) to
+# accept only REPO_SLUG once no pre-transfer image is pinned any more.
+LEGACY_REPO_SLUG="${IMAGE_SIGNING_LEGACY_REPO-mwashburn160/pipeline-builder}"
 WORKFLOW_REF="${IMAGE_SIGNING_WORKFLOW:-.github/workflows/release.yml}"
 SIGNING_GIT_REF="${IMAGE_SIGNING_GIT_REF:-refs/heads/main}"
-# An exact identity, not a regexp: nothing about it should be allowed to vary.
-IDENTITY="https://github.com/${REPO_SLUG}/${WORKFLOW_REF}@${SIGNING_GIT_REF}"
+# Exact identities, not a regexp: nothing about them should be allowed to vary.
+IDENTITIES=("https://github.com/${REPO_SLUG}/${WORKFLOW_REF}@${SIGNING_GIT_REF}")
+if [ -n "$LEGACY_REPO_SLUG" ] && [ "$LEGACY_REPO_SLUG" != "$REPO_SLUG" ]; then
+  IDENTITIES+=("https://github.com/${LEGACY_REPO_SLUG}/${WORKFLOW_REF}@${SIGNING_GIT_REF}")
+fi
 OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
 if [ "${SKIP_IMAGE_SIGNATURE_VERIFY:-0}" = "1" ]; then
@@ -122,14 +130,21 @@ if [ "${#REFS[@]}" -eq 0 ]; then
   exit 2
 fi
 
-echo "Verifying cosign signatures on ${#REFS[@]} deploy image(s) (identity ${IDENTITY}) …"
+echo "Verifying cosign signatures on ${#REFS[@]} deploy image(s) (identities: ${IDENTITIES[*]}) …"
 FAILED=()
 for ref in "${REFS[@]}"; do
-  if cosign verify \
-      --certificate-identity "$IDENTITY" \
-      --certificate-oidc-issuer "$OIDC_ISSUER" \
-      "$ref" >/dev/null 2>&1; then
-    echo "  signed   ${ref}"
+  verified=""
+  for IDENTITY in "${IDENTITIES[@]}"; do
+    if cosign verify \
+        --certificate-identity "$IDENTITY" \
+        --certificate-oidc-issuer "$OIDC_ISSUER" \
+        "$ref" >/dev/null 2>&1; then
+      verified="$IDENTITY"
+      break
+    fi
+  done
+  if [ -n "$verified" ]; then
+    echo "  signed   ${ref} (${verified%%/.github/*})"
   else
     echo "  UNSIGNED ${ref}"
     FAILED+=("$ref")
@@ -141,7 +156,7 @@ if [ "${#FAILED[@]}" -gt 0 ]; then
     echo
     echo "ERROR: ${#FAILED[@]} deploy image(s) failed cosign signature verification:"
     printf '  - %s\n' "${FAILED[@]}"
-    echo "These are not signed by ${REPO_SLUG}'s release workflow. Refusing to deploy."
+    echo "These are not signed by ${REPO_SLUG}${LEGACY_REPO_SLUG:+ (or legacy ${LEGACY_REPO_SLUG})}'s release workflow. Refusing to deploy."
     echo "(Break-glass, if you KNOW the images are trusted: SKIP_IMAGE_SIGNATURE_VERIFY=1.)"
   } >&2
   exit 1

@@ -240,7 +240,7 @@ const LAMBDA_BUNDLE = (entry: string, outfile: string): string =>
 
 const pkgDefaults = {
 ...baseDefaults,
-  repository: 'git+https://github.com/mwashburn160/pipeline-builder.git',
+  repository: 'git+https://github.com/Pipeline-Builder-Holdings/pipeline-builder.git',
   releaseToNpm: false,
   npmAccess: NpmAccess.RESTRICTED,
 };
@@ -358,8 +358,8 @@ const keywords = [
   // Plugin catalog & containerized builds
   'plugins', 'plugin-marketplace', 'containerized',
 ];
-const homepage = 'https://mwashburn160.github.io/pipeline-builder/';
-const bugs = { url: 'https://github.com/mwashburn160/pipeline-builder/issues' };
+const homepage = 'https://docs.pipeline-builder.io/';
+const bugs = { url: 'https://github.com/Pipeline-Builder-Holdings/pipeline-builder/issues' };
 
 /**
  * Apply the common npm metadata (keywords, homepage, bugs, license) to a

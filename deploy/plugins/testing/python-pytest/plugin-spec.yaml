@@ -40,7 +40,7 @@ smokeTest: 'python3 --version && python --version && pip --version && pytest --v
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://docs.pytest.org
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/testing/python-pytest
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/testing/python-pytest
 icon: pytest
 network:
   egress:

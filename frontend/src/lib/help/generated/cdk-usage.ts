@@ -1,6 +1,6 @@
 // GENERATED FROM docs/cdk-usage.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: e57c8b45da29ec5ca83cb640c0214933256e13c847843352fb4845a7531b1079
+// SOURCE-SHA256: af142866e6015e00e65748fb8098ac8f473ea3c3b478ed9b896ba2bad83fea65
 // SPDX-License-Identifier: Apache-2.0
 import { Boxes } from 'lucide-react';
 import type { HelpTopic } from '../types';

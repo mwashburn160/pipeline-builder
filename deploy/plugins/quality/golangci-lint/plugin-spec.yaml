@@ -53,7 +53,7 @@ smokeTest: "go version && golangci-lint --version && command -v run-logged"
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://golangci-lint.run
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/quality/golangci-lint
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/quality/golangci-lint
 # icon: none — no mark in Simple Icons 16.32.0; no confirmed vendor press-kit permission (monogram; see _icons/SOURCES.md)
 network:
   egress:

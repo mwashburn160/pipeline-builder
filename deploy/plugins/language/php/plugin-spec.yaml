@@ -47,7 +47,7 @@ smokeTest: "php --version && composer --version && command -v run-logged"
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://www.php.net
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/language/php
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/language/php
 icon: php
 network:
   egress:

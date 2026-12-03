@@ -1,6 +1,6 @@
 // GENERATED FROM docs/samples.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 0a1aedf0ff02dc33d472c3afb7d49c1beed779a42bd90ac19cf896c327794aac
+// SOURCE-SHA256: ab56d29ce4b9cff9183ba166c0b7cc94336f0ca18a08193e75850deca730aebb
 // SPDX-License-Identifier: Apache-2.0
 import { FolderGit2 } from 'lucide-react';
 import type { HelpTopic } from '../types';

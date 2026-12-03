@@ -66,7 +66,7 @@ smokeTest: "java -version && mvn --version && gradle --version && kotlin -versio
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://aws.amazon.com/corretto/
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/language/java-corretto
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/language/java-corretto
 icon: openjdk
 network:
   egress:

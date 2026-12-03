@@ -64,7 +64,7 @@ smokeTest: "dependency-check.sh --version && java -version && node --version && 
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://owasp.org/www-project-dependency-check/
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/security/dependency-check
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/security/dependency-check
 icon: dependencycheck
 network:
   egress:

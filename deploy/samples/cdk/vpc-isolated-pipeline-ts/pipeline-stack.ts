@@ -8,8 +8,8 @@ import {
   BuilderProps,
   CodeBuildDefaults,
   NetworkConfig,
-  SecurityGroupConfig,
-} from '@mwashburn160/pipeline-core';
+} from '@pipeline-builder/pipeline-core/cdk';
+import type { SecurityGroupConfig } from '@pipeline-builder/pipeline-core';
 
 /**
  * VPC-isolated pipeline stack.

@@ -70,7 +70,7 @@ smokeTest: 'node --version && npm --version && cypress --version && cypress veri
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://www.cypress.io
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/testing/cypress
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/testing/cypress
 icon: cypress
 network:
   egress:

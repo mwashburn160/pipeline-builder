@@ -3,7 +3,7 @@
   "description": "CLI for Pipeline Builder — deploy and run software factories on AWS.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mwashburn160/pipeline-builder.git"
+    "url": "git+https://github.com/Pipeline-Builder-Holdings/pipeline-builder.git"
   },
   "bin": {
     "pipeline-manager": "./dist/cli.js"
@@ -123,7 +123,7 @@
     }
   },
   "license": "Apache-2.0",
-  "homepage": "https://mwashburn160.github.io/pipeline-builder/",
+  "homepage": "https://docs.pipeline-builder.io/",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
@@ -131,7 +131,7 @@
   },
   "version": "6.5.11",
   "bugs": {
-    "url": "https://github.com/mwashburn160/pipeline-builder/issues"
+    "url": "https://github.com/Pipeline-Builder-Holdings/pipeline-builder/issues"
   },
   "packageManager": "pnpm@12.25.1",
   "jest": {
