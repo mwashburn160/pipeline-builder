@@ -342,6 +342,9 @@ export class Workflow extends Component {
             name: 'frontend e2e (playwright + axe + screenshots) ${{ matrix.shard }}/' + FRONTEND_E2E_SHARDS,
             runsOn: ['ubuntu-latest'],
             container: { image: PLAYWRIGHT_IMAGE },
+            // In a container job GitHub's default `run` shell is `sh -e`, which has no
+            // `pipefail` — and the shared "Configure npm registry" step needs it.
+            defaults: { run: { shell: 'bash' } },
             timeoutMinutes: 30,
             strategy: { failFast: false, matrix: { domain: { shard: shards.map(String) } } },
             permissions: {
@@ -428,6 +431,9 @@ export class Workflow extends Component {
             name: 'frontend lighthouse (a11y + best practices + web vitals)',
             runsOn: ['ubuntu-latest'],
             container: { image: PLAYWRIGHT_IMAGE },
+            // In a container job GitHub's default `run` shell is `sh -e`, which has no
+            // `pipefail` — and the shared "Configure npm registry" step needs it.
+            defaults: { run: { shell: 'bash' } },
             timeoutMinutes: 30,
             permissions: {
                 contents: JobPermission.READ,
