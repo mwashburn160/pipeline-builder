@@ -136,6 +136,16 @@ describe('one scope for every panel (includeDescendants)', () => {
     }
   });
 
+  it('names the report that failed in the shared error, not just the server message', async () => {
+    scoped.getBuildDuration.mockRejectedValue(new Error('Internal server error'));
+    const onStatus = jest.fn<AnyFn>();
+    render(<PluginsTab filters={{ ...filters, systemAdmin: true }} onStatus={onStatus} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Builds' }));
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'Build duration: Internal server error' }),
+    ));
+  });
+
   it('sends no rollup flag when the switch is off', async () => {
     render(<PipelinesTab filters={{ ...filters, systemAdmin: true }} onStatus={jest.fn<AnyFn>()} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Failures' }));

@@ -190,15 +190,23 @@ function useSlice<T>(active: boolean, key: string, run: (signal: AbortSignal) =>
   return useFetch<T | null>((signal) => (active ? run(signal) : Promise.resolve(null)), [active, key]);
 }
 
-/** Fold a tab's slices into its one loading / first-error / refetch-all status. */
-function useTabStatus(slices: SliceStatus[]): TabDataStatus {
+/**
+ * Fold a tab's slices — keyed by the report each one shows — into its one
+ * loading / first-error / refetch-all status. The error names its report
+ * ("Build duration: Internal server error"): a bare server message cannot say
+ * which panel of the tab failed.
+ */
+function useTabStatus(named: Readonly<Record<string, SliceStatus>>): TabDataStatus {
+  const entries = Object.entries(named);
+  const slices = entries.map(([, s]) => s);
   const loading = slices.some((s) => s.loading);
-  const failed = slices.find((s) => s.error)?.error ?? null;
+  const failedEntry = entries.find(([, s]) => s.error);
   // The individual refetches are stable, so this list — and so `refetch` — is
   // too, which matters: tabs report it up through an effect keyed on its identity.
   const refetchers = useStableDeps(slices.map((s) => s.refetch)) as ReadonlyArray<() => void>;
   const refetch = useCallback(() => { refetchers.forEach((r) => r()); }, [refetchers]);
-  return { loading, error: failed ? formatError(failed, 'Failed to load report data') : null, refetch };
+  const error = failedEntry ? `${failedEntry[0]}: ${formatError(failedEntry[1].error, 'Failed to load report data')}` : null;
+  return { loading, error, refetch };
 }
 
 /** A best-effort slice: its failure never trips the shared error banner. */
@@ -263,10 +271,18 @@ export function usePipelinesData(subTab: PipelineSubTab, filters: SharedFilters,
   const flakyTrend = useSlice(failures && !!options.advancedReporting && bucketReady, `${key}|${interval}|${JSON.stringify(bucket)}`, (signal) =>
     api.getFlakyStageTrend({ interval, ...range, ...bucket }, { signal }));
 
-  const status = useTabStatus([
-    exec, timeline, durations, bottlenecks, stageFailures, actionFailures, errors,
-    errorCategories, flakyStages, quiet(flakyTrend),
-  ]);
+  const status = useTabStatus({
+    Executions: exec,
+    'Success rate': timeline,
+    'Pipeline duration': durations,
+    'Stage bottlenecks': bottlenecks,
+    'Stage failures': stageFailures,
+    'Action failures': actionFailures,
+    'Top errors': errors,
+    'Error categories': errorCategories,
+    'Flaky stages': flakyStages,
+    'Flaky stage trend': quiet(flakyTrend),
+  });
 
   return {
     executions: exec.data?.data?.pipelines ?? [],
@@ -343,7 +359,15 @@ export function usePluginsData(subTab: PluginSubTab, filters: SharedFilters): Pl
   const versions = useSlice(subTab === 'versions', '', async (signal) =>
     (await api.getPluginVersions({ signal })).data?.plugins ?? []);
 
-  const status = useTabStatus([summary, distribution, buildTimeline, buildDurations, buildFailures, runtime, versions]);
+  const status = useTabStatus({
+    'Plugin summary': summary,
+    'Plugin distribution': distribution,
+    'Build success rate': buildTimeline,
+    'Build duration': buildDurations,
+    'Build failures': buildFailures,
+    'Plugin runs': runtime,
+    'Plugin versions': versions,
+  });
 
   return {
     pluginSummary: summary.data ?? null,
@@ -408,9 +432,15 @@ export function useDoraData(filters: DoraFilters): DoraData {
   const buildHealth = useSlice(scoped, `${key}|${pipelineId}`, async (signal) =>
     (await api.getBuildHealth(pipelineId, range, { signal })) ?? null);
 
-  const status = useTabStatus([
-    dora, doraTrend, exec, quiet(pipelines), quiet(environments), quiet(deployments), quiet(buildHealth),
-  ]);
+  const status = useTabStatus({
+    'DORA metrics': dora,
+    'DORA trend': doraTrend,
+    Executions: exec,
+    Pipelines: quiet(pipelines),
+    Environments: quiet(environments),
+    Deployments: quiet(deployments),
+    'Build health': quiet(buildHealth),
+  });
 
   const pipelineRows = pipelines.data?.data?.pipelines;
   const pipelineOptions = useMemo(

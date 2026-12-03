@@ -166,7 +166,10 @@ function buildFailuresQuery(orgClause: SQL, from: string, to: string, limit: num
         FROM ${schema.pipelineEvent} e
         WHERE ${orgClause} AND e.event_source = 'plugin-build' AND e.status = 'failed'
           AND ${startedAtWindow(from, to)}
-        GROUP BY plugin_name, e.error_message
+        -- Group by the EXPRESSION, never the bare alias: pipeline_events also has a
+        -- plugin_name COLUMN (runtime telemetry), and Postgres resolves an unqualified
+        -- GROUP BY name to the input column before the output alias.
+        GROUP BY e.detail->>'pluginName', e.error_message
         ORDER BY occurrences DESC
         LIMIT ${limit}
       `;
@@ -642,7 +645,8 @@ export class ReportingService {
           -- Finished builds only: a 'started' row is a build still running.
           AND e.status <> 'started'
           AND ${startedAtWindow(from, to)}
-        GROUP BY plugin_name ORDER BY avg_ms DESC
+        -- The expression, not the alias plugin_name (also a column; see buildFailuresQuery).
+        GROUP BY e.detail->>'pluginName' ORDER BY avg_ms DESC
       `);
   }
 

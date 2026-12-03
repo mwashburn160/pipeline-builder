@@ -70,14 +70,14 @@ describe('ReportsPage — fetch error banner', () => {
 
     render(<ReportsPage />);
 
-    expect(await screen.findByText('Server exploded', {}, SETTLE)).toBeInTheDocument();
+    expect(await screen.findByText('Executions: Server exploded', {}, SETTLE)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
   });
 
   it('clears the banner and refetches on Retry', async () => {
     getExecutionCount.mockRejectedValueOnce(new Error('Server exploded'));
     render(<ReportsPage />);
-    expect(await screen.findByText('Server exploded', {}, SETTLE)).toBeInTheDocument();
+    expect(await screen.findByText('Executions: Server exploded', {}, SETTLE)).toBeInTheDocument();
 
     // Next attempt succeeds.
     getExecutionCount.mockResolvedValue({ data: { pipelines: [] } });
@@ -87,7 +87,7 @@ describe('ReportsPage — fetch error banner', () => {
 
     // Settled (not merely "loading", which also hides the banner): the retry
     // really succeeded.
-    expect(screen.queryByText('Server exploded')).not.toBeInTheDocument();
+    expect(screen.queryByText('Executions: Server exploded')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
     expect(getExecutionCount).toHaveBeenCalledTimes(2);
   });
@@ -103,7 +103,7 @@ describe('ReportsPage — fetch error banner', () => {
     fireEvent.click(screen.getByRole('tab', { name: /^delivery$/i }));
     fireEvent.click(screen.getByRole('tab', { name: /^dora$/i }));
 
-    expect(await screen.findByText('Trend service down', {}, SETTLE)).toBeInTheDocument();
+    expect(await screen.findByText('DORA trend: Trend service down', {}, SETTLE)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
   });
 
