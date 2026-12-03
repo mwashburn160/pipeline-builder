@@ -11,7 +11,7 @@
  *
  * The release images still live under ghcr.io/mwashburn160 — moving them is a
  * separate step — so references to THAT owner are allowed; everything else that
- * names the old owner is drift.
+ * names the old owner is drift, including any link to the retired Pages site.
  */
 
 import { execFileSync } from 'child_process';
@@ -64,11 +64,6 @@ describe('repo transfer to Pipeline-Builder-Holdings', () => {
       })
       .map(([file, line, text]) => `${file}:${line}: ${text.trim().slice(0, 160)}`);
     expect(drift).toEqual([]);
-  });
-
-  it('never links the retired GitHub Pages site', () => {
-    const retiredSite = 'mwashburn160.github.io';
-    expect(oldOwnerLines().filter(([file, , text]) => file !== SELF && text.toLowerCase().includes(retiredSite))).toEqual([]);
   });
 
   it('verifies image signatures against the new repo first, the legacy repo only as a fallback', () => {
