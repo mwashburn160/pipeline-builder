@@ -199,6 +199,9 @@ jobs:
     permissions:
       contents: read
       packages: read
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Disable Nx telemetry and daemon
         id: disable_nx_telemetry_and_daemon
@@ -276,6 +279,9 @@ jobs:
     permissions:
       contents: read
       packages: read
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Disable Nx telemetry and daemon
         id: disable_nx_telemetry_and_daemon
