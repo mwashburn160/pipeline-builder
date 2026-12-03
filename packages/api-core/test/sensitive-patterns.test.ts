@@ -21,6 +21,25 @@ import {
 const REDACTED = '[REDACTED]';
 
 describe('maskLine', () => {
+  // The stored line is the service's whole JSON record now, so a secret can sit
+  // in any field, not just the message. Masking still covers the whole line and
+  // leaves it valid JSON.
+  it('masks secrets anywhere in a stored JSON record and keeps it parseable', () => {
+    const record = {
+      level: 'warn',
+      message: 'upstream call failed',
+      error: 'Authorization: Bearer sk-abc123DEF456ghi rejected',
+      token: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abc-DEF_123',
+      requestId: 'req-1',
+    };
+    const masked = maskLine(JSON.stringify(record));
+    expect(masked).not.toContain('sk-abc123DEF456ghi');
+    expect(masked).not.toContain('eyJzdWIiOiIxMjMifQ');
+    const parsed = JSON.parse(masked) as Record<string, string>;
+    expect(parsed.requestId).toBe('req-1');
+    expect(parsed.message).toBe('upstream call failed');
+  });
+
   it('masks a bare token as the user of an http(s) URL (a pasted gitUrl), keeping an SSH user', () => {
     const line = maskLine('generate gitUrl=https://deploytoken123@gitlab.example.com/acme/app and http://u@h.example/x');
     expect(line).not.toContain('deploytoken123');

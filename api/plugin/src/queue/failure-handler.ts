@@ -9,7 +9,7 @@
  */
 
 import type { PluginScanFinding, QuotaService } from '@pipeline-builder/api-core';
-import { SYSTEM_ACTOR_ID, createLogger, ErrorCode, errorMessage, extractDbError, recordAudit } from '@pipeline-builder/api-core';
+import { SYSTEM_ACTOR_ID, createLogger, ErrorCode, errorMessage, extractDbError, recordAudit, logFields } from '@pipeline-builder/api-core';
 import { incCounter } from '@pipeline-builder/api-server';
 import type { SSEManager } from '@pipeline-builder/api-server';
 import { runWithTenantContext } from '@pipeline-builder/pipeline-data';
@@ -124,7 +124,7 @@ export function createBuildFailedHandler(sseManager: SSEManager, quotaService: Q
         pluginName: pluginRecord.name,
         pluginVersion: pluginRecord.version,
         jobId: job.id,
-        errorMessage: error.message,
+        ...logFields.failure(error),
       });
 
       // The TERMINAL audit event is emitted only at TRUE exhaustion, NOT on

@@ -118,6 +118,26 @@ describe('log context window', () => {
     expect(screen.queryByRole('dialog', { name: /^context$/i })).not.toBeInTheDocument();
   });
 
+  it('shows a neighbouring JSON line as its message, with every field one click away', async () => {
+    const dialog = await openContext();
+    await waitFor(() => expect(logContext).toHaveBeenCalledTimes(1));
+    const neighbour = {
+      ...ENTRY,
+      time: ENTRY.time + 1,
+      line: JSON.stringify({ message: 'retry scheduled', error: 'upstream 503', requestId: 'req-9', attempt: 2 }),
+    };
+    logContext.mockResolvedValueOnce({ data: { before: [], after: [neighbour] } });
+    fireEvent.change(within(dialog).getByLabelText('Context window'), { target: { value: '600000' } });
+
+    expect(await within(dialog).findByText('retry scheduled')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/"message"/)).not.toBeInTheDocument();
+    const rows = within(dialog).getAllByRole('button', { name: /show log entry details/i });
+    fireEvent.click(rows[rows.length - 1]!);
+    const fields = within(dialog).getByRole('group', { name: 'Log fields' });
+    expect(within(fields).getByText('upstream 503')).toBeInTheDocument();
+    expect(within(fields).getByText('req-9')).toBeInTheDocument();
+  });
+
   it('offers nothing beyond the server clamp', async () => {
     const dialog = await openContext();
     const values = within(dialog).getAllByRole('option').map((o) => Number((o as HTMLOptionElement).value));

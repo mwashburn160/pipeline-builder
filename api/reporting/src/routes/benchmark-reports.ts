@@ -30,7 +30,7 @@
  * the windows (and therefore the numbers) are the dashboard's.
  */
 
-import { ErrorCode, fetchOrgNames, parseReportInterval, requireFeature, requirePermission, sendBadRequest, sendError, sendSuccess, SYSTEM_ORG_ID, createLogger } from '@pipeline-builder/api-core';
+import { ErrorCode, fetchOrgNames, parseReportInterval, requireFeature, requirePermission, sendBadRequest, sendError, sendSuccess, SYSTEM_ORG_ID, createLogger, logFields } from '@pipeline-builder/api-core';
 import { withRoute } from '@pipeline-builder/api-server';
 import { computeTeamBenchmark, reportingService } from '@pipeline-builder/pipeline-data';
 import { Router } from 'express';
@@ -44,7 +44,7 @@ async function namesFor(orgIds: string[]): Promise<Record<string, string>> {
   try {
     return await fetchOrgNames(orgIds, { authOrgId: SYSTEM_ORG_ID, timeout: REPORTING_HTTP_TIMEOUT_MS });
   } catch (err) {
-    logger.warn('Team name lookup failed; rendering ids', { err: String(err) });
+    logger.warn('Team name lookup failed; rendering ids', { ...logFields.failure(err) });
     return {};
   }
 }
@@ -71,7 +71,7 @@ export function createBenchmarkReportRoutes(): Router {
     try {
       subtree = await resolveOrgSubtree(orgId);
     } catch (err) {
-      logger.warn('Team hierarchy unavailable for the benchmark', { orgId, err: String(err) });
+      logger.warn('Team hierarchy unavailable for the benchmark', { orgId, ...logFields.failure(err) });
       return sendError(res, 503, 'The team hierarchy is temporarily unavailable', ErrorCode.SERVICE_UNAVAILABLE);
     }
     if (!subtree || subtree.length < 2) {

@@ -474,6 +474,31 @@ On the docker driver the disk is bounded by Docker Desktop's virtual-disk limit;
 
 Destructive resets print raw one-liners today — dump first with `backup.sh` before wiping data you might want.
 
+## Log ingestion
+
+Each stored log line is the service's whole JSON record (message plus every field), about 7× the storage of message-only lines; see [Logs → Storage size](observability-logs.md#storage-size) for the measurement and sizing.
+
+| Alert | Fires when | Severity |
+|-------|-----------|----------|
+| `LokiDiscardingLines` | Loki discarded lines for 15 minutes for any reason (`sum by (reason) (rate(loki_discarded_samples_total[5m])) > 0`): over a tenant's `ingestion_rate_mb`, over `per_stream_rate_limit`, too old, … — those lines are not stored | warning |
+| `LokiRateCapBreach` | one org's lines are being rejected over its `ingestion_rate_mb` (routed to that org) | warning |
+
+- **`LokiDiscardingLines`**: the `reason` label names the limit. Raise it in every target's `config/loki/loki-config.yml` `limits_config` (they are kept identical by a deploy contract), or find the service flooding its stream. Docker scrapes Loki through its own `loki` job; the Kubernetes targets through Loki's `prometheus.io/scrape` annotation.
+
+**Post-deploy check — measure the real growth.** In Grafana (Explore, Loki, a tenant you can read), compare the average bytes per line before and after the deploy:
+
+```logql
+sum(bytes_over_time({service_name=~".+"}[1h])) / sum(count_over_time({service_name=~".+"}[1h]))
+```
+
+and the ingestion rate Loki actually receives (Prometheus):
+
+```promql
+sum(rate(loki_distributor_bytes_received_total[1h]))
+```
+
+Expect roughly 7–9× the pre-deploy bytes per line. If the bucket would outgrow the RustFS volume at your `LOG_RETENTION_HOURS`, lower the retention or grow the volume before it fills.
+
 ## Operator consoles (all five)
 
 The three kubernetes targets serve two admin consoles through nginx subpaths, the same pattern as `/pgadmin/`:
@@ -786,7 +811,7 @@ accepts writes at all, because RustFS exposes no Prometheus endpoint of its own.
 
 #### Inhibition: suppressing consequences, and what cannot be suppressed
 
-At 255 rules one root cause is a pager flood, and a flood is functionally the same
+At 256 rules one root cause is a pager flood, and a flood is functionally the same
 as no alert. The inhibition tree in `alertmanager.yml` suppresses the consequences
 of DNS failure, a dead waypoint, Redis at its cap, node saturation, and a service
 being down.

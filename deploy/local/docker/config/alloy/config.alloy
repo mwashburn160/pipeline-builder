@@ -5,10 +5,18 @@
 // log pipeline could not follow Loki past 3.6 while it stayed. Alloy is the
 // supported successor and consumes the same Loki push API.
 //
-// This is a FAITHFUL port of the promtail pipeline it replaces — same parsing,
+// It started as a FAITHFUL port of the promtail pipeline it replaced — same parsing,
 // same labels, same per-org tenancy, same ingest-time masking. The promtail
 // `match` wrappers around the two filename regexes are gone because a single
 // source makes the selector a no-op, not because the behaviour changed.
+//
+// The STORED LINE is the service's whole JSON record. It used to be rewritten
+// to the record's `message` (`stage.output`), which discarded every other field
+// at ingest — `error`, `status`, `code`, `requestId`, `trace_id` — so the reason
+// a warning was logged never reached Loki. The log view now reads the record
+// (message as the text, the rest as fields); search matches field values as
+// text, and `requestId:` / `trace_id:` filters parse the line with `| json`.
+// Ingest masking below runs over the whole record; tenancy is unchanged.
 
 logging {
   level  = "warn"
@@ -67,18 +75,20 @@ loki.process "pipeline" {
     expressions = {
       level         = "level",
       service_name  = "service",
-      msg           = "message",
-      ts            = "timestamp",
-      // Audit-event fields — extracted so they survive the `stage.output`
-      // rewrite below and stay queryable as stream selectors.
+      // Audit-event fields — promoted to stream labels below so they stay
+      // queryable as stream selectors.
       eventCategory = "eventCategory",
       event         = "event",
       actor         = "actor",
       // Plugin-build drill-down; present on few lines, so cardinality stays
       // bounded by the number of plugins that have built recently.
       pluginName    = "pluginName",
-      // orgId drives log tenancy (stage.tenant below).
+      // orgId is indexed (structured metadata below) for filtering.
       orgId         = "orgId",
+      // logTenant drives log tenancy (stage.tenant below). The api-core logger
+      // sets it to the line's own org and CLEARS it for a line about another
+      // org, which then lands in _infra rather than in either org's tenant.
+      logTenant     = "logTenant",
     }
   }
 
@@ -109,15 +119,12 @@ loki.process "pipeline" {
   // defaulted to the sysadmin-only `_infra` tenant.
   stage.template {
     source   = "tenant_id"
-    template = "{{ if .orgId }}{{ .orgId }}{{ else }}_infra{{ end }}"
+    template = "{{ if .logTenant }}{{ .logTenant }}{{ else }}_infra{{ end }}"
   }
   stage.tenant {
     source = "tenant_id"
   }
 
-  stage.output {
-    source = "msg"
-  }
 
   // Ingest-time masking (L3) — the AUTHORITATIVE layer. Masking only at read
   // time would leave the secret in Loki and still matchable, so a user could
@@ -126,68 +133,73 @@ loki.process "pipeline" {
   // pem_private_key: Node-side only (needs lookaround / spans lines; RE2 cannot express it)
   // pem_private_key_header
   stage.replace {
-    expression = "-----BEGIN[A-Z ]*PRIVATE KEY-----"
+    expression = "(-----BEGIN[A-Z ]*PRIVATE KEY-----)"
     replace    = "[REDACTED]"
   }
   // jwt
   stage.replace {
-    expression = "eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*"
+    expression = "(eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*)"
     replace    = "[REDACTED]"
   }
   // bearer_token
   stage.replace {
-    expression = "(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*"
-    replace    = "Bearer [REDACTED]"
+    expression = "(?i)bearer\\s+([A-Za-z0-9._~+/-]+=*)"
+    replace    = "[REDACTED]"
   }
   // aws_access_key_id
   stage.replace {
-    expression = "\\b(A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\\b"
+    expression = "\\b((?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16})\\b"
     replace    = "[REDACTED]"
   }
   // stripe_key
   stage.replace {
-    expression = "\\b(sk|rk)_(live|test)_[A-Za-z0-9]{10,}\\b"
+    expression = "\\b((?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,})\\b"
     replace    = "[REDACTED]"
   }
   // github_token
   stage.replace {
-    expression = "\\bgh[pousr]_[A-Za-z0-9]{20,}\\b"
+    expression = "\\b(gh[pousr]_[A-Za-z0-9]{20,})\\b"
     replace    = "[REDACTED]"
   }
   // github_fine_grained_pat
   stage.replace {
-    expression = "\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"
+    expression = "\\b(github_pat_[A-Za-z0-9_]{20,})\\b"
     replace    = "[REDACTED]"
   }
   // gitlab_token
   stage.replace {
-    expression = "\\bglpat-[A-Za-z0-9_-]{20,}\\b"
+    expression = "\\b(glpat-[A-Za-z0-9_-]{20,})\\b"
     replace    = "[REDACTED]"
   }
   // slack_token
   stage.replace {
-    expression = "\\bxox[abprs]-[A-Za-z0-9-]{10,}\\b"
+    expression = "\\b(xox[abprs]-[A-Za-z0-9-]{10,})\\b"
     replace    = "[REDACTED]"
   }
   // url_credentials
   stage.replace {
-    expression = "([a-zA-Z][a-zA-Z0-9+.-]*://)[^:@/\\s]+:[^@/\\s]+@"
-    replace    = "$1[REDACTED]@"
+    expression = "[a-zA-Z][a-zA-Z0-9+.-]*://([^:@/\\s]+:[^@/\\s]+)@"
+    replace    = "[REDACTED]"
   }
   // http_url_userinfo
   stage.replace {
-    expression = "(?i)(https?://)[^:@/\\s]+@"
-    replace    = "$1[REDACTED]@"
+    expression = "(?i)https?://([^:@/\\s]+)@"
+    replace    = "[REDACTED]"
+  }
+  // json_sensitive_field
+  stage.replace {
+    expression = "(?i)\"(?:[A-Za-z0-9_-]*(?:password|passwd|secret|bearer|authorization|cookie|api[_-]?key|private[_-]?key)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*(?:token|prompt|body|headers|credentials?)|auth|auth_header)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""
+    replace    = "[REDACTED]"
   }
   // url_secret_param
   stage.replace {
-    expression = "(?i)([?&](access[_-]?token|api[_-]?key|apikey|auth|password|secret|sig|signature|token)=)[^&\\s\"'<>]+"
-    replace    = "$1[REDACTED]"
+    expression = "(?i)[?&](?:access[_-]?token|api[_-]?key|apikey|auth|password|secret|sig|signature|token)=([^&\\s\"'<>]+)"
+    replace    = "[REDACTED]"
   }
   // inline_secret_assignment
   stage.replace {
-    expression = "(?i)(((aws_)?(secret_access_key|client_secret|api[_-]?key|apikey|password|passwd|secret|token))\"?\\s*[=:]\\s*\"?)[^\\s\"',;}&]+"
-    replace    = "$1[REDACTED]"
+    expression = "(?i)(?:aws_)?(?:secret_access_key|client_secret|api[_-]?key|apikey|password|passwd|secret|token)\"?\\s*[=:]\\s*\"?([^\\s\"',;}&]+)"
+    replace    = "[REDACTED]"
   }
   // END generated-masking
 }

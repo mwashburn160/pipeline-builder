@@ -29,7 +29,7 @@ setLogContextProvider(() => {
   // Empty-string orgId (the pre-auth default for unauthenticated endpoints) is
   // NOT an org — leave the field off so the line is routed as unattributed
   // rather than to a tenant named "".
-  return { orgId: ctx.orgId || undefined, userId: ctx.userId };
+  return { orgId: ctx.orgId || undefined, userId: ctx.userId, requestId: ctx.requestId };
 });
 
 const logger = createLogger('tenant-context');
@@ -83,6 +83,9 @@ export function withTenantContext(resolve: TenantScopeResolver = identityScope) 
       next(err);
       return;
     }
+    // Every line the request logs carries its correlation id (the logger reads
+    // it from this scope). A resolver that already set one wins.
+    if (scope.requestId === undefined && req.requestId) scope = { ...scope, requestId: req.requestId };
     runWithTenantContext(scope, () => {
       // Read-after-write ACROSS requests (see ./write-pin.ts).
       //

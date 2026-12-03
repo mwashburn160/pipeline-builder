@@ -13,7 +13,7 @@
  * interleaved with the tenant-facing CRUD.
  */
 
-import { createLogger, errorMessage, getParam, isServicePrincipal, isServicePrincipalNamed, isValidFeatureFlag, sendError, sendSuccess, userHasPermission, VALID_TIERS } from '@pipeline-builder/api-core';
+import { createLogger, getParam, isServicePrincipal, isServicePrincipalNamed, isValidFeatureFlag, logFields, sendError, sendSuccess, userHasPermission, VALID_TIERS } from '@pipeline-builder/api-core';
 import { audit } from '../helpers/audit.js';
 import { canAdministerOrg, ensureAuthenticated, forbid, withController } from '../helpers/controller-helper.js';
 import { pooledFeatureEntitlements, pooledSeatUsage } from '../helpers/seats.js';
@@ -119,7 +119,7 @@ async function warnIfBelowUsage(orgId: string, seats: number): Promise<void> {
       incCounter('platform_seat_limit_below_usage_total');
     }
   } catch (err) {
-    logger.warn('Pooled-seat over-cap check failed', { orgId, err: errorMessage(err) });
+    logger.warn('Pooled-seat over-cap check failed', { orgId, ...logFields.failure(err) });
   }
 }
 

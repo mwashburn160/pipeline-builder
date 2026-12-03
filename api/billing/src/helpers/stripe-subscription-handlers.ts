@@ -11,7 +11,7 @@
  * provider-driven events.
  */
 
-import { createLogger, errorMessage } from '@pipeline-builder/api-core';
+import { createLogger, logFields } from '@pipeline-builder/api-core';
 import { incCounter } from '@pipeline-builder/api-server';
 import { isValidObjectId } from 'mongoose';
 import type Stripe from 'stripe';
@@ -273,7 +273,7 @@ async function cancelDuplicateStripeSub(
   incCounter('billing_duplicate_stripe_subscription_total', { reason });
   const provider = getPaymentProvider();
   if (provider.cancelSubscriptionNow) {
-    await provider.cancelSubscriptionNow(externalId).catch((e) => logger.error('Failed to cancel duplicate Stripe sub — operator refund may be needed', { externalId, err: (e as Error).message }));
+    await provider.cancelSubscriptionNow(externalId).catch((e) => logger.error('Failed to cancel duplicate Stripe sub — operator refund may be needed', { externalId, ...logFields.failure(e) }));
   }
   let refund: Record<string, unknown> = {};
   if (provider.refundFirstPaidInvoice) {
@@ -282,7 +282,7 @@ async function cancelDuplicateStripeSub(
       refund = { refundedInvoiceId: r?.invoiceId ?? null, ...(r ? { refundId: r.refundId } : {}) };
     } catch (e) {
       incCounter('billing_duplicate_stripe_refund_failed_total', {});
-      logger.error('Failed to refund duplicate Stripe sub — operator refund needed', { orgId, externalId, err: errorMessage(e) });
+      logger.error('Failed to refund duplicate Stripe sub — operator refund needed', { orgId, externalId, ...logFields.failure(e) });
       refund = { refundFailed: true };
     }
   }

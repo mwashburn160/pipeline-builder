@@ -60,6 +60,12 @@ describe('withTenantContext (identityScope)', () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
+  it('carries the request id into the scope, so every line the request logs has it', () => {
+    const next = jest.fn();
+    withTenantContext()(mockReq({ requestId: 'req-7' }), {} as any, next);
+    expect(capturedScopes[0]).toMatchObject({ orgId: 'acme', requestId: 'req-7' });
+  });
+
   it('sets isSuperAdmin from the verified super-admin claim', () => {
     const req = mockReq({
       context: { identity: { orgId: 'acme' } },

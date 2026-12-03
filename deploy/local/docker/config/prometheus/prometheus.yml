@@ -25,6 +25,12 @@ alerting:
         - targets: ['alertmanager:9093']
 
 scrape_configs:
+  # Loki's own metrics: loki_discarded_samples_total feeds LokiRateCapBreach and
+  # LokiDiscardingLines, which could never fire here without this job.
+  - job_name: 'loki'
+    static_configs:
+      - targets: ['loki:3100']
+
   - job_name: 'platform'
     static_configs:
       - targets: ['platform:3000']

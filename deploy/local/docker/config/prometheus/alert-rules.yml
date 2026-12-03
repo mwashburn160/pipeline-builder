@@ -136,6 +136,24 @@ groups:
   # shared registry). Routed to the ops-team Slack channels.
   - name: platform-wide
     rules:
+      # ---- Log ingestion ----
+      # Loki refusing lines for ANY reason: a tenant over ingestion_rate_mb
+      # (also routed to that org by LokiRateCapBreach), a stream over
+      # per_stream_rate_limit, a line too old, or anything else Loki discards.
+      # The stored line is each service's whole JSON record, so a limit sized
+      # for message-only lines shows up here first. Operator-routed: the fix is
+      # in loki-config.yml limits_config, not in any one org.
+      - alert: LokiDiscardingLines
+        expr: sum by (reason) (rate(loki_discarded_samples_total[5m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+          component: loki
+          tenancy: platform
+        annotations:
+          summary: "Loki is discarding log lines ({{ $labels.reason }})"
+          description: "Loki dropped {{ $value | humanize }} lines/sec for 15 minutes with reason {{ $labels.reason }}. Raise the matching limit in loki-config.yml limits_config (ingestion_rate_mb, per_stream_rate_limit, max_line_size) or find the source flooding it; those lines are not stored."
+
       # ---- Liveness ----
       # The blind spot every other rule shares: they all need the service to be
       # UP ENOUGH to emit the metric they alert on. ServiceError5xxBurst needs it

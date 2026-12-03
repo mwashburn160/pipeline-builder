@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createLogger, enforcedQuotaLimit, isValidTier, PLAN_TIERS, ValidationError, VALID_QUOTA_TYPES, nextQuotaResetDate } from '@pipeline-builder/api-core';
+import { createLogger, enforcedQuotaLimit, isValidTier, PLAN_TIERS, ValidationError, VALID_QUOTA_TYPES, nextQuotaResetDate, logFields } from '@pipeline-builder/api-core';
 import type { QuotaType, QuotaReserveResult, PlanTier } from '@pipeline-builder/api-core';
 import { applyPooledQuotas, pooledStatusFromRows, pooledStatusOrFallback, QuotaPoolUnavailableError, resolveIncrementRoot } from './pooled-quota.js';
 import type { PoolRow } from './pooled-quota.js';
@@ -495,7 +495,7 @@ export class QuotaService {
       slot.used = bytes;
       slot.remaining = slot.limit === -1 ? -1 : Math.max(0, slot.limit - bytes);
     } catch (err) {
-      logger.debug('Storage usage not filled', { orgId: response.orgId, err: String(err) });
+      logger.debug('Storage usage not filled', { orgId: response.orgId, ...logFields.failure(err) });
     }
   }
 
@@ -539,7 +539,7 @@ export class QuotaService {
         allowed: status.limit === -1 || bytes < enforcedQuotaLimit('storageBytes', status.limit),
       };
     } catch (err) {
-      logger.debug('Account storage total not filled', { orgId, err: String(err) });
+      logger.debug('Account storage total not filled', { orgId, ...logFields.failure(err) });
       return status;
     }
   }
@@ -936,7 +936,7 @@ export class QuotaService {
         );
       } catch (err) {
         logger.warn('Pooled increment granted but the team\'s own counter did not follow', {
-          orgId, rootOrgId, quotaType, amount, err: String(err),
+          orgId, rootOrgId, quotaType, amount, ...logFields.failure(err),
         });
       }
     }
@@ -1024,7 +1024,7 @@ export class QuotaService {
       try {
         await Organization.updateOne({ _id: toOrgId(orgId) }, [QuotaService.subtractStage(`usage.${quotaType}`, amount)], { updatePipeline: true });
       } catch (err) {
-        logger.warn('Pooled refund applied but the team\'s own counter did not follow', { orgId, rootOrgId, quotaType, err: String(err) });
+        logger.warn('Pooled refund applied but the team\'s own counter did not follow', { orgId, rootOrgId, quotaType, ...logFields.failure(err) });
       }
     }
     // The EFFECTIVE pooled limit (the pool period's snapshot honoured), as the

@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { SYSTEM_ACTOR_ID, COMPLIANCE_CONTENT_SETS, createLogger, ForbiddenError, isSystemOrgId, ValidationError } from '@pipeline-builder/api-core';
+import { SYSTEM_ACTOR_ID, COMPLIANCE_CONTENT_SETS, createLogger, ForbiddenError, isSystemOrgId, ValidationError, logFields } from '@pipeline-builder/api-core';
 import { schema, withTenantTx, drizzleCount, runWithTenantContext } from '@pipeline-builder/pipeline-data';
 import type { RuleScope } from '@pipeline-builder/pipeline-data';
 import { eq, and, isNull, inArray, ne, sql } from 'drizzle-orm';
@@ -63,7 +63,7 @@ async function invalidateRulesFor(orgId: string): Promise<void> {
     await complianceRuleService.invalidateRulesCache(orgId);
   } catch (err) {
     // Non-fatal — cache will self-expire at TTL even if invalidation fails.
-    logger.warn('Failed to invalidate rules cache after subscription mutation', { orgId, err });
+    logger.warn('Failed to invalidate rules cache after subscription mutation', { orgId, ...logFields.failure(err) });
   }
 }
 

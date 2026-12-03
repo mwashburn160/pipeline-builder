@@ -310,11 +310,25 @@ const restrictedImports = {
   }],
 };
 
+/**
+ * One set of field names for a logged failure. The stored log line is the
+ * service's whole JSON record and the log view leads with `error` / `status` /
+ * `code` / `requestId`, so a reason logged as `err:` or `errorMessage:` is one
+ * nobody finds. Logger calls use `...logFields.failure(err, { status, code })`
+ * (api-core). Matches the metadata object of `<x>.info|warn|error|debug(msg, {…})`
+ * on any receiver named `logger`/`log`.
+ */
+const STRAY_FAILURE_KEYS = 'err|errorMessage|errMsg|errorMsg|exception|errorText';
+const restrictedLogFields = [{
+  selector: `CallExpression[callee.property.name=/^(info|warn|error|debug)$/][callee.object.name=/^(logger|log)$/] > ObjectExpression > Property[key.name=/^(${STRAY_FAILURE_KEYS})$/]`,
+  message: "Log a failure as `...logFields.failure(err, { status, code })` from '@pipeline-builder/api-core' — the field is `error`, which the log view shows first; `err`/`errorMessage` are not filtered on.",
+}];
+
 const rules: Record<string, unknown> = {
   '@stylistic/max-len': 'off',
   'import/no-extraneous-dependencies': 'off',
   '@typescript-eslint/member-ordering': 'off',
-  'no-restricted-syntax': ['error', ...restrictedModuleMocks],
+  'no-restricted-syntax': ['error', ...restrictedModuleMocks, ...restrictedLogFields],
   'no-restricted-imports': ['error', restrictedImports],
 };
 

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
 import { COPY_FEEDBACK_RESET_MS } from '@/lib/constants';
+import { parseLogLine } from '@/lib/log-line';
 import { normalizeLevel, type LogEntry, type LogLevel } from '@/types/logs';
 
 /**
@@ -51,7 +52,10 @@ export function LogEntryRow({ entry, wrap, showOrg, onShowContext }: LogEntryRow
   const { state: jsonCopyState, copy: copyJson } = useCopyToClipboard(COPY_FEEDBACK_RESET_MS);
   const level = normalizeLevel(entry.labels.level) ?? 'unknown';
   const source = INLINE_LABELS.map((k) => entry.labels[k]).find(Boolean);
-  const traceId = entry.labels.trace_id;
+  // The stored line is the service's JSON record: its message is the text, the
+  // rest are fields. A plain-text line has no fields and renders as stored.
+  const { message, fields } = parseLogLine(entry.line);
+  const traceId = fields.find(([k]) => k === 'trace_id')?.[1] ?? entry.labels.trace_id;
 
   return (
     <div className="border-b border-default last:border-0">
@@ -83,7 +87,7 @@ export function LogEntryRow({ entry, wrap, showOrg, onShowContext }: LogEntryRow
           {showOrg && entry.labels.orgId && (
             <span className="mr-2 text-purple-600 dark:text-purple-400">{entry.labels.orgId}</span>
           )}
-          <span className="text-fg">{entry.line}</span>
+          <span className="text-fg">{message}</span>
         </div>
       </div>
 
@@ -108,8 +112,8 @@ export function LogEntryRow({ entry, wrap, showOrg, onShowContext }: LogEntryRow
               </button>
             )}
             {traceId && (
-              // Every line carries `trace_id` (the logger stamps it from the
-              // active OTel span), so the jump to the trace is free.
+              // The logger stamps `trace_id` from the active OTel span into the
+              // record, so the jump to the trace is free.
               <Link
                 href={`/dashboard/observability/traces?traceId=${encodeURIComponent(traceId)}`}
                 className="inline-flex items-center gap-1 text-xs text-info hover:underline"
@@ -118,6 +122,20 @@ export function LogEntryRow({ entry, wrap, showOrg, onShowContext }: LogEntryRow
               </Link>
             )}
           </div>
+
+          {fields.length > 0 && (
+            // The record's own fields — why it happened comes first.
+            <div role="group" aria-label="Log fields" className="mb-3">
+              <dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1 font-mono text-xs">
+                {fields.map(([k, v]) => (
+                  <div key={k} className="contents">
+                    <dt className="text-fg-muted">{k}</dt>
+                    <dd className="break-all text-fg">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
 
           <dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1 font-mono text-xs">
             <dt className="text-fg-muted">timestamp</dt>
@@ -131,7 +149,7 @@ export function LogEntryRow({ entry, wrap, showOrg, onShowContext }: LogEntryRow
           </dl>
 
           <p className="mt-3 whitespace-pre-wrap break-all rounded bg-canvas p-2 font-mono text-xs text-fg">
-            {entry.line}
+            {message}
           </p>
         </div>
       )}

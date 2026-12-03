@@ -124,6 +124,20 @@ describe('buildLogQL', () => {
     expect(() => parseLogQuery('level:err"or')).toThrow();
   });
 
+  it('parses the stored JSON line before filtering on one of its fields', () => {
+    // The line is the service's whole JSON record; requestId / trace_id live in
+    // it, so the field filter needs `| json` ahead of it to match anything.
+    // Line filters stay ahead of the parser (cheap prefilter first).
+    expect(buildLogQL(parseLogQuery('level:error requestId:req-1 "boom"')))
+      .toBe('{level="error"} |= "boom" | json | requestId="req-1"');
+    expect(buildLogQL(parseLogQuery('trace_id:abc')))
+      .toBe('{service_name=~".+"} | json | trace_id="abc"');
+  });
+
+  it('filters orgId as structured metadata, with no parser', () => {
+    expect(buildLogQL(parseLogQuery('orgId:org-1'))).toBe('{service_name=~".+"} | orgId="org-1"');
+  });
+
   it('wraps the selector for the volume query so the step applies to the pipeline', () => {
     expect(buildLogVolumeQL(parseLogQuery('level:error'), '30s'))
       .toBe('sum by (level) (count_over_time(({level="error"})[30s]))');

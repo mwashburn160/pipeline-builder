@@ -1,6 +1,6 @@
 // GENERATED FROM docs/deploy-operations.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: d04fb8c5e3304a1e217bc26e8a0a710fb324e7bf1100d9d417e296b594e97514
+// SOURCE-SHA256: 929f7ef3bf164f00803b0c83ceb064d080564cedcfdb229ffeb1b4acf738cfe2
 // SPDX-License-Identifier: Apache-2.0
 import { Wrench } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1081,6 +1081,64 @@ export const deployOperationsTopic: HelpTopic = {
       ]
     },
     {
+      "id": "log-ingestion",
+      "title": "Log ingestion",
+      "blocks": [
+        {
+          "type": "text",
+          "content": "Each stored log line is the service's whole JSON record (message plus every field), about 7× the storage of message-only lines; see Logs → Storage size for the measurement and sizing."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Alert",
+            "Fires when",
+            "Severity"
+          ],
+          "rows": [
+            [
+              "LokiDiscardingLines",
+              "Loki discarded lines for 15 minutes for any reason (sum by (reason) (rate(loki_discarded_samples_total[5m])) > 0): over a tenant's ingestion_rate_mb, over per_stream_rate_limit, too old, … — those lines are not stored",
+              "warning"
+            ],
+            [
+              "LokiRateCapBreach",
+              "one org's lines are being rejected over its ingestion_rate_mb (routed to that org)",
+              "warning"
+            ]
+          ]
+        },
+        {
+          "type": "list",
+          "items": [
+            "LokiDiscardingLines: the reason label names the limit. Raise it in every target's config/loki/loki-config.yml limits_config (they are kept identical by a deploy contract), or find the service flooding its stream. Docker scrapes Loki through its own loki job; the Kubernetes targets through Loki's prometheus.io/scrape annotation."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Post-deploy check — measure the real growth. In Grafana (Explore, Loki, a tenant you can read), compare the average bytes per line before and after the deploy:"
+        },
+        {
+          "type": "code",
+          "content": "sum(bytes_over_time({service_name=~\".+\"}[1h])) / sum(count_over_time({service_name=~\".+\"}[1h]))",
+          "language": "logql"
+        },
+        {
+          "type": "text",
+          "content": "and the ingestion rate Loki actually receives (Prometheus):"
+        },
+        {
+          "type": "code",
+          "content": "sum(rate(loki_distributor_bytes_received_total[1h]))",
+          "language": "promql"
+        },
+        {
+          "type": "text",
+          "content": "Expect roughly 7–9× the pre-deploy bytes per line. If the bucket would outgrow the RustFS volume at your LOG_RETENTION_HOURS, lower the retention or grow the volume before it fills."
+        }
+      ]
+    },
+    {
       "id": "operator-consoles-all-five",
       "title": "Operator consoles (all five)",
       "blocks": [
@@ -1656,7 +1714,7 @@ export const deployOperationsTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "At 255 rules one root cause is a pager flood, and a flood is functionally the same as no alert. The inhibition tree in alertmanager.yml suppresses the consequences of DNS failure, a dead waypoint, Redis at its cap, node saturation, and a service being down."
+          "content": "At 256 rules one root cause is a pager flood, and a flood is functionally the same as no alert. The inhibition tree in alertmanager.yml suppresses the consequences of DNS failure, a dead waypoint, Redis at its cap, node saturation, and a service being down."
         },
         {
           "type": "text",

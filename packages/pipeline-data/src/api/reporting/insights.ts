@@ -20,7 +20,7 @@
  * Security tab), and the per-pipeline stage drill-down (it needs a pipeline pick).
  */
 
-import { createLogger, instantOfCivil, isUsableTimeZone, type WeekStart } from '@pipeline-builder/api-core';
+import { createLogger, instantOfCivil, isUsableTimeZone, logFields, type WeekStart } from '@pipeline-builder/api-core';
 import { getReportSection, type SectionContext, type SectionDataSource } from './stakeholder/sections.js';
 
 const logger = createLogger('reporting-insights');
@@ -133,7 +133,7 @@ export async function computeInsights(
     try {
       return { id, title: spec.title, state: 'ok', data: await spec.run(source, ctx) };
     } catch (err) {
-      logger.warn('Insights section failed', { section: id, orgId: w.orgId, err: String(err) });
+      logger.warn('Insights section failed', { section: id, orgId: w.orgId, ...logFields.failure(err) });
       return { id, title: spec.title, state: 'failed' };
     }
   }));

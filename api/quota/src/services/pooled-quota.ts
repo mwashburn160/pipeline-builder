@@ -39,7 +39,7 @@
  * read/write surface.
  */
 
-import { AppError, createLogger, emitCounter, enforcedQuotaLimit, ErrorCode, VALID_QUOTA_TYPES, nextQuotaResetDate } from '@pipeline-builder/api-core';
+import { AppError, createLogger, emitCounter, enforcedQuotaLimit, ErrorCode, VALID_QUOTA_TYPES, nextQuotaResetDate, logFields } from '@pipeline-builder/api-core';
 import type { QuotaType, PlanTier } from '@pipeline-builder/api-core';
 import { tunables } from '../config/tunables.js';
 import { config } from '../config.js';
@@ -281,7 +281,7 @@ async function isPooledTeam(orgId: string): Promise<boolean> {
     return !!(await getParentOrgId(orgId));
   } catch (err) {
     logger.error('Pooled-quota parent probe failed; treating the org as pooled (fail closed)', {
-      orgId, err: String(err),
+      orgId, ...logFields.failure(err),
     });
     return true;
   }
@@ -298,13 +298,13 @@ async function denyPooledFailure(orgId: string, label: string, err: unknown, isT
   const team = isTeam ?? await isPooledTeam(orgId);
   if (team) {
     logger.error('Pooled root cap unresolvable for a team — DENYING (its own limits are -1)', {
-      orgId, quotaType: label, err: String(err),
+      orgId, quotaType: label, ...logFields.failure(err),
     });
     emitCounter(POOL_FAILURE_METRIC, { quota_type: label, outcome: 'denied' });
     throw new QuotaPoolUnavailableError(orgId);
   }
   logger.warn('Pooled root cap unresolvable; enforcing the org\'s own limits', {
-    orgId, quotaType: label, err: String(err),
+    orgId, quotaType: label, ...logFields.failure(err),
   });
   emitCounter(POOL_FAILURE_METRIC, { quota_type: label, outcome: 'own_limits' });
   return null;
@@ -323,7 +323,7 @@ async function pooledFallbackStatus(
   const cached = recallPoolStatus(orgId, quotaType);
   if (cached) {
     logger.warn('Pooled root cap unresolvable; serving the last-known cap', {
-      orgId, quotaType, err: String(err),
+      orgId, quotaType, ...logFields.failure(err),
     });
     emitCounter(POOL_FAILURE_METRIC, { quota_type: quotaType, outcome: 'cached' });
     return cached;
@@ -353,7 +353,7 @@ async function pooledReadFallback(
     served += 1;
   }
   if (served > 0) {
-    logger.warn('Pooled quota read failed; serving the last-known caps', { orgId, dimensions: served, err: String(err) });
+    logger.warn('Pooled quota read failed; serving the last-known caps', { orgId, dimensions: served, ...logFields.failure(err) });
     emitCounter(POOL_FAILURE_METRIC, { quota_type: 'all', outcome: 'cached' });
     return own;
   }

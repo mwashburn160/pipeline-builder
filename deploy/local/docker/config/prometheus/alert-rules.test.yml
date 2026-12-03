@@ -17,6 +17,26 @@ rule_files:
   - alert-rules.yml
 evaluation_interval: 1m
 tests:
+  # LokiDiscardingLines: any discard reason sustained for 15 minutes fires,
+  # one alert per reason; a short burst does not.
+  - interval: 1m
+    input_series:
+      - series: 'loki_discarded_samples_total{reason="per_stream_rate_limit",tenant="org-a"}'
+        values: '0+60x30'
+      - series: 'loki_discarded_samples_total{reason="line_too_long",tenant="org-b"}'
+        values: '0+0x5 60 60x25'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: LokiDiscardingLines
+        exp_alerts:
+          - exp_labels:
+              reason: per_stream_rate_limit
+              severity: warning
+              component: loki
+              tenancy: platform
+            exp_annotations:
+              summary: "Loki is discarding log lines (per_stream_rate_limit)"
+              description: "Loki dropped 1 lines/sec for 15 minutes with reason per_stream_rate_limit. Raise the matching limit in loki-config.yml limits_config (ingestion_rate_mb, per_stream_rate_limit, max_line_size) or find the source flooding it; those lines are not stored."
   # BillingDuplicateRefundFailing: a canceled duplicate checkout whose first
   # invoice could not be refunded fires at once ...
   - interval: 1m

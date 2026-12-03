@@ -22,7 +22,7 @@
  * returned.
  */
 
-import { createLogger, type DoraLevel, type WeekStart } from '@pipeline-builder/api-core';
+import { createLogger, logFields, type DoraLevel, type WeekStart } from '@pipeline-builder/api-core';
 import type { BucketOptions, DoraMetrics, DoraOptions, ReportingSettings, TimeSeriesEntry } from './types.js';
 import { runWithTenantContext } from '../../database/tenancy.js';
 
@@ -177,7 +177,7 @@ async function rowFor(source: TeamBenchmarkSource, orgId: string, input: TeamBen
       return { orgId, name, role, state: 'ok' as const, ...doraCells(dora), successRate: successTotals(timeline) };
     });
   } catch (err) {
-    logger.warn('Team benchmark row failed; isolating it', { orgId, err: String(err) });
+    logger.warn('Team benchmark row failed; isolating it', { orgId, ...logFields.failure(err) });
     return {
       orgId,
       name,

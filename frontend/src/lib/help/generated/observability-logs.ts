@@ -1,6 +1,6 @@
 // GENERATED FROM docs/observability-logs.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: c85b2fc3377e644b6ce54a9989f0449501865cbaac7140eedb8cd037be944eda
+// SOURCE-SHA256: c967fc4db6543e7a506575d063d7ce4ccdc5363dc92b2e81d4cbd357d2851224
 // SPDX-License-Identifier: Apache-2.0
 import { FileSearch } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -59,13 +59,36 @@ export const observabilityLogsTopic: HelpTopic = {
         {
           "type": "list",
           "items": [
-            "A service logs a line inside a request scope. The logger stamps the line with the request's orgId from the tenant scope (setLogContextProvider, wired once in api-server's tenant-context.ts).",
+            "A service logs a line inside a request scope. The logger stamps the request's orgId, userId and requestId from the tenant scope (setLogContextProvider, wired once in api-server's tenant-context.ts) — an explicit field on the call wins — and sets logTenant, the tenant the line is routed to (see Lines about another organization). Keys that carry secrets (passwords, tokens, secrets, authorization, cookies, API keys, private keys, credentials, prompts, request bodies and headers) are redacted before the line is written, nested objects included.",
             "Masking runs at ingest. Credential-shaped values are replaced with [REDACTED] before the line is stored — and again on the way out.",
-            "Grafana Alloy routes the line. Its loki.process pipeline promotes orgId to structured metadata and uses stage.tenant to send the line to that organization's Loki tenant.",
-            "A line with no orgId goes to _infra. Anything written outside a request scope — service startup, background workers, nginx, Postgres, Loki itself — lands in the infrastructure tenant, visible only to system administrators. This is fail-closed by construction.",
+            "Grafana Alloy routes the line. Its loki.process pipeline promotes orgId to structured metadata and uses stage.tenant to send the line to the logTenant organization's Loki tenant. The stored line is the service's whole JSON record — message plus every field the service logged (error, status, code, requestId, trace_id and the rest). Alloy used to cut the line down to its message, which threw those fields away at ingest; nothing is dropped now. A line that isn't JSON (nginx, Postgres) is stored as written.",
+            "A line with no logTenant goes to _infra. Anything written outside a request scope — service startup, background workers, nginx, Postgres, Loki itself — lands in the infrastructure tenant, visible only to system administrators. This is fail-closed by construction.",
             "A search compiles to LogQL server-side. Your filter is parsed, validated against the field allow-list, and combined with the tenant header taken from your token.",
             "Loki answers within its tenant only. The organization scope is a property of the request to Loki, not a clause in the query."
           ]
+        },
+        {
+          "type": "text",
+          "content": "Lines about another organization"
+        },
+        {
+          "type": "text",
+          "content": "A line routes to one organization's tenant, and that organization sees every field on it. So a line written while handling one organization's request that names a different organization — a system administrator acting on an organization, a parent organization on its team, a connector owner sharing a runner — would show the other organization's ids, and the acting user, to whichever tenant it landed in."
+        },
+        {
+          "type": "text",
+          "content": "The logger decides this centrally, not each call site:"
+        },
+        {
+          "type": "list",
+          "items": [
+            "Its own organization. logTenant is the request's organization, or — for a background job with no request — the orgId the line names.",
+            "Another organization. When the line's explicit orgId differs from the request's, or it carries targetOrgId, teamOrgId, ownerOrgId, childOrgId, sourceOrgId, otherOrgId, organizationId, parentOrgId, parentOrganizationId, callerOrgId or requestedOrgId naming another organization, logTenant is cleared and the line goes to _infra, readable only by system administrators. Its fields are kept for them."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "Call sites follow two rules: name another organization only through orgId or one of those keys (so the rule sees it), and never put another organization's names or members' emails in a line written for a request — log their ids, which the rule routes to _infra."
         },
         {
           "type": "text",
@@ -156,6 +179,56 @@ export const observabilityLogsTopic: HelpTopic = {
         },
         {
           "type": "text",
+          "content": "Storage size"
+        },
+        {
+          "type": "text",
+          "content": "Loki keeps its chunks in the RustFS loki bucket. Each stored line is the service's whole JSON record, not just its message, so plan for about 7× the log storage that message-only lines took."
+        },
+        {
+          "type": "text",
+          "content": "Measured with the platform's own logger on 400 call sites sampled from the 1,627 in the services (their real messages and field names, synthetic values, request context stamped as it is in production):"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "",
+            "Message only (before)",
+            "Whole record (after)"
+          ],
+          "rows": [
+            [
+              "Mean bytes per line",
+              "43",
+              "380"
+            ],
+            [
+              "Median bytes per line",
+              "37",
+              "378"
+            ],
+            [
+              "Raw volume",
+              "1×",
+              "8.9×"
+            ],
+            [
+              "Compressed (gzip, a stand-in for Loki's chunk compression)",
+              "1×",
+              "7.2×"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "The per-line random ids (requestId, trace_id, orgId) are most of the growth and barely compress. Loki's ingestion limits are raised to match (see limits_config: 40/80 MB/s per tenant, 12/48 MB per stream, lines over 256 KB truncated)."
+        },
+        {
+          "type": "text",
+          "content": "Sizing: at the default 30-day retention, size the RustFS volume for roughly 7× the loki bucket's size before this change, or keep the volume and lower LOG_RETENTION_HOURS to about a seventh of the window (≈ 4 days for the same footprint). The post-deploy check in Deploy operations → Log ingestion measures the real growth on your install."
+        },
+        {
+          "type": "text",
           "content": "Steps"
         },
         {
@@ -163,7 +236,7 @@ export const observabilityLogsTopic: HelpTopic = {
           "items": [
             "Set auth_enabled: true in the target's loki-config.yml, along with the other Loki settings above. Tenancy does not work without it.",
             "Point every Loki client at a tenant. With auth on, any client that does not send X-Scope-OrgID is refused — including Grafana.",
-            "Confirm orgId reaches Alloy. Tenancy depends on it: the logger stamps it, Alloy (config/alloy/config.alloy) promotes it to structured metadata and routes on it. Lines missing it silently become _infra lines.",
+            "Confirm logTenant reaches Alloy. Tenancy depends on it: the logger sets it, Alloy (config/alloy/config.alloy) routes on it (and promotes orgId to structured metadata for filtering). Lines missing it become _infra lines.",
             "Regenerate the masking stages rather than hand-editing them:"
           ]
         },
@@ -231,7 +304,7 @@ export const observabilityLogsTopic: HelpTopic = {
             ],
             [
               "\"quoted phrase\" or a bare word",
-              "The line contains this text"
+              "The line contains this text — anywhere in the stored record, so \"returned 409\" finds a line whose error field says it"
             ],
             [
               "-term",
@@ -245,7 +318,7 @@ export const observabilityLogsTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "Allow-listed fields: service_name, service, level, pod, container, event, eventCategory, actor, pluginName, orgId, trace_id, requestId. An unrecognized field is an error rather than a silently ignored filter."
+          "content": "Allow-listed fields: service_name, service, level, pod, container, event, eventCategory, actor, pluginName, orgId, trace_id, requestId. An unrecognized field is an error rather than a silently ignored filter. trace_id and requestId live in the stored record, so their filters parse it (| json) first; orgId is structured metadata and needs no parsing."
         },
         {
           "type": "text",
@@ -267,14 +340,14 @@ export const observabilityLogsTopic: HelpTopic = {
       "blocks": [
         {
           "type": "text",
-          "content": "Expand a row (the › chevron) for its parsed fields, stream labels and structured metadata, plus:"
+          "content": "The row shows the record's message. Expand it (the › chevron) for the record's own fields — error, status, code and requestId first, the rest alphabetically, nested values as compact JSON — then the stream labels and structured metadata, plus:"
         },
         {
           "type": "list",
           "items": [
-            "Copy line / Copy as JSON",
+            "Copy line (the whole stored record) / Copy as JSON",
             "Show context — the lines either side of it in the same stream",
-            "View trace — every line carries trace_id, so you can jump straight to the distributed trace"
+            "View trace — the logger stamps trace_id into the record, so you can jump straight to the distributed trace"
           ]
         },
         {
@@ -289,7 +362,7 @@ export const observabilityLogsTopic: HelpTopic = {
       "blocks": [
         {
           "type": "text",
-          "content": "Two formats: .log (plain text) or .jsonl (one JSON object per line, labels preserved)."
+          "content": "Two formats: .log (plain text) or .jsonl (one JSON object per line, labels preserved). Either way each line is the whole stored record, fields included."
         },
         {
           "type": "text",

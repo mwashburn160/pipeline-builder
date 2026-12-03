@@ -66,7 +66,7 @@ export async function renderBlock(indent = '  ') {
     lines.push(`// ${p.name}`);
     lines.push('stage.replace {');
     lines.push(`  expression = ${alloyQuote(p.re2)}`);
-    lines.push(`  replace    = ${alloyQuote(p.replacement)}`);
+    lines.push(`  replace    = ${alloyQuote(p.re2Replacement ?? p.replacement)}`);
     lines.push('}');
   }
   lines.push(END);

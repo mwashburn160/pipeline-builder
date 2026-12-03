@@ -38,7 +38,7 @@ const {
  * rather than ignored — a silently-dropped filter reads as "no matches" and
  * sends people hunting for a bug that isn't there.
  *
- * Matches what promtail promotes (see any `config/promtail/promtail-config.yml`);
+ * Matches what Alloy promotes (see any `config/alloy/config.alloy`);
  * `pod`/`container` exist only on the Kubernetes targets, `service_name` on all.
  */
 const FILTERABLE_LABELS = [
@@ -49,6 +49,8 @@ export type FilterableLabel = typeof FILTERABLE_LABELS[number];
 /** Structured-metadata / parsed fields filterable AFTER the stream selector. */
 const FILTERABLE_FIELDS = ['orgId', 'trace_id', 'requestId'] as const;
 export type FilterableField = typeof FILTERABLE_FIELDS[number];
+/** Fields Alloy attaches as structured metadata; the rest are read from the JSON line. */
+const STRUCTURED_METADATA_FIELDS: ReadonlySet<FilterableField> = new Set(['orgId']);
 
 export type TextTerm =
   | { kind: 'include'; value: string }
@@ -178,14 +180,23 @@ export function buildLogQL(filter: LogFilter): string {
     .map(([k, v]) => `${k}=${quote(v as string)}`);
   const selector = `{${matchers.length > 0 ? matchers.join(',') : baseSelector()}}`;
 
+  // Line filters first: a cheap prefilter before any parsing.
   const stages: string[] = [];
-  for (const [k, v] of Object.entries(filter.fields)) {
-    if (v) stages.push(`| ${k}=${quote(v)}`);
-  }
   for (const term of filter.terms) {
     if (term.kind === 'include') stages.push(`|= ${quote(term.value)}`);
     else if (term.kind === 'exclude') stages.push(`!= ${quote(term.value)}`);
     else stages.push(`|~ ${quote(term.value)}`);
+  }
+  // `orgId` is structured metadata (Alloy attaches it), filterable as is. The
+  // other fields live IN the stored line — the service's whole JSON record —
+  // so they need `| json` ahead of them or they match nothing.
+  const fields = Object.entries(filter.fields).filter(([, v]) => v) as [FilterableField, string][];
+  const metadata = fields.filter(([k]) => STRUCTURED_METADATA_FIELDS.has(k));
+  const inLine = fields.filter(([k]) => !STRUCTURED_METADATA_FIELDS.has(k));
+  for (const [k, v] of metadata) stages.push(`| ${k}=${quote(v)}`);
+  if (inLine.length > 0) {
+    stages.push('| json');
+    for (const [k, v] of inLine) stages.push(`| ${k}=${quote(v)}`);
   }
   return [selector, ...stages].join(' ');
 }

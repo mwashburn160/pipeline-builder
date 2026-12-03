@@ -9,6 +9,7 @@ export {
   logger,
   default,
 } from './logger.js';
+export { logFields } from './log-fields.js';
 export * from './api-key.js';
 export * from './safe-require.js';
 export * from './secure-compare.js';

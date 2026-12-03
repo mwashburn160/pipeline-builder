@@ -68,9 +68,19 @@ limits_config:
   retention_period: ${LOG_RETENTION_HOURS:-720}h
   reject_old_samples: true
   reject_old_samples_max_age: 168h
-  ingestion_rate_mb: 10
-  ingestion_burst_size_mb: 20
-  # REQUIRED for promtail's `structured_metadata` stage (orgId) to be accepted —
+  # Sized for the WHOLE JSON record per line: Alloy stores each service's full
+  # record (message plus every field), measured at ~8x the bytes of the message
+  # alone (docs/observability-logs.md "Storage size"). The old 10/20 MB/s and
+  # Loki's 3 MB/s per-stream default would reject a busy service's lines —
+  # watched by the LokiDiscardingLines alert. Per tenant (org).
+  ingestion_rate_mb: 40
+  ingestion_burst_size_mb: 80
+  per_stream_rate_limit: 12MB
+  per_stream_rate_limit_burst: 48MB
+  # A record with a long stack trace is cut to this size, not dropped.
+  max_line_size: 256KB
+  max_line_size_truncate: true
+  # REQUIRED for Alloy's `structured_metadata` stage (orgId) to be accepted —
   # Loki rejects structured metadata outright when this is off. Needs chunk
   # format v4, i.e. schema >= v13 (set above).
   allow_structured_metadata: true

@@ -29,12 +29,23 @@ It is for two audiences: developers debugging their own pipelines and plugins, a
 
 ## How it works
 
-1. **A service logs a line** inside a request scope. The logger stamps the line with the request's `orgId` from the tenant scope (`setLogContextProvider`, wired once in api-server's `tenant-context.ts`).
+1. **A service logs a line** inside a request scope. The logger stamps the request's `orgId`, `userId` and `requestId` from the tenant scope (`setLogContextProvider`, wired once in api-server's `tenant-context.ts`) — an explicit field on the call wins — and sets **`logTenant`**, the tenant the line is routed to (see [Lines about another organization](#lines-about-another-organization)). Keys that carry secrets (passwords, tokens, secrets, authorization, cookies, API keys, private keys, credentials, prompts, request bodies and headers) are redacted before the line is written, nested objects included.
 2. **Masking runs at ingest.** Credential-shaped values are replaced with `[REDACTED]` before the line is stored — and again on the way out.
-3. **Grafana Alloy routes the line.** Its `loki.process` pipeline promotes `orgId` to structured metadata and uses `stage.tenant` to send the line to that organization's Loki tenant.
-4. **A line with no `orgId` goes to `_infra`.** Anything written outside a request scope — service startup, background workers, nginx, Postgres, Loki itself — lands in the infrastructure tenant, visible only to system administrators. This is fail-closed by construction.
+3. **Grafana Alloy routes the line.** Its `loki.process` pipeline promotes `orgId` to structured metadata and uses `stage.tenant` to send the line to the `logTenant` organization's Loki tenant. **The stored line is the service's whole JSON record** — `message` plus every field the service logged (`error`, `status`, `code`, `requestId`, `trace_id` and the rest). Alloy used to cut the line down to its `message`, which threw those fields away at ingest; nothing is dropped now. A line that isn't JSON (nginx, Postgres) is stored as written.
+4. **A line with no `logTenant` goes to `_infra`.** Anything written outside a request scope — service startup, background workers, nginx, Postgres, Loki itself — lands in the infrastructure tenant, visible only to system administrators. This is fail-closed by construction.
 5. **A search compiles to LogQL server-side.** Your filter is parsed, validated against the field allow-list, and combined with the tenant header taken from your token.
 6. **Loki answers within its tenant only.** The organization scope is a property of the request to Loki, not a clause in the query.
+
+### Lines about another organization
+
+A line routes to **one** organization's tenant, and that organization sees every field on it. So a line written while handling one organization's request that names a *different* organization — a system administrator acting on an organization, a parent organization on its team, a connector owner sharing a runner — would show the other organization's ids, and the acting user, to whichever tenant it landed in.
+
+The logger decides this centrally, not each call site:
+
+- **Its own organization.** `logTenant` is the request's organization, or — for a background job with no request — the `orgId` the line names.
+- **Another organization.** When the line's explicit `orgId` differs from the request's, or it carries `targetOrgId`, `teamOrgId`, `ownerOrgId`, `childOrgId`, `sourceOrgId`, `otherOrgId`, `organizationId`, `parentOrgId`, `parentOrganizationId`, `callerOrgId` or `requestedOrgId` naming another organization, `logTenant` is cleared and the line goes to **`_infra`**, readable only by system administrators. Its fields are kept for them.
+
+Call sites follow two rules: name another organization only through `orgId` or one of those keys (so the rule sees it), and never put another organization's names or members' emails in a line written for a request — log their ids, which the rule routes to `_infra`.
 
 ### Why your view is sparser than a raw container log
 
@@ -67,11 +78,28 @@ All five live in each target's `config/loki/loki-config.yml`.
 | `deletion_mode: filter-and-delete` | Enables per-tenant deletion when an organization is removed |
 | `retention_period: ${LOG_RETENTION_HOURS:-720}h` | 30 days by default; expanded by `-config.expand-env` |
 
+### Storage size
+
+Loki keeps its chunks in the RustFS `loki` bucket. Each stored line is the service's whole JSON record, not just its message, so plan for **about 7× the log storage** that message-only lines took.
+
+Measured with the platform's own logger on 400 call sites sampled from the 1,627 in the services (their real messages and field names, synthetic values, request context stamped as it is in production):
+
+| | Message only (before) | Whole record (after) |
+|---|---|---|
+| Mean bytes per line | 43 | 380 |
+| Median bytes per line | 37 | 378 |
+| Raw volume | 1× | 8.9× |
+| Compressed (gzip, a stand-in for Loki's chunk compression) | 1× | 7.2× |
+
+The per-line random ids (`requestId`, `trace_id`, `orgId`) are most of the growth and barely compress. Loki's ingestion limits are raised to match (see `limits_config`: 40/80 MB/s per tenant, 12/48 MB per stream, lines over 256 KB truncated).
+
+**Sizing:** at the default 30-day retention, size the RustFS volume for roughly 7× the `loki` bucket's size before this change, or keep the volume and lower `LOG_RETENTION_HOURS` to about a seventh of the window (≈ 4 days for the same footprint). The post-deploy check in [Deploy operations → Log ingestion](deploy-operations.md#log-ingestion) measures the real growth on your install.
+
 ### Steps
 
 1. **Set `auth_enabled: true`** in the target's `loki-config.yml`, along with the other Loki settings above. Tenancy does not work without it.
 2. **Point every Loki client at a tenant.** With auth on, any client that does not send `X-Scope-OrgID` is refused — including Grafana.
-3. **Confirm `orgId` reaches Alloy.** Tenancy depends on it: the logger stamps it, Alloy (`config/alloy/config.alloy`) promotes it to structured metadata and routes on it. Lines missing it silently become `_infra` lines.
+3. **Confirm `logTenant` reaches Alloy.** Tenancy depends on it: the logger sets it, Alloy (`config/alloy/config.alloy`) routes on it (and promotes `orgId` to structured metadata for filtering). Lines missing it become `_infra` lines.
 4. **Regenerate the masking stages** rather than hand-editing them:
 
    ```bash
@@ -101,11 +129,11 @@ level:error service_name:platform "connection refused" -healthz /timed? out/
 | Form | Meaning |
 |---|---|
 | `field:value` | Exact match on an allow-listed field |
-| `"quoted phrase"` or a bare word | The line contains this text |
+| `"quoted phrase"` or a bare word | The line contains this text — anywhere in the stored record, so `"returned 409"` finds a line whose `error` field says it |
 | `-term` | The line does **not** contain this text |
 | `/regex/` | The line matches this regular expression |
 
-**Allow-listed fields:** `service_name`, `service`, `level`, `pod`, `container`, `event`, `eventCategory`, `actor`, `pluginName`, `orgId`, `trace_id`, `requestId`. An unrecognized field is an error rather than a silently ignored filter.
+**Allow-listed fields:** `service_name`, `service`, `level`, `pod`, `container`, `event`, `eventCategory`, `actor`, `pluginName`, `orgId`, `trace_id`, `requestId`. An unrecognized field is an error rather than a silently ignored filter. `trace_id` and `requestId` live in the stored record, so their filters parse it (`| json`) first; `orgId` is structured metadata and needs no parsing.
 
 Regular expressions are safe to use freely: Loki evaluates them with RE2, which is linear-time and has no catastrophic-backtracking failure mode.
 
@@ -115,17 +143,17 @@ Presets (15m / 1h / 6h / 24h / 7d / 30d), or an absolute range. Clicking a bar i
 
 ## Reading an entry
 
-Expand a row (the `›` chevron) for its parsed fields, stream labels and structured metadata, plus:
+The row shows the record's `message`. Expand it (the `›` chevron) for the record's own fields — **`error`, `status`, `code` and `requestId` first**, the rest alphabetically, nested values as compact JSON — then the stream labels and structured metadata, plus:
 
-- **Copy line** / **Copy as JSON**
+- **Copy line** (the whole stored record) / **Copy as JSON**
 - **Show context** — the lines either side of it in the same stream
-- **View trace** — every line carries `trace_id`, so you can jump straight to the distributed trace
+- **View trace** — the logger stamps `trace_id` into the record, so you can jump straight to the distributed trace
 
 **View as text** renders the current selection as a plain-text extract.
 
 ## Downloading
 
-Two formats: **.log** (plain text) or **.jsonl** (one JSON object per line, labels preserved).
+Two formats: **.log** (plain text) or **.jsonl** (one JSON object per line, labels preserved). Either way each line is the whole stored record, fields included.
 
 The download runs the *same* compiled query, tenant scope and masking as the search on screen — it is not a separate path, so you get exactly what you can see. Each file opens with a preamble recording the organization, filter, window and masking notice.
 
