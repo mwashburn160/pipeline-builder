@@ -1,6 +1,6 @@
 // GENERATED FROM docs/notifications.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 97b630b5e74678b160e77198a0942d61c20524399e6b5efd033128330853a0b7
+// SOURCE-SHA256: 487c1072cf0c81f35f39ed6e12d6242b5d6e687af3cd40256ee4487d767cdf01
 // SPDX-License-Identifier: Apache-2.0
 import { Bell } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -841,6 +841,29 @@ export const notificationsTopic: HelpTopic = {
         {
           "type": "text",
           "content": "Compliance owns no SMTP or SES stack. Its email channel posts to platform's /internal/notify-email with a service token scoped to the tenant the email is for; platform resolves targetUsers (intersected with active membership) or falls back to every active admin/owner, and sends."
+        }
+      ]
+    },
+    {
+      "id": "organization-paid-plan-could-not-be-set-up",
+      "title": "Organization: paid plan could not be set up",
+      "blocks": [
+        {
+          "type": "text",
+          "content": "Sent by platform when billing refuses, for good, the paid plan an org chose at signup (see Paid signups). The org is on the free developer tier, so without this nobody would know the plan they picked is missing."
+        },
+        {
+          "type": "list",
+          "items": [
+            "Who gets it: every active owner and admin of the org. Only they can choose a plan.",
+            "How: an in-app message to each of them, and one email to all of them when outbound email is on. Platform sends it itself, so nothing goes through /internal/notify-email.",
+            "What it says: \"Your plan couldn't be set up for org\", naming the plan and billing's reason, and asks them to open Usage & billing and choose a plan.",
+            "What else they see: Usage & billing shows a Your plan couldn't be set up — choose a plan prompt until the org has a subscription."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "It is sent once per refusal, since a refused signup is never retried. A failure to send is logged and never changes the signup or the provisioning outcome. No preference turns it off."
         }
       ]
     },

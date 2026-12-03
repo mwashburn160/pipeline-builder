@@ -101,15 +101,15 @@ export async function sweepDefinitions(): Promise<IntervalSweepDefinition[]> {
 
   // Reconcile paid-signup billing bootstraps that failed fail-open (orgs carrying
   // a `pendingBillingPlanId` marker). One replica per window, so the fleet does
-  // not provision the same pending orgs in parallel. The boot drain runs
-  // separately (see index.ts), so no run on start.
+  // not provision the same pending orgs in parallel — and that includes the run
+  // at start: every pod booting together must not drain the same markers.
   if (config.billing.enabled && config.billing.reconcileIntervalMs > 0) {
     const { reconcilePendingBillingSubscriptions } = await import('./billing-provision.js');
     defs.push({
       name: 'billing-reconcile',
       lockKey: leaderLockKey('platform', 'billing-reconcile'),
       intervalMs: config.billing.reconcileIntervalMs,
-      runOnStart: false,
+      runOnStart: true,
       run: async () => { await reconcilePendingBillingSubscriptions(); },
     });
   }

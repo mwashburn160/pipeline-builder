@@ -1,7 +1,7 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { envBool, envFloat, envInt, envOneOf, envParsed, envStr, PLAN_TIERS, type PlanTier, type PlanTierLimits, VALID_TIERS, QUOTA_RESET_DAYS } from '@pipeline-builder/api-core';
+import { BILLING_PROVIDERS, DEFAULT_BILLING_PROVIDER, envBool, envFloat, envInt, envOneOf, envParsed, envStr, PLAN_TIERS, type PlanTier, type PlanTierLimits, VALID_TIERS, QUOTA_RESET_DAYS } from '@pipeline-builder/api-core';
 import { assertWebAuthnConfig, resolveWebAuthnConfig } from './webauthn-validate.js';
 import type { OAuthProviderName } from '../types/oauth-provider.js';
 
@@ -814,6 +814,11 @@ export const config = {
 
   billing: {
     enabled: (process.env.BILLING_ENABLED || 'true').toLowerCase() !== 'false',
+    // The SAME `BILLING_PROVIDER` the billing service charges through (shared
+    // catalog, refuses boot on an unknown value). On `aws-marketplace` signup
+    // provisions nothing — entitlements come from AWS — and a pending marker is
+    // cleared without calling billing.
+    provider: envOneOf('BILLING_PROVIDER', BILLING_PROVIDERS, DEFAULT_BILLING_PROVIDER),
     serviceHost: process.env.BILLING_SERVICE_HOST || 'billing',
     servicePort: envInt('BILLING_SERVICE_PORT', 3000),
     serviceTimeoutMs: envInt('BILLING_SERVICE_TIMEOUT_MS', 5000), // 5s
@@ -822,8 +827,14 @@ export const config = {
     provisionRetryAttempts: envInt('BILLING_PROVISION_RETRY_ATTEMPTS', 3),
     provisionRetryBaseMs: envInt('BILLING_PROVISION_RETRY_BASE_MS', 200),
     // Reconcile cadence for orgs whose signup billing bootstrap failed
-    // (pendingBillingPlanId marker). 0 disables the periodic pass (boot drain still runs).
+    // (pendingBillingPlanId marker). The pass also runs once at start, under the
+    // same leader lock. 0 disables reconcile entirely (markers then stay until
+    // it is re-enabled — BillingReconcileStuck will say so).
     reconcileIntervalMs: envInt('BILLING_RECONCILE_INTERVAL_MS', 300000), // 5 min
+    // How long a 404 "plan not found" keeps being retried, from the marker's
+    // first attempt, before it counts as a refusal. Covers a fresh install
+    // whose plan catalog is still seeding, and a plan being renamed.
+    planNotFoundRetryMs: envInt('BILLING_PLAN_NOT_FOUND_RETRY_MS', 24 * 60 * 60 * 1000, { min: 60_000 }),
     // Max orgs a single reconcile pass processes (oldest-marked first). Bounds
     // pass duration so it can't overlap the next interval; leftovers roll to the
     // following pass. The interval itself IS the retry loop.

@@ -1009,7 +1009,7 @@ For AWS SES: set `EMAIL_PROVIDER=ses` with `SES_REGION` (and `SES_CONFIGURATION_
 | `BILLING_SUPPORT_FLOOR_WEIGHT_STANDARD` | `100` | Percent multiplier on the floor while the account's baseline is Standard Support. |
 | `BILLING_SUPPORT_FLOOR_WEIGHT_PRIORITY` | `150` | Percent multiplier while the baseline is Priority Support. |
 | `BILLING_SUPPORT_FLOOR_WEIGHT_PREMIUM` | `250` | Percent multiplier once the account holds **any** premium upgrade. The floor would otherwise ignore which level is held — a 100-seat standard customer and a 100-seat premium customer facing the same $425 despite very different cost to serve, and it binds for both since 3 contacts plus an upgrade is only $159.96. One upgrade is enough to trigger it: the weight pays for the out-of-hours rota the account can call on, and that rota exists whether one person or ten may reach it. Weighting also closes most of the cheap-24×7 gap — one baseline contact plus one upgrade is $119.98 at any size, and at 25 seats the premium-weighted floor overtakes it. |
-| `BILLING_PROVIDER` | `stub` | `stub`, `aws-marketplace`, or `stripe`; any other value refuses startup |
+| `BILLING_PROVIDER` | `stub` | `stub`, `aws-marketplace`, or `stripe`; any other value refuses startup. Read by billing (which provider it charges through) **and platform**: on `aws-marketplace` signup provisions no subscription, since entitlements come from AWS |
 | `BILLING_SERVICE_HOST` | `billing` | Service hostname |
 | `BILLING_SERVICE_PORT` | `3000` | Service port |
 | `BILLING_LIFECYCLE_CHECK_INTERVAL_MS` | `3600000` | Subscription lifecycle check interval (1 hour) |
@@ -1205,10 +1205,10 @@ Each must be a whole number written in digits only (surrounding spaces are ignor
 | `COMPLIANCE_VALIDATE_TIMEOUT_MS` | `4000` | Per-attempt timeout for the fail-closed compliance validate call (now retried, so a transient blip doesn't reject a legit upload/create) |
 | `HTTP_CLIENT_MAX_SOCKETS` | `64` | Max sockets per internal HTTP keep-alive agent (was unbounded) |
 | `HTTP_CLIENT_MAX_RESPONSE_BYTES` | `10485760` | Cap on an internal HTTP response body (10 MiB); a larger body aborts the call instead of being buffered |
-| `IDEMPOTENCY_TTL_MS` | `300000` | How long a completed `Idempotency-Key` response is replayed |
+| `IDEMPOTENCY_TTL_MS` | `300000` | How long a completed `Idempotency-Key` response is replayed. Billing's `POST /billing/subscriptions` keeps its own 24 h, the window platform retries a paid signup in |
 | `IDEMPOTENCY_MAX_STORE_SIZE` | `10000` | Max keys in the per-process (no-Redis) idempotency store |
 | `IDEMPOTENCY_CLEANUP_INTERVAL_MS` | `60000` | Sweep interval for expired keys in the per-process idempotency store |
-| `IDEMPOTENCY_PENDING_TTL_MS` | `120000` | How long an in-flight `Idempotency-Key` reservation holds the key if the process dies mid-request (retries get 409 until then). Must exceed the slowest handler; a client disconnect no longer releases the key — the handler's own result settles it |
+| `IDEMPOTENCY_PENDING_TTL_MS` | `120000` | How long an in-flight `Idempotency-Key` reservation holds the key if the process dies mid-request (retries get 409 `IDEMPOTENCY_IN_PROGRESS` until then). Must exceed the slowest handler; a client disconnect no longer releases the key — the handler's own result settles it |
 | `REGISTRY_GC_LOCK_TTL_MS` | `120000` (api-core's default leader-lock TTL) | Image-registry GC leader-lock TTL (ms); only one replica runs the destructive GC sweep at a time. This is the CRASH-RECOVERY window only — the holder heartbeats the lock for as long as a sweep runs, so it need not outlast one; keep it well under the sweep interval |
 | `LEADER_LOCK_DEFAULT_TTL_MS` | `120000` | Leader-lock TTL (ms, at least 1000) when a job sets none — the default of every `*_LOCK_TTL_MS` on this page. Every service |
 | `LEADER_LOCK_READY_TIMEOUT_MS` | `10000` | How long (ms) a locked job waits for Redis to connect before it skips that cycle. Every service |
@@ -1700,11 +1700,12 @@ Read by **ops-center** — except `PLATFORM_SCRAPER_INTERVAL_MS` (platform) and 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BILLING_PROVISION_RETRY_ATTEMPTS` | `3` | Retries when provisioning a subscription against the billing service |
-| `BILLING_PROVISION_RETRY_BASE_MS` | `200` | Base backoff between provisioning retries (exponential) |
-| `BILLING_RECONCILE_INTERVAL_MS` | `300000` | Interval of the billing↔org entitlement drift reconciler |
-| `BILLING_RECONCILE_BATCH_SIZE` | `50` | Orgs compared per reconciler tick |
-| `BILLING_RECONCILE_JITTER_MS` | `250` | Random delay between reconciler batches, so replicas don't burst together |
+| `BILLING_PROVISION_RETRY_ATTEMPTS` | `3` | Attempts platform makes, at signup, to create the subscription for a paid plan before marking the org for the reconcile sweep. Only retryable answers (5xx, 408, 429, unreachable) are retried |
+| `BILLING_PROVISION_RETRY_BASE_MS` | `200` | Base backoff between those attempts (linear: base, 2×base, …) |
+| `BILLING_RECONCILE_INTERVAL_MS` | `300000` | Interval of platform's leader-locked `billing-reconcile` sweep, which retries every org whose signup subscription is still pending; it also runs once at start. `0` disables the sweep entirely (markers then stay, and `BillingReconcileStuck` fires) |
+| `BILLING_RECONCILE_BATCH_SIZE` | `50` | Pending orgs one sweep processes, oldest first; the rest roll to the next sweep |
+| `BILLING_RECONCILE_JITTER_MS` | `250` | Random per-org delay inside a sweep, so a recovering billing service isn't hit all at once |
+| `BILLING_PLAN_NOT_FOUND_RETRY_MS` | `86400000` (24 h) | How long a 404 "plan not found" keeps being retried, from the org's first attempt, before it counts as a refusal (at least 60000). Covers a plan catalog still seeding on a fresh install, or a plan being renamed |
 | `BILLING_ENTITLEMENT_DRIFT_INTERVAL_MS` | `86400000` (1 day) | Interval of the billing service's own entitlement-drift sweep |
 | `BILLING_ENTITLEMENT_DRIFT_MAX_PER_TICK` | `100` | Subscriptions examined per entitlement-drift tick |
 | `BILLING_ENTITLEMENT_DRIFT_RETRY_BASE_MS` | `900000` | Base backoff (ms, at least 1000) before a failed drift check is retried; doubles per failure |

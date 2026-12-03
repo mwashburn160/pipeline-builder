@@ -28,7 +28,9 @@ const mockRouter = {
   push: jest.fn<AnyFn>(),
 };
 jest.mock('next/router', () => require('./helpers/pageMocks').routerModule(() => mockRouter));
-jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() => ({ organizations: [{ id: 'org-1', name: 'Acme' }] })));
+// Mutable per test: the active org's row (e.g. a refused signup plan).
+let mockOrganizations: Array<Record<string, unknown>> = [{ id: 'org-1', name: 'Acme' }];
+jest.mock('@/hooks/useAuth', () => require('./helpers/pageMocks').authModule(() => ({ user: { id: 'u1', organizationId: 'org-1' }, organizations: mockOrganizations })));
 jest.mock('@/hooks/useBillingEnabled', () => ({
   __esModule: true,
   useBillingEnabledState: () => true,
@@ -107,6 +109,7 @@ const plans = { success: true, data: { plans: [{ id: 'developer', name: 'Develop
 describe('BillingPage', () => {
   beforeEach(() => {
     mockRouter.query = {};
+    mockOrganizations = [{ id: 'org-1', name: 'Acme' }];
     getPlans.mockResolvedValue(plans);
     getSubscription.mockResolvedValue(subscription);
     changeSubscription.mockResolvedValue({ success: true });
@@ -114,6 +117,24 @@ describe('BillingPage', () => {
     getBillingUsage.mockResolvedValue({ success: true, data: null });
     getBundles.mockResolvedValue({ success: true, data: { bundles: [{ id: 'b1', name: 'Seat pack' }], selfService: true, comboDiscounts: [] } });
     mockAuthGuard({ isAdmin: true, user: { id: 'u1', organizationId: 'org-1' }, can: () => true });
+  });
+
+  it('prompts to choose a plan when billing refused the signup plan and there is no subscription', async () => {
+    mockOrganizations = [{ id: 'org-1', name: 'Acme', billingSetupRefused: { at: '2026-12-02T09:00:00.000Z', reason: 'NOT_FOUND' } }];
+    getSubscription.mockResolvedValue({ success: true, data: { subscription: null } });
+    mockRouter.query = { tab: 'billing', section: 'plans' };
+    render(<BillingPage />);
+
+    expect(await screen.findByText(/Your plan couldn't be set up — choose a plan/)).toBeInTheDocument();
+  });
+
+  it('shows no such prompt once a subscription exists', async () => {
+    mockOrganizations = [{ id: 'org-1', name: 'Acme', billingSetupRefused: { at: '2026-12-02T09:00:00.000Z', reason: 'NOT_FOUND' } }];
+    mockRouter.query = { tab: 'billing', section: 'plans' };
+    render(<BillingPage />);
+
+    await screen.findByRole('button', { name: 'Choose Pro' });
+    expect(screen.queryByText(/Your plan couldn't be set up/)).not.toBeInTheDocument();
   });
 
   it('keeps an open dialog and does not reload when the profile refreshes unchanged', async () => {

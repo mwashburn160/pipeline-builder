@@ -239,6 +239,7 @@ The four `TOKEN_*` codes are the only 401s a client answers with a token refresh
 |--------|:------:|------|
 | `MISSING_REQUIRED_FIELD` | 400 | A required field is absent from the request body |
 | `DUPLICATE_ENTRY` | 409 | The write would create a record that already exists |
+| `IDEMPOTENCY_IN_PROGRESS` | 409 | A request with the same `Idempotency-Key` is still running. Retry shortly: once it finishes, a retry gets its answer |
 | `PAYLOAD_TOO_LARGE` | 413 | The request body is larger than the route accepts |
 | `COMPLIANCE_VIOLATION` | 403 | A pipeline or plugin write broke one of your organization's blocking compliance rules. See [Compliance](compliance.md) |
 | `COMPLIANCE_SERVICE_UNAVAILABLE` | 503 | A pipeline create, update or deploy couldn't reach the compliance service to check the write, so it was refused rather than let through unchecked |

@@ -1389,6 +1389,142 @@
      "legendFormat": "{{level}}"
     }
    ]
+  },
+  {
+   "id": 36,
+   "type": "row",
+   "title": "Billing — paid signups",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 111,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 37,
+   "type": "timeseries",
+   "title": "Billing provisioning outcomes",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 112,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum by (outcome) (increase(platform_billing_provision_total[1h]))",
+     "legendFormat": "signup: {{outcome}}"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum by (outcome) (increase(platform_billing_reconcile_total[1h]))",
+     "legendFormat": "reconcile: {{outcome}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "description": "What happened to each paid-plan signup's subscription, per hour. success / already_subscribed: set up. deferred / still_pending: billing was unavailable and the reconcile sweep keeps retrying. refused: billing refused the plan for good, so the org is on the free tier and its admins were told (BillingProvisionRefused). auth_error: billing rejects platform's own credential, so every paid signup is blocked (BillingAuthMisconfigured). lost: not even the retry marker was saved. team_org / marketplace: never billed here."
+  },
+  {
+   "id": 38,
+   "type": "timeseries",
+   "title": "Paid signups waiting for billing",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 112,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "max(platform_billing_pending_count)",
+     "legendFormat": "waiting"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "max(platform_billing_pending_oldest_age_seconds)",
+     "legendFormat": "oldest wait"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "oldest wait"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       },
+       {
+        "id": "custom.axisPlacement",
+        "value": "right"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "description": "Orgs that chose a paid plan at signup and still have no subscription, and how long the oldest has waited. Published by the billing-reconcile leader after every pass. Over a day fires BillingReconcileStuck."
   }
  ]
 }

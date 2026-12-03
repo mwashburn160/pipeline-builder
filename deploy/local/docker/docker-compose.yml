@@ -1055,8 +1055,12 @@ services:
       IMPERSONATION_REAPER_INTERVAL_MS: ${IMPERSONATION_REAPER_INTERVAL_MS:-}
       # Billing
       BILLING_ENABLED: ${BILLING_ENABLED:-true}
+      # The same provider the billing service runs: on aws-marketplace signup
+      # provisions no subscription (entitlements come from AWS).
+      BILLING_PROVIDER: ${BILLING_PROVIDER:-stub}
       BILLING_SERVICE_HOST: ${BILLING_SERVICE_HOST:-billing}
       BILLING_SERVICE_PORT: ${BILLING_SERVICE_PORT:-3000}
+      BILLING_PLAN_NOT_FOUND_RETRY_MS: ${BILLING_PLAN_NOT_FOUND_RETRY_MS:-}
       # Security
       PASSWORD_MIN_LENGTH: ${PASSWORD_MIN_LENGTH:-12}
       # Breached-password check (HIBP k-anonymity range API) — an OUTBOUND

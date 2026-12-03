@@ -349,6 +349,13 @@ export interface IdempotencyMiddlewareOptions {
   /** Custom store backend. Defaults to the process-wide store set via
    *  {@link setIdempotencyStore} (in-memory until `createApp` wires Redis). */
   store?: IdempotencyStore;
+  /**
+   * How long a route's answer is replayed, overriding IDEMPOTENCY_TTL_MS. For a
+   * mutation whose caller retries over hours (billing subscription create is
+   * retried by platform's reconcile sweep for a day), the default few minutes
+   * would let a late retry run the mutation again.
+   */
+  ttlMs?: number;
 }
 
 /**
@@ -367,7 +374,7 @@ export function idempotencyMiddleware(options: IdempotencyMiddlewareOptions = {}
   // createApp AFTER the route chains are built still takes effect. An explicit
   // `options.store` always wins.
   const explicitStore = options.store;
-  const ttlMs = CoreConstants.IDEMPOTENCY_TTL_MS;
+  const ttlMs = options.ttlMs ?? CoreConstants.IDEMPOTENCY_TTL_MS;
   const ttlSec = Math.floor(ttlMs / 1000);
   // A reservation lives only as long as a handler plausibly runs: if the
   // process dies mid-handler nothing ever settles it, and this — not the full
@@ -394,7 +401,7 @@ export function idempotencyMiddleware(options: IdempotencyMiddlewareOptions = {}
     /** Reject a duplicate whose original is still in-flight. */
     const sendInProgress = (): void => {
       res.setHeader('Retry-After', '1');
-      sendError(res, 409, 'A request with this Idempotency-Key is already being processed', ErrorCode.CONFLICT);
+      sendError(res, 409, 'A request with this Idempotency-Key is already being processed', ErrorCode.IDEMPOTENCY_IN_PROGRESS);
     };
 
     /**

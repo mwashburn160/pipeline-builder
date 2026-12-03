@@ -372,20 +372,6 @@ async function initDependencies(): Promise<void> {
     });
   }
 
-  // Reconcile paid-signup billing bootstraps that failed fail-open: orgs that
-  // selected a paid plan at signup while billing was unavailable carry a durable
-  // `pendingBillingPlanId` marker. Drained once here (fire-and-forget so a
-  // billing outage never delays readiness); the periodic pass is the
-  // `billing-reconcile` background sweep. No-ops when billing is disabled.
-  if (config.billing.enabled) {
-    const { reconcilePendingBillingSubscriptions } = await import('./services/billing-provision.js');
-    void reconcilePendingBillingSubscriptions().catch((err) => {
-      logger.error('Billing reconcile (boot drain) failed (service will still come ready)', {
-        error: errorMessage(err),
-      });
-    });
-  }
-
   // Select + WARM the secret-encryption key provider, and layer per-org CMKs
   // over it when SECRET_ENCRYPTION_PER_ORG_KMS=true. Runs unconditionally: a
   // configured KmsKeyProvider must be warmed before any secret is read, because
@@ -407,6 +393,10 @@ async function initDependencies(): Promise<void> {
   // Every periodic sweep (audit spool drain + chain-head export, billing
   // reconcile, domain re-verify, the invitation / impersonation reapers, the org
   // purge and the soft-delete retention purge) — see services/background-sweeps.ts.
+  if (config.billing.enabled) {
+    const { seedBillingProvisionMetrics } = await import('./services/billing-provision.js');
+    seedBillingProvisionMetrics();
+  }
   const { registerBackgroundSweeps } = await import('./services/background-sweeps.js');
   backgroundSweeps.push(...await registerBackgroundSweeps());
 

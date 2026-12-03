@@ -578,6 +578,20 @@ describe('plugin ecosystem operations', () => {
     expect(security.slice(0, security.indexOf('- alert:', 10))).toContain('severity: critical');
   });
 
+  it.each(ALL_TARGETS)('%s alerts on a refused paid signup, a rejected billing credential and a signup stuck past a day', (target) => {
+    const rules = read(`${target}/config/prometheus/alert-rules.yml`);
+    const rule = (name: string) => {
+      const at = rules.indexOf(`alert: ${name}\n`);
+      expect(at).toBeGreaterThan(-1);
+      return rules.slice(at, rules.indexOf('- alert:', at + 10));
+    };
+    expect(rule('BillingProvisionRefused')).toMatch(/platform_billing_provision_total\{outcome="refused"\}[\s\S]*platform_billing_reconcile_total\{outcome="refused"\}/);
+    const auth = rule('BillingAuthMisconfigured');
+    expect(auth).toMatch(/platform_billing_provision_total\{outcome="auth_error"\}[\s\S]*platform_billing_reconcile_total\{outcome="auth_error"\}/);
+    expect(auth).toContain('severity: critical');
+    expect(rule('BillingReconcileStuck')).toContain('max(platform_billing_pending_oldest_age_seconds) > 86400');
+  });
+
   /** Every dashboard, with the metrics it must keep referencing. */
   const DASHBOARDS = [
     {
@@ -606,6 +620,11 @@ describe('plugin ecosystem operations', () => {
         'sse_active_connections', 'sse_backpressure_disconnects_total',
         'prometheus_rule_evaluation_failures_total', 'alertmanager_notifications_failed_total',
         'prometheus_tsdb_head_series', 'thanos_compact_halted',
+        // Paid-signup billing provisioning: an outcome the platform owns end to
+        // end (a refused plan, a broken service credential, a signup stuck
+        // waiting) and each alerted — so each needs somewhere to look.
+        'platform_billing_provision_total', 'platform_billing_reconcile_total',
+        'platform_billing_pending_count', 'platform_billing_pending_oldest_age_seconds',
       ],
     },
     {

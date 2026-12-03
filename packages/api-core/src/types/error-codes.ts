@@ -183,6 +183,9 @@ export enum ErrorCode {
   // Conflict errors (409)
   CONFLICT = 'CONFLICT',
   DUPLICATE_ENTRY = 'DUPLICATE_ENTRY',
+  /** A request with the same Idempotency-Key is still being processed. Retry
+   *  shortly: the original's answer is then replayed. Never a business conflict. */
+  IDEMPOTENCY_IN_PROGRESS = 'IDEMPOTENCY_IN_PROGRESS',
   /** A plugin image's cosign signature (or its signed SBOM attestation) did
    *  not verify against the platform's plugin-signing key — the registry
    *  content no longer matches what the platform built and signed. */
@@ -423,6 +426,7 @@ export const ErrorCodeStatus: Record<ErrorCode, number> = {
   [ErrorCode.PRECONDITION_FAILED]: 412,
   [ErrorCode.CONFLICT]: 409,
   [ErrorCode.DUPLICATE_ENTRY]: 409,
+  [ErrorCode.IDEMPOTENCY_IN_PROGRESS]: 409,
   [ErrorCode.IMAGE_VERIFICATION_FAILED]: 409,
   [ErrorCode.PLUGIN_VERSION_FROZEN]: 409,
   [ErrorCode.PLUGIN_VERSION_IN_USE]: 409,

@@ -1,6 +1,6 @@
 // GENERATED FROM docs/billing-providers.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 34a6f3149b30f9abb076763cf023e6a214d4b94ee55ae327713ad10edcf9792d
+// SOURCE-SHA256: 143a2bfeae2a4d4c1dc8c56b60d232d28b210508064937519be8426c974ca7c4
 // SPDX-License-Identifier: Apache-2.0
 import { CreditCard } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -155,6 +155,89 @@ export const billingProvidersTopic: HelpTopic = {
         {
           "type": "text",
           "content": "Both sections end with their own environment-variable table, and the Endpoints reference lists the routes involved."
+        }
+      ]
+    },
+    {
+      "id": "paid-signups",
+      "title": "Paid signups",
+      "blocks": [
+        {
+          "type": "text",
+          "content": "A customer who picks a paid plan at signup gets that subscription created by platform, which calls billing (POST /billing/subscriptions) after the account is created. The signup itself never waits for or depends on billing: if billing cannot answer, the org starts on the free developer tier and the subscription follows."
+        },
+        {
+          "type": "list",
+          "items": [
+            "At signup platform tries up to BILLING_PROVISION_RETRY_ATTEMPTS times, with a linear backoff. If billing is unavailable, platform saves a pending marker on the org (the plan, when it first tried and how many attempts it has made).",
+            "The billing-reconcile sweep retries every marked org, oldest first: once when platform starts and then every BILLING_RECONCILE_INTERVAL_MS. It runs on one replica at a time, under a leader lock, including its first run at startup.",
+            "Every attempt for one signup sends the same Idempotency-Key, built from the org, the plan and the first attempt time. Billing keeps the answer to a key for 24 hours, so a retry of a create that already succeeded gets the original answer instead of making a second subscription. A retry that arrives while the first is still running gets 409 IDEMPOTENCY_IN_PROGRESS and is retried later."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "How platform treats billing's answer:"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Billing answers",
+            "What happens"
+          ],
+          "rows": [
+            [
+              "Created, or 409 DUPLICATE_ENTRY (already subscribed)",
+              "Done: the marker is cleared."
+            ],
+            [
+              "No answer, 408, 429, 5xx or 409 IDEMPOTENCY_IN_PROGRESS",
+              "Kept and retried by the sweep."
+            ],
+            [
+              "401 / 403",
+              "Platform's service credential is wrong (configuration, never the org's fault). The marker is kept and retried; BillingAuthMisconfigured fires."
+            ],
+            [
+              "404 (plan not found)",
+              "Retried until BILLING_PLAN_NOT_FOUND_RETRY_MS (24 h) after the first attempt, since a new install's plan catalog may still be loading; then refused."
+            ],
+            [
+              "Any other 4xx",
+              "Refused: not retried."
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "content": "When billing refuses, the org stays on the free developer tier, and:"
+        },
+        {
+          "type": "list",
+          "items": [
+            "the refusal is saved on the org;",
+            "its owners and admins get an in-app and email notice (\"Your plan couldn't be set up\");",
+            "Usage & billing shows them a choose a plan prompt until a subscription exists."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "BillingProvisionRefused fires, and BillingReconcileStuck fires when a signup has waited more than a day. See Paid-signup billing alerts."
+        },
+        {
+          "type": "text",
+          "content": "Never provisioned this way:"
+        },
+        {
+          "type": "list",
+          "items": [
+            "the system org;",
+            "team orgs, whose billing belongs to their root org;",
+            "every org on an AWS Marketplace deployment (BILLING_PROVIDER=aws-marketplace), where the subscription comes from AWS."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "For these, platform logs that it skipped them and clears any marker without calling billing. Platform reads the same BILLING_PROVIDER variable as billing and will not start with a value it does not know."
         }
       ]
     },

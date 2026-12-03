@@ -1,6 +1,6 @@
 // GENERATED FROM docs/deploy-operations.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 929f7ef3bf164f00803b0c83ceb064d080564cedcfdb229ffeb1b4acf738cfe2
+// SOURCE-SHA256: af4bf6d11aa7a55d184880726e393ec075cc3ee988f0761b630fb72baf31c1a6
 // SPDX-License-Identifier: Apache-2.0
 import { Wrench } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -1686,6 +1686,51 @@ export const deployOperationsTopic: HelpTopic = {
         },
         {
           "type": "text",
+          "content": "Paid-signup billing alerts"
+        },
+        {
+          "type": "text",
+          "content": "In alert-rules.yml on all four targets, from the platform service's /metrics; the promtool cases are in the minikube suite and in deploy/local/docker/config/prometheus/alert-rules.test.yml. The Billing — paid signups row of the Platform health dashboard charts the same series. How a paid signup gets its subscription: Paid signups."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Alert",
+            "Fires when",
+            "Severity"
+          ],
+          "rows": [
+            [
+              "BillingProvisionRefused",
+              "billing refused a paid signup's plan for good, at signup or on a reconcile retry, in the last hour",
+              "warning"
+            ],
+            [
+              "BillingAuthMisconfigured",
+              "billing answered 401/403 to platform's service credential in the last 15 min",
+              "critical"
+            ],
+            [
+              "BillingReconcileStuck",
+              "a paid signup has waited more than 24 h for its subscription (15 min)",
+              "warning"
+            ]
+          ]
+        },
+        {
+          "type": "list",
+          "items": [
+            "BillingProvisionRefused reads platform_billing_provision_total and platform_billing_reconcile_total with outcome=\"refused\". The org is on the free developer tier, its admins were sent a notice, and Usage & billing asks them to choose a plan, so nothing is waiting on you for that org. Look at why: the org.billing.provision audit row (result: refused) and the platform log line carry billing's status and code. Every signup being refused means the plan catalog or billing's contract changed.",
+            "BillingAuthMisconfigured reads the same counters with outcome=\"auth_error\". This is platform's own configuration, never the org's, so the org keeps its pending marker and nothing is refused. Usually billing's public-key bundle no longer holds platform's internal signing key (the private key was rolled out before the bundle, see Secret Rotation). Once fixed, the next billing-reconcile pass provisions every waiting org.",
+            "BillingReconcileStuck reads platform_billing_pending_oldest_age_seconds, which the billing-reconcile leader publishes after every pass, with platform_billing_pending_count beside it. A plan billing still does not know 24 h after the first attempt is refused, so an org pending past a day is waiting on billing being down or rejecting platform's credential. Read the Billing reconcile attempt failed log lines."
+          ]
+        },
+        {
+          "type": "text",
+          "content": "The refused and auth_error series are created at 0 when platform starts, so the first one on a replica counts as an increase."
+        },
+        {
+          "type": "text",
           "content": "The monitoring stack itself"
         },
         {
@@ -1714,7 +1759,7 @@ export const deployOperationsTopic: HelpTopic = {
         },
         {
           "type": "text",
-          "content": "At 256 rules one root cause is a pager flood, and a flood is functionally the same as no alert. The inhibition tree in alertmanager.yml suppresses the consequences of DNS failure, a dead waypoint, Redis at its cap, node saturation, and a service being down."
+          "content": "At 259 rules one root cause is a pager flood, and a flood is functionally the same as no alert. The inhibition tree in alertmanager.yml suppresses the consequences of DNS failure, a dead waypoint, Redis at its cap, node saturation, and a service being down."
         },
         {
           "type": "text",

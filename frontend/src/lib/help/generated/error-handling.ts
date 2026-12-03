@@ -1,6 +1,6 @@
 // GENERATED FROM docs/error-handling.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 0d207314c5eb137b763e322b9e19f84125de34dce4b4791448fb28860998f52c
+// SOURCE-SHA256: bcd8c001ca85c83fd547fb048a41b601a9e11da8c69e5891af5f84686e047901
 // SPDX-License-Identifier: Apache-2.0
 import { TriangleAlert } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -802,6 +802,11 @@ export const errorHandlingTopic: HelpTopic = {
               "DUPLICATE_ENTRY",
               "409",
               "The write would create a record that already exists"
+            ],
+            [
+              "IDEMPOTENCY_IN_PROGRESS",
+              "409",
+              "A request with the same Idempotency-Key is still running. Retry shortly: once it finishes, a retry gets its answer"
             ],
             [
               "PAYLOAD_TOO_LARGE",

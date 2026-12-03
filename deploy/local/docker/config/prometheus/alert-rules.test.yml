@@ -640,3 +640,108 @@ tests:
             exp_annotations:
               summary: "No plugin vulnerability rescan has ever completed (or the rescan is disabled)"
               description: "plugin_vuln_rescan_last_completed_timestamp_seconds is absent from every plugin pod: either PLUGIN_RESCAN_ENABLED=false, or no pass has completed — check plugin_vuln_rescan_runs_total by outcome (stale_db = refused for an old vulnerability DB). Until one completes, no stored version's scan is ever refreshed."
+
+  # --- Paid-signup billing provisioning ----------------------------------------
+  # BillingProvisionRefused: one refused paid signup fires at once (the series is
+  # seeded at 0 on boot), whether signup or the reconcile sweep was refused ...
+  - interval: 1m
+    input_series:
+      - series: 'platform_billing_provision_total{outcome="refused",service="platform",pod="platform-aaa"}'
+        values: '0x10 1x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BillingProvisionRefused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: platform
+              tenancy: platform
+            exp_annotations:
+              summary: "Billing refused a paid signup's plan"
+              description: "Billing refused to set up the plan an org chose at signup, so that org is on the free developer tier. Its admins were sent a notice and Usage & billing asks them to choose a plan. Find the org in the audit log (org.billing.provision, result refused) and the platform log line 'Billing refused the subscription' or 'Billing reconcile refused' for billing's status and code. A refusal for every signup means the plan catalog or the billing contract changed. See docs/billing-providers.md (Paid signups)."
+  - interval: 1m
+    input_series:
+      - series: 'platform_billing_provision_total{outcome="refused",service="platform",pod="platform-aaa"}'
+        values: '0x40'
+      - series: 'platform_billing_reconcile_total{outcome="refused",service="platform",pod="platform-aaa"}'
+        values: '0x10 1x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BillingProvisionRefused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: platform
+              tenancy: platform
+            exp_annotations:
+              summary: "Billing refused a paid signup's plan"
+              description: "Billing refused to set up the plan an org chose at signup, so that org is on the free developer tier. Its admins were sent a notice and Usage & billing asks them to choose a plan. Find the org in the audit log (org.billing.provision, result refused) and the platform log line 'Billing refused the subscription' or 'Billing reconcile refused' for billing's status and code. A refusal for every signup means the plan catalog or the billing contract changed. See docs/billing-providers.md (Paid signups)."
+
+  # ... a deferred signup (retried, not refused) does not.
+  - interval: 1m
+    input_series:
+      - series: 'platform_billing_provision_total{outcome="refused",service="platform",pod="platform-aaa"}'
+        values: '0x40'
+      - series: 'platform_billing_provision_total{outcome="deferred",service="platform",pod="platform-aaa"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BillingProvisionRefused
+        exp_alerts: []
+
+  # BillingAuthMisconfigured: billing answering 401/403 to platform's credential
+  # pages at once — it blocks every paid signup ...
+  - interval: 1m
+    input_series:
+      - series: 'platform_billing_reconcile_total{outcome="auth_error",service="platform",pod="platform-aaa"}'
+        values: '0x10 1+1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: BillingAuthMisconfigured
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: platform
+              tenancy: platform
+            exp_annotations:
+              summary: "Billing rejects the platform's service credential"
+              description: "Billing answered 401 or 403 to platform's paid-signup provisioning, so no paid signup can be set up. The orgs keep their pending marker and the billing-reconcile sweep retries them once this is fixed. Check that billing's public-key bundle still holds platform's internal signing key (a rotation rolled the private key out before the bundle: deploy/bin/service-signing-keys.sh, docs/runbooks/secret-rotation.md) and that platform's service token carries the billing:manage permission; the platform log line 'Billing rejected the platform's service credential' carries billing's status and code."
+
+  # ... a quiet counter does not.
+  - interval: 1m
+    input_series:
+      - series: 'platform_billing_provision_total{outcome="auth_error",service="platform",pod="platform-aaa"}'
+        values: '0x40'
+      - series: 'platform_billing_reconcile_total{outcome="auth_error",service="platform",pod="platform-aaa"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BillingAuthMisconfigured
+        exp_alerts: []
+
+  # BillingReconcileStuck: a paid signup pending past 24h, sustained 15m, fires ...
+  - interval: 1m
+    input_series:
+      - series: 'platform_billing_pending_oldest_age_seconds{service="platform",pod="platform-aaa"}'
+        values: '86000+60x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BillingReconcileStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: platform
+              tenancy: platform
+            exp_annotations:
+              summary: "A paid signup has waited over a day for its subscription"
+              description: "At least one org that chose a paid plan at signup still has no subscription after more than 24 hours (platform_billing_pending_count says how many). It stays on the free developer tier until billing accepts it. Read the platform log lines 'Billing reconcile attempt failed' for billing's status and error; check BillingAuthMisconfigured and that the billing service is up. See docs/billing-providers.md (Paid signups)."
+
+  # ... a younger one (or none, published as 0) does not.
+  - interval: 1m
+    input_series:
+      - series: 'platform_billing_pending_oldest_age_seconds{service="platform",pod="platform-aaa"}'
+        values: '3600+60x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BillingReconcileStuck
+        exp_alerts: []

@@ -86,6 +86,12 @@ interface MembershipInfo {
    *  only when this is > 0, without a per-page descendants lookup. Nesting is
    *  one level deep, so direct children are all descendants. */
   childOrgCount: number;
+  /**
+   * Billing refused the plan this org chose at signup, for good (see
+   * Organization.billingSetupRefusedAt). Usage & billing shows a "choose a plan"
+   * prompt while the org has no subscription. Absent otherwise.
+   */
+  billingSetupRefused?: { at: string; reason: string };
   /** Set on a row synthesized for a team the user may enter on admin authority
    *  INHERITED from its parent — no membership row exists (see listOrganizations). */
   viaAncestor?: true;
@@ -203,7 +209,7 @@ class UserProfileService {
     const orgIds = memberships.map(m => m.organizationId);
     if (orgIds.length === 0) return [];
     const orgs = await Organization.find({ _id: { $in: orgIds } })
-      .select('_id name slug parentOrgId tier deletedAt adminActionsRequireMfa').lean();
+      .select('_id name slug parentOrgId tier deletedAt adminActionsRequireMfa billingSetupRefusedAt billingSetupRefusedReason').lean();
     const orgMap = new Map(orgs.map(o => [o._id.toString(), o]));
     // `parentOrgId` is stored as a string id (see the Organization model).
     const children = await Organization.find({ parentOrgId: { $in: orgIds.map(String) }, deletedAt: null })
@@ -273,6 +279,9 @@ class UserProfileService {
         ...(parentOrgName && { parentOrgName }),
         ...(org?.tier && { tier: org.tier as string }),
         childOrgCount: childCountByOrg.get(m.organizationId.toString()) ?? 0,
+        ...(org?.billingSetupRefusedAt instanceof Date && {
+          billingSetupRefused: { at: org.billingSetupRefusedAt.toISOString(), reason: String(org.billingSetupRefusedReason ?? '') },
+        }),
         roleNames: roleNamesByOrg.get(m.organizationId.toString()) ?? [],
         ...(requiresMfa(m.organizationId.toString(), parentOrgId) && { requiresMfa: true as const }),
       };

@@ -76,6 +76,40 @@ Each provider's walkthrough below is a numbered sequence — follow one, not bot
 
 Both sections end with their own environment-variable table, and the [Endpoints reference](#endpoints-reference) lists the routes involved.
 
+## Paid signups
+
+A customer who picks a paid plan at signup gets that subscription created by **platform**, which calls billing (`POST /billing/subscriptions`) after the account is created. The signup itself never waits for or depends on billing: if billing cannot answer, the org starts on the free developer tier and the subscription follows.
+
+1. **At signup** platform tries up to `BILLING_PROVISION_RETRY_ATTEMPTS` times, with a linear backoff. If billing is unavailable, platform saves a **pending marker** on the org (the plan, when it first tried and how many attempts it has made).
+2. **The `billing-reconcile` sweep** retries every marked org, oldest first: once when platform starts and then every `BILLING_RECONCILE_INTERVAL_MS`. It runs on one replica at a time, under a leader lock, including its first run at startup.
+3. **Every attempt for one signup sends the same `Idempotency-Key`**, built from the org, the plan and the first attempt time. Billing keeps the answer to a key for 24 hours, so a retry of a create that already succeeded gets the original answer instead of making a second subscription. A retry that arrives while the first is still running gets `409 IDEMPOTENCY_IN_PROGRESS` and is retried later.
+
+How platform treats billing's answer:
+
+| Billing answers | What happens |
+|---|---|
+| Created, or `409 DUPLICATE_ENTRY` (already subscribed) | Done: the marker is cleared. |
+| No answer, `408`, `429`, `5xx` or `409 IDEMPOTENCY_IN_PROGRESS` | Kept and retried by the sweep. |
+| `401` / `403` | **Platform's** service credential is wrong (configuration, never the org's fault). The marker is kept and retried; `BillingAuthMisconfigured` fires. |
+| `404` (plan not found) | Retried until `BILLING_PLAN_NOT_FOUND_RETRY_MS` (24 h) after the first attempt, since a new install's plan catalog may still be loading; then refused. |
+| Any other `4xx` | **Refused**: not retried. |
+
+When billing refuses, the org stays on the free developer tier, and:
+
+- the refusal is saved on the org;
+- its owners and admins get an in-app and email notice ("Your plan couldn't be set up");
+- **Usage & billing** shows them a *choose a plan* prompt until a subscription exists.
+
+`BillingProvisionRefused` fires, and `BillingReconcileStuck` fires when a signup has waited more than a day. See [Paid-signup billing alerts](deploy-operations.md#paid-signup-billing-alerts).
+
+**Never provisioned this way:**
+
+- the system org;
+- team orgs, whose billing belongs to their root org;
+- every org on an **AWS Marketplace** deployment (`BILLING_PROVIDER=aws-marketplace`), where the subscription comes from AWS.
+
+For these, platform logs that it skipped them and clears any marker without calling billing. Platform reads the same `BILLING_PROVIDER` variable as billing and will not start with a value it does not know.
+
 ## Stripe
 
 Stripe billing is direct: the app creates a Stripe **Customer** per organization and a **Subscription** per plan, using **Price** objects you create in Stripe. The app owns the reduction logic (discounts are customer-balance credits, never Stripe coupons — see [Billing Discounts](billing-discounts.md)); Stripe owns the card, the invoice, and the payment. All state changes flow back through a **signed webhook**.

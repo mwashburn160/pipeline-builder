@@ -26,6 +26,9 @@ const mockOrgCreate = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockOrgUpdateOne = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockOrgFind = jest.fn<AnyFn>();
 const mockOrgFindById = jest.fn<AnyFn>();
+const mockOrgExists = jest.fn<(...a: unknown[]) => Promise<unknown>>();
+const mockOrgCountDocuments = jest.fn<(...a: unknown[]) => Promise<number>>();
+const mockOrgFindOne = jest.fn<AnyFn>();
 const mockUserOrgCreate = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockUserOrgFindOne = jest.fn<AnyFn>();
 const mockSeedDefaultGroups = jest.fn<(...a: unknown[]) => Promise<unknown>>();
@@ -105,6 +108,9 @@ jest.unstable_mockModule('../src/models/index.js', () => ({
     updateOne: (...a: unknown[]) => mockOrgUpdateOne(...a),
     find: (...a: unknown[]) => mockOrgFind(...a),
     findById: (...a: unknown[]) => mockOrgFindById(...a),
+    exists: (...a: unknown[]) => mockOrgExists(...a),
+    countDocuments: (...a: unknown[]) => mockOrgCountDocuments(...a),
+    findOne: (...a: unknown[]) => mockOrgFindOne(...a),
   },
   UserOrganization: {
     create: (...a: unknown[]) => mockUserOrgCreate(...a),
@@ -467,41 +473,53 @@ describe('AuthService.findOrCreateOAuthUser — SSO identities', () => {
 });
 
 describe('AuthService pending-billing marker (paid-signup fail-open)', () => {
-  it('setPendingBillingPlan writes the planId + stamps `since` only on first set', async () => {
-    await authService.setPendingBillingPlan('org-42', 'pro');
+  const FIRST = new Date('2026-12-01T10:00:00.000Z');
+
+  it('setPendingBillingPlan writes the planId, keeps the FIRST attempt time and adds the attempts', async () => {
+    await authService.setPendingBillingPlan('org-42', 'pro', { firstAttemptAt: FIRST, attempts: 3 });
 
     expect(mockOrgUpdateOne).toHaveBeenCalledTimes(1);
     const [filter, update, options] = mockOrgUpdateOne.mock.calls[0] as any;
     expect(filter).toEqual({ _id: 'org-42' });
-    // Aggregation-pipeline update: sets planId and keeps the original `since`
-    // (only fills it when absent) so retries don't reset the marker age.
+    // Aggregation-pipeline update: the first attempt time is kept once set (a
+    // re-mark never resets the marker age) and attempts accumulate.
     expect(Array.isArray(update)).toBe(true);
     expect(update[0].$set.pendingBillingPlanId).toBe('pro');
-    expect(update[0].$set.pendingBillingSince).toEqual({ $ifNull: ['$pendingBillingSince', '$$NOW'] });
+    expect(update[0].$set.pendingBillingFirstAttemptAt).toEqual({ $ifNull: ['$pendingBillingFirstAttemptAt', FIRST] });
+    expect(update[0].$set.pendingBillingAttempts).toEqual({ $add: [{ $ifNull: ['$pendingBillingAttempts', 0] }, 3] });
     // Mongoose 9 REJECTS an array update unless `updatePipeline` is set, so the
     // option is part of the contract, not a detail — without it every marker
     // write throws and the paid-signup intent is lost outright.
     expect(options).toEqual({ updatePipeline: true });
   });
 
-  it('clearPendingBillingPlan unsets both marker fields', async () => {
+  it('recordPendingBillingAttempt counts one more attempt on a marked org', async () => {
+    await authService.recordPendingBillingAttempt('org-42');
+
+    const [filter, update] = mockOrgUpdateOne.mock.calls[0] as any;
+    expect(filter).toEqual({ _id: 'org-42', pendingBillingPlanId: { $exists: true, $ne: null } });
+    expect(update).toEqual({ $inc: { pendingBillingAttempts: 1 } });
+  });
+
+  it('clearPendingBillingPlan unsets every marker field', async () => {
     await authService.clearPendingBillingPlan('org-42');
 
     const [filter, update] = mockOrgUpdateOne.mock.calls[0] as any;
     expect(filter).toEqual({ _id: 'org-42' });
-    expect(update).toEqual({ $unset: { pendingBillingPlanId: '', pendingBillingSince: '' } });
+    expect(update).toEqual({ $unset: { pendingBillingPlanId: '', pendingBillingFirstAttemptAt: '', pendingBillingAttempts: '' } });
   });
 
-  it('listPendingBillingOrgs returns {orgId, planId} for every marked org (oldest-first, unbounded)', async () => {
+  it('listPendingBillingOrgs returns each marked org with its first attempt, attempts and team flag (oldest-first, unbounded)', async () => {
     const sortSpy = jest.fn<AnyFn>();
     const limitSpy = jest.fn<AnyFn>();
+    const selectSpy = jest.fn<AnyFn>();
     const query: any = {
-      select: () => query,
+      select: (...a: unknown[]) => { selectSpy(...a); return query; },
       sort: (...a: unknown[]) => { sortSpy(...a); return query; },
       limit: (...a: unknown[]) => { limitSpy(...a); return query; },
       lean: () => Promise.resolve([
-        { _id: { toString: () => 'org-a' }, pendingBillingPlanId: 'pro' },
-        { _id: { toString: () => 'org-b' }, pendingBillingPlanId: 'team' },
+        { _id: { toString: () => 'org-a' }, pendingBillingPlanId: 'pro', pendingBillingFirstAttemptAt: FIRST, pendingBillingAttempts: 4 },
+        { _id: { toString: () => 'org-b' }, pendingBillingPlanId: 'team', parentOrgId: 'org-root' },
       ]),
     };
     mockOrgFind.mockReturnValue(query);
@@ -512,13 +530,15 @@ describe('AuthService pending-billing marker (paid-signup fail-open)', () => {
     expect((mockOrgFind.mock.calls[0] as any)[0]).toEqual({
       pendingBillingPlanId: { $exists: true, $ne: null },
     });
+    expect(String(selectSpy.mock.calls[0]![0])).toContain('parentOrgId');
     // Oldest marker first so leftovers roll deterministically to the next pass.
-    expect(sortSpy).toHaveBeenCalledWith({ pendingBillingSince: 1 });
+    expect(sortSpy).toHaveBeenCalledWith({ pendingBillingFirstAttemptAt: 1 });
     // No cap requested → no `.limit()` applied.
     expect(limitSpy).not.toHaveBeenCalled();
     expect(result).toEqual([
-      { orgId: 'org-a', planId: 'pro' },
-      { orgId: 'org-b', planId: 'team' },
+      { orgId: 'org-a', planId: 'pro', firstAttemptAt: FIRST, attempts: 4, isTeam: false },
+      // A marker written without a first-attempt time reads as "now" — never as epoch.
+      { orgId: 'org-b', planId: 'team', firstAttemptAt: expect.any(Date), attempts: 0, isTeam: true },
     ]);
   });
 
@@ -535,6 +555,35 @@ describe('AuthService pending-billing marker (paid-signup fail-open)', () => {
     await authService.listPendingBillingOrgs(25);
 
     expect(limitSpy).toHaveBeenCalledWith(25);
+  });
+
+  it('pendingBillingStats reports the count and the oldest first attempt (null when none)', async () => {
+    const q: any = { sort: () => q, select: () => q, lean: () => Promise.resolve({ pendingBillingFirstAttemptAt: FIRST }) };
+    mockOrgCountDocuments.mockResolvedValueOnce(2);
+    mockOrgFindOne.mockReturnValueOnce(q);
+    await expect(authService.pendingBillingStats()).resolves.toEqual({ count: 2, oldestFirstAttemptAt: FIRST });
+
+    mockOrgCountDocuments.mockResolvedValueOnce(0);
+    await expect(authService.pendingBillingStats()).resolves.toEqual({ count: 0, oldestFirstAttemptAt: null });
+  });
+
+  it('isTeamOrg is true only for an org with a parent', async () => {
+    mockOrgExists.mockResolvedValueOnce({ _id: 'org-t' });
+    await expect(authService.isTeamOrg('org-t')).resolves.toBe(true);
+    expect(mockOrgExists).toHaveBeenCalledWith({ _id: 'org-t', parentOrgId: { $nin: [null, ''] } });
+
+    mockOrgExists.mockResolvedValueOnce(null);
+    await expect(authService.isTeamOrg('org-root')).resolves.toBe(false);
+  });
+
+  it('recordBillingSetupRefused stamps the time and reason; clearBillingSetupRefused removes them', async () => {
+    await authService.recordBillingSetupRefused('org-42', 'NOT_FOUND');
+    const [filter, update] = mockOrgUpdateOne.mock.calls[0] as any;
+    expect(filter).toEqual({ _id: 'org-42' });
+    expect(update).toEqual({ $set: { billingSetupRefusedAt: expect.any(Date), billingSetupRefusedReason: 'NOT_FOUND' } });
+
+    await authService.clearBillingSetupRefused('org-42');
+    expect((mockOrgUpdateOne.mock.calls[1] as any)[1]).toEqual({ $unset: { billingSetupRefusedAt: '', billingSetupRefusedReason: '' } });
   });
 });
 

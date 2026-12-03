@@ -59,6 +59,8 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
 
 jest.unstable_mockModule('@pipeline-builder/api-server', () => stubModule('@pipeline-builder/api-server', {
   incCounter: jest.fn<AnyFn>(),
+  // POST /subscriptions honours Idempotency-Key; a pass-through here (this suite is about read gates).
+  idempotencyMiddleware: () => (_req: any, _res: any, next: () => void) => next(),
   withRoute: (handler: Function) => async (req: any, res: any) => {
     try {
       await handler({ req, res, ctx: { log: jest.fn<AnyFn>() }, orgId: req.orgId });

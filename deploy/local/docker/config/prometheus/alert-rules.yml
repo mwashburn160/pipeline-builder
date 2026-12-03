@@ -2136,6 +2136,64 @@ groups:
           summary: "Billing entitlement drift persisting"
           description: "The entitlement reconciler keeps finding stored entitlements out of sync with the source of truth ({{ $value | humanize }}/sec over 15m, sustained 30m). Usually self-heals; a persistent signal means a sync leg is stuck — inspect the reconciler logs."
 
+      # ---- Paid-signup billing provisioning (platform → billing) ----
+      # A paid-plan signup POSTs the subscription to billing; a failure that can
+      # be retried leaves a marker the leader-locked billing-reconcile sweep
+      # retries (docs/billing-providers.md, Paid signups). Both counters carry `outcome`; the
+      # refused and auth_error series are seeded at 0 on boot, so the first one
+      # on a replica is an increase.
+      #
+      # BillingProvisionRefused: billing refused a paid signup's plan for a
+      # reason no retry changes (any 4xx but 401/403/408/429, or a plan still
+      # missing 24h after the first attempt). The org is on the free developer
+      # tier; its admins were told and Usage & billing prompts them to choose a
+      # plan. Warn: each one is a customer who did not get what they picked.
+      - alert: BillingProvisionRefused
+        expr: |
+          (sum(increase(platform_billing_provision_total{outcome="refused"}[1h])) or vector(0))
+            + (sum(increase(platform_billing_reconcile_total{outcome="refused"}[1h])) or vector(0)) > 0
+        labels:
+          severity: warning
+          component: platform
+          tenancy: platform
+        annotations:
+          summary: "Billing refused a paid signup's plan"
+          description: "Billing refused to set up the plan an org chose at signup, so that org is on the free developer tier. Its admins were sent a notice and Usage & billing asks them to choose a plan. Find the org in the audit log (org.billing.provision, result refused) and the platform log line 'Billing refused the subscription' or 'Billing reconcile refused' for billing's status and code. A refusal for every signup means the plan catalog or the billing contract changed. See docs/billing-providers.md (Paid signups)."
+
+      # BillingAuthMisconfigured: billing answered 401/403 to the platform's
+      # service credential. That is the PLATFORM's configuration (a rotated
+      # signing key, a missing claim), not the org's refusal, and it blocks every
+      # paid signup at once: the markers are kept and retried, but nothing
+      # provisions until the credential is fixed. Critical.
+      - alert: BillingAuthMisconfigured
+        expr: |
+          (sum(increase(platform_billing_provision_total{outcome="auth_error"}[15m])) or vector(0))
+            + (sum(increase(platform_billing_reconcile_total{outcome="auth_error"}[15m])) or vector(0)) > 0
+        labels:
+          severity: critical
+          component: platform
+          tenancy: platform
+        annotations:
+          summary: "Billing rejects the platform's service credential"
+          description: "Billing answered 401 or 403 to platform's paid-signup provisioning, so no paid signup can be set up. The orgs keep their pending marker and the billing-reconcile sweep retries them once this is fixed. Check that billing's public-key bundle still holds platform's internal signing key (a rotation rolled the private key out before the bundle: deploy/bin/service-signing-keys.sh, docs/runbooks/secret-rotation.md) and that platform's service token carries the billing:manage permission; the platform log line 'Billing rejected the platform's service credential' carries billing's status and code."
+
+      # BillingReconcileStuck: a paid signup has waited more than a day for its
+      # subscription. platform_billing_pending_oldest_age_seconds is published by
+      # the billing-reconcile leader after every pass (0 when nothing waits).
+      # A plan that is still missing after 24h is refused, so an org still
+      # pending past that is waiting on billing being down, overloaded, or
+      # rejecting platform's credential.
+      - alert: BillingReconcileStuck
+        expr: max(platform_billing_pending_oldest_age_seconds) > 86400
+        for: 15m
+        labels:
+          severity: warning
+          component: platform
+          tenancy: platform
+        annotations:
+          summary: "A paid signup has waited over a day for its subscription"
+          description: "At least one org that chose a paid plan at signup still has no subscription after more than 24 hours (platform_billing_pending_count says how many). It stays on the free developer tier until billing accepts it. Read the platform log lines 'Billing reconcile attempt failed' for billing's status and error; check BillingAuthMisconfigured and that the billing service is up. See docs/billing-providers.md (Paid signups)."
+
       # ---- Billing: the rest of the *_failed_total family ----
       # Each of these is a write the billing service could not complete. They are
       # separated from the sync rule above because they fail for different

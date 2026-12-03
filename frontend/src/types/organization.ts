@@ -66,6 +66,9 @@ export interface UserOrgMembership {
   /** The org's `adminActionsRequireMfa` policy (its own or an ancestor's) would
    *  refuse an aal-1 session switching into it. */
   requiresMfa?: boolean;
+  /** Billing refused the plan chosen at signup, for good (time + billing's reason
+   *  code). Usage & billing prompts to choose a plan while there is no subscription. */
+  billingSetupRefused?: { at: string; reason: string };
 }
 
 /**

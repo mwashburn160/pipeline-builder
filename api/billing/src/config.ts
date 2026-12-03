@@ -1,12 +1,10 @@
 // Copyright 2026 Pipeline Builder Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { envBool, envInt, envJson, envOneOf, envStr, serviceEndpoint } from '@pipeline-builder/api-core';
+import { BILLING_PROVIDERS, type BillingProvider, DEFAULT_BILLING_PROVIDER, envBool, envInt, envJson, envOneOf, envStr, serviceEndpoint } from '@pipeline-builder/api-core';
 import { DEFAULT_BUNDLE_DIMENSION_MAP } from './config/billing-config.js';
 import { BILLING_CURRENCY } from './config/currency.js';
 import { tunables, type BillingTunables } from './config/tunables.js';
-
-export type BillingProviderType = 'stub' | 'aws-marketplace' | 'stripe';
 
 export interface MarketplaceConfig {
   productCode: string;
@@ -122,7 +120,7 @@ export interface AppConfig {
   };
   enabled: boolean;
   port: number;
-  billingProvider: BillingProviderType;
+  billingProvider: BillingProvider;
   mongodb: {
     uri: string;
   };
@@ -225,15 +223,13 @@ function envJsonMap<V extends string | number>(name: string, fallback: Record<st
   });
 }
 
-const PROVIDERS: readonly BillingProviderType[] = ['stub', 'aws-marketplace', 'stripe'];
-
 /**
  * `BILLING_PROVIDER`, validated: a typo (`strpe`) would otherwise run billing on
  * the stub provider without charging anyone, so it is recorded and the service
  * refuses to boot (api-core `assertEnvValid`).
  */
-function resolveBillingProvider(): BillingProviderType {
-  return envOneOf('BILLING_PROVIDER', PROVIDERS, 'stub');
+function resolveBillingProvider(): BillingProvider {
+  return envOneOf('BILLING_PROVIDER', BILLING_PROVIDERS, DEFAULT_BILLING_PROVIDER);
 }
 
 const billingEnabled = envBool('BILLING_ENABLED', true);

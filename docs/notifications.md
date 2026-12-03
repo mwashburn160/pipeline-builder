@@ -492,6 +492,17 @@ Compliance owns no SMTP or SES stack. Its email channel posts to platform's
 for**; platform resolves `targetUsers` (intersected with active membership) or
 falls back to every active admin/owner, and sends.
 
+## Organization: paid plan could not be set up
+
+Sent by **platform** when billing refuses, for good, the paid plan an org chose at signup (see [Paid signups](billing-providers.md#paid-signups)). The org is on the free developer tier, so without this nobody would know the plan they picked is missing.
+
+- **Who gets it:** every active owner and admin of the org. Only they can choose a plan.
+- **How:** an in-app message to each of them, and one email to all of them when outbound email is on. Platform sends it itself, so nothing goes through `/internal/notify-email`.
+- **What it says:** "Your plan couldn't be set up for *org*", naming the plan and billing's reason, and asks them to open **Usage & billing** and choose a plan.
+- **What else they see:** Usage & billing shows a *Your plan couldn't be set up — choose a plan* prompt until the org has a subscription.
+
+It is sent once per refusal, since a refused signup is never retried. A failure to send is logged and never changes the signup or the provisioning outcome. No preference turns it off.
+
 ---
 
 ## Per-user preferences

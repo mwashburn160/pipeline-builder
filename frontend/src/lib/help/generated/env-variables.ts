@@ -1,6 +1,6 @@
 // GENERATED FROM docs/environment-variables.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 79765a730a7459c09de5f2a85240f57087ac21136f0f356f8e15682da8a6907c
+// SOURCE-SHA256: 4e90727ccffc60815175a19e653b392d4b5d869c0d36a4f02ec0cda365aa0898
 // SPDX-License-Identifier: Apache-2.0
 import { FileCode } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -3660,7 +3660,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "BILLING_PROVIDER",
               "stub",
-              "stub, aws-marketplace, or stripe; any other value refuses startup"
+              "stub, aws-marketplace, or stripe; any other value refuses startup. Read by billing (which provider it charges through) and platform: on aws-marketplace signup provisions no subscription, since entitlements come from AWS"
             ],
             [
               "BILLING_SERVICE_HOST",
@@ -4438,7 +4438,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "IDEMPOTENCY_TTL_MS",
               "300000",
-              "How long a completed Idempotency-Key response is replayed"
+              "How long a completed Idempotency-Key response is replayed. Billing's POST /billing/subscriptions keeps its own 24 h, the window platform retries a paid signup in"
             ],
             [
               "IDEMPOTENCY_MAX_STORE_SIZE",
@@ -4453,7 +4453,7 @@ export const envVariablesTopic: HelpTopic = {
             [
               "IDEMPOTENCY_PENDING_TTL_MS",
               "120000",
-              "How long an in-flight Idempotency-Key reservation holds the key if the process dies mid-request (retries get 409 until then). Must exceed the slowest handler; a client disconnect no longer releases the key — the handler's own result settles it"
+              "How long an in-flight Idempotency-Key reservation holds the key if the process dies mid-request (retries get 409 IDEMPOTENCY_IN_PROGRESS until then). Must exceed the slowest handler; a client disconnect no longer releases the key — the handler's own result settles it"
             ],
             [
               "REGISTRY_GC_LOCK_TTL_MS",
@@ -6154,27 +6154,32 @@ export const envVariablesTopic: HelpTopic = {
             [
               "BILLING_PROVISION_RETRY_ATTEMPTS",
               "3",
-              "Retries when provisioning a subscription against the billing service"
+              "Attempts platform makes, at signup, to create the subscription for a paid plan before marking the org for the reconcile sweep. Only retryable answers (5xx, 408, 429, unreachable) are retried"
             ],
             [
               "BILLING_PROVISION_RETRY_BASE_MS",
               "200",
-              "Base backoff between provisioning retries (exponential)"
+              "Base backoff between those attempts (linear: base, 2×base, …)"
             ],
             [
               "BILLING_RECONCILE_INTERVAL_MS",
               "300000",
-              "Interval of the billing↔org entitlement drift reconciler"
+              "Interval of platform's leader-locked billing-reconcile sweep, which retries every org whose signup subscription is still pending; it also runs once at start. 0 disables the sweep entirely (markers then stay, and BillingReconcileStuck fires)"
             ],
             [
               "BILLING_RECONCILE_BATCH_SIZE",
               "50",
-              "Orgs compared per reconciler tick"
+              "Pending orgs one sweep processes, oldest first; the rest roll to the next sweep"
             ],
             [
               "BILLING_RECONCILE_JITTER_MS",
               "250",
-              "Random delay between reconciler batches, so replicas don't burst together"
+              "Random per-org delay inside a sweep, so a recovering billing service isn't hit all at once"
+            ],
+            [
+              "BILLING_PLAN_NOT_FOUND_RETRY_MS",
+              "86400000 (24 h)",
+              "How long a 404 \"plan not found\" keeps being retried, from the org's first attempt, before it counts as a refusal (at least 60000). Covers a plan catalog still seeding on a fresh install, or a plan being renamed"
             ],
             [
               "BILLING_ENTITLEMENT_DRIFT_INTERVAL_MS",

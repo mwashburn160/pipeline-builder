@@ -155,6 +155,25 @@ describe('idempotencyMiddleware', () => {
     expect(next2).not.toHaveBeenCalled();
     expect(res2.status).toHaveBeenCalledWith(409);
     expect(res2.setHeader).toHaveBeenCalledWith('Retry-After', '1');
+    // Its own code: a caller must be able to tell "still running — retry" from a
+    // business CONFLICT that no retry will change.
+    expect(res2.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'IDEMPOTENCY_IN_PROGRESS' }));
+  });
+
+  it('caches a route\'s answer for its own ttlMs when given one', async () => {
+    const store = createMemoryStore();
+    const setSpy = jest.spyOn(store, 'set');
+    const middleware = idempotencyMiddleware({ store, ttlMs: 24 * 60 * 60 * 1000 });
+    const req = mockReq({ headers: { 'idempotency-key': 'ttl-' + Math.random() }, path: '/subs' });
+    const res = mockRes();
+    middleware(req, res, jest.fn());
+    await flush();
+    res.status(201);
+    res.json({ ok: true });
+    res.emit('finish');
+    await flush();
+
+    expect(setSpy).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ statusCode: 201 }), 24 * 60 * 60);
   });
 
   it('prefers the verified req.user org over req.context.identity for the namespace', async () => {

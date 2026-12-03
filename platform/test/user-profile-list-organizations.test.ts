@@ -18,6 +18,7 @@ const mockChildrenFind = jest.fn();
 const mockParentFind = jest.fn();
 const mockAssignmentFind = jest.fn();
 const mockRoleFind = jest.fn();
+const mockOrgSelect = jest.fn();
 
 jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock());
 jest.unstable_mockModule('../src/services/cascade-outbox.js', () => ({
@@ -41,7 +42,8 @@ jest.unstable_mockModule('../src/models/index.js', () => ({
   // names of parents the user isn't in (`_id` only, after the others).
   Organization: {
     find: (q: Record<string, unknown>) => ({
-      select: () => ({
+      select: (fields: string) => ({
+        _fields: mockOrgSelect(q, fields),
         lean: () => ('parentOrgId' in q ? mockChildrenFind(q) : mockOrgFind.mock.calls.length === 0 ? mockOrgFind(q) : mockParentFind(q)),
       }),
     }),
@@ -108,6 +110,24 @@ describe('userProfileService.listOrganizations — childOrgCount + parentOrgName
     mockParentFind.mockResolvedValue([] as never);
     mockAssignmentFind.mockResolvedValue([] as never);
     mockRoleFind.mockResolvedValue([] as never);
+  });
+
+  it('carries a refused signup plan (time + reason) on the org\'s row, and nothing on the others', async () => {
+    const at = new Date('2026-12-02T09:00:00.000Z');
+    mockOrgFind.mockResolvedValue([
+      { _id: ROOT, name: 'Root', tier: 'developer', billingSetupRefusedAt: at, billingSetupRefusedReason: 'NOT_FOUND' },
+      { _id: TEAM, name: 'Team', parentOrgId: ROOT, tier: 'team' },
+      { _id: SOLO, name: 'Solo', tier: 'pro' },
+    ] as never);
+
+    const rows = await userProfileService.listOrganizations('u1');
+    const byId = new Map(rows.map((r) => [r.organizationId, r]));
+    expect(byId.get(ROOT)?.billingSetupRefused).toEqual({ at: at.toISOString(), reason: 'NOT_FOUND' });
+    expect(byId.get(SOLO)).not.toHaveProperty('billingSetupRefused');
+    // The member-org read must select the fields, or the row can never carry them.
+    const memberRead = mockOrgSelect.mock.calls.find((c) => '_id' in (c[0] as object) && !('parentOrgId' in (c[0] as object)));
+    expect(String(memberRead![1])).toContain('billingSetupRefusedAt');
+    expect(String(memberRead![1])).toContain('billingSetupRefusedReason');
   });
 
   it('reports each org\'s live team count, 0 for orgs with none', async () => {

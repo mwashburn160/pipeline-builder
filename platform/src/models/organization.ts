@@ -246,8 +246,25 @@ export interface OrganizationData {
    * provisioning eventually happens (or is visible to an operator).
    */
   pendingBillingPlanId?: string;
-  /** When {@link pendingBillingPlanId} was first set (marker age, for operators). */
-  pendingBillingSince?: Date;
+  /**
+   * When provisioning was FIRST attempted for the marked plan — kept across
+   * re-marks. It is the marker's age (the BillingReconcileStuck alert), the
+   * start of the plan-not-found retry window, and part of the Idempotency-Key
+   * every attempt sends, so a retry is recognised as the same request.
+   */
+  pendingBillingFirstAttemptAt?: Date;
+  /** Provisioning attempts made for the marked plan (signup retries + reconcile passes). */
+  pendingBillingAttempts?: number;
+  /**
+   * Set when billing REFUSED the plan chosen at signup for a reason no retry
+   * can change (validation, a plan gone for 24h, …). The org stays on the free
+   * tier; Usage & billing shows its admins a "choose a plan" prompt until a
+   * subscription exists, and they were notified. Cleared when a later
+   * provisioning succeeds.
+   */
+  billingSetupRefusedAt?: Date;
+  /** Billing's error code for that refusal (`NOT_FOUND`, `VALIDATION_ERROR`, …) or `HTTP_<status>`. */
+  billingSetupRefusedReason?: string;
   /**
    * SOFT-DELETE tombstone. Set (with {@link purgeAfter}) when a sysadmin runs
    * `DELETE /organization/:id`: instead of the immediate destructive cascade the
@@ -673,9 +690,23 @@ const organizationSchema = new Schema<OrganizationData>(
       default: undefined,
       index: { sparse: true },
     },
-    pendingBillingSince: {
+    pendingBillingFirstAttemptAt: {
       type: Date,
       default: undefined,
+    },
+    pendingBillingAttempts: {
+      type: Number,
+      default: undefined,
+      min: 0,
+    },
+    billingSetupRefusedAt: {
+      type: Date,
+      default: undefined,
+    },
+    billingSetupRefusedReason: {
+      type: String,
+      default: undefined,
+      maxlength: 64,
     },
     // Soft-delete tombstone + purge deadline (see interface docs). Both sparse-
     // indexed so the purge sweep's `{ deletedAt: { $ne: null }, purgeAfter: { $lte } }`

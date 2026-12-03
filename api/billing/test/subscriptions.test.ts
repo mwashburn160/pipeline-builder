@@ -38,8 +38,11 @@ jest.unstable_mockModule('@pipeline-builder/api-core', () => apiCoreMock({
 }));
 
 const mockIncCounter = jest.fn<AnyFn>();
+/** The idempotency middleware, tagged with the options it was built with. */
+const mockIdempotencyMiddleware = jest.fn((opts?: unknown) => Object.assign((_req: unknown, _res: unknown, next: () => void) => next(), { idempotencyOptions: opts }));
 jest.unstable_mockModule('@pipeline-builder/api-server', () => stubModule('@pipeline-builder/api-server', {
   incCounter: (...a: unknown[]) => mockIncCounter(...a),
+  idempotencyMiddleware: (opts?: unknown) => mockIdempotencyMiddleware(opts),
   withRoute: (handler: Function) => async (req: any, res: any) => {
     const orgId = req.user?.organizationId || '';
     const userId = req.user?.sub || '';
@@ -198,6 +201,8 @@ jest.unstable_mockModule('../src/config.js', () => ({
 const { createSubscriptionRoutes } = await import('../src/routes/subscriptions.js');
 
 const router = createSubscriptionRoutes();
+/** The auth handlers the routes were built with — captured before any clearAllMocks wipes mock.results. */
+const builtAuthHandlers = mockRequireAuth.mock.results.map((r) => r.value);
 
 // Helpers
 
@@ -366,6 +371,18 @@ describe('POST /subscriptions/checkout', () => {
 
 describe('POST /subscriptions', () => {
   const handler = getHandler('post', '/subscriptions');
+
+  it('honours an Idempotency-Key: the idempotency middleware runs after auth and replays for 24h', () => {
+    const layer = (router as any).stack.find((l: any) => l.route?.path === '/subscriptions' && l.route.methods.post);
+    const fns = layer.route.stack.map((s: any) => s.handle);
+    const idx = fns.findIndex((f: any) => f.idempotencyOptions !== undefined);
+    expect(idx).toBeGreaterThan(-1);
+    expect(fns[idx].idempotencyOptions).toEqual({ ttlMs: 24 * 60 * 60 * 1000 });
+    // Its replay cache is namespaced by the VERIFIED org: auth must have run first.
+    const authIdx = fns.findIndex((f: unknown) => builtAuthHandlers.includes(f));
+    expect(authIdx).toBeGreaterThan(-1);
+    expect(authIdx).toBeLessThan(idx);
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();

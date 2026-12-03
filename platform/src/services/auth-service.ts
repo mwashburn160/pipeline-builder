@@ -234,33 +234,45 @@ class AuthService {
 
   /**
    * Persist the durable "paid-signup billing bootstrap still pending" marker on
-   * an org (see Organization.pendingBillingPlanId). Called when the fire-and-forget
-   * billing subscription couldn't be provisioned at signup, so the reconcile pass
-   * retries it later — the paid-plan intent is never silently lost.
+   * an org (see Organization.pendingBillingPlanId). Called when the
+   * fire-and-forget billing subscription couldn't be provisioned at signup, so
+   * the reconcile pass retries it later — the paid-plan intent is never
+   * silently lost.
    *
-   * `pendingBillingSince` is stamped only on the FIRST set (retries preserve the
-   * original marker age) via `$setOnInsert`-style guard: we only set it when the
-   * field is absent. Idempotent — re-marking an already-marked org just refreshes
-   * the planId.
+   * `firstAttemptAt` is kept once set (a re-mark never resets the marker's age,
+   * the plan-not-found window or the Idempotency-Key); `attempts` accumulates.
    */
-  async setPendingBillingPlan(orgId: string, planId: string): Promise<void> {
+  async setPendingBillingPlan(
+    orgId: string,
+    planId: string,
+    { firstAttemptAt, attempts }: { firstAttemptAt: Date; attempts: number },
+  ): Promise<void> {
     await Organization.updateOne(
       { _id: toOrgId(orgId) },
       [{
         $set: {
           pendingBillingPlanId: planId,
-          pendingBillingSince: { $ifNull: ['$pendingBillingSince', '$$NOW'] },
+          pendingBillingFirstAttemptAt: { $ifNull: ['$pendingBillingFirstAttemptAt', firstAttemptAt] },
+          pendingBillingAttempts: { $add: [{ $ifNull: ['$pendingBillingAttempts', 0] }, attempts] },
         },
       }],
       { updatePipeline: true },
     );
   }
 
-  /** Clear the pending-billing marker after billing provisions the subscription. */
+  /** Count one more provisioning attempt on a marked org (a reconcile pass that did not resolve it). */
+  async recordPendingBillingAttempt(orgId: string): Promise<void> {
+    await Organization.updateOne(
+      { _id: toOrgId(orgId), pendingBillingPlanId: { $exists: true, $ne: null } },
+      { $inc: { pendingBillingAttempts: 1 } },
+    );
+  }
+
+  /** Clear the pending-billing marker (resolved: provisioned, refused, or never billable). */
   async clearPendingBillingPlan(orgId: string): Promise<void> {
     await Organization.updateOne(
       { _id: toOrgId(orgId) },
-      { $unset: { pendingBillingPlanId: '', pendingBillingSince: '' } },
+      { $unset: { pendingBillingPlanId: '', pendingBillingFirstAttemptAt: '', pendingBillingAttempts: '' } },
     );
   }
 
@@ -268,18 +280,63 @@ class AuthService {
    * List orgs carrying a pending-billing marker (for the reconcile pass). Sparse
    * lookup against the `pendingBillingPlanId` index — empty on the common no-op.
    *
-   * BOUNDED + ordered: returns at most `limit` orgs, OLDEST marker first
-   * (`pendingBillingSince` asc), so a single pass can't walk an unbounded backlog
-   * serially and overlap the next interval. Any leftovers are picked up (still
-   * oldest-first) on the following pass.
+   * BOUNDED + ordered: returns at most `limit` orgs, OLDEST first attempt first,
+   * so a single pass can't walk an unbounded backlog serially and overlap the
+   * next interval. Any leftovers are picked up (still oldest-first) on the
+   * following pass. `isTeam`: the org has since been moved under a parent, and
+   * billing lives at the root.
    */
-  async listPendingBillingOrgs(limit?: number): Promise<Array<{ orgId: string; planId: string }>> {
+  async listPendingBillingOrgs(limit?: number): Promise<Array<{
+    orgId: string; planId: string; firstAttemptAt: Date; attempts: number; isTeam: boolean;
+  }>> {
     const query = Organization.find({ pendingBillingPlanId: { $exists: true, $ne: null } })
-      .select('_id pendingBillingPlanId pendingBillingSince')
-      .sort({ pendingBillingSince: 1 });
+      .select('_id pendingBillingPlanId pendingBillingFirstAttemptAt pendingBillingAttempts parentOrgId')
+      .sort({ pendingBillingFirstAttemptAt: 1 });
     if (limit && limit > 0) query.limit(limit);
     const orgs = await query.lean();
-    return orgs.map((o) => ({ orgId: String(o._id), planId: String(o.pendingBillingPlanId) }));
+    return orgs.map((o) => ({
+      orgId: String(o._id),
+      planId: String(o.pendingBillingPlanId),
+      // A marker with no first-attempt time reads as "now": it starts its
+      // windows fresh rather than looking decades old.
+      firstAttemptAt: o.pendingBillingFirstAttemptAt instanceof Date ? o.pendingBillingFirstAttemptAt : new Date(),
+      attempts: typeof o.pendingBillingAttempts === 'number' ? o.pendingBillingAttempts : 0,
+      isTeam: !!o.parentOrgId,
+    }));
+  }
+
+  /** How many orgs carry a pending-billing marker, and the oldest first attempt among them (null when none). */
+  async pendingBillingStats(): Promise<{ count: number; oldestFirstAttemptAt: Date | null }> {
+    const filter = { pendingBillingPlanId: { $exists: true, $ne: null } };
+    const count = await Organization.countDocuments(filter);
+    if (count === 0) return { count: 0, oldestFirstAttemptAt: null };
+    const oldest = await Organization.findOne(filter)
+      .sort({ pendingBillingFirstAttemptAt: 1 })
+      .select('pendingBillingFirstAttemptAt')
+      .lean();
+    const at = (oldest as { pendingBillingFirstAttemptAt?: unknown } | null)?.pendingBillingFirstAttemptAt;
+    return { count, oldestFirstAttemptAt: at instanceof Date ? at : null };
+  }
+
+  /** Whether the org is a team (has a parent). Billing lives at the root, so a team is never billed. */
+  async isTeamOrg(orgId: string): Promise<boolean> {
+    return !!(await Organization.exists({ _id: toOrgId(orgId), parentOrgId: { $nin: [null, ''] } }));
+  }
+
+  /** Record that billing refused the plan chosen at signup (see Organization.billingSetupRefusedAt). */
+  async recordBillingSetupRefused(orgId: string, reason: string): Promise<void> {
+    await Organization.updateOne(
+      { _id: toOrgId(orgId) },
+      { $set: { billingSetupRefusedAt: new Date(), billingSetupRefusedReason: reason } },
+    );
+  }
+
+  /** Clear a refusal record (a later provisioning succeeded). */
+  async clearBillingSetupRefused(orgId: string): Promise<void> {
+    await Organization.updateOne(
+      { _id: toOrgId(orgId) },
+      { $unset: { billingSetupRefusedAt: '', billingSetupRefusedReason: '' } },
+    );
   }
 
   /**

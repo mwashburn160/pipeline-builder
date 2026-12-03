@@ -83,6 +83,12 @@ describe('sweepDefinitions', () => {
     expect(names).not.toContain('domain-reverify');
   });
 
+  it('the billing reconcile runs at start UNDER its leader lock (no unlocked boot drain)', async () => {
+    const billing = (await sweepDefinitions()).find((d) => d.name === 'billing-reconcile')!;
+    expect(billing.lockKey).toBeDefined();
+    expect(billing.runOnStart).toBe(true);
+  });
+
   it('the domain re-verify sweep re-checks stale domains', async () => {
     const reverify = (await sweepDefinitions()).find((d) => d.name === 'domain-reverify') as { run: (run: { signal: AbortSignal }) => Promise<void> };
     // Sweep bodies now receive the leader-locked run (aborted on lock loss or

@@ -29,7 +29,7 @@ export * from './ai-call-reservation.js';
 // Idempotency — only the store accessor is public; the middleware, the store
 // factories and the store setter are wired by `createApp`/`middleware-factory`
 // inside this package and have no external caller.
-export { getIdempotencyStore, isIdempotentReplay, IDEMPOTENT_REPLAY_LOCAL, type IdempotencyStore } from './idempotency-middleware.js';
+export { getIdempotencyStore, idempotencyMiddleware, isIdempotentReplay, IDEMPOTENT_REPLAY_LOCAL, type IdempotencyMiddlewareOptions, type IdempotencyStore } from './idempotency-middleware.js';
 
 // Observability. `shutdownTracing` is called by this package's own
 // `graceful-shutdown.js`, and the metrics middleware/handler are mounted by `createApp`.

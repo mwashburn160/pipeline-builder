@@ -279,6 +279,7 @@ export function AuthProvider({ children, deferInit = false }: { children: ReactN
               // labels each row with, in place of the coarse `role` word.
               roleNames: o.roleNames,
               ...(o.requiresMfa ? { requiresMfa: true } : {}),
+              ...(o.billingSetupRefused ? { billingSetupRefused: o.billingSetupRefused } : {}),
             }));
             setOrganizations((prev) => keepIfUnchanged(prev, orgs));
           } catch {

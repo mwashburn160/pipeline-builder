@@ -19,6 +19,7 @@ import { RetryError } from '@/components/ui/RetryError';
 import { LoadingPage } from '@/components/ui/Loading';
 import { CreditCard } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import { Callout } from '@/components/ui/Callout';
 import type { Plan, Bundle, BillingInterval } from '@/types';
 import api from '@/lib/api';
 import { queries } from '@/lib/api-cache';
@@ -258,6 +259,15 @@ export default function BillingTab() {
 
   return (    <DashboardLayout title="Billing" subtitle="Plans, invoices, and payment details">
       <div className="page-section space-y-6">
+        {/* Billing refused the plan chosen at signup (platform records it on the
+            org and notifies its admins). Shown until a subscription exists. */}
+        {activeOrg?.billingSetupRefused && subQ.data && !subscription && (
+          <Callout variant="warning" title="Your plan couldn't be set up — choose a plan">
+            The plan picked at signup could not be set up ({activeOrg.billingSetupRefused.reason}), so this organization is on the
+            free developer tier. Choose a plan below to subscribe.
+          </Callout>
+        )}
+
         <TabBar items={BILLING_TABS} activeId={activeTab} onSelect={changeTab} ariaLabel="Billing sections" />
 
         {activeTab === 'overview' && (

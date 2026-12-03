@@ -18,7 +18,7 @@ import {
   actorId,
   recordAudit,
 } from '@pipeline-builder/api-core';
-import { incCounter, withRoute } from '@pipeline-builder/api-server';
+import { idempotencyMiddleware, incCounter, withRoute } from '@pipeline-builder/api-server';
 import { Router } from 'express';
 import type { Request, RequestHandler, Response } from 'express';
 import { isValidObjectId } from 'mongoose';
@@ -106,6 +106,16 @@ const ADMIN_MFA = requireOrgAdminAssurance({ machines: 'allow' }) as RequestHand
 
 /** Billing is owned by the account ROOT — a team org can't mutate it (see refuseTeamBilling). */
 const ROOT_ONLY = refuseTeamBilling as RequestHandler;
+
+/**
+ * `Idempotency-Key` support for subscription create. Platform's signup
+ * provisioning retries the create for up to a day (its reconcile sweep), each
+ * time with the same key: a retry of a create that already succeeded replays
+ * the original 201 instead of reaching the handler. A duplicate arriving while
+ * the original still runs gets 409 IDEMPOTENCY_IN_PROGRESS (retry shortly).
+ * Mounted after auth — its replay cache is namespaced by the verified org.
+ */
+const IDEMPOTENT_CREATE = idempotencyMiddleware({ ttlMs: 24 * 60 * 60 * 1000 }) as RequestHandler;
 
 /**
  * Shared preflight for BOTH subscription-create entry points (hosted Checkout and
@@ -264,7 +274,7 @@ export function createSubscriptionRoutes(): Router {
 
   // POST /billing/subscriptions  create a new subscription
 
-  router.post('/subscriptions', requireAuth(AUTH_OPTS) as RequestHandler, requirePermission('billing:manage') as RequestHandler, ADMIN_MFA, ROOT_ONLY, audited('billing.subscription.create'), withRoute(async ({ req, res, orgId, userId }) => {
+  router.post('/subscriptions', requireAuth(AUTH_OPTS) as RequestHandler, requirePermission('billing:manage') as RequestHandler, ADMIN_MFA, ROOT_ONLY, IDEMPOTENT_CREATE, audited('billing.subscription.create'), withRoute(async ({ req, res, orgId, userId }) => {
     const pre = await preflightCreate(req, res, orgId);
     if (!pre) return;
     const { planId, interval, plan, customerEmail, referralCode } = pre;
