@@ -1,8 +1,8 @@
 # @pipeline-builder/api-server
 
-📖 **[View documentation](https://mwashburn160.github.io/pipeline-builder/)**
+📖 **[View documentation](https://docs.pipeline-builder.io/)**
 
-Express server infrastructure for [Pipeline Builder](https://mwashburn160.github.io/pipeline-builder/): app factory, middleware (CORS, Helmet, rate limiting, idempotency, ETag), request context, route wrappers, health-check helpers, and SSE support.
+Express server infrastructure for [Pipeline Builder](https://docs.pipeline-builder.io/): app factory, middleware (CORS, Helmet, rate limiting, idempotency, ETag), request context, route wrappers, health-check helpers, and SSE support.
 
 > Internal workspace package — consumed by other packages via `workspace:*`. Not published or used standalone.
 

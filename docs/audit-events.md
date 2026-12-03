@@ -36,11 +36,11 @@ Two emitters feed the Mongo trail, and a separate structured-log path exists for
 
 | Path | Who | How |
 |---|---|---|
-| **Platform-direct** | the `platform` service | Writes user and org lifecycle events straight to Mongo via the `audit()` helper ([platform/src/helpers/audit.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/platform/src/helpers/audit.ts)) and `auditService.createEvent(...)` |
-| **Service-remote** | every other service — ask-agent, billing, compliance, image-registry, message, ops-center, pipeline, plugin, quota, reporting (the ingest's `requireInternalService` caller list) | POSTs to the platform ingest `POST /audit/events` through the shared `RemoteAuditClient` ([packages/api-core/src/services/remote-audit-client.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/packages/api-core/src/services/remote-audit-client.ts)) |
+| **Platform-direct** | the `platform` service | Writes user and org lifecycle events straight to Mongo via the `audit()` helper ([platform/src/helpers/audit.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/platform/src/helpers/audit.ts)) and `auditService.createEvent(...)` |
+| **Service-remote** | every other service — ask-agent, billing, compliance, image-registry, message, ops-center, pipeline, plugin, quota, reporting (the ingest's `requireInternalService` caller list) | POSTs to the platform ingest `POST /audit/events` through the shared `RemoteAuditClient` ([packages/api-core/src/services/remote-audit-client.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/packages/api-core/src/services/remote-audit-client.ts)) |
 | **Registry structured logs** | image-registry, additionally | Emits `eventCategory: 'audit'` log lines to Loki for a couple of registry operations — see [Registry structured-log events](#registry-structured-log-events) |
 
-Both emitter paths funnel through **one appender** (`appendAuditEvent` in [platform/src/helpers/audit-chain.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/platform/src/helpers/audit-chain.ts)), so every stored event is hash-chained and scrubbed the same way.
+Both emitter paths funnel through **one appender** (`appendAuditEvent` in [platform/src/helpers/audit-chain.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/platform/src/helpers/audit-chain.ts)), so every stored event is hash-chained and scrubbed the same way.
 
 Each stored record then carries:
 
@@ -177,7 +177,7 @@ the originating mutation. Three properties make it safe and durable:
   stored row and a single chain link.
 - **Durable spool** — if the platform is down past the client's retry budget, the
   event is buffered in a bounded Redis spool
-  ([packages/api-core/src/services/audit-spool.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/packages/api-core/src/services/audit-spool.ts))
+  ([packages/api-core/src/services/audit-spool.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/packages/api-core/src/services/audit-spool.ts))
   and re-delivered on recovery instead of being lost. The spool drops the OLDEST
   on overflow (with a metric) so it can never grow unbounded. A spooled event
   reuses its `Idempotency-Key`, so a live attempt and its later re-delivery
@@ -287,7 +287,7 @@ The cross-service `logAuditEvent` lines described above also land in Loki with
 labels, searchable in Grafana (Explore → Loki). They carry no org label, so they are not
 a tenant-scoped surface. Deep-link to a filtered Audit Activity view via the registry's
 `buildAuditLogLink` helper
-([frontend/src/lib/registry-audit-link.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/frontend/src/lib/registry-audit-link.ts)).
+([frontend/src/lib/registry-audit-link.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/frontend/src/lib/registry-audit-link.ts)).
 
 **Direct LogQL** (hitting Loki at port 3100):
 
@@ -300,10 +300,10 @@ a tenant-scoped surface. Deep-link to a filtered Audit Activity view via the reg
 ## Action catalog
 
 The full set of platform actions lives in the `AuditAction` union in
-[platform/src/models/audit-event.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/platform/src/models/audit-event.ts); it is the union of `PLATFORM_AUDIT_ACTIONS`
-([platform/src/constants/audit-actions.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/platform/src/constants/audit-actions.ts))
+[platform/src/models/audit-event.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/platform/src/models/audit-event.ts); it is the union of `PLATFORM_AUDIT_ACTIONS`
+([platform/src/constants/audit-actions.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/platform/src/constants/audit-actions.ts))
 and the subset a remote service may emit, `REMOTE_AUDIT_ACTIONS` in
-[packages/api-core/src/types/remote-audit-actions.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/packages/api-core/src/types/remote-audit-actions.ts).
+[packages/api-core/src/types/remote-audit-actions.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/packages/api-core/src/types/remote-audit-actions.ts).
 
 ### Platform-emitted
 
@@ -558,14 +558,14 @@ and neither are the heuristics excerpts.
 
 Independently of the Mongo trail, image-registry emits `eventCategory: 'audit'`
 structured log lines (via `logAuditEvent(logger, event)` in
-[packages/api-core/src/utils/audit.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/packages/api-core/src/utils/audit.ts))
+[packages/api-core/src/utils/audit.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/packages/api-core/src/utils/audit.ts))
 that the log aggregator (Loki, in the default deploy) routes into a dedicated
 stream. The event-name union is
-[packages/api-core/src/types/audit-events.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/packages/api-core/src/types/audit-events.ts).
+[packages/api-core/src/types/audit-events.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/packages/api-core/src/types/audit-events.ts).
 
 ### `registry.tag.copy`
 
-Emitted by [image-registry's `POST /api/images/copy`](https://github.com/mwashburn160/pipeline-builder/blob/main/api/image-registry/openapi.yaml)
+Emitted by [image-registry's `POST /api/images/copy`](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/api/image-registry/openapi.yaml)
 after a successful cross-repo tag copy.
 
 | Field | Type | Description |
@@ -586,7 +586,7 @@ specifically — they're meaningful trust escalations.
 
 ### `registry.tag.delete`
 
-Emitted by [image-registry's `DELETE /api/images/{name}/manifests/{reference}`](https://github.com/mwashburn160/pipeline-builder/blob/main/api/image-registry/openapi.yaml)
+Emitted by [image-registry's `DELETE /api/images/{name}/manifests/{reference}`](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/api/image-registry/openapi.yaml)
 after a successful delete.
 
 | Field | Type | Description |
@@ -602,9 +602,9 @@ after a successful delete.
 **Platform-emitted** (user/org lifecycle):
 
 1. Add the action to `PLATFORM_AUDIT_ACTIONS` in
-   [platform/src/constants/audit-actions.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/platform/src/constants/audit-actions.ts).
+   [platform/src/constants/audit-actions.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/platform/src/constants/audit-actions.ts).
    `ALL_AUDIT_ACTIONS` and the `AuditAction` union in
-   [platform/src/models/audit-event.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/platform/src/models/audit-event.ts)
+   [platform/src/models/audit-event.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/platform/src/models/audit-event.ts)
    are derived from it, so there is nothing else to list.
 2. Call `audit(req, 'new.action', { targetType, targetId, affectedOrgId, details })`
    from the controller after the mutation succeeds. Keep secrets / tokens / AWS
@@ -618,7 +618,7 @@ after a successful delete.
 **Service-emitted** (a non-platform service):
 
 1. Add the action to `REMOTE_AUDIT_ACTIONS` in
-   [packages/api-core/src/types/remote-audit-actions.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/packages/api-core/src/types/remote-audit-actions.ts)
+   [packages/api-core/src/types/remote-audit-actions.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/packages/api-core/src/types/remote-audit-actions.ts)
    — and only there: platform's `ALL_AUDIT_ACTIONS` spreads it in, and an action
    lives in exactly one of the two lists.
 2. Emit it with `recordAudit({ action, actorId, orgId, targetId, details })` (from `@pipeline-builder/api-core`) after the mutation succeeds — no service argument; the service is the one bound by `wireServiceSecurity`. In tests, pass a spy as `apiCoreMock({ recordAudit: spy })`, or call `bindTestAuditService(serviceName)` from `@pipeline-builder/api-core/testing` when the suite runs the real api-core.

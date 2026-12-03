@@ -20,9 +20,9 @@ Enterprise multi-account deployment pipeline with a staging → approval → pro
 import {
   PipelineBuilder,
   BuilderProps,
-  RoleConfig,
   StageOptions,
-} from '@mwashburn160/pipeline-core';
+} from '@pipeline-builder/pipeline-core/cdk';
+import type { RoleConfig } from '@pipeline-builder/pipeline-core';
 ```
 
 ## Account Flow

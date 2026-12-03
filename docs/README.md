@@ -46,7 +46,7 @@ The shortest accurate description of the whole system:
 
 The path from nothing to a working pipeline:
 
-1. **Deploy the platform** — [Local](https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/local/docker) or [Minikube](https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/local/minikube) to evaluate, [EC2 / EKS](aws-deployment.md) for real use. The recommended installer is [`infra provision`](pipeline-manager.md#installing-the-platform-infra-provision).
+1. **Deploy the platform** — [Local](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/local/docker) or [Minikube](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/local/minikube) to evaluate, [EC2 / EKS](aws-deployment.md) for real use. The recommended installer is [`infra provision`](pipeline-manager.md#installing-the-platform-infra-provision).
 2. **Onboard your organization** — [Onboarding](onboarding.md) walks the full flow: initial admin login, create org, invite members, create an access key, store the service tokens, set up event reporting, first pipeline.
 3. **Set your guardrails** — [Compliance](compliance.md) rules and [Roles & Permissions](permissions.md).
 4. **Build pipelines** — dashboard, AI prompt, CLI, REST API or CDK; see [Build](#build) below.
@@ -56,7 +56,7 @@ The path from nothing to a working pipeline:
 
 **The path from zero to a working pipeline:**
 
-1. **Deploy the platform** — [Local](https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/local/docker) / [Minikube](https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/local/minikube) for eval, or [EC2 / EKS](aws-deployment.md) for real use. The recommended installer is [`infra provision`](pipeline-manager.md#installing-the-platform-infra-provision).
+1. **Deploy the platform** — [Local](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/local/docker) / [Minikube](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/local/minikube) for eval, or [EC2 / EKS](aws-deployment.md) for real use. The recommended installer is [`infra provision`](pipeline-manager.md#installing-the-platform-infra-provision).
 2. **Onboard your organization** — [**Onboarding a New Organization**](onboarding.md) walks the full flow: initial admin login → create org → invite members → create an access key → store the service token → set up event reporting → first pipeline.
 3. **Build pipelines** — dashboard, AI prompt, CLI, REST API, or CDK (see [Build](#build) below).
 
@@ -494,7 +494,7 @@ No plans are in progress.
 
 ## Next Steps
 
-- **First time?** Deploy [Local](https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/local/docker) and walk through [Creating Pipelines](#creating-pipelines).
+- **First time?** Deploy [Local](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/local/docker) and walk through [Creating Pipelines](#creating-pipelines).
 - **Setting up for your team?** Read [Organization Benefits](organization-benefits.md), then [Organizations](#organizations) above.
 - **Wiring CI from code?** [CDK Usage](cdk-usage.md) → [Samples](samples.md) → [Template Syntax](templates.md).
 - **Going to production on AWS?** [AWS Deployment](aws-deployment.md) covers EC2, EKS, drift detection, and event reporting.

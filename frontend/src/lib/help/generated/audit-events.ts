@@ -1,6 +1,6 @@
 // GENERATED FROM docs/audit-events.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 16190715815ee915c055339c8514fa4dcb5931a58ed71a9402f20c4f3e3109cc
+// SOURCE-SHA256: 1ca8419f39bd55473d7ede126ee122587ddc91b743debfa352d857ccb3035864
 // SPDX-License-Identifier: Apache-2.0
 import { ScrollText } from 'lucide-react';
 import type { HelpTopic } from '../types';

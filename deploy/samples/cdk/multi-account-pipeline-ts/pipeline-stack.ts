@@ -6,9 +6,9 @@ import { Construct } from 'constructs';
 import {
   PipelineBuilder,
   BuilderProps,
-  RoleConfig,
   StageOptions,
-} from '@mwashburn160/pipeline-core';
+} from '@pipeline-builder/pipeline-core/cdk';
+import type { RoleConfig } from '@pipeline-builder/pipeline-core';
 
 /**
  * Multi-account deployment pipeline.

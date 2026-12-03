@@ -10,7 +10,7 @@ Four pipeline utility plugins, plus the CDK synthesis step every pipeline runs.
 
 ## CDK Synthesis
 
-`cdk-synth` is not one of the 118 catalog plugins: it is half of the managed pipeline toolchain release (with `pipeline-bootstrap`), built from [`deploy/toolchain/`](https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/toolchain).
+`cdk-synth` is not one of the 118 catalog plugins: it is half of the managed pipeline toolchain release (with `pipeline-bootstrap`), built from [`deploy/toolchain/`](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/toolchain).
 
 | Plugin | Purpose | Compute | Secrets | Key Env Vars |
 |--------|---------|---------|---------|--------------|

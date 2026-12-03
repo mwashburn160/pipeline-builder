@@ -1,6 +1,6 @@
 // GENERATED FROM docs/aws-deployment.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: fc8098261f6c09f02549b79f28381a7288e271f19fe65de9d4246cff4898e035
+// SOURCE-SHA256: 2b683309649b23bb598f18713b907e1c24bf2218df3359f968cc077d3559c5de
 // SPDX-License-Identifier: Apache-2.0
 import { Server } from 'lucide-react';
 import type { HelpTopic } from '../types';

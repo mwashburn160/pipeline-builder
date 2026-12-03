@@ -1,8 +1,8 @@
 # @pipeline-builder/pipeline-data
 
-📖 **[View documentation](https://mwashburn160.github.io/pipeline-builder/)**
+📖 **[View documentation](https://docs.pipeline-builder.io/)**
 
-Database layer for [Pipeline Builder](https://mwashburn160.github.io/pipeline-builder/): Drizzle ORM schemas, connection management, query builders, and the generic `CrudService` base class with per-organization (and team) access control.
+Database layer for [Pipeline Builder](https://docs.pipeline-builder.io/): Drizzle ORM schemas, connection management, query builders, and the generic `CrudService` base class with per-organization (and team) access control.
 
 > Internal workspace package — consumed by other packages via `workspace:*`.
 

@@ -66,7 +66,7 @@ smokeTest: "k6 version"
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://grafana.com/docs/k6/
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/testing/k6
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/testing/k6
 icon: k6
 # network.egress: none declared — the step contacts no fixed external host
 changelog: |

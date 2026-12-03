@@ -15,7 +15,7 @@ permalink: /
      with the content. NOTE: this file is a JS template literal, so a backtick
      anywhere in it would terminate the string. -->
 
-[**View on GitHub**](https://github.com/mwashburn160/pipeline-builder) · [**Documentation**]({{ '/docs/' | relative_url }}) · [**Plugin Catalog**]({{ '/docs/plugins/' | relative_url }}) · [**API Reference**]({{ '/docs/api-reference.html' | relative_url }})
+[**View on GitHub**](https://github.com/Pipeline-Builder-Holdings/pipeline-builder) · [**Documentation**]({{ '/docs/' | relative_url }}) · [**Plugin Catalog**]({{ '/docs/plugins/' | relative_url }}) · [**API Reference**]({{ '/docs/api-reference.html' | relative_url }})
 
 ## Overview
 
@@ -297,7 +297,7 @@ pipeline-manager infra provision --target docker --json       # print the plan a
 Prefer to run it directly? Every target ships a `bin/setup.sh`:
 
 ```bash
-git clone https://github.com/mwashburn160/pipeline-builder.git && cd pipeline-builder
+git clone https://github.com/Pipeline-Builder-Holdings/pipeline-builder.git && cd pipeline-builder
 
 (cd deploy/local/docker && ./bin/setup.sh)     # 1. pull images and start the stack
 ./deploy/bin/init-platform.sh docker           # 2. register the admin and load plugins
@@ -307,7 +307,7 @@ git clone https://github.com/mwashburn160/pipeline-builder.git && cd pipeline-bu
 
 Then open **https://localhost:8443** and sign in as the default local admin, `admin@internal` / `Pipeline-Builder-Dev-2026!`. **Change this password immediately** on any environment reachable beyond your laptop.
 
-> The first load uses a **self-signed certificate**. If the page is blank with `ERR_CERT_AUTHORITY_INVALID` errors for JS chunks, trust `deploy/local/docker/certs/nginx-tls.crt` (see [Troubleshooting](https://github.com/mwashburn160/pipeline-builder/blob/main/deploy/local/docker/README.md#troubleshooting)).
+> The first load uses a **self-signed certificate**. If the page is blank with `ERR_CERT_AUTHORITY_INVALID` errors for JS chunks, trust `deploy/local/docker/certs/nginx-tls.crt` (see [Troubleshooting](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/deploy/local/docker/README.md#troubleshooting)).
 >
 > **Prerequisites:** Docker only. The local stack pulls prebuilt public images, so no registry login is needed. Node.js >= 26.14 and pnpm >= 12.25 are needed only to build from source or use the CLI.
 
@@ -317,8 +317,8 @@ Then open **https://localhost:8443** and sign in as the default local admin, `ad
 
 | Target | Best for | Cost |
 |--------|----------|------|
-| **[Local (Docker Compose)](https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/local/docker/)** | Development | Free |
-| **[Minikube](https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/local/minikube/)** | Local Kubernetes | Free |
+| **[Local (Docker Compose)](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/local/docker/)** | Development | Free |
+| **[Minikube](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/local/minikube/)** | Local Kubernetes | Free |
 | **[EC2]({{ '/docs/aws-deployment.html#ec2' | relative_url }})** | Dev / staging | ~$610–680/mo at the default size ([detail]({{ '/docs/aws-deployment.html#ec2-cost' | relative_url }})) |
 | **[EKS (Auto Mode)]({{ '/docs/aws-deployment.html#eks' | relative_url }})** | Production | ~$850–950/mo running 24/7 ([measured]({{ '/docs/aws-deployment.html#eks-cost' | relative_url }})) |
 
@@ -429,4 +429,4 @@ in an annotation.
 
 ## License
 
-Apache License 2.0. See [LICENSE](https://github.com/mwashburn160/pipeline-builder/blob/main/LICENSE).
+Apache License 2.0. See [LICENSE](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/LICENSE).

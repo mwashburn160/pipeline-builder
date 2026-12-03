@@ -5,7 +5,7 @@
 import { OFFICIAL_PUBLISHER } from './types';
 
 /** The project's source repository. */
-export const PROJECT_REPO_URL = 'https://github.com/mwashburn160/pipeline-builder';
+export const PROJECT_REPO_URL = 'https://github.com/Pipeline-Builder-Holdings/pipeline-builder';
 
 /**
  * The published documentation site (`_config.yml`: url + empty baseurl, so it is

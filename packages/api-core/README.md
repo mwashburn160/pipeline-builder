@@ -1,8 +1,8 @@
 # @pipeline-builder/api-core
 
-📖 **[View documentation](https://mwashburn160.github.io/pipeline-builder/)**
+📖 **[View documentation](https://docs.pipeline-builder.io/)**
 
-Core server-side utilities (auth middleware, response helpers, error codes, quota service, HTTP client, logging, AI provider catalog) shared by every [Pipeline Builder](https://mwashburn160.github.io/pipeline-builder/) backend service.
+Core server-side utilities (auth middleware, response helpers, error codes, quota service, HTTP client, logging, AI provider catalog) shared by every [Pipeline Builder](https://docs.pipeline-builder.io/) backend service.
 
 > Internal workspace package — consumed by other packages via `workspace:*`. Not published or used standalone.
 

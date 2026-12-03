@@ -32,8 +32,8 @@ This reference documents the per-org, permission-based access control model: the
 
 It is for admins managing Roles and for developers gating routes. Everything is scoped to an organization or team. The vendor's own cross-tenant work is **not** behind the Super Admin flag any more: it is a set of system-org-only permissions bundled into [job Roles](#the-system-orgs-roles), so one job can be staffed without handing over all of them. Only three routes still require the flag, and [they say why](#the-system-orgs-roles).
 
-- Source of truth: [packages/api-core/src/types/permissions.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/packages/api-core/src/types/permissions.ts)
-- Enforcement middleware: [packages/api-core/src/middleware/auth.ts](https://github.com/mwashburn160/pipeline-builder/blob/main/packages/api-core/src/middleware/auth.ts)
+- Source of truth: [packages/api-core/src/types/permissions.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/packages/api-core/src/types/permissions.ts)
+- Enforcement middleware: [packages/api-core/src/middleware/auth.ts](https://github.com/Pipeline-Builder-Holdings/pipeline-builder/blob/main/packages/api-core/src/middleware/auth.ts)
 
 Read [The model](#the-model) first, then the [permission catalog](#permission-catalog) and [enforcement](#enforcement).
 

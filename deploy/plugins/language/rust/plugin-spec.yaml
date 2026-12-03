@@ -32,7 +32,7 @@ smokeTest: "cargo --version && rustc --version && cargo clippy --version && carg
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://www.rust-lang.org
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/language/rust
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/language/rust
 icon: rust
 network:
   egress:

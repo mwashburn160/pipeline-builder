@@ -1,8 +1,8 @@
 # @pipeline-builder/pipeline-events
 
-📖 **[View documentation](https://mwashburn160.github.io/pipeline-builder/)**
+📖 **[View documentation](https://docs.pipeline-builder.io/)**
 
-AWS Lambda handler for [Pipeline Builder](https://mwashburn160.github.io/pipeline-builder/) that ingests CodePipeline state-change events from EventBridge and forwards normalized payloads to the reporting service.
+AWS Lambda handler for [Pipeline Builder](https://docs.pipeline-builder.io/) that ingests CodePipeline state-change events from EventBridge and forwards normalized payloads to the reporting service.
 
 > Internal workspace package. This is not imported by other packages — it is deployed as a Lambda by the CLI's `setup-account` command, which provisions the full EventBridge → SQS → Lambda stack (rule, queue, dead-letter queue, IAM, and this handler).
 

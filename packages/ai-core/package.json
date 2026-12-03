@@ -3,7 +3,7 @@
   "description": "One AI provider registry for Pipeline Builder — Anthropic, OpenAI, Google, xAI and Bedrock.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mwashburn160/pipeline-builder.git"
+    "url": "git+https://github.com/Pipeline-Builder-Holdings/pipeline-builder.git"
   },
   "scripts": {
     "build": "pnpm dlx projen build",
@@ -99,7 +99,7 @@
   },
   "main": "lib/index.js",
   "license": "Apache-2.0",
-  "homepage": "https://mwashburn160.github.io/pipeline-builder/",
+  "homepage": "https://docs.pipeline-builder.io/",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
@@ -107,7 +107,7 @@
   },
   "version": "6.4.10",
   "bugs": {
-    "url": "https://github.com/mwashburn160/pipeline-builder/issues"
+    "url": "https://github.com/Pipeline-Builder-Holdings/pipeline-builder/issues"
   },
   "packageManager": "pnpm@12.25.1",
   "jest": {

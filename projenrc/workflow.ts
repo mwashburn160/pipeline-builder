@@ -688,7 +688,7 @@ export class Workflow extends Component {
                     // is also what npm TRUSTED PUBLISHING (OIDC) exchanges for a
                     // short-lived publish token — once a trusted publisher is
                     // configured for each package on npmjs.com (repo
-                    // mwashburn160/pipeline-builder, workflow release.yml) the
+                    // Pipeline-Builder-Holdings/pipeline-builder, workflow release.yml) the
                     // long-lived NPM_TOKEN set in "Configure npm registry" is only
                     // a fallback and can be deleted.
                     run: 'npm config set @pipeline-builder:registry=https://registry.npmjs.org/ && FILTERS=$(echo \'${{ steps.check.outputs.AFFECTED_LIBS }}\' | jq -r \'[.[] | "--filter @pipeline-builder/" + .] | join(" ")\') && if [ -z "$FILTERS" ]; then echo "No affected @pipeline-builder libraries to publish."; else pnpm publish --access public $FILTERS --no-git-checks; fi',

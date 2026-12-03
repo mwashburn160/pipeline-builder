@@ -1,8 +1,8 @@
 # @pipeline-builder/pipeline-manager
 
-📖 **[View documentation](https://mwashburn160.github.io/pipeline-builder/)**
+📖 **[View documentation](https://docs.pipeline-builder.io/)**
 
-CLI for [Pipeline Builder](https://mwashburn160.github.io/pipeline-builder/): install the platform itself with `provision`, then bootstrap, synth, deploy, and manage CDK pipelines + plugins against it.
+CLI for [Pipeline Builder](https://docs.pipeline-builder.io/): install the platform itself with `provision`, then bootstrap, synth, deploy, and manage CDK pipelines + plugins against it.
 
 ## Install
 
@@ -70,7 +70,7 @@ pipeline-manager infra provision --target docker --repo --with-all --with-smoke-
 - **Run in Docker, zero host installs.** Don't want `git`/`yq`/AWS CLI on your machine? [`deploy/bin/provision-docker.sh`](../../deploy/bin/provision-docker.sh) runs `provision` inside a throwaway `node:26-slim` container, installing only the tools the chosen target needs: **ec2** → git + AWS CLI (mounts `~/.aws` read-only); **eks** → + openssl + envsubst + eksctl + kubectl (mounts `~/.aws` + `~/.kube`); **local** → git + yq + openssl, with **Docker + Docker Compose used *externally*** from the host via the mounted socket (Docker Desktop already provides them — they're never installed in the image). Host footprint = just Docker. Args pass straight through: `deploy/bin/provision-docker.sh --target eks --repo --domain … --yes`. (On macOS the container can't drive Docker Desktop's CLI, so run **local** on the host instead — the wrapper shines for the AWS targets.)
 - **Post-install steps.** After deploy + health, `provision` registers the admin (non-interactive with `--admin-email`/`--admin-password`) and runs the opt-in loads — passed as flags, or **offered interactively after the clone** when none are given (each picked load is then fetched via an additive sparse re-sync): `--with-plugins` (adds `deploy/plugins`), `--with-compliance` (`deploy/compliance`), `--with-samples` (`deploy/samples`), or `--with-all`. Plus `--with-smoke-test` (read-only API check), **`--with-events`** (AWS event ingestion — **`store-token`** stores the org's service-account key at `pipeline-builder/{orgId}/platform` plus the single-purpose `reporting:ingest`, `registry:push` and `pipeline_registry:write` keys beside it, then **`setup-account --no-runner`** deploys the account connector's reporting part: EventBridge → SQS → Lambda, and the daily renewal of those keys), and repeatable `--post-step "<cmd>"`. Default is register-only; `--init skip` skips even that. All steps are idempotent, so re-running with more options just layers them on.
 
-The underlying `bin/setup.sh` / `bin/shutdown.sh` scripts (and `aws cloudformation delete-stack` for ec2) remain the source of truth and can always be run directly. Full guide: [AWS deployment → AI-assisted install](https://mwashburn160.github.io/pipeline-builder/docs/aws-deployment#ai-assisted-install-provision).
+The underlying `bin/setup.sh` / `bin/shutdown.sh` scripts (and `aws cloudformation delete-stack` for ec2) remain the source of truth and can always be run directly. Full guide: [AWS deployment → AI-assisted install](https://docs.pipeline-builder.io/docs/aws-deployment#ai-assisted-install-provision).
 
 ## Commands
 
@@ -136,7 +136,7 @@ These report drift and exit non-zero when there are findings. Designed to run on
 
 | Command | Purpose | Exit codes |
 | --- | --- | --- |
-| `audit stacks` | Diff the CloudFormation stacks tagged `pipeline-builder` in ONE region (`--region`) against your org's `pipeline_registry` rows for that region (every page). Surfaces orphaned stacks (no registry row) and missing stacks (a row but no live stack), each with the command that reconciles it. `--org` audits another org when your credential may list it (a system admin). See [drift detection](https://mwashburn160.github.io/pipeline-builder/docs/aws-deployment.html#drift-detection-audit-stacks). | `0` clean / `1` findings or an incomplete scan / `2` AWS or platform error |
+| `audit stacks` | Diff the CloudFormation stacks tagged `pipeline-builder` in ONE region (`--region`) against your org's `pipeline_registry` rows for that region (every page). Surfaces orphaned stacks (no registry row) and missing stacks (a row but no live stack), each with the command that reconciles it. `--org` audits another org when your credential may list it (a system admin). See [drift detection](https://docs.pipeline-builder.io/docs/aws-deployment.html#drift-detection-audit-stacks). | `0` clean / `1` findings or an incomplete scan / `2` AWS or platform error |
 | `audit tokens` | Scan platform tokens stored in AWS Secrets Manager and flag any expiring within `--warn-days` (default 7) | `0` clean / `1` at-risk / `2` AWS error |
 
 ### Other groups
@@ -164,7 +164,7 @@ Run `pipeline-manager <command> --help` for the full flag reference on any comma
 | `ANTHROPIC_API_KEY` (or other provider key) | No | Enables `provision`'s natural-language `--prompt` parsing + failure diagnosis (else it falls back to the deterministic issue matcher) |
 | `AI_PROVIDER` / `AI_MODEL` | No | Provider + model for `provision` (`anthropic` \| `openai` \| `google` \| `xai` \| `bedrock`) |
 
-Full reference: [Environment Variables](https://mwashburn160.github.io/pipeline-builder/docs/environment-variables).
+Full reference: [Environment Variables](https://docs.pipeline-builder.io/docs/environment-variables).
 
 ## Testing (contributors)
 
@@ -209,11 +209,11 @@ credentials go under `$SMOKE_DIR/home` and never touch your `~/.pipeline-manager
 
 ## Documentation
 
-- [Getting started](https://mwashburn160.github.io/pipeline-builder/)
-- [CDK usage](https://mwashburn160.github.io/pipeline-builder/docs/cdk-usage)
-- [Plugin catalog (118 plugins)](https://mwashburn160.github.io/pipeline-builder/docs/plugins/)
-- [API reference](https://mwashburn160.github.io/pipeline-builder/docs/api-reference)
-- [AWS deployment](https://mwashburn160.github.io/pipeline-builder/docs/aws-deployment)
+- [Getting started](https://docs.pipeline-builder.io/)
+- [CDK usage](https://docs.pipeline-builder.io/docs/cdk-usage)
+- [Plugin catalog (118 plugins)](https://docs.pipeline-builder.io/docs/plugins/)
+- [API reference](https://docs.pipeline-builder.io/docs/api-reference)
+- [AWS deployment](https://docs.pipeline-builder.io/docs/aws-deployment)
 
 ## License
 

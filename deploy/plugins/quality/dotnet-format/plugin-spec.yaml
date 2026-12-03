@@ -33,7 +33,7 @@ smokeTest: "dotnet --version && dotnet format --version && command -v run-logged
 # ─── Catalog metadata (plugin-ecosystem W0.2) ───
 license: Apache-2.0
 homepageUrl: https://learn.microsoft.com/dotnet/core/tools/dotnet-format
-sourceUrl: https://github.com/mwashburn160/pipeline-builder/tree/main/deploy/plugins/quality/dotnet-format
+sourceUrl: https://github.com/Pipeline-Builder-Holdings/pipeline-builder/tree/main/deploy/plugins/quality/dotnet-format
 icon: dotnet
 network:
   egress:
