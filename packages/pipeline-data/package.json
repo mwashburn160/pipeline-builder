@@ -109,7 +109,7 @@
       "./package.json": "./package.json"
     }
   },
-  "version": "6.4.10",
+  "version": "6.4.11",
   "bugs": {
     "url": "https://github.com/Pipeline-Builder-Holdings/pipeline-builder/issues"
   },
