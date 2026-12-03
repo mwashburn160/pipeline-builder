@@ -53,7 +53,7 @@ import { fileURLToPath } from 'node:url';
 import * as os from 'os';
 import path from 'path';
 import {
-  CloudFormationClient, DeleteStackCommand, DescribeStacksCommand, ListStacksCommand, SetStackPolicyCommand, type Stack, type StackStatus,
+  CloudFormationClient, DeleteStackCommand, DescribeStacksCommand, ListStackResourcesCommand, ListStacksCommand, SetStackPolicyCommand, type Stack, type StackStatus,
   waitUntilStackDeleteComplete,
 } from '@aws-sdk/client-cloudformation';
 import { LambdaClient, UpdateFunctionCodeCommand, waitUntilFunctionUpdatedV2 } from '@aws-sdk/client-lambda';
@@ -69,7 +69,7 @@ import { buildBootstrapCommand } from './bootstrap.js';
 import { buildStepUpProvider, chooseStepUp, STORE_TOKEN_SCOPES } from './store-token.js';
 import { APP_VERSION, cliEnv } from '../config/cli.constants.js';
 import {
-  accountStackParameters, accountStackPolicy, buildAccountTemplate, buildForwarderTemplate, CDK_BOOTSTRAP_ROLE_KINDS, connectorNameSuffix,
+  accountStackParameters, accountStackPolicy, buildAccountTemplate, restrictStackPolicy, buildForwarderTemplate, CDK_BOOTSTRAP_ROLE_KINDS, connectorNameSuffix,
   DEFAULT_CDK_QUALIFIER, DEFAULT_WAF_RATE_LIMIT, DEPLOY_CONCURRENCY, DEPLOY_TIMEOUT_MAX_MINUTES, forwarderStackName, pipelineActionResources,
   reportingEventPattern, RUNNER_PIPELINE_ACTIONS, WAF_RATE_LIMIT_MAX, WAF_RATE_LIMIT_MIN,
 } from '../utils/account-template.js';
@@ -1348,7 +1348,17 @@ function realAwsDeps(profile: string | undefined, interactive: boolean): Pick<Ac
       }
     },
     async setStackPolicy(stackName, policy, region) {
-      await new CloudFormationClient({ region }).send(new SetStackPolicyCommand({ StackName: stackName, StackPolicyBody: JSON.stringify(policy) }));
+      const cfn = new CloudFormationClient({ region });
+      // Only the resources the stack has: CloudFormation refuses a policy naming any other.
+      const present: string[] = [];
+      let NextToken: string | undefined;
+      do {
+        const page = await cfn.send(new ListStackResourcesCommand({ StackName: stackName, NextToken }));
+        for (const r of page.StackResourceSummaries ?? []) if (r.LogicalResourceId) present.push(r.LogicalResourceId);
+        NextToken = page.NextToken;
+      } while (NextToken);
+      const narrowed = restrictStackPolicy(policy as { Statement: Array<Record<string, unknown>> }, present);
+      await cfn.send(new SetStackPolicyCommand({ StackName: stackName, StackPolicyBody: JSON.stringify(narrowed) }));
     },
     async describeStack(stackName, region) {
       const cfn = new CloudFormationClient({ region });

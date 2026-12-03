@@ -10,7 +10,7 @@
 import { describe, it, expect } from '@jest/globals';
 
 const {
-  accountStackParameters, accountStackPolicy, buildAccountTemplate, buildForwarderTemplate, connectorNameSuffix,
+  accountStackParameters, accountStackPolicy, buildAccountTemplate, restrictStackPolicy, buildForwarderTemplate, connectorNameSuffix,
   forwarderStackName, reportingEventPattern, CODEPIPELINE_EVENT_DETAIL_TYPES,
 } = await import('../src/utils/account-template.js');
 
@@ -126,6 +126,27 @@ describe('the stack policy', () => {
     const del = off.Statement.find((s: Json) => s.Action === 'Update:Delete')!.Resource as string[];
     expect(del).not.toContain('LogicalResourceId/EventQueue');
     expect(del).toContain('LogicalResourceId/RunnerApi');
+  });
+});
+
+describe('restrictStackPolicy', () => {
+  it('names only resources the stack has: a Function URL connector has no RunnerApi (CloudFormation refuses the policy otherwise)', () => {
+    const policy = accountStackPolicy({ runner: true, reporting: true, apiGateway: false, deploy: true });
+    const present = ['FunctionUrl', 'DeployGrantKey', 'EventQueue', 'EventDeadLetterQueue', 'RunnerFunction'];
+    const narrowed = restrictStackPolicy(policy, present);
+    const named = narrowed.Statement.flatMap((st) => (Array.isArray(st.Resource) ? (st.Resource as string[]) : []));
+    expect(named).not.toContain('LogicalResourceId/RunnerApi');
+    expect(named.every((r) => present.includes(r.replace('LogicalResourceId/', '')))).toBe(true);
+    expect(narrowed.Statement.find((st) => st.Action === 'Update:Replace')!.Resource).toEqual(expect.arrayContaining([
+      'LogicalResourceId/FunctionUrl', 'LogicalResourceId/DeployGrantKey', 'LogicalResourceId/EventQueue', 'LogicalResourceId/EventDeadLetterQueue',
+    ]));
+    expect(narrowed.Statement).toContainEqual({ Effect: 'Allow', Principal: '*', Action: 'Update:*', Resource: '*' });
+  });
+
+  it('drops a Deny left with no resources (a statement needs one) and keeps the Allow', () => {
+    const policy = accountStackPolicy({ runner: true, reporting: false, apiGateway: true, deploy: false });
+    const narrowed = restrictStackPolicy(policy, ['RunnerFunction']);
+    expect(narrowed.Statement).toEqual([{ Effect: 'Allow', Principal: '*', Action: 'Update:*', Resource: '*' }]);
   });
 });
 

@@ -298,6 +298,32 @@ export function accountStackPolicy(a: { runner: boolean; reporting: boolean; api
   };
 }
 
+/**
+ * The policy narrowed to the resources the stack ACTUALLY has. CloudFormation
+ * validates a stack policy against the stack's live resources and refuses the
+ * whole policy when it names one that does not exist ("Unknown logical id ...
+ * stack policies can only be applied to logical ids referenced in the
+ * template"). The template's endpoint, grant key and queues are CONDITIONAL —
+ * a Function URL install has no RunnerApi, a reporting-off one no EventQueue —
+ * so {@link accountStackPolicy}'s ids are cut to `present` here, and a Deny left
+ * with no resources goes (a statement needs at least one). Before an update
+ * that adds a part, that part is not yet present, so it is unguarded for that
+ * one update only: the next run's policy covers it.
+ */
+export function restrictStackPolicy(
+  policy: { Statement: Array<Record<string, unknown>> },
+  present: Iterable<string>,
+): { Statement: Array<Record<string, unknown>> } {
+  const ids = new Set([...present].map((r) => `LogicalResourceId/${r}`));
+  return {
+    Statement: policy.Statement.flatMap((st) => {
+      if (!Array.isArray(st.Resource)) return [st];
+      const kept = (st.Resource as string[]).filter((r) => ids.has(r));
+      return kept.length > 0 ? [{ ...st, Resource: kept }] : [];
+    }),
+  };
+}
+
 /** Load the base template (src/templates in tests, dist/templates once built). */
 export function loadAccountBaseTemplate(): Record<string, any> {
   return JSON.parse(readFileSync(path.join(__dirname, '../templates/account-stack.json'), 'utf-8'));
