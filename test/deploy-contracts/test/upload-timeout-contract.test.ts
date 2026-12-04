@@ -11,6 +11,13 @@
  * defaulted to 300 s, so the ~470 MB pipeline-bootstrap package (a prebuilt
  * image.tar) failed at five minutes however long the loader was told to wait.
  * This suite keeps the three shipped defaults equal, in every target.
+ *
+ * A fourth limit sits under the route's: Node's `server.requestTimeout`, the
+ * time allowed to receive the WHOLE request, default 300 s. The route's
+ * `req.setTimeout` does not raise it, so on 2026-12-04 a 1.39 GB cdk-synth
+ * toolchain upload streaming at ~4.4 MB/s was still answered 408 at ~316 s
+ * (300 s plus Node's 30 s check interval). The plugin service must hand the
+ * same upload timeout to runServer.
  */
 
 import { describe, it, expect } from '@jest/globals';
@@ -49,6 +56,12 @@ function directiveSeconds(block: string, directive: string): number | null {
 
 describe('plugin upload timeouts', () => {
   const service = serviceDefaultSeconds();
+
+  it('the plugin server\'s whole-request limit is the upload timeout', () => {
+    const src = read('api/plugin/src/index.ts');
+    const call = src.slice(src.indexOf('void runServer(app, {'));
+    expect(call).toMatch(/^\s*requestTimeoutMs:\s*config\.upload\.timeoutMs,/m);
+  });
 
   it('the loader waits exactly as long as the service does', () => {
     expect(loaderDefaultSeconds()).toBe(service);

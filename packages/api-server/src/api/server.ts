@@ -117,6 +117,16 @@ export interface StartServerOptions {
   testDatabase?: (() => Promise<boolean>) | false;
   /** Custom database close, or false to skip. Default: PostgreSQL closeConnection */
   closeDatabase?: (() => Promise<void>) | false;
+  /**
+   * Node's `server.requestTimeout`: how long the server waits to receive a
+   * WHOLE request (headers and body) before answering 408 and closing the
+   * socket. Default: Node's own, 300000 (5 min). A per-route
+   * `req.setTimeout`/`res.setTimeout` does NOT raise it, so a service with a
+   * long upload route (plugin: PLUGIN_UPLOAD_TIMEOUT_MS) must pass that limit
+   * here, or a body still arriving at five minutes is cut off whatever the
+   * route allows.
+   */
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -171,6 +181,7 @@ export async function startServer(
     onBeforeStart,
     testDatabase,
     closeDatabase,
+    requestTimeoutMs,
   } = options;
   const port = options.port ?? serverConfig.port;
 
@@ -213,6 +224,7 @@ export async function startServer(
   // not a callback argument, so without the listener it became an uncaught
   // exception instead of the rejection runServer reports and exits 1 on.
   const server = app.listen(port);
+  if (requestTimeoutMs !== undefined) server.requestTimeout = requestTimeoutMs;
   await new Promise<void>((resolve, reject) => {
     const onError = (error: Error) => { server.off('listening', onListening); reject(error); };
     const onListening = () => { server.off('error', onError); resolve(); };
