@@ -62,7 +62,7 @@ spec:
                 topologyKey: kubernetes.io/hostname
       containers:
         - name: frontend
-          image: ghcr.io/mwashburn160/frontend:6.9.9@sha256:7ec6a397ad5d97fc15f0178d9bc5b9e2e5c61534a192239588a172ecfc070b6c
+          image: ghcr.io/mwashburn160/frontend:6.9.9@sha256:117299d1e26e9531a6ccc0234f953697807f5c331702f58c302002752882a6c7
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
