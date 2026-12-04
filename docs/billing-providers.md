@@ -494,7 +494,7 @@ Three JSON maps connect AWS dimensions to the app's plans, add-ons, and prices:
 |---|---|---|---|
 | `AWS_MARKETPLACE_DIMENSION_MAP` | identity | Marketplace **tier dimension → local plan id** | Resolve the entitled tier from `GetEntitlements` |
 | `AWS_MARKETPLACE_BUNDLE_DIMENSION_MAP` | mostly identity — see note | Add-on **bundle id → metered dimension key** | Which dimension each add-on reports under |
-| `AWS_MARKETPLACE_DIMENSION_PRICE_MAP` | `{}` | Metered **dimension → cents per unit per cycle** | Drives credit drawdown; an unpriced dimension is reported in full |
+| `AWS_MARKETPLACE_DIMENSION_PRICE_MAP` | `{}` | Metered **dimension → cents per unit per cycle** (fractional cents to 6 decimal places, e.g. an hourly `6.847945`) | Drives credit drawdown; an unpriced dimension is reported in full |
 
 #### Tier dimensions (from the four paid plans)
 
@@ -558,6 +558,15 @@ AWS_MARKETPLACE_DIMENSION_PRICE_MAP='{"Seat":4999,"PipelinePack":2999,"PluginPac
 Only list the add-ons you actually sell on Marketplace — a bundle with no dimension mapping isn't metered, and a dimension with no price in `AWS_MARKETPLACE_DIMENSION_PRICE_MAP` is reported in full (never drawn against for credit). Tier availability (the "Available tiers" column) is enforced separately by `BILLING_BUNDLE_<ID>_TIERS`.
 
 > **The price-map values are cents per metered unit per metering cycle** (cycle = `BILLING_METERING_INTERVAL_MS`). The prices above are the **monthly** list defaults; if your metering cadence isn't monthly, scale each value to the cycle. Either way, **mirror your AWS listing's dimension prices exactly** — a wrong value directly mis-draws credit.
+>
+> **Hourly listings use fractional cents.** With the recommended 1-hour cadence, a Marketplace metered rate is the monthly price ÷ 730, which AWS stores to 8 decimal places of a dollar — a $49.99/month seat is listed at `$0.06847945`/hour. Put that rate × 100 in the map: `"Seat":6.847945`. Up to **6 decimal places** of a cent are accepted and handled exactly: the drawdown runs in integer micro-cents, debits whole cents from the credit balance, and carries the sub-cent rest to the next cycle (`metadata.drawdownResidueMicroCents` on the subscription), so nothing is rounded away in either direction. A `0` marks a free dimension (never drawn against, not reported as malformed). A value with a 7th decimal, a string, or a negative number is refused and named in the billing startup warning; if no dimension is usable, `BillingProviderConfigIncomplete{reason="dimension_price_map_empty"}` fires.
+>
+> To read the listing's rates (dollars; multiply by 100 for the map):
+>
+> ```bash
+> aws marketplace-catalog describe-entity --catalog AWSMarketplace --entity-id <offer-id> \
+>   --query 'DetailsDocument.Terms[?Type==`UsageBasedPricingTerm`].RateCards[0].RateCard[]'
+> ```
 
 ### Step 7 — Enable metering (validate in dry-run first)
 

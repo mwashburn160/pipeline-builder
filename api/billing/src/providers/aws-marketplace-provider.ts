@@ -16,7 +16,7 @@ import { createLogger } from '@pipeline-builder/api-core';
 import { incCounter } from '@pipeline-builder/api-server';
 import type { ExternalSubscriptionResult, PaymentProvider } from './payment-provider.js';
 import type { MarketplaceConfig } from '../config.js';
-import { isWholeCents } from '../helpers/marketplace-credit.js';
+import { isUsablePrice } from '../helpers/marketplace-credit.js';
 import { licenseIdOf } from '../helpers/marketplace-license.js';
 import type { BillingInterval } from '../models/subscription.js';
 import { Subscription } from '../models/subscription.js';
@@ -83,8 +83,9 @@ export class AWSMarketplaceProvider implements PaymentProvider {
     // advertising 'metered' without a running drawdown cycle OR without a price map
     // would BANK a credit that never reduces the AWS bill (silent money loss). So a
     // credit is accepted only when the mechanism that realizes it can actually run.
-    // Only a whole-cent price can value a withheld unit (see planMeteredDrawdown).
-    const priced = Object.values(marketplaceConfig.dimensionPriceMap ?? {}).some(isWholeCents);
+    // Only a usable price (positive cents, <= 6 decimals) can value a withheld
+    // unit (see priceMicroCents / planMeteredDrawdown).
+    const priced = Object.values(marketplaceConfig.dimensionPriceMap ?? {}).some(isUsablePrice);
     this.usageCreditSupport = (marketplaceConfig.creditsEnabled && marketplaceConfig.meteringEnabled && priced) ? 'metered' : 'none';
     this.meteringClient = new MarketplaceMeteringClient({ region: marketplaceConfig.region });
     this.entitlementClient = new MarketplaceEntitlementServiceClient({
