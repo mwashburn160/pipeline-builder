@@ -265,7 +265,14 @@ receivers:
         send_resolved: false
         max_alerts: 64
 
-  # Slack receivers. `api_url_file` (not `api_url`) so the webhook URL — which
+  # Slack receivers. A resolved notification (send_resolved) carries the same
+  # summary and detail as the firing one, so the title and each alert say
+  # RESOLVED explicitly — without it a recovery reads as a fresh incident.
+  # The title follows the GROUP status (resolved only when every alert in it
+  # is); the per-alert marker covers a firing group that also lists one that
+  # has just resolved.
+  #
+  # `api_url_file` (not `api_url`) so the webhook URL — which
   # is itself a bearer credential: anyone holding it can post to the channel —
   # lives in a Secret mounted at /etc/alertmanager-slack, not in this ConfigMap.
   # Alertmanager reads the file per notification, so rotating the URL is a
@@ -275,10 +282,10 @@ receivers:
       - api_url_file: /etc/alertmanager-slack/critical-url
         channel: '#ops-pager'
         send_resolved: true
-        title: '[CRITICAL] {{ .GroupLabels.alertname }}'
+        title: '{{ if eq .Status "resolved" }}[RESOLVED] {{ end }}[CRITICAL] {{ .GroupLabels.alertname }}'
         text: |
           {{ range .Alerts }}
-          *Summary:* {{ .Annotations.summary }}
+          {{ if eq .Status "resolved" }}*RESOLVED* {{ end }}*Summary:* {{ .Annotations.summary }}
           *Detail:*  {{ .Annotations.description }}
           *Labels:*  {{ range .Labels.SortedPairs }}{{ .Name }}={{ .Value }}, {{ end }}
           {{ end }}
@@ -348,10 +355,10 @@ receivers:
       - api_url_file: /etc/alertmanager-slack/warning-url
         channel: '#ops-warnings'
         send_resolved: true
-        title: '[WARN] {{ .GroupLabels.alertname }}'
+        title: '{{ if eq .Status "resolved" }}[RESOLVED] {{ end }}[WARN] {{ .GroupLabels.alertname }}'
         text: |
           {{ range .Alerts }}
-          *Summary:* {{ .Annotations.summary }}
+          {{ if eq .Status "resolved" }}*RESOLVED* {{ end }}*Summary:* {{ .Annotations.summary }}
           *Detail:*  {{ .Annotations.description }}
           {{ end }}
 
