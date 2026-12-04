@@ -6,7 +6,7 @@ import { createApp, runServer, attachRequestContext, postgresHealthCheck, redisH
 import { createSoftDeletePurgeScheduler } from '@pipeline-builder/pipeline-data';
 
 import { mountRoutes } from './app-routes.js';
-import { pluginServiceConfig } from './config.js';
+import { config, pluginServiceConfig } from './config.js';
 import { reportVulnWaivers } from './helpers/waiver-report.js';
 import { getHealthRedisConnection } from './queue/connections.js';
 import { startWorker, waitForWorkerReady, shutdownQueue } from './queue/plugin-build-queue.js';
@@ -140,6 +140,10 @@ const toolchainResumeScheduler = createToolchainResumeScheduler({ redis: getHeal
 void runServer(app, {
   name: 'Plugin Service',
   sseManager,
+  // Node's whole-request limit (default 5 min) would otherwise cut an upload
+  // that the upload route's own PLUGIN_UPLOAD_TIMEOUT_MS still allows: a
+  // ~1.4 GB prebuilt toolchain image streams for longer than five minutes.
+  requestTimeoutMs: config.upload.timeoutMs,
   onBeforeStart: async () => {
     // Select + warm the secret-encryption provider BEFORE serving. This service
     // encrypts org-scoped secrets of its own (the security-notification
