@@ -943,9 +943,9 @@ services:
   # Application Services
   # ---------------------------------------------------------------------------
   frontend:
-    image: 'ghcr.io/mwashburn160/frontend:6.9.8@sha256:812c00d59ef9c4b6c461b2539da6a3efe7269bda0c591b4a20e17123de204339'
+    image: 'ghcr.io/mwashburn160/frontend:6.9.9@sha256:7ec6a397ad5d97fc15f0178d9bc5b9e2e5c61534a192239588a172ecfc070b6c'
     labels:
-      version: "6.9.8"
+      version: "6.9.9"
       track: stable
     container_name: frontend
     restart: always
@@ -1167,7 +1167,7 @@ services:
     deploy: *api-deploy
 
   plugin:
-    image: 'ghcr.io/mwashburn160/plugin:6.5.3@sha256:39b477d36f6ab1b193a27e774c0784a88ef51f0518e19247d093c913b1e4e31c'
+    image: 'ghcr.io/mwashburn160/plugin:6.5.3@sha256:4df5a479a5e2fc254e222c979e9fae3fc5d4fa927c9d1ee9cc877185c0431484'
     labels:
       version: "6.5.3"
       track: stable
@@ -2006,9 +2006,9 @@ services:
           memory: 256M
 
   billing:
-    image: 'ghcr.io/mwashburn160/billing:6.4.2@sha256:d42dc597df05b6b9d18963f0390b3b7f506217bff79f4a822f32585eebe60240'
+    image: 'ghcr.io/mwashburn160/billing:6.4.3@sha256:aa97bdc346099da29245596636503e156d5f47a83e2c705918d1de740a1c61a1'
     labels:
-      version: "6.4.2"
+      version: "6.4.3"
       track: stable
     container_name: billing
     restart: always
