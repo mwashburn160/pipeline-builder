@@ -1,6 +1,6 @@
 // GENERATED FROM docs/billing-providers.md — DO NOT EDIT.
 // Regenerate: npm run generate:help  (see frontend/scripts/generate-help.mjs)
-// SOURCE-SHA256: 143a2bfeae2a4d4c1dc8c56b60d232d28b210508064937519be8426c974ca7c4
+// SOURCE-SHA256: 40a1388ece657c3fb1fe94a289ace9d55b6a4918508ce9d40902fd1d31a1fb4a
 // SPDX-License-Identifier: Apache-2.0
 import { CreditCard } from 'lucide-react';
 import type { HelpTopic } from '../types';
@@ -984,7 +984,7 @@ export const billingProvidersTopic: HelpTopic = {
             [
               "AWS_MARKETPLACE_DIMENSION_PRICE_MAP",
               "{}",
-              "Metered dimension → cents per unit per cycle",
+              "Metered dimension → cents per unit per cycle (fractional cents to 6 decimal places, e.g. an hourly 6.847945)",
               "Drives credit drawdown; an unpriced dimension is reported in full"
             ]
           ]
@@ -1194,8 +1194,21 @@ export const billingProvidersTopic: HelpTopic = {
           "content": "Only list the add-ons you actually sell on Marketplace — a bundle with no dimension mapping isn't metered, and a dimension with no price in AWS_MARKETPLACE_DIMENSION_PRICE_MAP is reported in full (never drawn against for credit). Tier availability (the \"Available tiers\" column) is enforced separately by BILLING_BUNDLE_<ID>_TIERS."
         },
         {
-          "type": "note",
+          "type": "text",
           "content": "The price-map values are cents per metered unit per metering cycle (cycle = BILLING_METERING_INTERVAL_MS). The prices above are the monthly list defaults; if your metering cadence isn't monthly, scale each value to the cycle. Either way, mirror your AWS listing's dimension prices exactly — a wrong value directly mis-draws credit."
+        },
+        {
+          "type": "text",
+          "content": "Hourly listings use fractional cents. With the recommended 1-hour cadence, a Marketplace metered rate is the monthly price ÷ 730, which AWS stores to 8 decimal places of a dollar — a $49.99/month seat is listed at $0.06847945/hour. Put that rate × 100 in the map: \"Seat\":6.847945. Up to 6 decimal places of a cent are accepted and handled exactly: the drawdown runs in integer micro-cents, debits whole cents from the credit balance, and carries the sub-cent rest to the next cycle (metadata.drawdownResidueMicroCents on the subscription), so nothing is rounded away in either direction. A 0 marks a free dimension (never drawn against, not reported as malformed). A value with a 7th decimal, a string, or a negative number is refused and named in the billing startup warning; if no dimension is usable, BillingProviderConfigIncomplete{reason=\"dimension_price_map_empty\"} fires."
+        },
+        {
+          "type": "text",
+          "content": "To read the listing's rates (dollars; multiply by 100 for the map):"
+        },
+        {
+          "type": "code",
+          "content": "aws marketplace-catalog describe-entity --catalog AWSMarketplace --entity-id <offer-id> \\\n  --query 'DetailsDocument.Terms[?Type==`UsageBasedPricingTerm`].RateCards[0].RateCard[]'",
+          "language": "bash"
         },
         {
           "type": "text",

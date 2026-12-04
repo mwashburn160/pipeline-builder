@@ -10,7 +10,7 @@ import { recordMarketplaceConsumption } from './billing-ledger.js';
 import { billingPeriodKey } from './billing-period.js';
 import { compactStoredCreditLedger, type LedgerCollection } from './credit-ledger-compaction.js';
 import { grantPeriodicCredits } from './discount-helpers.js';
-import { planMeteredDrawdown } from './marketplace-credit.js';
+import { MICRO_CENTS_PER_CENT, planMeteredDrawdown, readDrawdownResidue } from './marketplace-credit.js';
 import { grantRecurringPromotions } from './promotion-engine.js';
 import { Subscription, type SubscriptionDocument } from '../models/subscription.js';
 import { AWSMarketplaceProvider, type MeterUsageResult } from '../providers/aws-marketplace-provider.js';
@@ -29,32 +29,52 @@ export type MeteringOutcome =
   | { status: 'metered'; result: MeterUsageResult }
   | { status: 'error'; error: string };
 
+/** Where the sub-cent part of the drawdown value is carried between cycles (micro-cents). */
+const RESIDUE_PATH = 'metadata.drawdownResidueMicroCents';
+
 /**
- * Put reserved-but-unused credit back on the balance. `releaseHour` also frees
- * the per-hour drawdown claim (a failed report: AWS discounted nothing this hour,
- * so the next attempt may reserve again). Never throws — a failed restore is
- * logged loudly and metered, since the customer is then short that credit until
- * an operator re-grants it. Returns whether the restore landed.
+ * The `$inc` for a change of `cents` on the balance and `residueMicroCents` on
+ * the stored residue, leaving out a zero term (so a whole-cent price touches
+ * only the balance, as before fractional prices).
+ */
+function creditInc(cents: number, residueMicroCents: number): Record<string, number> {
+  return {
+    ...(cents !== 0 ? { creditBalanceCents: cents } : {}),
+    ...(residueMicroCents !== 0 ? { [RESIDUE_PATH]: residueMicroCents } : {}),
+  };
+}
+
+/**
+ * Put reserved-but-unused credit back: `cents` on the balance and
+ * `residueMicroCents` on the residue — both `$inc`, so the restore commutes with
+ * a concurrent grant. `releaseHour` also frees the per-hour drawdown claim (a
+ * failed report: AWS discounted nothing this hour, so the next attempt may
+ * reserve again). Never throws — a failed restore is logged loudly and metered,
+ * since the customer is then short that credit until an operator re-grants it.
+ * Returns whether the restore landed.
  */
 async function restoreReservedCredit(
   subscriptionId: SubscriptionDocument['_id'],
   orgId: string,
   cents: number,
+  residueMicroCents: number,
   hourKey: string,
   releaseHour: boolean,
 ): Promise<boolean> {
+  const inc = creditInc(cents, residueMicroCents);
+  if (Object.keys(inc).length === 0 && !releaseHour) return true;
   try {
     await Subscription.findOneAndUpdate(
       releaseHour ? { '_id': subscriptionId, 'metadata.lastDrawdownHour': hourKey } : { _id: subscriptionId },
       {
-        $inc: { creditBalanceCents: cents },
+        ...(Object.keys(inc).length > 0 ? { $inc: inc } : {}),
         ...(releaseHour ? { $unset: { 'metadata.lastDrawdownHour': '' } } : {}),
       },
     );
     return true;
   } catch (err) {
     logger.error('FAILED to restore reserved Marketplace credit — customer balance is short; operator re-grant needed', {
-      orgId, cents, hourKey, error: String(err),
+      orgId, cents, residueMicroCents, hourKey, error: String(err),
     });
     incCounter('billing_marketplace_credit_restore_failed_total', {});
     return false;
@@ -144,16 +164,24 @@ export async function reportMarketplaceAddonUsage(orgId: string, now: Date = new
 
   // 2. Plan the drawdown from the current balance → reduced quantities to report.
   const balance = subscription.creditBalanceCents ?? 0;
-  const plan = (creditsActive && balance > 0)
-    ? planMeteredDrawdown(subscription.addons ?? [], bundleToDimensionMap, dimensionPriceMap, balance)
+  const residue = readDrawdownResidue(subscription.metadata?.drawdownResidueMicroCents);
+  const plan = (creditsActive && (balance > 0 || residue > 0))
+    ? planMeteredDrawdown(subscription.addons ?? [], bundleToDimensionMap, dimensionPriceMap, balance, residue)
     : null;
 
   if (plan?.unrealizable) {
     logger.warn('Marketplace credit cannot be realized — no priced meterable dimension', { orgId, balanceCents: balance });
     incCounter('billing_marketplace_credit_unrealizable_total', {});
   }
-  if (plan && drawdownDryRun && plan.consumedCents > 0) {
-    logger.info('Marketplace drawdown DRY-RUN — reporting full usage', { orgId, wouldConsumeCents: plan.consumedCents, wouldRemainCents: plan.remainingCents });
+  if (plan && drawdownDryRun && plan.consumedMicroCents > 0) {
+    logger.info('Marketplace drawdown DRY-RUN — reporting full usage', {
+      orgId,
+      wouldConsumeCents: plan.consumedMicroCents / MICRO_CENTS_PER_CENT,
+      wouldDebitCents: plan.debitCents,
+      wouldRemainCents: plan.remainingCents,
+      wouldCarryResidueMicroCents: plan.residueAfterMicroCents,
+      lines: plan.perLine.map((l) => ({ dimension: l.dimension, withheldUnits: l.withheldUnits, reportedQuantity: l.reportedQuantity })),
+    });
   }
 
   // 3. RESERVE the credit BEFORE reporting reduced quantities to AWS. Reporting
@@ -163,13 +191,23 @@ export async function reportMarketplaceAddonUsage(orgId: string, now: Date = new
   //    again next hour. The reservation is the same atomic, once-per-dedupe-hour,
   //    balance-guarded decrement; only a WON reservation earns a reduced report.
   const hourKey = hourKeyFor(now);
+  //    The residue moves by (residueAfter − residue), which can be negative, so
+  //    the claim also requires the stored residue to still cover that: it never
+  //    goes below zero, whatever ran between the read and this write.
   let reserved: SubscriptionDocument | null = null;
-  if (plan && !drawdownDryRun && plan.consumedCents > 0) {
+  const residueDelta = plan ? plan.residueAfterMicroCents - residue : 0;
+  if (plan && !drawdownDryRun && plan.consumedMicroCents > 0) {
+    const inc = creditInc(-plan.debitCents, residueDelta);
     reserved = await Subscription.findOneAndUpdate(
-      { '_id': subscription._id, 'metadata.lastDrawdownHour': { $ne: hourKey }, 'creditBalanceCents': { $gte: plan.consumedCents } },
+      {
+        '_id': subscription._id,
+        'metadata.lastDrawdownHour': { $ne: hourKey },
+        'creditBalanceCents': { $gte: plan.debitCents },
+        ...(residue > 0 ? { [RESIDUE_PATH]: { $gte: residue } } : {}),
+      },
       {
         $set: { 'metadata.lastDrawdownHour': hourKey },
-        $inc: { creditBalanceCents: -plan.consumedCents },
+        ...(Object.keys(inc).length > 0 ? { $inc: inc } : {}),
       },
       { new: true },
     );
@@ -188,7 +226,8 @@ export async function reportMarketplaceAddonUsage(orgId: string, now: Date = new
   try {
     result = await provider.meterAddonUsage(licenseArn, reportAddons, now);
   } catch (err) {
-    if (plan && reserved) await restoreReservedCredit(subscription._id, orgId, plan.consumedCents, hourKey, true);
+    // The exact inverse of the reservation: AWS applied no discount.
+    if (plan && reserved) await restoreReservedCredit(subscription._id, orgId, plan.debitCents, -residueDelta, hourKey, true);
     logger.warn('AWS Marketplace metering failed (will be retried next cycle)', { orgId, error: String(err) });
     return { status: 'error', error: String(err) };
   }
@@ -202,12 +241,24 @@ export async function reportMarketplaceAddonUsage(orgId: string, now: Date = new
   if (plan && reserved) {
     const unprocessedDims = new Set(result.unprocessedDimensions ?? []);
     const acceptedLines = plan.perLine.filter((l) => !unprocessedDims.has(l.dimension));
-    const acceptedConsumedCents = acceptedLines.reduce((sum, l) => sum + l.creditConsumedCents, 0);
-    const unusedCents = plan.consumedCents - acceptedConsumedCents;
+    const acceptedMicroCents = acceptedLines.reduce((sum, l) => sum + l.creditConsumedMicroCents, 0);
+    // Re-split as if only the accepted lines had been drawn (same rule as the
+    // plan: residue first, then whole cents) and give back the difference in
+    // both — so balance + residue end exactly where an accepted-only draw would.
+    const acceptedDebitCents = Math.max(0, Math.ceil((acceptedMicroCents - residue) / MICRO_CENTS_PER_CENT));
+    const acceptedResidueAfter = residue + acceptedDebitCents * MICRO_CENTS_PER_CENT - acceptedMicroCents;
     let remainingBalance = reserved.creditBalanceCents ?? 0;
-    if (unusedCents > 0) {
-      if (await restoreReservedCredit(subscription._id, orgId, unusedCents, hourKey, false)) remainingBalance += unusedCents;
+    let acceptedConsumedCents = plan.debitCents;
+    if (acceptedMicroCents < plan.consumedMicroCents) {
+      const backCents = plan.debitCents - acceptedDebitCents;
+      if (await restoreReservedCredit(subscription._id, orgId, backCents, acceptedResidueAfter - plan.residueAfterMicroCents, hourKey, false)) {
+        remainingBalance += backCents;
+        acceptedConsumedCents = acceptedDebitCents;
+      }
     }
+    // acceptedConsumedCents is what the balance actually lost for the accepted
+    // lines, in whole cents — the figure the ledger and events carry, so they
+    // reconcile with the balance.
     if (acceptedConsumedCents > 0) {
       // The subscription's own period, the same one the credit grant above keys on.
       await recordMarketplaceConsumption(

@@ -102,17 +102,32 @@ describe('aws-marketplace', () => {
     ]);
   });
 
-  it('treats a price map of only malformed (non-whole-cent) prices as empty, and names them', () => {
+  it('treats a price map of only malformed prices as empty, and names them', () => {
     Object.assign(cfg, {
       billingProvider: 'aws-marketplace',
       meteringEnabled: true,
-      marketplace: mp({ dimensionToPlanMap: { pro: 'pro' }, dimensionPriceMap: { seats: 2.5, pipelines: '500' } }),
+      marketplace: mp({ dimensionToPlanMap: { pro: 'pro' }, dimensionPriceMap: { seats: 2.5000001, pipelines: '500' } }),
     });
     validateProviderConfig();
     expect(warnings()).toEqual([
-      expect.stringContaining('not a positive whole number of cents'),
+      expect.stringContaining('not a positive number of cents with at most 6 decimal places'),
       expect.stringContaining('AWS_MARKETPLACE_DIMENSION_PRICE_MAP is empty'),
     ]);
+  });
+
+  // The shape of a real listing: hourly rates to 8 decimal places of a dollar
+  // ($0.06847945 = 6.847945¢), and a free dimension at 0. Before fractional
+  // prices were accepted this map tripped dimension_price_map_empty.
+  it('accepts fractional hourly cents (a listing\'s 8-decimal dollar rates) as priced', () => {
+    Object.assign(cfg, {
+      billingProvider: 'aws-marketplace',
+      meteringEnabled: true,
+      marketplace: mp({ dimensionToPlanMap: { pro: 'pro' }, dimensionPriceMap: { Seat: 6.847945, ComplianceAdvanced: 13.69726, ListingPack: 0 } }),
+    });
+    validateProviderConfig();
+    expect(warnings()).not.toContainEqual(expect.stringContaining('AWS_MARKETPLACE_DIMENSION_PRICE_MAP is empty'));
+    // The free (0) dimension is not reported as malformed.
+    expect(warnings()).not.toContainEqual(expect.stringContaining('not a positive number of cents'));
   });
 });
 

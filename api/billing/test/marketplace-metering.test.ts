@@ -292,6 +292,95 @@ describe('reportMarketplaceAddonUsage — usage-credit realization', () => {
     expect(mockCreateBillingEvent).not.toHaveBeenCalledWith('org-1', 'credit_consumed', expect.anything(), expect.anything());
   });
 
+  // A Marketplace listing prices dimensions per HOUR in fractional cents
+  // ($0.06847945 = 6.847945¢). The balance stays whole cents; the sub-cent part
+  // of the withheld value rides on metadata.drawdownResidueMicroCents.
+  describe('fractional hourly prices', () => {
+    beforeEach(() => { mockConfig.marketplace.dimensionPriceMap = { seats: 6.847945 }; });
+
+    it('debits whole cents, stores the sub-cent residue, and records the cents debited', async () => {
+      // 3 seats = 20.543835¢ → debit 21¢, residue 0.456165¢ (456165 micro-cents).
+      mockSubscriptionFindOne.mockResolvedValue(creditSub({ creditBalanceCents: 100 }));
+      mockSubscriptionFindById.mockResolvedValue(creditSub({ creditBalanceCents: 100 }));
+      claims({ period: null, hour: { creditBalanceCents: 79 } });
+
+      await reportMarketplaceAddonUsage('org-1', new Date('2026-07-29T14:00:00Z'));
+      expect(mockMeterAddonUsage).toHaveBeenCalledWith(LICENSE, [{ bundleId: 'seat_pack', quantity: 0 }], expect.any(Date));
+      const reserve = mockSubscriptionFindOneAndUpdate.mock.calls.find((c: any) => c[0]['metadata.lastDrawdownHour']?.$ne) as any;
+      expect(reserve[0].creditBalanceCents).toEqual({ $gte: 21 });
+      expect(reserve[0]['metadata.drawdownResidueMicroCents']).toBeUndefined(); // no residue yet → no guard
+      expect(reserve[1].$inc).toEqual({ 'creditBalanceCents': -21, 'metadata.drawdownResidueMicroCents': 456_165 });
+      expect(mockRecordMarketplaceConsumption).toHaveBeenCalledWith('org-1', '2026-07-15', expect.any(Date), expect.any(Date), 21);
+      expect(mockCreateBillingEvent).toHaveBeenCalledWith('org-1', 'credit_consumed', { consumedCents: 21, dimensions: 1, partial: false }, 'sub-1');
+    });
+
+    it('spends a stored residue first, and guards it so it can never go negative', async () => {
+      // Residue 0.9¢ + 3 seats (20.543835¢) → debit 20¢, residue 0.356165¢.
+      const sub = creditSub({ creditBalanceCents: 100, metadata: { awsLicenseArn: LICENSE, drawdownResidueMicroCents: 900_000 } });
+      mockSubscriptionFindOne.mockResolvedValue(sub);
+      mockSubscriptionFindById.mockResolvedValue(sub);
+      claims({ period: null, hour: { creditBalanceCents: 80 } });
+
+      await reportMarketplaceAddonUsage('org-1', new Date('2026-07-29T14:00:00Z'));
+      const reserve = mockSubscriptionFindOneAndUpdate.mock.calls.find((c: any) => c[0]['metadata.lastDrawdownHour']?.$ne) as any;
+      expect(reserve[0]['metadata.drawdownResidueMicroCents']).toEqual({ $gte: 900_000 });
+      expect(reserve[1].$inc).toEqual({ 'creditBalanceCents': -20, 'metadata.drawdownResidueMicroCents': -543_835 });
+    });
+
+    it('restores exactly what it reserved (balance AND residue) when the AWS report fails', async () => {
+      mockSubscriptionFindOne.mockResolvedValue(creditSub({ creditBalanceCents: 100 }));
+      mockSubscriptionFindById.mockResolvedValue(creditSub({ creditBalanceCents: 100 }));
+      claims({ period: null, hour: { creditBalanceCents: 79 } });
+      mockMeterAddonUsage.mockRejectedValue(new Error('throttled'));
+
+      await reportMarketplaceAddonUsage('org-1', new Date('2026-07-29T14:00:00Z'));
+      expect(mockSubscriptionFindOneAndUpdate).toHaveBeenCalledWith(
+        { '_id': expect.anything(), 'metadata.lastDrawdownHour': '2026-07-29T14' },
+        { $inc: { 'creditBalanceCents': 21, 'metadata.drawdownResidueMicroCents': -456_165 }, $unset: { 'metadata.lastDrawdownHour': '' } },
+      );
+    });
+
+    it('gives an unaccepted line back as whole cents plus residue', async () => {
+      mockSubscriptionFindOne.mockResolvedValue(creditSub({ creditBalanceCents: 100 }));
+      mockSubscriptionFindById.mockResolvedValue(creditSub({ creditBalanceCents: 100 }));
+      claims({ period: null, hour: { creditBalanceCents: 79 } });
+      mockMeterAddonUsage.mockResolvedValue({ metered: 0, skipped: [], unprocessed: 1, unprocessedDimensions: ['seats'] });
+
+      await reportMarketplaceAddonUsage('org-1');
+      // Nothing accepted → the exact inverse of the reservation: 21¢ and the
+      // 0.456165¢ residue it added both come back.
+      expect(mockSubscriptionFindOneAndUpdate).toHaveBeenCalledWith(
+        { _id: expect.anything() },
+        { $inc: { 'creditBalanceCents': 21, 'metadata.drawdownResidueMicroCents': -456_165 } },
+      );
+      expect(mockCreateBillingEvent).not.toHaveBeenCalledWith('org-1', 'credit_consumed', expect.anything(), expect.anything());
+      expect(mockRecordMarketplaceConsumption).not.toHaveBeenCalled();
+    });
+
+    it('when only some lines are accepted, keeps exactly their value and records their whole-cent debit', async () => {
+      mockConfig.marketplace.bundleToDimensionMap = { seat_pack: 'seats', plugin_pack: 'plugins' };
+      mockConfig.marketplace.dimensionPriceMap = { seats: 6.847945, plugins: 1.642466 };
+      const sub = creditSub({ creditBalanceCents: 100, addons: [{ bundleId: 'seat_pack', quantity: 3 }, { bundleId: 'plugin_pack', quantity: 2 }] });
+      mockSubscriptionFindOne.mockResolvedValue(sub);
+      mockSubscriptionFindById.mockResolvedValue(sub);
+      claims({ period: null, hour: { creditBalanceCents: 76 } });
+      // plugins (2 × 1.642466¢ = 3.284932¢) refused; seats (20.543835¢) accepted.
+      mockMeterAddonUsage.mockResolvedValue({ metered: 1, skipped: [], unprocessed: 1, unprocessedDimensions: ['plugins'] });
+
+      await reportMarketplaceAddonUsage('org-1');
+      // Reserved: 23.828767¢ → debit 24¢, residue 0.171233¢. Accepted-only would be
+      // 21¢ debit, residue 0.456165¢ → give back 3¢ and +0.284932¢.
+      const reserve = mockSubscriptionFindOneAndUpdate.mock.calls.find((c: any) => c[0]['metadata.lastDrawdownHour']?.$ne) as any;
+      expect(reserve[1].$inc).toEqual({ 'creditBalanceCents': -24, 'metadata.drawdownResidueMicroCents': 171_233 });
+      expect(mockSubscriptionFindOneAndUpdate).toHaveBeenCalledWith(
+        { _id: expect.anything() },
+        { $inc: { 'creditBalanceCents': 3, 'metadata.drawdownResidueMicroCents': 284_932 } },
+      );
+      expect(mockRecordMarketplaceConsumption).toHaveBeenCalledWith('org-1', '2026-07-15', expect.any(Date), expect.any(Date), 21);
+      expect(mockCreateBillingEvent).toHaveBeenCalledWith('org-1', 'credit_consumed', { consumedCents: 21, dimensions: 1, partial: true }, 'sub-1');
+    });
+  });
+
   it('dry-run reports FULL quantities and touches nothing', async () => {
     mockConfig.marketplace.drawdownDryRun = true;
     mockSubscriptionFindOne.mockResolvedValue(creditSub());

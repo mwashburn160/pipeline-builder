@@ -5,7 +5,7 @@ import { createLogger } from '@pipeline-builder/api-core';
 import { setGauge } from '@pipeline-builder/api-server';
 import { getBillingConfig } from '../config/billing-config.js';
 import { config } from '../config.js';
-import { isWholeCents } from './marketplace-credit.js';
+import { isUsablePrice } from './marketplace-credit.js';
 
 const logger = createLogger('billing-config-validate');
 
@@ -106,14 +106,17 @@ function validateMarketplace(): void {
   }
   report('aws-marketplace', 'dimension_map_empty',
     Object.keys(config.marketplace.dimensionToPlanMap ?? {}).length === 0);
-  // Only a positive whole-cent price can value a withheld unit (the drawdown
-  // ignores any other entry), so a map of nothing but malformed prices is as
-  // empty as no map at all.
+  // Only a usable price — a positive number of cents with at most 6 decimal
+  // places, the precision of a Marketplace hourly rate — can value a withheld
+  // unit (the drawdown ignores any other entry), so a map of nothing but
+  // malformed prices is as empty as no map at all.
   const prices = Object.entries(config.marketplace.dimensionPriceMap ?? {});
-  const malformed = prices.filter(([, cents]) => !isWholeCents(cents)).map(([dimension]) => dimension);
-  const pricedCount = prices.length - malformed.length;
+  // A 0 is a FREE dimension (e.g. a listing's no-charge pack): nothing to draw
+  // against, but not a mistake either, so it is neither priced nor malformed.
+  const malformed = prices.filter(([, cents]) => cents !== 0 && !isUsablePrice(cents)).map(([dimension]) => dimension);
+  const pricedCount = prices.filter(([, cents]) => isUsablePrice(cents)).length;
   if (malformed.length > 0) {
-    logger.warn('AWS_MARKETPLACE_DIMENSION_PRICE_MAP has entries that are not a positive whole number of cents — those dimensions are never drawn against', { dimensions: malformed });
+    logger.warn('AWS_MARKETPLACE_DIMENSION_PRICE_MAP has entries that are not a positive number of cents with at most 6 decimal places — those dimensions are never drawn against', { dimensions: malformed });
   }
   report('aws-marketplace', 'dimension_price_map_empty', config.meteringEnabled && pricedCount === 0);
   if (Object.keys(config.marketplace.dimensionToPlanMap ?? {}).length === 0) {
